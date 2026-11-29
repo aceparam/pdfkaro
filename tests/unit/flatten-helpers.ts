@@ -5,7 +5,7 @@ import { makeQpdf, fixture } from './stamp-helpers';
 import { pdf, stream } from './resize-helpers';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
-import { plan, run, type Limits } from '../../src/engines/tools/flatten-pdf';
+import { judgeFile, run, type Limits } from '../../src/engines/tools/flatten-pdf';
 import type { EngineTools, Progress } from '../../src/engines/types';
 
 export const tools: EngineTools = { qpdf: makeQpdf };
@@ -50,7 +50,7 @@ export const look = (colour = '1 0 0') => stream(`${colour} rg 0 0 100 20 re f`,
 /** The plan for a file, read as the engine reads it. */
 export async function planOf(bytes: Uint8Array, bounds?: Limits, given?: string) {
   const { plain } = await plainCopy(tools, bytes, given);
-  return plan(await readPages(tools, plain, { objects: true }), bounds);
+  return judgeFile(tools, plain, await readPages(tools, plain, { objects: true }), bounds);
 }
 
 /** Runs Flatten PDF on one file. */

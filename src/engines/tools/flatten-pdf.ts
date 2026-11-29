@@ -32,8 +32,8 @@ import { readPdf } from '../inspect';
 import { outOfMemory } from '../../widget/memory';
 import { pageUpdateWriter, readPages, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
-import { oneFileLimit } from '../qpdf';
-import { isDict, isRef, type Dict } from '../qpdf-json';
+import { finished, oneFileLimit } from '../qpdf';
+import { callWithArgumentFile, isDict, isRef, objectArg, objectsPerCall, type Dict } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, InspectOutcome, Inspector } from '../types';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
@@ -153,7 +153,7 @@ export function daFont(da: string, most: number = limits.da): string | undefined
   return operands.length === 0 ? font : undefined;
 }
 
-const flag = { multiline: 1 << 12, password: 1 << 13, pushButton: 1 << 16, comb: 1 << 24 };
+const flag = { multiline: 1 << 12, password: 1 << 13, radio: 1 << 15, pushButton: 1 << 16, comb: 1 << 24 };
 
 /** The most Flate data can grow when unpacked (deflate's limit is about 1,032 to 1). */
 const flateMostRatio = 1032;
@@ -175,6 +175,8 @@ type ArrayRead = {
 
 export type FlattenPlan =
   | { kind: 'doubt'; doubt: Doubt }
+  /** The estimate of redrawn fields' Flate drawings passes the text work: these drawings are measured, then the plan is made again. */
+  | { kind: 'measure'; ids: string[] }
   | { kind: 'nothing' }
   | {
       kind: 'flatten';
@@ -231,7 +233,7 @@ function placedBox(bbox: number[], matrix: number[]): number[] {
  * Pure over the read; every walk is linear (each distinct /Annots array classified once, each widget judged once,
  * /Parent chains memoised), and counting stops at the first bound passed. Exported for the unit test.
  */
-export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
+export function plan(read: PagesRead, bounds: Limits = limits, measured?: ReadonlyMap<string, number>): FlattenPlan {
   if (!read.objects) throw new Error('The file was read without its objects.');
   const { resolve, streamDict } = resolverFor(read);
   const catalog = resolve(read.trailer?.['/Root']);
@@ -280,6 +282,8 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
   let resourceNames = 0;
   // The names in each resources dictionary, counted once per dictionary (keys of every sub-dictionary added up).
   const namesIn = new Map<Dict, number>();
+  const formResourcesValue = acroForm ? resolve(acroForm['/DR']) : undefined;
+  const formResources = isDict(formResourcesValue) ? formResourcesValue : undefined;
   const namesOf = (resources: Dict | undefined): number => {
     if (!resources) return 0;
     let count = namesIn.get(resources);
@@ -313,7 +317,8 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
     if (found.rest.length > 0) {
       const names = namesOf(page.resources);
       resourceNames += names;
-      nameWork += found.rest.length * names;
+      // qpdf also copies /AcroForm /DR into the drawing of every widget it flattens, drawn by it or not.
+      nameWork += found.rest.length * names + found.widgets.length * namesOf(formResources);
       if (resourceNames > bounds.resourceNames) return { kind: 'doubt', doubt: 'resource-names' };
       if (nameWork > bounds.nameWork) return { kind: 'doubt', doubt: 'name-work' };
     }
@@ -356,6 +361,10 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
   const fonts = isDict(dr) ? resolve(dr['/Font']) : undefined;
   type Judged = { doubt: boolean; work: number; options: number; drawn: boolean; radio?: number };
   const judged = new Map<unknown, Judged>();
+  // Flate drawings of redrawn fields not yet measured: when their estimate passes the text work, the caller measures them.
+  const unmeasured = new Set<string>();
+  // Each radio group's /V, as the first of its widgets judged gives it.
+  const groupValues = new Map<string, string>();
   const judge = (widget: unknown): Judged => {
     const annotation = resolve(widget);
     if (!isDict(annotation)) return { doubt: false, work: 0, options: 0, drawn: false };
@@ -374,8 +383,19 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
         // qpdf sets each button's /AS from its field's /V, walking the group's kids: a box shown one way could print
         // the other way, and the walk is counted.
         const v = own.v;
+        const radioButton = ((ff as number) & flag.radio) !== 0;
+        // A radio group is set once per widget, in page order, so the last one wins: every widget must agree on /V.
+        const group = annotation['/Parent'];
+        if (radioButton && isRef(group) && typeof v === 'string') {
+          const agreed = groupValues.get(group);
+          if (agreed !== undefined && agreed !== v) return { doubt: true, work: 0, options: 0, drawn: false };
+          groupValues.set(group, v);
+        }
         if (typeof v === 'string' && v.startsWith('/') && isDict(states0) && !streamDict(ap0 && (ap0 as Dict)['/N'])) {
-          const chosen = Object.hasOwn(states0, v) ? v : '/Off';
+          // A radio button shows /V when it is one of its states; a check box shows its first state other than /Off for
+          // any /V but /Off (qpdf's rule, its states in qpdf's order).
+          const firstOn = Object.keys(states0).find((key) => key !== '/Off');
+          const chosen = radioButton ? (Object.hasOwn(states0, v) ? v : '/Off') : v === '/Off' || firstOn === undefined ? '/Off' : firstOn;
           const shown = resolve(annotation['/AS']);
           if (chosen !== (typeof shown === 'string' ? shown : '/Off')) return { doubt: true, work: 0, options: 0, drawn: false };
         }
@@ -436,8 +456,12 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
       const filters = filter === undefined ? [] : Array.isArray(filter) ? filter.map(resolve) : [filter];
       if (typeof length !== 'number' || !Number.isFinite(length) || length < 0) return away;
       if (filters.length === 0) drawingWork = length;
-      else if (filters.length === 1 && filters[0] === '/FlateDecode') drawingWork = length * flateMostRatio;
-      else return away;
+      else if (filters.length === 1 && filters[0] === '/FlateDecode' && isRef(normal)) {
+        // Measured when asked for (`measureDrawings`); until then, the most Flate can unpack to.
+        const size = measured?.get(normal);
+        if (size === undefined) unmeasured.add(normal);
+        drawingWork = size ?? length * flateMostRatio;
+      } else return away;
     }
     const work = da.length + strings.reduce((sum, text) => sum + text.length, 0) + drawingWork;
     if (strings.some((text) => text !== '')) {
@@ -454,6 +478,9 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
     return { doubt: false, work, options: optionCount, drawn: true };
   };
 
+  // Every widget judged once before the sums, so every drawing to measure is known even if the sums stop early.
+  for (const { read: found } of pageArrays) for (const widget of found.widgets) if (!judged.has(widget)) judged.set(widget, judge(widget));
+  const measureOrDoubt = (doubt: Doubt): FlattenPlan => (doubt === 'text-work' && unmeasured.size > 0 ? { kind: 'measure', ids: [...unmeasured] } : { kind: 'doubt', doubt });
   const arraySums = new Map<ArrayRead, { work: number; options: number; drawn: number; radio: number } | Doubt>();
   let work = 0;
   let radioWork = 0;
@@ -494,13 +521,13 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
       sums = doubt ?? counted;
       arraySums.set(found, sums);
     }
-    if (typeof sums === 'string') return { kind: 'doubt', doubt: sums };
+    if (typeof sums === 'string') return measureOrDoubt(sums);
     work += sums.work;
     optionTotal += sums.options;
     drawnWidgets += sums.drawn;
     radioWork += sums.radio;
     if (radioWork > bounds.radioWork) return { kind: 'doubt', doubt: 'radio-work' };
-    if (work > bounds.textWork) return { kind: 'doubt', doubt: 'text-work' };
+    if (work > bounds.textWork) return measureOrDoubt('text-work');
     if (optionTotal > bounds.options) return { kind: 'doubt', doubt: 'options' };
   }
 
@@ -544,6 +571,62 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
   }
 
   return { kind: 'flatten', arrays, planted, setNeed, wrappers, drawnWidgets, flattened: total };
+}
+
+// ---------------------------------------------------------------------------
+// Measuring field drawings (stage 2, round 2).
+
+/**
+ * The decoded size of each of these Flate streams in the plain copy, decoded by qpdf into a JSON file in its memory
+ * that refuses to grow past what `budget` bytes of decoded data take as base64, so a bomb stops there. In batches of
+ * `objectsPerCall`, each on a fresh qpdf; the sizes are added up as they come and measuring stops at the budget.
+ * Gives the sizes, or 'over' when they pass the budget (or a batch cannot be measured: then the plan cannot be sure).
+ */
+export async function measureDrawings(tools: EngineTools, plain: Uint8Array, ids: readonly string[], budget: number): Promise<Map<string, number> | 'over'> {
+  const sizes = new Map<string, number>();
+  let total = 0;
+  for (let start = 0; start < ids.length; start += objectsPerCall) {
+    const batch = ids.slice(start, start + objectsPerCall);
+    const qpdf = await freshQpdf(tools, plain);
+    const cap = Math.ceil(((budget - total) * 4) / 3) + 1024 * batch.length + 4096;
+    qpdf.capFile('/sizes.json', cap);
+    const args = ['--json=2', '--json-key=qpdf', '--decode-level=generalized', '--json-stream-data=inline', ...batch.map(objectArg), '/in.pdf', '/sizes.json'];
+    const { code } = callWithArgumentFile(qpdf, args);
+    if (qpdf.refused('/sizes.json') || !finished(code) || qpdf.size('/sizes.json') > cap) return 'over';
+    let body: unknown;
+    try {
+      const parsed: unknown = JSON.parse(new TextDecoder().decode(qpdf.read('/sizes.json')));
+      body = isDict(parsed) && Array.isArray(parsed.qpdf) ? (parsed.qpdf as unknown[])[1] : undefined;
+    } catch {
+      return 'over';
+    }
+    if (!isDict(body)) return 'over';
+    for (const id of batch) {
+      const entry = body[`obj:${id}`];
+      const streamEntry = isDict(entry) && isDict(entry.stream) ? entry.stream : undefined;
+      // A stream qpdf could not decode keeps its filter: the plan cannot know what qpdf will read.
+      if (!streamEntry || typeof streamEntry.data !== 'string' || (isDict(streamEntry.dict) && streamEntry.dict['/Filter'] !== undefined)) return 'over';
+      const data = streamEntry.data;
+      const size = Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+      sizes.set(id, size);
+      total += size;
+      if (total > budget) return 'over';
+    }
+  }
+  return sizes;
+}
+
+/**
+ * The plan for the plain copy as read, measuring redrawn fields' Flate drawings when their estimate passes the text
+ * work (`plan` asks with `measure`). Used by the job and by the read alike.
+ */
+export async function judgeFile(tools: EngineTools, plain: Uint8Array, read: PagesRead, bounds: Limits = limits): Promise<FlattenPlan> {
+  const first = plan(read, bounds);
+  if (first.kind !== 'measure') return first;
+  const sizes = await measureDrawings(tools, plain, first.ids, bounds.textWork);
+  if (sizes === 'over') return { kind: 'doubt', doubt: 'text-work' };
+  const second = plan(read, bounds, sizes);
+  return second.kind === 'measure' ? { kind: 'doubt', doubt: 'text-work' } : second;
 }
 
 // ---------------------------------------------------------------------------
@@ -680,9 +763,12 @@ function cleanUp(read: PagesRead, write: (id: string, entry: unknown) => void): 
     if (!isDict(value)) continue;
     const subtype = value['/Subtype'];
     const annotation = value['/Type'] === '/Annot' || (typeof subtype === 'string' && annotationKinds.has(subtype) && Object.hasOwn(value, '/Rect'));
-    // A field node with no type of its own (a parent field: its name /T, its tooltip /TU) goes too; a structure element
-    // has /S, and name and number tree nodes have no /T or /TU.
-    const fieldNode = value['/Type'] === undefined && value['/S'] === undefined && (Object.hasOwn(value, '/T') || Object.hasOwn(value, '/TU'));
+    // A field node with no type of its own (a parent field: its name /T as a text string, with /Kids, /Parent or a
+    // tooltip /TU) goes too; a structure element has /S, name and number tree nodes have no /T, and a thread's bead,
+    // whose /Type is optional, holds /T as a reference to its thread, which is not a field's name.
+    const named = typeof value['/T'] === 'string' && !isRef(value['/T']);
+    const fieldShaped = Object.hasOwn(value, '/Kids') || Object.hasOwn(value, '/Parent') || Object.hasOwn(value, '/TU');
+    const fieldNode = value['/Type'] === undefined && value['/S'] === undefined && named && fieldShaped;
     if (Object.hasOwn(value, '/FT') || subtype === '/Widget' || value['/Type'] === '/Sig' || Object.hasOwn(value, '/ByteRange') || annotation || fieldNode) {
       nulled.add(id);
       write(id, { value: null });
@@ -820,8 +906,8 @@ export function makeRun(bounds: Limits = limits, budget: typeof budgetFor = budg
     const plainBytes = source.plain!.length;
     // The first read is held in an object so it can be let go before the second read.
     const held: { read?: PagesRead } = { read: await readPages(tools, source.plain!, { objects: true }) };
-    const chosen = plan(held.read!, bounds);
-    if (chosen.kind === 'doubt') throw new Error(refusedSentence);
+    const chosen = await judgeFile(tools, source.plain!, held.read!, bounds);
+    if (chosen.kind === 'doubt' || chosen.kind === 'measure') throw new Error(refusedSentence);
     if (chosen.kind === 'nothing') return [];
     const limit = budget(plainBytes, chosen);
 
@@ -891,8 +977,8 @@ export function makeInspect(bounds: Limits = limits): Inspector {
       return { kind: 'damaged' };
     }
     try {
-      const chosen = plan(await readPages(tools, plainCopied, { objects: true }), bounds);
-      return chosen.kind === 'doubt' ? { kind: 'unsupported' } : outcome;
+      const chosen = await judgeFile(tools, plainCopied, await readPages(tools, plainCopied, { objects: true }), bounds);
+      return chosen.kind === 'doubt' || chosen.kind === 'measure' ? { kind: 'unsupported' } : outcome;
     } catch (error) {
       if (outOfMemory(error)) throw error;
       // Dictionaries over the shared caps, or pages that cannot be read: nothing this tool can judge.

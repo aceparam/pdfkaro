@@ -63,6 +63,8 @@
 - [x] 10.5 Test every layer branch, a shared `/Annots` list with kept entries, and resolve a choice field's `/V` items; re-measure memory the shared way and update owner question 11. Verify: `flatten-stage2.test.ts`; design "As built: stage 2" 12.
 - [x] 10.6 Run lint, the type check, unit tests, spec, the build, `weigh`, the `check:*` scripts and the Flatten, uniform-requests and performance end-to-end specs; retake the screenshots. Verify: each passes.
 
+- [x] 10.7 Round 2: keep thread beads (a field node needs a string `/T` or a `/TU`); count widget entries × `/AcroForm /DR` names into the name work; measure redrawn fields' Flate drawings (capped qpdf decode) when their guess passes the text work, instead of turning ordinary forms away; turn away a check box whose `/V` other than `/Off` would choose another state, and a radio group whose widgets disagree. Verify: the failing-first tests in `flatten-stage2.test.ts`; times in design "As built: stage 2, round 2".
+
 ## Workflow follow-up
 
 - After the pull request is merged, run `/opsx:archive`, add the entry to "Where the project stands" in `CLAUDE.md`, and add questions 3 to 11 to "Questions waiting for the owner".

@@ -126,13 +126,18 @@ Annotations not of a flattened kind, and annotations other than widgets with no 
 
 #### Scenario: A check box shown one way
 
-- **WHEN** fields are drawn and a check box's `/V` would choose another state than the `/AS` it shows
+- **WHEN** fields are drawn and a check box's `/V` would choose another state than the `/AS` it shows (any `/V` but `/Off` choosing its first state other than `/Off`), or the widgets of one radio group disagree on `/V`, or a radio widget's `/AS` is not the state the group's `/V` chooses
 - **THEN** the file is turned away, so a box shown unchecked never prints checked
 
 #### Scenario: Tags that pointed at removed objects
 
 - **WHEN** a tag points at a removed widget and at a kept link, carries alternate text, and a parent field holds a name and tooltip
 - **THEN** only the pointer to the link stays, the tag's `/Alt`, `/ActualText` and `/E` are gone, and the parent field's name and tooltip are not in the new file
+
+#### Scenario: A reading thread whose bead has no type
+
+- **WHEN** a file with a drawn square, a kept link and a thread whose bead has no `/Type` is flattened
+- **THEN** the page's beads and the thread's first bead are kept, and the thread is whole
 
 #### Scenario: Tags
 
@@ -231,7 +236,7 @@ The read and the job SHALL take time and memory proportional to the file: dictio
 
 #### Scenario: Resource names on flattened pages
 
-- **WHEN** the flattened pages' resource names add up to more than 1,000,000 (a shared dictionary counted on every page), or their entries times names to more than 20,000,000
+- **WHEN** the flattened pages' resource names add up to more than 1,000,000 (a shared dictionary counted on every page), or their entries times names, plus their widget entries times the names in `/AcroForm /DR`, to more than 20,000,000
 - **THEN** the file is turned away before the job, the names of each dictionary counted once
 
 #### Scenario: Radio groups walked when fields are drawn
@@ -241,8 +246,13 @@ The read and the job SHALL take time and memory proportional to the file: dictio
 
 #### Scenario: A field drawing that unpacks to a bomb
 
-- **WHEN** fields are drawn and a redrawn field's existing drawing is a Flate stream whose length times 1,032 passes the 32 MiB text work, or uses another filter
-- **THEN** the file is turned away before qpdf reads it
+- **WHEN** fields are drawn and the redrawn fields' existing drawings, measured as qpdf decodes them under a cap whenever their guessed size would pass the 32 MiB text work, pass it, or one uses a filter the plain copy leaves
+- **THEN** the file is turned away before qpdf flattens it
+
+#### Scenario: Ordinary field drawings
+
+- **WHEN** a form asking readers to draw its 600 one-line fields has an ordinary compressed drawing for each
+- **THEN** the drawings are measured, and the file is flattened
 
 #### Scenario: Field text work
 
