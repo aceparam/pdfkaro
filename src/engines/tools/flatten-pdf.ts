@@ -762,32 +762,46 @@ export function makeRun(bounds: Limits = limits, budget: typeof budgetFor = budg
     const limit = budget(plainBytes, chosen);
 
     // 2. The first update and the flattening, in one call, with no object streams and no check (the last write checks).
-    const flattener = await freshQpdf(tools, source.plain!);
-    delete source.plain;
-    const first = updateWriter(flattener, held.read!.max, limit);
-    firstUpdate(held.read!, chosen, first.entry);
-    first.close();
-    delete held.read;
+    // Each qpdf lives only inside its step, so its memory is let go before the next step makes another.
     const flattened: PlainSource = {
-      plain: writePageUpdate(flattener, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(percent * 0.45, 45) }), {
-        flags: flattenFlags,
-        objectStreams: 'disable',
-        check: false,
-      }),
+      plain: await flattenStep(tools, source, held, chosen, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(percent * 0.45, 45) })),
     };
 
     // 3. Read again, clean up, write and check.
     onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
-    const again = await readPages(tools, flattened.plain!, { objects: true });
-    const writer = await freshQpdf(tools, flattened.plain!);
-    delete flattened.plain;
-    const second = updateWriter(writer, again.max, limit);
-    cleanUp(again, second.entry);
-    second.close();
-    const output = writePageUpdate(writer, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(50 + percent * 0.4, 90) }));
+    const output = await cleanUpStep(tools, flattened, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(50 + percent * 0.4, 90) }));
     onProgress({ stage: 'writing', percent: 100 });
     return [output];
   };
+}
+
+/** Step 2: the first update and qpdf's flattening, on a qpdf made and let go here; the plain copy and the first read are let go once used. */
+async function flattenStep(
+  tools: EngineTools,
+  source: PlainSource,
+  held: { read?: PagesRead },
+  chosen: Extract<FlattenPlan, { kind: 'flatten' }>,
+  limit: number,
+  onWriting: (percent: number) => void,
+): Promise<Uint8Array> {
+  const flattener = await freshQpdf(tools, source.plain!);
+  delete source.plain;
+  const first = updateWriter(flattener, held.read!.max, limit);
+  firstUpdate(held.read!, chosen, first.entry);
+  first.close();
+  delete held.read;
+  return writePageUpdate(flattener, limit, onWriting, { flags: flattenFlags, objectStreams: 'disable', check: false });
+}
+
+/** Step 3: the flattened file read again, cleaned up, written with object streams and checked, on qpdfs made and let go here. */
+async function cleanUpStep(tools: EngineTools, flattened: PlainSource, limit: number, onWriting: (percent: number) => void): Promise<Uint8Array> {
+  const again = await readPages(tools, flattened.plain!, { objects: true });
+  const writer = await freshQpdf(tools, flattened.plain!);
+  delete flattened.plain;
+  const second = updateWriter(writer, again.max, limit);
+  cleanUp(again, second.entry);
+  second.close();
+  return writePageUpdate(writer, limit, onWriting);
 }
 
 export const run: Engine<Options> = makeRun();

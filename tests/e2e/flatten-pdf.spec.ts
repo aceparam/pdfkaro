@@ -345,6 +345,9 @@ test.describe('problems with the file', () => {
     const heading = 'flatten-cannot-draw.pdf has form fields or comments this tool cannot flatten.';
     await expect(page.getByRole('heading', { name: heading })).toBeVisible({ timeout: 30000 });
     await expect(page.locator('p:not([role=status])', { hasText: awayAdvice })).toBeVisible();
+    // The row says the tool's own words, not the shared "Saved in a way this tool cannot read".
+    await expect(page.locator('astro-island')).toContainText('Has form fields or comments this tool cannot flatten');
+    await expect(page.locator('astro-island')).not.toContainText('Saved in a way this tool cannot read');
     await expect(mainButton(page)).toHaveCount(0);
     await expect(page.locator('[role=status]', { hasText: heading })).toContainText(awayAdvice);
     await noSidewaysScroll(page);

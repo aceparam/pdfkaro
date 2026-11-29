@@ -263,7 +263,7 @@ Which site files the page fetches SHALL depend on the tool only: the read set (q
 
 #### Scenario: The uniform-requests test
 
-- **WHEN** `uniform-requests.spec.ts` runs `/flatten-pdf` with `form.pdf`, `flatten-kinds.pdf`, `text.pdf` (no new file), `flatten-cannot-draw.pdf` (turned away), `damaged-xref.pdf`, `password.pdf` and a failing job
+- **WHEN** `uniform-requests.spec.ts` runs `/flatten-pdf` with `form.pdf`, `flatten-kinds.pdf`, `text.pdf` (no new file), `flatten-cannot-draw.pdf` (turned away), `damaged-xref.pdf` and `password.pdf` (no real file is read as ready and then fails in the job, as the read runs the job's own plan)
 - **THEN** each phase fetches the same set of files for every input, apart from the named instance count
 
 #### Scenario: The differences are named

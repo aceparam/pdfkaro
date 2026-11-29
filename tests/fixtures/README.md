@@ -1064,6 +1064,35 @@ The 110 MB file's Node peak (1.37 GB) is over the 1.19 GB the other tools are he
 
 **Hostile files** (`tests/unit/repair-hostile.test.ts`; reading step in Chromium, the built page): every one of the threats table ends within 0.8 to 3.2 s as damaged, ready, or with the shared `output-limit` words, at most 0.37 GB over the baseline. Jobs: the 2 GB drawing bomb stops with `page-too-large` (0.8 s on the pdf-lib route; 4.4 s at +0.86 GB on the qpdf route, where qpdf's first check reads the drawing until its own heap runs out); the 1 GB `/Metadata` bomb stops with `output-limit` in 0.3 s; the 2 GB picture bomb and the cross-reference stream bomb give a file in under a second; 15 MiB of `0 ` in an object stream gives a file (read 3.1 s at +0.37 GB, job +0.59 GB), 16 MiB stops at the decode budget.
 
+### Flatten PDF (`src/engines/tools/flatten-pdf.ts`, with `src/engines/fields.ts`)
+
+Each file was run in Node with the same qpdf the browser uses (`tests/unit/flatten-pdf.test.ts`), read first as the page reads it (`inspect`), the encrypted ones with `open-sesame`. Every file given back passes `qpdf --check`, is not encrypted, and has no form. Sizes in bytes, from a run on 29 Nov 2026.
+
+| File | Reading | Outcome |
+| --- | --- | --- |
+| `form.pdf` | ready, 1 page | New file (1,777): both fields drawn and removed, the form gone, "Sample text" still found by PDF.js |
+| `tagged.pdf` | ready, 2 pages | New file: both fields drawn and removed; the note with no drawing (`SECRET-NOTE`) and the link kept with their tags; no tag points to a removed field; the field names gone, `SECRET-TAGGED-VALUE` only as drawn text |
+| `flatten-kinds.pdf` | ready, 2 pages | New file: drawn as the design says; markers kept: `SECRET-UNDER` (text under the black box and the redaction mark), `SECRET-LONG-TAIL` (drawn), `SECRET-ATTACHED` (the kept attachment), every `Kept …` string; every other `SECRET-` marker gone, with `/AcroForm`, `/Perms`, `/DSS` and `/ByteRange`; the square in the layer that is off stays hidden in PDF.js |
+| `flatten-cannot-draw.pdf` | turned away (`unsupported`) | The job refuses it too ("The file has form fields or comments this tool cannot flatten.") |
+| `compress-json-bomb.pdf` | turned away (`unsupported`) after about 14 s: its JSON of dictionaries passes the page-reading cap, so it cannot be judged | |
+| `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` | damaged | |
+| `password.pdf` | needs its password; `open-sesame` reads it | No new file: nothing to flatten |
+| `rich.pdf` | ready | No new file: its one link has no drawing and is a kept kind |
+| `multilingual.pdf` | ready | No new file; a copy with a drawn highlight on each page is flattened with every page's text unchanged |
+| Every other fixture | ready | No new file: no widget and no drawn annotation of a flattened kind |
+
+**Large files** (Node: each in a process of its own under the test runner, qpdf loaded first on `text.pdf`, peak the process's highest resident memory, the runner's own about 0.23 GB included; Chromium: the built page through Playwright at 1280 pixels, the resident memory of every browser process added up every 0.1 s, over its level before the step). Ceilings: 1.19 GB in Node, 1.36 GB in Chromium.
+
+| File | Out | Node: read; job; peak | Chromium: read, peak; job, peak |
+| --- | --- | --- | --- |
+| `make-large.mjs` (105 MB attachment, nothing to flatten) | none | 0.96 s; 0.71 s; 1.11 GB | 1.7 s, 0.98 GB; 1.4 s, 0.61 GB |
+| `form.pdf` with 105 MB attached (110 MB) | 110,124,903 | 0.8 s; 1.7 s; 1.21–1.23 GB | 1.7 s, 0.92 GB; 2.9 s, 0.71 GB |
+| `make-many-pages.mjs` (120,000 pages, nothing to flatten) | none | 15.3 s; 14.2 s; 0.84 GB | 8.9 s, 0.47 GB; 8.4 s, 0.00 GB |
+| 100 pages of 1,000 fields asking to be drawn (19.4 MB, `fieldsFile(100, 1000)`) | 26,915,232 | 11.4 s; 65.7 s (`--check` of the result alone 6.2 s); 1.32 GB | 7.8 s, 0.71 GB; 40.7 s, 0.29 GB |
+| `make-many-pages.mjs --coloured` (20,000 pages, nothing to flatten) | none | 4.5 s; 3.6 s; 0.33 GB | |
+| One drawn square listed 5,000 times (30,600 bytes) | turned away | 0.17 s | 0.7 s, 0.07 GB |
+| 120,000 pages sharing one list of one square and 500 links | turned away (set-aside bound) | 15.0 s | |
+
 ### Content reader (`src/engines/content.ts`, no tool yet)
 
 Each file was put through the real plain copy (`plainCopy`, the encrypted ones with `open-sesame`), then every page's content streams and every form XObject were read raw with `readRawStreams`, decoded with `decodeContent` and read with `editContent` and the test-only editor (`tests/unit/content.test.ts`, "every fixture through the reader"; a page's streams as `not-last` and `last`, forms `alone`, a shared stream once at its strictest place), with a budget that records. The test asserts each file's counts below, and fails for a fixture with none, so a new fixture must be given them. No run made a request, passed the 64 MiB cap or threw. From a run on 24 Nov 2026.

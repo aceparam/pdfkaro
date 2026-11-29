@@ -254,6 +254,26 @@ The page is a tool page like the others, about 79 KB by gzip before a file is pi
 - [Nulling objects others still point to] → readers treat null as absent; `qpdf --check` passes on the null references (task 2.2 checks with a kept link's submit action and a reply's `/IRT`).
 - [Six qpdf instances in a job, four at read time] → each costs about a rewrite; task 3.4 measures and may move `inspect` to one instance.
 
+## As built (29 Nov 2026)
+
+Built as decided, with these departures and findings, each tested:
+
+1. **Field names in actions.** Nulling field objects (decision 6) does not reach a field named by a string: a kept link's hide action (`/T`) and a submit, reset or import action's `/Fields` list of names. The clean-up now also removes `/T` and `/Fields` from every action of those four kinds, in one walk over every kept value (each nested value once). Found by `flatten-kinds.pdf`; tested there and with a bookmark's reset action.
+2. **Text qpdf cannot decode.** qpdf's JSON gives a string it cannot read as text as `b:` bytes, and decodes broken UTF-16 (an odd byte, an unpaired surrogate) as it draws it, dropping what it cannot read. The plan reads values only from qpdf's JSON, so it judges exactly what qpdf draws: `b:` strings are doubt; broken UTF-16 is not, as qpdf's drawing is its own decoding.
+3. **qpdf's other character tables, measured** (task 2.2): with no `/Encoding` or `/StandardEncoding`, qpdf draws `'` and `` ` `` as ’ and ‘ and every letter outside ASCII as `?`; with `/MacRomanEncoding`, accents draw but € becomes `?`. The rule is kept: the shared set for `/WinAnsiEncoding` (exact on every character tried), printable ASCII without `'` and `` ` `` for the others. Not widened for MacRoman, as its table was not checked character by character.
+4. **Layers.** A wrapper always carries `/OC` (decision 5). When the drawing already has an `/OC` of its own that differs, an `/OCMD` with `/AllOn` of both is written only when both are optional-content groups; otherwise the file is turned away. A widget in a layer is turned away when qpdf would draw fields again (its new drawing would lose the wrapper). PDF.js keeps the layered square hidden (tested); other readers are hand checks.
+5. **Update size.** Each update is written to qpdf's memory in pieces, each counted against the budget before it goes in (`updateWriter`), so an update past the budget stops with `OutputLimit` before qpdf runs, without a separate estimate.
+6. **The in-between write skips `--check`** (`writePageUpdate`'s new `check: false`); the final write runs it. On the field-heavy file the final check takes 6.2 s of a 65.7 s job.
+7. **Memory.** Each qpdf now lives only inside its step (`flattenStep`, `cleanUpStep`), so its memory is let go before the next is made: the 110 MB form's Node peak went from 1.22–1.55 GB to 1.21–1.23 GB over three runs each. Both that file and the field-heavy worst case inside the bounds (100 pages of 1,000 fields: 1.32 GB) pass the Node ceiling of 1.19 GB (the runner's own 0.23 GB included); in Chromium they peak 0.92 and 0.71 GB over the baseline, under its 1.36 GB ceiling. New owner question 11.
+8. **Time.** The field-heavy worst case takes 65.7 s in Node and 40.7 s in Chromium (owner question 5). Reading the 120,000-page file takes 15.3 s in Node and 8.9 s in Chromium before the main button; not changed to judge the input in one instance with its password, as `readPages` reads only a plain copy and taking passwords would be a shared change (estimated saving: the plain copy's share, about a third). Left for later.
+9. **Uniform requests.** No real file is read as ready and then fails in the job, as the read runs the job's own plan, so `/flatten-pdf` has no failing-job row (spec scenario updated); the failure paths are covered by the end-to-end test's stand-in engine.
+10. **A file whose dictionaries pass the 64 MB cap** (`compress-json-bomb.pdf`) is turned away after about 14 s with the tool's one sentence, which names fields and comments though the cause is the file's size (owner question 6).
+11. **Fixtures.** `flatten-kinds.pdf`'s drawings carry their own `/Resources`, as real ones do; without them Grayscale PDF (which leaves a stream with no resources of its own, as its page says) left them in colour. The new fixtures are added to every tool's fixture lists with their observed outcomes; Protect's test compares a signature field's value as a reference rather than by its object number, which qpdf renumbers.
+12. **The timing test** picks its 4.9 MB file from disk: handing Playwright the bytes decodes them inside the page in one long task (474 ms) of Playwright's own. Five runs in five passed.
+13. **Built files and weight:** `flatten-pdf-*.js` 15,566 bytes (6,125 by gzip); `fields.ts` inlined into it; no new shared file. `/flatten-pdf` weighs 79.0 KB; at most 2,056.9 KB is fetched after a pick on any page (was 2,050.9 KB).
+14. **The row of a turned-away file.** The screenshots showed the file's row still saying the shared "Saved in a way this tool cannot read" under the tool's own heading. The `unsupportedHeading` rider now also gives the row its words ("Has form fields or comments this tool cannot flatten"), in `ToolWorkspace`; every other tool unchanged. Tested in the end-to-end test.
+15. **Stop condition (task 2.4):** not reached. Every problem in the measurement tables and every hostile case of the threats table is answered, with every fixture, the multilingual file and the 20,000- and 120,000-page files passing; no bound was loosened.
+
 ## Migration Plan
 
 None: a new page. Rollback is removing the registry entry.
@@ -265,5 +285,7 @@ None: a new page. Rollback is removing the registry entry.
 ## Left for later
 
 - The widget walk (`fields.ts`) is written for reuse by Fill a form, which should import it rather than copy it.
+- `readPages` taking a password, so `inspect` judges the input in one qpdf instance instead of a plain copy (As built, 8).
+- A read-time sentence naming why a file is turned away, including a file too large to judge (As built, 10; owner question 6).
 - Naming the reason a file is turned away, and "nothing to flatten" before the main button (a shared hold piece, owner question 6).
 - Tagging drawn values (alternative B, owner question 7).

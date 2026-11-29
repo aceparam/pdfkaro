@@ -73,7 +73,7 @@ const drawStep = 100;
  * What a file's row says beside its name. `listPages: false` leaves the page count out, for a tool whose every file is
  * one page. A file held as already under the page's target (`held`) shows its size, never that it needs a password.
  */
-function detailFor(file: FileEntry, listPages = true, held = false): string {
+function detailFor(file: FileEntry, listPages = true, held = false, unsupportedHeading?: string): string {
   if (file.checking) return 'Trying the password';
   if (held && file.status !== 'ready') return formatSize(file.size);
   switch (file.status) {
@@ -87,9 +87,13 @@ function detailFor(file: FileEntry, listPages = true, held = false): string {
     case 'damaged':
       return 'Damaged and cannot be read';
     case 'unsupported':
-      return 'Saved in a way this tool cannot read';
+      // A tool that reads such a file but will not work on it says its own words (Flatten PDF): its heading's, as a row.
+      return unsupportedHeading ? rowWords(unsupportedHeading) : 'Saved in a way this tool cannot read';
   }
 }
+
+/** A tool's `unsupportedHeading` ("has form fields … flatten.") as a row's words: capitalised, with no full stop. */
+const rowWords = (heading: string) => `${heading.charAt(0).toUpperCase()}${heading.slice(1).replace(/\.$/, '')}`;
 
 /** Everything after the first pick: the list, problems, progress, the result. */
 export default function ToolWorkspace({ toolId, accepts, words, preset, repairHref, firstFiles, onEmpty }: Props) {
@@ -389,9 +393,9 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     const byId = new Map(state.files.map((file) => [file.id, file]));
     return entries.map((entry) => {
       const file = byId.get(entry.fileId);
-      return { id: entry.id, title: entry.title, detail: pages || !file ? '' : detailFor(file, listPages, held?.id === file.id), thumbnail: thumbnails[entry.id] };
+      return { id: entry.id, title: entry.title, detail: pages || !file ? '' : detailFor(file, listPages, held?.id === file.id, words.unsupportedHeading), thumbnail: thumbnails[entry.id] };
     });
-  }, [entries, state.files, thumbnails, pages, listPages, held]);
+  }, [entries, state.files, thumbnails, pages, listPages, held, words.unsupportedHeading]);
   // A tool that lists pages has one file, shown on its own line above them.
   const onlyFile = pages ? state.files[0] : undefined;
   // A tool that takes one file and lists it as a row (Compress PDF): the row says it all, so no summary line above it.
@@ -689,7 +693,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
             <div className={styles.fileLine}>
               <p ref={summaryRef} tabIndex={-1} className={styles.fileName}>
                 <span className={styles.name}>{onlyFile.name}</span>
-                <span className="muted">, {detailFor(onlyFile)}</span>
+                <span className="muted">, {detailFor(onlyFile, true, false, words.unsupportedHeading)}</span>
               </p>
               <button
                 type="button"

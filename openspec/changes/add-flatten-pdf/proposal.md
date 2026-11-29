@@ -39,7 +39,7 @@ This plan measured what our qpdf build (`@neslinesli93/qpdf-wasm` 0.3.1, qpdf 12
 ### Scope
 
 - **One tool,** with two small shared pieces riding along, named in the pull request (either can go first in its own pull request if the panel or the owner prefers, owner question "Shared pieces in tool pull requests"):
-  - an optional widget word `unsupportedHeading` in `ToolWidgetWords` (`src/tools/registry.ts`), so the notice reads "report.pdf has form fields or comments this tool cannot flatten." instead of the shared "is saved in a way this tool cannot read.", which would not be true here; every other tool unchanged;
+  - an optional widget word `unsupportedHeading` in `ToolWidgetWords` (`src/tools/registry.ts`), so the notice reads "report.pdf has form fields or comments this tool cannot flatten." instead of the shared "is saved in a way this tool cannot read.", which would not be true here; and the file's row says the same in its own words; every other tool unchanged;
   - `readPages(…, { objects: true })` also returns the trailer, and `writePageUpdate` takes optional extra qpdf options and an object-stream mode, both byte-identical for today's callers (`src/engines/pages.ts`, tested in `pages.test.ts`).
 - **Out of scope:** layers and transparency (owner, 28 Nov); drawing fields qpdf cannot draw (owner, 28 Nov; fonts for other scripts are issue #20); filling a form (Fill a form, later Phase 2); tagging drawn values (owner question 7); naming the reason a file is turned away, or "nothing to flatten" before the main button (a shared piece, owner question 6); carrying the file into another tool; next steps after the result.
 
@@ -79,6 +79,8 @@ Everything happens in the visitor's browser, in the tool worker. No request carr
 8. **Signed files:** flattened (signature data removed, owner, 29 Nov). A flattened signed form keeps only the signature's look, and the page says the signature is removed ("A digital signature is removed; only its look is kept."). Is saying so enough? Default: yes.
 9. **Comments' words:** only comments with a drawing of their own lose their words, apart from what is drawn on the page (a free text comment's words are its drawing, so they stay visible and searchable); comments with no drawing keep theirs (owner, 29 Nov). Default: as decided; the words are for the owner's review.
 10. **Uniform requests, read time and job start:** the read-time instance count and that starting a job says the file was not turned away (above). Default: accept for now, and say so on the Privacy draft.
+
+11. **Memory on the largest files** (found while building, design "As built" 7): a 110 MB form peaks at 1.22 GB in Node and the field-heavy worst case inside the bounds at 1.32 GB, over the 1.19 GB Node ceiling; in Chromium 0.92 and 0.71 GB over the baseline, under its ceiling. Default: accept for now, as Grayscale PDF's question 9.
 
 **Touched, not changed:** uniform requests (question 10); signed files (question 8); fonts for other scripts (issue #20); tagged fields of left-out pages (the same tag pointers are cleaned here); the 20,000-page notice; licence, server host, money, analytics, AI tools are not touched. No open decision in `SPEC.md` needs more than its assumed default.
 
