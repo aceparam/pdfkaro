@@ -78,7 +78,7 @@ A damaged file SHALL show the shared damaged notice with its link to Repair PDF.
 
 ### Requirement: What is flattened
 
-Every form widget, and every annotation of a flattened kind that has its own drawing and is set to print, SHALL be drawn into its page where and as it prints, inside its layer if it has one, then removed, with the form. One set not to print, or hidden, SHALL be removed with nothing drawn. A drawn comment's words SHALL NOT be kept. Drawn text SHALL stay searchable. (CLAUDE.md: Owner decisions, 28 and 29 Nov 2026; SPEC.md: What we are building, rule 4)
+Every form widget, and every annotation of a flattened kind that has its own drawing and is set to print, SHALL be drawn into its page where and as it prints, inside its layer if it has one, then removed, with the form. One set not to print, or hidden, SHALL be removed with nothing drawn. A drawn comment's words, other than what is drawn, SHALL NOT be kept. Drawn text SHALL stay searchable. (CLAUDE.md: Owner decisions, 28 and 29 Nov 2026; SPEC.md: What we are building, rule 4)
 
 #### Scenario: The flattened kinds
 
@@ -151,7 +151,7 @@ The new file SHALL hold no form, field or widget object, no signature value, `/P
 #### Scenario: Other pointers to removed objects
 
 - **WHEN** a file holds a reply with no drawing whose `/IRT` points to a drawn note, a kept link whose action is a form submit naming fields, a kept link with a hide action naming a field, a bookmark with a reset-form action, and tags 70 deep pointing to a widget
-- **THEN** the reply and links are kept, and no field name, value or drawn note's words marked `SECRET-` is anywhere in the new file
+- **THEN** the reply and links are kept, an attachment annotation's popup is kept, every drawn form object a page refers to is still a stream, and no field name, value or drawn note's words marked `SECRET-` is anywhere in the new file
 
 ### Requirement: Text under drawn marks
 
@@ -292,7 +292,7 @@ The text below the tool SHALL be 250 to 500 words, marked as a draft for the own
 #### Scenario: What the text says
 
 - **WHEN** the text is written
-- **THEN** it says what is drawn and removed, as printed, and that marks set to print only become visible on screen; that links and attached files are left as they are; that drawn comments lose their words and comments with no drawing keep theirs; that text under drawn marks, and the hidden part of a long field value, can still be found and copied; which fields cannot be flattened yet and what to try; that a screen reader may not read the drawn values; that a digital signature is removed and only its look kept; and that the file has no password
+- **THEN** it says what is drawn and removed, as printed, and that marks set to print only become visible on screen; that links, attached files and redaction marks not yet applied are left as they are; that drawn comments lose the words written in them, other than what is drawn on the page, and comments with no drawing keep theirs; that text under drawn marks, and the hidden part of a long field value, can still be found and copied; which fields cannot be flattened yet and what to try; that a screen reader may not read the drawn values; that a digital signature is removed and only its look kept; and that the file has no password
 
 #### Scenario: The Privacy paragraph
 
