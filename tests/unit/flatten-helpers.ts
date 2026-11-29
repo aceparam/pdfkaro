@@ -105,3 +105,6 @@ export function sharedList(pages: number, drawn: number, links: number): Uint8Ar
   for (let n = 0; n < pages; n++) bodies.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 7 0 R /Annots 3 0 R >>');
   return pdf(bodies);
 }
+
+
+export { fieldsFile } from './flatten-files';

@@ -170,6 +170,18 @@ const inputs: Record<string, Input[]> = {
     { label: 'password.pdf with its password (no damage found; no new file)', files: ['password.pdf'], password, job: true, expect: 'no-file' },
     { label: 'a damaged file whose /Metadata unpacks to 1 GB (the job fails; no thumbnail)', files: [repairFailing], job: true, noThumbnail: true },
   ],
+  // Flatten judges every pick with its job's plan: a damaged pick and one waiting for its password make one qpdf read,
+  // a file that can be judged about four (named, owner question 10 of add-flatten-pdf); a form turned away; jobs that
+  // give a file (a form, every kind) and one with nothing to flatten. No real file is read as ready and then fails in
+  // the job, as the read runs the job's own plan (design, "As built").
+  '/flatten-pdf': [
+    ...pdfPicks,
+    { label: 'flatten-cannot-draw.pdf (turned away)', files: ['flatten-cannot-draw.pdf'], job: false },
+    { label: 'form.pdf', files: ['form.pdf'], job: true, expect: 'done' },
+    { label: 'flatten-kinds.pdf', files: ['flatten-kinds.pdf'], job: true, expect: 'done' },
+    { label: 'text.pdf (nothing to flatten; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
+    { label: 'password.pdf with its password (nothing to flatten; no new file)', files: ['password.pdf'], password, job: true, expect: 'no-file' },
+  ],
   '/compress-pdf': [
     ...pdfPicks,
     ...pdfJobs,

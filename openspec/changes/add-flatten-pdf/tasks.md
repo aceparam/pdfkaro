@@ -24,23 +24,23 @@
 
 ## 4. Worker wiring
 
-- [ ] 4.1 Confirm the worker gives the engine `qpdf` in both steps, that `[]` reaches the page as `noSmaller`, `unsupported` from `inspect` as the tool's notice with `unsupportedHeading` and "Choose another file", and `OutputLimit` as `output-limit`. Verify: `tests/unit/engines-match-registry.test.ts` and `client.test.ts` pass, and the e2e test of 6.1.
-- [ ] 4.2 Build, then confirm with `npm run check:worker` that `flatten-pdf-*.js` is its own file loaded late and that no new shared built file appears; if one does, name it in the pull request and add it to the other tools' expectations. Verify: `check:worker` passes.
+- [x] 4.1 Confirm the worker gives the engine `qpdf` in both steps, that `[]` reaches the page as `noSmaller`, `unsupported` from `inspect` as the tool's notice with `unsupportedHeading` and "Choose another file", and `OutputLimit` as `output-limit`. Verify: `tests/unit/engines-match-registry.test.ts` and `client.test.ts` pass, and the e2e test of 6.1.
+- [x] 4.2 Build, then confirm with `npm run check:worker` that `flatten-pdf-*.js` is its own file loaded late and that no new shared built file appears; if one does, name it in the pull request and add it to the other tools' expectations. Verify: `check:worker` passes.
 
 ## 5. Page and page text
 
-- [ ] 5.1 Check the built `/flatten-pdf` page: title, description, heading, sentence, the row once `form.pdf` is read, the main button, the status line. Verify: the e2e test in 6.1.
+- [x] 5.1 Check the built `/flatten-pdf` page: title, description, heading, sentence, the row once `form.pdf` is read, the main button, the status line. Verify: the e2e test in 6.1.
 - [x] 5.2 Write `src/content/tools/flatten-pdf.md` as design decision 12 gives it, 250 to 500 words, marked as a draft. Add the Flatten paragraph and request sentences (design decision 13) to `src/pages/privacy.astro`, guarded in `tests/unit/privacy-page.test.ts`. Verify: `npm test` and `npm run check:seo` pass; a word count is between 250 and 500.
 
 ## 6. End-to-end test
 
-- [ ] 6.1 Write `tests/e2e/flatten-pdf.spec.ts`, importing `test` from `tests/e2e/fixtures.ts`, at 360px and 1280px: the page; "Getting ready"; two files dropped; not a PDF; `form.pdf` listed and flattened with the result notes and a downloaded file with no form; `password.pdf` with a wrong and the right password; `damaged-xref.pdf` with "Choose another file" and the Repair link; `flatten-cannot-draw.pdf` turned away with its heading, advice and "Choose another file"; `text.pdf` giving no new file; Cancel; keyboard only; the status announcements. Verify: `npm run e2e -- --trace off tests/e2e/flatten-pdf.spec.ts` passes.
-- [ ] 6.2 Add "Flatten PDF: flattening a 500-page file of 50 fields a page blocks the page for no more than 100 ms at a time" to `tests/e2e/performance.spec.ts`. Verify: it passes five times in a row in Chromium.
+- [x] 6.1 Write `tests/e2e/flatten-pdf.spec.ts`, importing `test` from `tests/e2e/fixtures.ts`, at 360px and 1280px: the page; "Getting ready"; two files dropped; not a PDF; `form.pdf` listed and flattened with the result notes and a downloaded file with no form; `password.pdf` with a wrong and the right password; `damaged-xref.pdf` with "Choose another file" and the Repair link; `flatten-cannot-draw.pdf` turned away with its heading, advice and "Choose another file"; `text.pdf` giving no new file; Cancel; keyboard only; the status announcements. Verify: `npm run e2e -- --trace off tests/e2e/flatten-pdf.spec.ts` passes.
+- [x] 6.2 Add "Flatten PDF: flattening a 500-page file of 50 fields a page blocks the page for no more than 100 ms at a time" to `tests/e2e/performance.spec.ts`. Verify: it passes five times in a row in Chromium.
 
 ## 7. No-upload and uniform-requests tests
 
-- [ ] 7.1 Write the no-upload tests in the same spec: `qz7form.pdf` (a protected form with `SECRET-` field names and values, a drawn note, a reply, a link and a bookmark) flattened with its password; `qz7away.pdf` (turned away, field names and values in Hindi and with `SECRET-` markers) and `qz7plain.pdf` (nothing to flatten) picked; every file name and stem, the password, field names and values (plain, non-Latin and URL-encoded), the drawn note's words and the reply's words in the secret list. Add `/flatten-pdf-/` to other tools' forbidden lists. Verify: the spec and every other tool's no-upload test pass.
-- [ ] 7.2 Add `/flatten-pdf` to `tests/e2e/uniform-requests.spec.ts` and `tool-files.ts` with `form.pdf`, `flatten-kinds.pdf`, `text.pdf` (`expect: 'no-file'`), `flatten-cannot-draw.pdf`, `damaged-xref.pdf`, `password.pdf` and a failing job, recording the named instance-count differences. Verify: the spec passes.
+- [x] 7.1 Write the no-upload tests in the same spec: `qz7form.pdf` (a protected form with `SECRET-` field names and values, a drawn note, a reply, a link and a bookmark) flattened with its password; `qz7away.pdf` (turned away, field names and values in Hindi and with `SECRET-` markers) and `qz7plain.pdf` (nothing to flatten) picked; every file name and stem, the password, field names and values (plain, non-Latin and URL-encoded), the drawn note's words and the reply's words in the secret list. Add `/flatten-pdf-/` to other tools' forbidden lists. Verify: the spec and every other tool's no-upload test pass.
+- [x] 7.2 Add `/flatten-pdf` to `tests/e2e/uniform-requests.spec.ts` and `tool-files.ts` with `form.pdf`, `flatten-kinds.pdf`, `text.pdf` (`expect: 'no-file'`), `flatten-cannot-draw.pdf`, `damaged-xref.pdf`, `password.pdf` and a failing job, recording the named instance-count differences. Verify: the spec passes.
 
 ## 8. Screenshots
 
