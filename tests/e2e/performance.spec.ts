@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { damagedCopy } from '../unit/repair-helpers';
-import { readFileSync } from 'node:fs';
+import { fieldsFile } from '../unit/flatten-files';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cells = (page: Page) => page.locator('astro-island ol > li');
@@ -262,6 +264,31 @@ test('Repair PDF: reading and repairing a damaged 500-page file blocks the page 
   await expect(page.locator('astro-island ol > li')).toContainText('500 pages', { timeout: 60000 });
   await page.getByRole('button', { name: 'Repair and download' }).click();
   await expect(page.getByRole('heading', { name: 'Your repaired file is ready' })).toBeFocused({ timeout: 200000 });
+  await expect(page.locator('astro-island section')).toContainText('500 pages');
+  await page.waitForTimeout(500);
+  const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks);
+  expect(long.filter((duration) => duration > 100)).toEqual([]);
+});
+
+test('Flatten PDF: flattening a 500-page file of 50 fields a page blocks the page for no more than 100 ms at a time', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto('/flatten-pdf');
+  await page.waitForLoadState('networkidle');
+  await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+  await page.evaluate(() => {
+    const long: number[] = [];
+    (window as unknown as { longTasks: number[] }).longTasks = long;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) long.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+  });
+  // Written to disk first: handing Playwright a 4.9 MB buffer decodes it inside the page in one long task of its own.
+  const path = join(tmpdir(), 'pdfkaro-flatten-fields-500.pdf');
+  if (!existsSync(path)) writeFileSync(path, fieldsFile(500, 50));
+  await page.locator('input[type=file]').first().setInputFiles(path);
+  await expect(page.locator('astro-island ol > li')).toContainText('500 pages', { timeout: 60000 });
+  await page.getByRole('button', { name: 'Flatten and download' }).click();
+  await expect(page.getByRole('heading', { name: 'Your flattened file is ready' })).toBeFocused({ timeout: 200000 });
   await expect(page.locator('astro-island section')).toContainText('500 pages');
   await page.waitForTimeout(500);
   const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks);

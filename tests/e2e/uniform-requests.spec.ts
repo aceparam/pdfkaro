@@ -170,6 +170,18 @@ const inputs: Record<string, Input[]> = {
     { label: 'password.pdf with its password (no damage found; no new file)', files: ['password.pdf'], password, job: true, expect: 'no-file' },
     { label: 'a damaged file whose /Metadata unpacks to 1 GB (the job fails; no thumbnail)', files: [repairFailing], job: true, noThumbnail: true },
   ],
+  // Flatten judges every pick with its job's plan: a damaged pick and one waiting for its password make one qpdf read,
+  // a file that can be judged about four (named, owner question 10 of add-flatten-pdf); a form turned away; jobs that
+  // give a file (a form, every kind) and one with nothing to flatten. No real file is read as ready and then fails in
+  // the job, as the read runs the job's own plan (design, "As built").
+  '/flatten-pdf': [
+    ...pdfPicks,
+    { label: 'flatten-cannot-draw.pdf (turned away)', files: ['flatten-cannot-draw.pdf'], job: false },
+    { label: 'form.pdf', files: ['form.pdf'], job: true, expect: 'done' },
+    { label: 'flatten-kinds.pdf', files: ['flatten-kinds.pdf'], job: true, expect: 'done' },
+    { label: 'text.pdf (nothing to flatten; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
+    { label: 'password.pdf with its password (nothing to flatten; no new file)', files: ['password.pdf'], password, job: true, expect: 'no-file' },
+  ],
   '/compress-pdf': [
     ...pdfPicks,
     ...pdfJobs,
@@ -277,11 +289,11 @@ function asPicked(name: string): { name: string; mimeType: string; buffer: Buffe
   return { name: `qz7pick${pickCount}x${base}`, mimeType: type, buffer: readFileSync(fixture(name)) };
 }
 
-/** What a pick shows once it has been read: a thumbnail, a file it cannot read, a password field, or the picker saying why. */
+/** What a pick shows once it has been read: a thumbnail, a file it cannot read (in the shared words or a tool's own, Flatten PDF's), a password field, or the picker saying why. */
 const pickShown = (page: Page) =>
   page
     .locator('astro-island img')
-    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read/))
+    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool/))
     .or(page.getByLabel(/^Password for /))
     .or(page.getByRole('status').filter({ hasText: /is not a/ }))
     .or(page.locator('p:not([role=status])', { hasText: /is already .+ or smaller, so there is nothing to do here/ }))

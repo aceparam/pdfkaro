@@ -1,0 +1,386 @@
+// Flatten PDF: the stage 2 review's findings (add-flatten-pdf, design "As built", stage 2), each written as a failing
+// test before its fix. Work qpdf does in proportion to resource names, radio kids and existing field drawings is
+// bounded before qpdf runs; out-of-memory errors pass through the read; a check box's shown state is kept; long
+// arrays do not overflow the stack; tags lose what pointed at removed objects.
+
+import { deflateSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { inspect, judgeFile, limits, makeInspect } from '../../src/engines/tools/flatten-pdf';
+import { readPages } from '../../src/engines/pages';
+import { plainCopy } from '../../src/engines/plain';
+import { dictionaries, pdf, picture, redPixels, stream } from './resize-helpers';
+import { decodedText, flatten, form, holds, look, namedResources, drawnFieldsForm, pdfBytes, planOf, radioFanOut, sharedList, textWidget, tools } from './flatten-helpers';
+
+describe('qpdf work bounded before it runs', { timeout: 300_000 }, () => {
+  it('counts resource names once per dictionary: entries × names on flattened pages at most 20,000,000', async () => {
+    expect(limits.nameWork).toBe(20_000_000);
+    expect(await planOf(namedResources(1, 1000, 20_000))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(namedResources(1, 1000, 20_001))).toEqual({ kind: 'doubt', doubt: 'name-work' });
+  });
+
+  it('counts the names of every flattened page, shared or not, against 1,000,000 in all', async () => {
+    expect(limits.resourceNames).toBe(1_000_000);
+    expect(await planOf(namedResources(50, 1, 20_000))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(namedResources(50, 1, 20_001))).toEqual({ kind: 'doubt', doubt: 'resource-names' });
+    expect(await planOf(namedResources(50, 1, 20_001, false))).toEqual({ kind: 'doubt', doubt: 'resource-names' });
+  });
+
+  it('counts a radio group\'s kids for every widget entry that reaches it, against 20,000,000', async () => {
+    expect(limits.radioWork).toBe(20_000_000);
+    expect(await planOf(radioFanOut(20_000, 1000))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(radioFanOut(20_001, 1000))).toEqual({ kind: 'doubt', doubt: 'radio-work' });
+  });
+
+  const withDrawing = (body: Buffer, filter: string) =>
+    pdfBytes([
+      '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) /NeedAppearances true >> >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 5 0 R /Annots [6 0 R] >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+      stream('BT ET'),
+      '<< /Type /Annot /Subtype /Widget /FT /Tx /T (f) /V (hi) /DA (/Helv 12 Tf 0 g) /Rect [20 20 200 44] /P 3 0 R /F 4 /AP << /N 7 0 R >> >>',
+      Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Form /BBox [0 0 180 24] ${filter} /Length ${body.length} >>\nstream\n`, 'latin1'), body, Buffer.from('\nendstream', 'latin1')]),
+    ]);
+
+  it('counts the most a field drawing qpdf redraws can unpack to into the text work, and turns away a bomb', async () => {
+    const small = deflateSync(Buffer.from('0 g 0 0 10 10 re f'));
+    expect(await planOf(withDrawing(small, '/Filter /FlateDecode'))).toMatchObject({ kind: 'flatten' });
+    const bomb = deflateSync(Buffer.alloc(100 * 1024 * 1024, '0 g\n'), { level: 9 });
+    expect(bomb.length * 1032).toBeGreaterThan(limits.textWork);
+    expect(await planOf(withDrawing(bomb, '/Filter /FlateDecode'))).toEqual({ kind: 'doubt', doubt: 'text-work' });
+    const plain = Buffer.alloc(33 * 1024 * 1024, ' ');
+    expect(await planOf(withDrawing(plain, ''))).toEqual({ kind: 'doubt', doubt: 'text-work' });
+    // A filter qpdf's plain copy leaves as it is (it unpacks ASCII and LZW filters and packs them again as Flate).
+    expect(await planOf(withDrawing(Buffer.from([0xff, 0xd8, 0xff, 0xd9]), '/Filter /DCTDecode'))).toEqual({ kind: 'doubt', doubt: 'widget' });
+  });
+});
+
+describe('the read lets running out of memory through', { timeout: 120_000 }, () => {
+  it('rethrows an out-of-memory error from the plain copy and from the page read', async () => {
+    const oom = () => new RangeError('Array buffer allocation failed');
+    for (const failAt of [2, 4]) {
+      let calls = 0;
+      const stub = { qpdf: async () => (++calls >= failAt ? Promise.reject(oom()) : tools.qpdf!()) };
+      const read = makeInspect()(form([textWidget('/V (a)')], { annots: '6 0 R', fields: '6 0 R' }), undefined, stub);
+      await expect(read, `failing at qpdf ${failAt}`).rejects.toThrow('Array buffer allocation failed');
+    }
+  });
+});
+
+describe('a check box keeps the state it shows', { timeout: 60_000 }, () => {
+  it('turns away a check box whose /V would choose another state than its /AS when fields are drawn', async () => {
+    const box = (v: string, as: string) =>
+      form(
+        [`<< /Type /Annot /Subtype /Widget /FT /Btn /T (c) /V ${v} /AS ${as} /Rect [20 20 40 40] /P 3 0 R /F 4 /AP << /N << /Yes 7 0 R /Off 8 0 R >> >> >>`, look(), look('1 1 1')],
+        { annots: '6 0 R', fields: '6 0 R' },
+      );
+    expect(await planOf(box('/Yes', '/Off'))).toEqual({ kind: 'doubt', doubt: 'widget' });
+    expect(await planOf(box('/Off', '/Yes'))).toEqual({ kind: 'doubt', doubt: 'widget' });
+    expect(await planOf(box('/Yes', '/Yes'))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(box('/Off', '/Off'))).toMatchObject({ kind: 'flatten' });
+  });
+});
+
+describe('long arrays in kept objects', { timeout: 120_000 }, () => {
+  it('cleans up a file whose kept object holds an array of 200,000 items', async () => {
+    const nums = Array.from({ length: 200_000 }, (_, n) => (n % 2 ? '8 0 R' : String(n))).join(' ');
+    const bytes = pdf([
+      '<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 7 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>',
+      '<< /Type /Annot /Subtype /Square /Rect [10 10 110 30] /F 4 /AP << /N 5 0 R >> >>',
+      look(),
+      `<< /Nums [${nums}] >>`,
+      '<< /Type /StructTreeRoot /ParentTree 6 0 R /K 8 0 R >>',
+      '<< /S /P /P 7 0 R >>',
+    ]);
+    expect((await flatten(bytes)).outputs).toHaveLength(1);
+  });
+});
+
+describe('tags after flattening', { timeout: 120_000 }, () => {
+  it('drops pointers to any object that is not a kept annotation, nulls parent fields, and clears a mixed tag\'s descriptions', async () => {
+    // 6 the parent field (name and tooltip marked), 7 its widget, 8 a drawn square, 9 a kept link,
+    // 10 a tag pointing at the widget and at the link with alternate text, 11 the tree root, 12 an OBJR to a missing object.
+    const bytes = form(
+      [
+        '<< /T (SECRET-PARENT-NAME) /TU (SECRET-PARENT-TOOLTIP) /FT /Tx /Kids [7 0 R] >>',
+        '<< /Type /Annot /Subtype /Widget /Parent 6 0 R /V (a) /Rect [20 20 200 44] /P 3 0 R /F 4 /AP << /N 8 0 R >> >>',
+        look('0 0 0'),
+        '<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /P 3 0 R /A << /S /URI /URI (https://example.org/) >> >>',
+        '<< /Type /StructElem /S /P /P 11 0 R /Alt (SECRET-MIXED-ALT) /ActualText (SECRET-MIXED-ACTUAL) /K [<< /Type /OBJR /Obj 7 0 R >> << /Type /OBJR /Obj 9 0 R >> 12 0 R] >>',
+        '<< /Type /StructTreeRoot /K [10 0 R] >>',
+        '<< /Type /OBJR /Obj 99 0 R >>',
+      ],
+      { annots: '7 0 R 9 0 R', fields: '6 0 R', need: false, catalog: '/StructTreeRoot 11 0 R' },
+    );
+    const { output } = await flatten(bytes);
+    const text = await decodedText(output!);
+    for (const marker of ['SECRET-PARENT-NAME', 'SECRET-PARENT-TOOLTIP', 'SECRET-MIXED-ALT', 'SECRET-MIXED-ACTUAL']) expect(holds(text, marker), marker).toBe(false);
+    // The link's pointer stays; the widget's and the missing object's go.
+    expect((text.match(/\/Type \/OBJR/g) ?? []).length).toBe(1);
+  });
+});
+
+describe('layers', { timeout: 120_000 }, () => {
+  /**
+   * A page with layers A (7) and B (8), `off` naming those turned off, and one red square (4) whose /OC and /AP are
+   * given; its drawing (5) carries `drawingOc` when set.
+   */
+  const layered = (options: { off: string; annotOc: string; drawingOc?: string; ap?: string; extra?: string; objects?: string[] }) =>
+    pdf([
+      `<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [7 0 R 8 0 R] /D << /OFF [${options.off}] >> >> >>`,
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>',
+      `<< /Type /Annot /Subtype /Square /Rect [50 50 150 70] /F 4 /OC ${options.annotOc} /AP ${options.ap ?? '<< /N 5 0 R >>'} ${options.extra ?? ''} >>`,
+      stream('1 0 0 rg 0 0 100 20 re f', `/Type /XObject /Subtype /Form /BBox [0 0 100 20] ${options.drawingOc ? `/OC ${options.drawingOc}` : ''}`),
+      stream('0 0 1 rg 0 0 100 20 re f', '/Type /XObject /Subtype /Form /BBox [0 0 100 20]'),
+      '<< /Type /OCG /Name (A) >>',
+      '<< /Type /OCG /Name (B) >>',
+      ...(options.objects ?? []),
+    ]);
+  const square = (x: number, y: number) => x >= 50 && x < 150 && y >= 230 && y < 250;
+  const redAt = async (bytes: Uint8Array) => redPixels(await picture(bytes, 1, 1), square);
+
+  it('combines the annotation\'s layer and its drawing\'s own, different layer with /AllOn: hidden when either is off, shown when both are on', async () => {
+    const both = layered({ off: '8 0 R', annotOc: '7 0 R', drawingOc: '8 0 R' });
+    const read = await planOf(both);
+    expect(read).toMatchObject({ kind: 'flatten', wrappers: [{ oc: { '/Type': '/OCMD', '/P': '/AllOn' } }] });
+    expect(await redAt((await flatten(both)).output!)).toBe(0);
+    const on = layered({ off: '', annotOc: '7 0 R', drawingOc: '8 0 R' });
+    expect(await redAt((await flatten(on)).output!)).toBeGreaterThan(1000);
+  });
+
+  it('turns away a layered annotation when one of the two layers is not a plain layer group', async () => {
+    const mixed = layered({ off: '', annotOc: '9 0 R', drawingOc: '8 0 R', objects: ['<< /Type /OCMD /OCGs [7 0 R] /P /AnyOn >>'] });
+    expect(await planOf(mixed)).toEqual({ kind: 'doubt', doubt: 'layer' });
+  });
+
+  it('wraps the state a layered annotation shows (/AS) when its drawing is a dictionary of states, hidden with its layer off', async () => {
+    const states = layered({ off: '7 0 R', annotOc: '7 0 R', ap: '<< /N << /On 5 0 R /Off 6 0 R >> >>', extra: '/AS /On' });
+    expect(await planOf(states)).toMatchObject({ kind: 'flatten', wrappers: [{ state: '/On' }] });
+    expect(await redAt((await flatten(states)).output!)).toBe(0);
+    const shown = layered({ off: '', annotOc: '7 0 R', ap: '<< /N << /On 5 0 R /Off 6 0 R >> >>', extra: '/AS /On' });
+    expect(await redAt((await flatten(shown)).output!)).toBeGreaterThan(1000);
+  });
+
+  it('turns away a widget in a layer when qpdf would draw fields again', async () => {
+    const bytes = form([textWidget('/V (a) /OC 8 0 R /AP << /N 7 0 R >>'), look(), '<< /Type /OCG /Name (A) >>'], { annots: '6 0 R', fields: '6 0 R' });
+    expect(await planOf(bytes)).toEqual({ kind: 'doubt', doubt: 'layer' });
+  });
+});
+
+describe('a shared annotation list with kept entries', { timeout: 120_000 }, () => {
+  it('keeps every page\'s links and flattens the square on each', async () => {
+    const { output } = await flatten(sharedList(3, 1, 2));
+    const read = await dictionaries(output!);
+    for (const page of read.pages) {
+      const annots = read.value((read.value(page.object) as Record<string, unknown>)['/Annots']) as unknown[];
+      expect(annots.map((ref) => (read.value(ref) as Record<string, unknown>)['/Subtype'])).toEqual(['/Link', '/Link']);
+      const xobjects = read.value((read.value((read.value(page.object) as Record<string, unknown>)['/Resources']) as Record<string, unknown>)['/XObject']) as Record<string, unknown>;
+      expect(Object.keys(xobjects).length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('reading threads', { timeout: 60_000 }, () => {
+  it('keeps a thread whole when its bead has no /Type (a bead\'s /T is a reference to its thread, not a field name)', async () => {
+    // 4 a drawn square, 6 a kept link, 7 the thread, 8 its one bead with no /Type.
+    const bytes = pdf([
+      '<< /Type /Catalog /Pages 2 0 R /Threads [7 0 R] >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R 6 0 R] /B [8 0 R] >>',
+      '<< /Type /Annot /Subtype /Square /Rect [10 10 110 30] /F 4 /AP << /N 5 0 R >> >>',
+      look(),
+      '<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A << /S /URI /URI (https://example.org/) >> >>',
+      '<< /Type /Thread /F 8 0 R /I << /Title (Kept thread) >> >>',
+      '<< /T 7 0 R /N 8 0 R /V 8 0 R /P 3 0 R /R [20 20 280 280] >>',
+    ]);
+    const { output } = await flatten(bytes);
+    const read = await dictionaries(output!);
+    const page = read.value(read.pages[0]!.object) as Record<string, unknown>;
+    const beads = read.value(page['/B']) as unknown[];
+    expect(beads).toHaveLength(1);
+    const bead = read.value(beads[0]) as Record<string, unknown>;
+    expect(bead).toMatchObject({ '/R': [20, 20, 280, 280] });
+    const thread = read.value(bead['/T']) as Record<string, unknown>;
+    expect(read.value(thread['/F'])).toEqual(bead);
+    const catalog = read.value(read.trailer['/Root']) as Record<string, unknown>;
+    expect((read.value(catalog['/Threads']) as unknown[]).map((ref) => read.value(ref))).toEqual([thread]);
+  });
+});
+
+describe('round 2: /AcroForm /DR copied into each flattened widget', { timeout: 300_000 }, () => {
+  /** One push button listed `entries` times on each of `pages` pages sharing the list, with `names` fonts in /AcroForm /DR and no page resources. */
+  const drFile = (names: number, entries: number, pages = 1) => {
+    const fonts = Array.from({ length: names }, (_, n) => `/F${n} 4 0 R`).join(' ');
+    const kids = Array.from({ length: pages }, (_, n) => `${9 + n} 0 R`).join(' ');
+    const bodies = [
+      '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /DR 8 0 R /DA (/Helv 0 Tf 0 g) >> >>',
+      `<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`,
+      `[${Array(entries).fill('6 0 R').join(' ')}]`,
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+      stream('BT ET'),
+      '<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (b) /Rect [20 20 40 40] /F 4 /AP << /N 7 0 R >> >>',
+      stream('0 0 1 rg 0 0 20 20 re f', '/Type /XObject /Subtype /Form /BBox [0 0 20 20] /Resources << >>'),
+      `<< /Font << ${fonts} >> >>`,
+    ];
+    for (let n = 0; n < pages; n++) bodies.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 5 0 R /Annots 3 0 R >>');
+    return pdf(bodies);
+  };
+
+  it('counts widget entries × the names in /AcroForm /DR into the name work', async () => {
+    expect(await planOf(drFile(20_000, 1000))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drFile(20_001, 1000))).toEqual({ kind: 'doubt', doubt: 'name-work' });
+    expect(await planOf(drFile(4_000, 1000, 5))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drFile(4_001, 1000, 5))).toEqual({ kind: 'doubt', doubt: 'name-work' });
+  });
+});
+
+describe('round 2: buttons qpdf would set to another state', { timeout: 60_000 }, () => {
+  const doc = (fields: string, annots: string, objects: string[]) =>
+    pdf([
+      `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${fields}] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) /NeedAppearances true >> >>`,
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 5 0 R /Annots [${annots}] >>`,
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+      stream('BT ET'),
+      ...objects,
+    ]);
+  const red = stream('1 0 0 rg 0 0 20 20 re f', '/Type /XObject /Subtype /Form /BBox [0 0 20 20]');
+  const blue = stream('0 0 1 rg 0 0 20 20 re f', '/Type /XObject /Subtype /Form /BBox [0 0 20 20]');
+  const empty = stream('', '/Type /XObject /Subtype /Form /BBox [0 0 20 20]');
+
+  it('a check box: any /V but /Off means its first state other than /Off', async () => {
+    const box = (v: string, as: string) => doc('6 0 R', '6 0 R', [`<< /Type /Annot /Subtype /Widget /FT /Btn /T (c) /V ${v} /AS ${as} /Rect [20 20 40 40] /P 3 0 R /F 4 /AP << /N << /Yes 7 0 R /Off 8 0 R >> >> >>`, red, empty]);
+    expect(await planOf(box('/Foo', '/Off'))).toEqual({ kind: 'doubt', doubt: 'widget' });
+    expect(await planOf(box('/Foo', '/Yes'))).toMatchObject({ kind: 'flatten' });
+  });
+
+  it('a radio group: widgets whose /V differ, or an /AS other than the group\'s one /V chooses, are turned away', async () => {
+    const group = (v7: string, as7: string, v8: string, as8: string) =>
+      doc('6 0 R', '7 0 R 8 0 R', [
+        '<< /FT /Btn /Ff 49152 /T (r) /V /A /Kids [7 0 R 8 0 R] >>',
+        `<< /Type /Annot /Subtype /Widget /Parent 6 0 R ${v7} /AS ${as7} /Rect [20 20 40 40] /P 3 0 R /F 4 /AP << /N << /A 9 0 R /Off 11 0 R >> >> >>`,
+        `<< /Type /Annot /Subtype /Widget /Parent 6 0 R ${v8} /AS ${as8} /Rect [50 20 70 40] /P 3 0 R /F 4 /AP << /N << /B 10 0 R /Off 11 0 R >> >> >>`,
+        red,
+        blue,
+        empty,
+      ]);
+    expect(await planOf(group('/V /A', '/A', '/V /B', '/B'))).toEqual({ kind: 'doubt', doubt: 'widget' });
+    expect(await planOf(group('', '/A', '', '/Off'))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(group('', '/Off', '', '/Off'))).toEqual({ kind: 'doubt', doubt: 'widget' });
+  });
+});
+
+describe('round 2: field drawings measured, not guessed', { timeout: 300_000 }, () => {
+  /** One page of `count` one-line text fields asking to be drawn, each with an ordinary Flate drawing of its own. */
+  const ordinary = (count: number) => {
+    const bodies: (string | Buffer)[] = [
+      `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${Array.from({ length: count }, (_, n) => `${6 + 2 * n} 0 R`).join(' ')}] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) /NeedAppearances true >> >>`,
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R /Annots [${Array.from({ length: count }, (_, n) => `${6 + 2 * n} 0 R`).join(' ')}] >>`,
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+      stream('BT ET'),
+    ];
+    for (let n = 0; n < count; n++) {
+      const x = 10 + (n % 6) * 95;
+      const y = 10 + Math.floor(n / 6) * 7;
+      bodies.push(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (f${n}) /V (Value ${n}) /DA (/Helv 6 Tf 0 g) /Rect [${x} ${y} ${x + 90} ${y + 6}] /P 3 0 R /F 4 /AP << /N ${7 + 2 * n} 0 R >> >>`);
+      const drawing = deflateSync(Buffer.from(`/Tx BMC q BT /Helv 6 Tf 0 g 2 1 Td (Value ${n}) Tj ET Q EMC`));
+      bodies.push(Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Form /BBox [0 0 90 6] /Resources << /Font << /Helv 4 0 R >> >> /Filter /FlateDecode /Length ${drawing.length} >>\nstream\n`, 'latin1'), drawing, Buffer.from('\nendstream', 'latin1')]));
+    }
+    return pdfBytes(bodies);
+  };
+
+  it('flattens a form of 600 fields with ordinary compressed drawings, whose guess alone would pass the text work', async () => {
+    const bytes = ordinary(600);
+    const started = performance.now();
+    expect(await planOf(bytes)).toMatchObject({ kind: 'flatten', drawnWidgets: 600 });
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect((await flatten(bytes)).outputs).toHaveLength(1);
+  });
+
+  /** One field whose own Flate drawing unpacks to `size` bytes, its /DA (15) and value (2) adding 17 to the text work. */
+  const oneDrawing = (size: number) => {
+    const body = deflateSync(Buffer.alloc(size, '0 g\n'), { level: 9 });
+    return pdfBytes([
+      '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) /NeedAppearances true >> >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 5 0 R /Annots [6 0 R] >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+      stream('BT ET'),
+      '<< /Type /Annot /Subtype /Widget /FT /Tx /T (f) /V (hi) /DA (/Helv 12 Tf 0 g) /Rect [20 20 200 44] /P 3 0 R /F 4 /AP << /N 7 0 R >> >>',
+      Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Form /BBox [0 0 180 24] /Filter /FlateDecode /Length ${body.length} >>\nstream\n`, 'latin1'), body, Buffer.from('\nendstream', 'latin1')]),
+    ]);
+  };
+
+  it('counts the measured size at the bound, and turns away one byte past it', async () => {
+    expect(await planOf(oneDrawing(limits.textWork - 17))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(oneDrawing(limits.textWork - 16))).toEqual({ kind: 'doubt', doubt: 'text-work' });
+  });
+});
+
+describe('round 3: measuring field drawings in one qpdf call', { timeout: 600_000 }, () => {
+  it('measures the drawings of 100,000 redrawn widget entries (80,000 fields, the most the shared reading caps let through) in one call, judging the file in well under a minute', async () => {
+    const bytes = drawnFieldsForm(80_000, false, 1000, 20_000);
+    const { plain } = await plainCopy(tools, bytes, undefined);
+    const read = await readPages(tools, plain, { objects: true });
+    let instances = 0;
+    const counting = { qpdf: async () => (instances++, tools.qpdf!()) };
+    const started = performance.now();
+    const judged = await judgeFile(counting, plain, read);
+    const elapsed = performance.now() - started;
+    expect(judged).toMatchObject({ kind: 'flatten', drawnWidgets: 100_000 });
+    expect(instances).toBe(1);
+    expect(elapsed).toBeLessThan(30_000);
+  });
+
+  it('reads and flattens 20 pages of 1,000 ordinary redrawn fields in time growing with the file, not its square', async () => {
+    const timed = async (fields: number) => {
+      const bytes = drawnFieldsForm(fields);
+      let started = performance.now();
+      expect(await inspect(bytes, undefined, tools)).toMatchObject({ kind: 'ready' });
+      const read = performance.now() - started;
+      started = performance.now();
+      const { output } = await flatten(bytes);
+      expect(output).toBeInstanceOf(Uint8Array);
+      return { read, total: read + (performance.now() - started) };
+    };
+    await tools.qpdf!();
+    const small = await timed(5_000);
+    const large = await timed(20_000);
+    // Four times the fields: about four times the time when linear (measured 4.5 and 4.3), sixteen when quadratic.
+    expect(large.read / small.read).toBeLessThan(7);
+    expect(large.total / small.total).toBeLessThan(7);
+    // Measured: read 4.7 s, read and job 17.7 s, most of the job qpdf's flattening of 1,000 entries a page (design, As built: stage 2, round 3).
+    expect(large.read).toBeLessThan(15_000);
+    expect(large.total).toBeLessThan(45_000);
+  });
+
+  it('starts one qpdf to judge a file, measuring or not, turned away or not, so the count does not follow the file', async () => {
+    const files: [Uint8Array, string][] = [
+      [drawnFieldsForm(3), 'flatten'],
+      [drawnFieldsForm(1_000), 'flatten'],
+      [drawnFieldsForm(51, true), 'doubt'],
+      [pdf(['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>']), 'nothing'],
+    ];
+    for (const [bytes, kind] of files) {
+      const { plain } = await plainCopy(tools, bytes, undefined);
+      const read = await readPages(tools, plain, { objects: true });
+      let instances = 0;
+      const counting = { qpdf: async () => (instances++, tools.qpdf!()) };
+      expect(await judgeFile(counting, plain, read)).toMatchObject({ kind });
+      expect(instances).toBe(1);
+    }
+  });
+});
+
+describe('round 3: one drawing redrawn for many fields', { timeout: 120_000 }, () => {
+  it('turns away a drawing that more than 50 redrawn widget entries share, at read time', async () => {
+    expect(limits.sharedDrawing).toBe(50);
+    expect(await planOf(drawnFieldsForm(50, true))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drawnFieldsForm(51, true))).toEqual({ kind: 'doubt', doubt: 'widget' });
+    expect(await inspect(drawnFieldsForm(200, true), undefined, tools)).toEqual({ kind: 'unsupported' });
+  });
+});

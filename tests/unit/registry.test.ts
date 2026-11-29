@@ -311,7 +311,9 @@ describe('Images to PDF', () => {
       expect(each.widget?.listPages).toBeUndefined();
       // Remove a password (Unlock PDF) also names a file it cannot read: one protected with a certificate. Repair PDF
       // names the same, and says what to try with a file it finds no page in.
-      if (each.id !== 'unlock-pdf' && each.id !== 'repair-pdf') expect(each.widget?.unsupportedAdvice).toBeUndefined();
+      // Flatten PDF names a file it reads but will not flatten, with its own heading (add-flatten-pdf).
+      if (!['unlock-pdf', 'repair-pdf', 'flatten-pdf'].includes(each.id)) expect(each.widget?.unsupportedAdvice).toBeUndefined();
+      if (each.id !== 'flatten-pdf') expect(each.widget?.unsupportedHeading).toBeUndefined();
       if (each.id !== 'repair-pdf') expect(each.widget?.damagedAdvice).toBeUndefined();
     }
   });
@@ -500,7 +502,8 @@ describe('Compress PDF', () => {
       // Remove a password (Unlock PDF) gives no new file for a file with nothing to remove.
       // Crop PDF gives no new file when no page is cut; Resize pages when every page is already the chosen size.
       // Grayscale PDF gives no new file when nothing in the file would be turned grey; Repair PDF when it finds no damage.
-      if (!['unlock-pdf', 'crop-pdf', 'resize-pdf', 'compress-to-target', 'grayscale-pdf', 'repair-pdf'].includes(each.id)) expect(each.widget?.noSmaller).toBeUndefined();
+      // Flatten PDF when it has nothing to flatten.
+      if (!['unlock-pdf', 'crop-pdf', 'resize-pdf', 'compress-to-target', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf'].includes(each.id)) expect(each.widget?.noSmaller).toBeUndefined();
     }
   });
 });
@@ -583,13 +586,12 @@ describe('Compress to a target size', () => {
     ]);
   });
 
-  it('names upload limits, grey and repair in the "Make smaller and fix" hub words', () => {
+  it('names upload limits, grey, repair and flattening in the "Make smaller and fix" hub words', () => {
     const smaller = groups.find((group) => group.id === 'smaller')!;
-    expect(smaller.description).toBe(
-      'Make a PDF smaller, small enough for an upload limit or grey, or repair a damaged one, in your browser. The file stays on your device and is not uploaded.',
-    );
+    // Shortened with Flatten PDF (add-flatten-pdf) to stay under 155 characters; upload limits stay in the sentence.
+    expect(smaller.description).toBe('Make a PDF smaller, grey, repaired or flattened, in your browser. The file stays on your device and is not uploaded.');
     expect(smaller.description.length).toBeLessThan(155);
-    expect(smaller.sentence).toBe('Tools that make a PDF file smaller, small enough for an upload limit or grey, or repair a damaged one.');
+    expect(smaller.sentence).toBe('Tools that make a PDF file smaller, small enough for an upload limit or grey, repair a damaged one, or flatten its forms and comments.');
     expect(smaller.claimsDevice).toBe(true);
   });
 });
@@ -745,6 +747,80 @@ describe('Repair PDF', () => {
   });
 });
 
+describe('Flatten PDF', () => {
+  const tool = tools.find((each) => each.id === 'flatten-pdf')!;
+
+  it('is the fifth row of "Make smaller and fix", right after Repair PDF, taking one PDF with no options', () => {
+    expect(tool).toMatchObject({ group: 'smaller', runsIn: 'browser', phase: 2, accepts: ['application/pdf'] });
+    expect(tool.related).toEqual(['compress-pdf', 'merge-pdf', 'sign-pdf', 'protect-pdf', 'repair-pdf']);
+    const ids = tools.map((each) => each.id);
+    expect(ids.indexOf('flatten-pdf')).toBe(ids.indexOf('repair-pdf') + 1);
+    expect(tool.pages).toEqual([
+      {
+        slug: 'flatten-pdf',
+        name: 'Flatten PDF',
+        summary: 'Make form fields and comments a fixed part of the page, so they can no longer be filled in or edited.',
+        title: 'Flatten a PDF in your browser - PDFkaro',
+        description: 'Make form fields and comments part of the page, so they can no longer be filled in or edited. The file stays on your device and is not uploaded.',
+        heading: 'Flatten a PDF',
+        sentence: 'Make form fields and comments a fixed part of the page, so they can no longer be filled in or edited. Your file stays on your device.',
+      },
+    ]);
+    const page = tool.pages[0]!;
+    expect(page.title.length).toBeLessThan(60);
+    expect(page.description.length).toBeLessThan(155);
+    expect(tool.widget?.options).toBeUndefined();
+  });
+
+  it('has the widget words of the design: its own heading for a file it turns away, no new file, and two notes', () => {
+    expect(tool.widget).toMatchObject({
+      items: 'files',
+      itemControls: false,
+      multiple: false,
+      minFiles: 1,
+      outputSuffix: 'flattened',
+      outputs: 'one',
+      resultPages: 'input',
+      actionLabel: 'Flatten and download',
+      writingLabel: 'Writing the flattened file',
+      doneHeading: 'Your flattened file is ready',
+      failedHeading: 'The file was not flattened.',
+      tooFewFiles: 'Choose a PDF file to flatten.',
+      memoryAdvice: 'Try on a computer.',
+      unsupportedHeading: 'cannot be flattened by this tool.',
+      noSmaller: {
+        heading: 'There is nothing to flatten in this file.',
+        advice: 'No new file was made. It has no form fields, and no comments with a drawing of their own. This tool does not flatten links, bookmarks or attached files.',
+      },
+    });
+    expect(tool.widget?.unsupportedAdvice).toMatch(/print it to a new PDF instead\.$/);
+    const notes = tool.widget!.resultNotes;
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toMatch(/as they look when printed/);
+    expect(notes[0]).toMatch(/Comments with no drawing of their own keep their words/);
+    expect(notes[0]).toMatch(/can still be found and copied/);
+    expect(notes[0]).toMatch(/Redaction marks not yet applied are kept as marks, and nothing under them is removed\./);
+    // The turned-away words claim nothing about the file, as a file too large to check is turned away with them too.
+    expect(tool.widget?.unsupportedAdvice).toMatch(/or the file may be too large to check/);
+    expect(notes[1]).toMatch(/A digital signature is removed; only its look is kept\./);
+    expect(notes[1]).toMatch(/no password and no restrictions/);
+    const texts = [...notes, ...Object.values(tool.widget!.noSmaller!), tool.widget!.unsupportedAdvice!, tool.widget!.unsupportedHeading!, ...Object.values(tool.pages[0]!)];
+    for (const text of texts) {
+      expect(text).not.toContain('!');
+      expect(String(text)).not.toMatch(/unlock|seamless|effortless|powerful|100%/i);
+      // "comments" throughout; "notes" only for sticky notes, which these words do not name.
+      expect(String(text)).not.toMatch(/\bnotes?\b/i);
+    }
+  });
+
+  it('names flattening in its hub, with a description under 155 characters', () => {
+    const hub = groups.find((group) => group.id === 'smaller')!;
+    expect(hub.description).toBe('Make a PDF smaller, grey, repaired or flattened, in your browser. The file stays on your device and is not uploaded.');
+    expect(hub.description.length).toBeLessThan(155);
+    expect(hub.sentence).toMatch(/flatten its forms and comments\.$/);
+  });
+});
+
 /**
  * What is wrong with a tool's size target: every page of a tool whose words declare one has a preset naming a key of
  * `sizeTargets`, whose label is in the page's heading, sentence, title and main button; no other tool's page sets
@@ -882,11 +958,11 @@ describe('Remove a password (Unlock PDF)', () => {
 describe('PDF to JPG and PDF to PNG', () => {
   const tool = tools.find((each) => each.id === 'pdf-to-images')!;
 
-  it('is one tool with two pages under Convert from PDF, taking one PDF, after Repair PDF, each page setting its format', () => {
+  it('is one tool with two pages under Convert from PDF, taking one PDF, after Flatten PDF, each page setting its format', () => {
     expect(tool).toMatchObject({ group: 'from-pdf', runsIn: 'browser', phase: 1, accepts: ['application/pdf'] });
     const ids = tools.map((each) => each.id);
-    // The first entry of the next group, after the last of "Make smaller and fix" (Repair PDF, add-repair-pdf).
-    expect(ids.indexOf('pdf-to-images')).toBe(ids.indexOf('repair-pdf') + 1);
+    // The first entry of the next group, after the last of "Make smaller and fix" (Flatten PDF, add-flatten-pdf).
+    expect(ids.indexOf('pdf-to-images')).toBe(ids.indexOf('flatten-pdf') + 1);
     expect(tool.pages.map(({ slug, name, preset }) => ({ slug, name, preset }))).toEqual([
       { slug: 'pdf-to-jpg', name: 'PDF to JPG', preset: { format: 'jpg' } },
       { slug: 'pdf-to-png', name: 'PDF to PNG', preset: { format: 'png' } },

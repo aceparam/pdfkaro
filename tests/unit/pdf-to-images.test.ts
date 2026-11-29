@@ -110,6 +110,9 @@ describe('every file in the shared test set', () => {
     ['chinese-unembedded.pdf', undefined, [a4]],
     // 300 by 300 points (make.mjs section 17).
     ['grey-only.pdf', undefined, [{ width: 625, height: 625 }, { width: 625, height: 625 }]],
+    // A4, then A4 turned a quarter (make.mjs section 19).
+    ['flatten-kinds.pdf', undefined, [a4, { width: a4.height, height: a4.width }]],
+    ['flatten-cannot-draw.pdf', undefined, [a4]],
   ];
 
   it('names every PDF in the folder here or below, so a new fixture is not forgotten', () => {

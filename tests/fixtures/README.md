@@ -29,6 +29,8 @@ The encrypted files (`password.pdf`, `restricted.pdf`, `compress-password.pdf`) 
 | `multilingual.pdf` | Text in Hindi, Telugu, Arabic and Chinese (Simplified), one page each, and a page with all four and English. Every font an embedded Noto subset with a Unicode map; made by `make-multilingual.mjs` | 5 |
 | `chinese-unembedded.pdf` | Chinese text in `STSong-Light`, not embedded, through the named character map `UniGB-UCS2-H`, as older Asian-language PDFs are | 1 |
 | `grey-only.pdf` | Drawn only in grey (`g`, `G` and a `DeviceGray` picture), holding what Grayscale PDF must leave as it is although it names RGB: a page transparency group and a form's group with `/CS /DeviceRGB`, a luminosity soft mask in an RGB group with `/BC [1 0 0]`, a `/DefaultRGB` key no operator selects (`pictures/p3.icc`, Flate-compressed), an `/OutputIntents` entry with that profile, and on page 2 a stored thumbnail (`/Thumb`) that is a red RGB picture; made by `make.mjs`, section 17 | 2 |
+| `flatten-kinds.pdf` | For Flatten PDF (`make.mjs` section 19): page 1 holds a highlight, square and stamp with their own drawing; squares that are hidden, invisible, print-only and screen-only; a drawn note with a popup and a reply with no drawing (`/IRT`); a note and a free text with no drawing; links with and without a drawing, one with a hide action and one with a submit action naming a field; a file-attachment annotation with its popup; a drawn square in a layer that is off; a drawn black box and an unapplied redaction mark over `SECRET-UNDER` text; a filled text field, a field whose long value its box hides, a ticked check box, a signed signature field (signer, reason and certificate bytes, `/Perms /DocMDP`, `/DSS`) and an empty one; tags pointing at a field, the drawn note (with `/Alt`, `/ActualText`, `/E`) and the drawn link. Page 2 is turned a quarter, with a highlight and a note's icon that does not turn. Strings the flattened file must not keep start `SECRET-`; it keeps `SECRET-UNDER`, `SECRET-LONG-TAIL` (drawn), `SECRET-ATTACHED` and every `Kept …` string | 2 |
+| `flatten-cannot-draw.pdf` | For Flatten PDF: a form that asks readers to draw its fields, with `SECRET-` field names and values in Hindi, Telugu, Arabic and Chinese, which qpdf would draw as `?` | 1 |
 
 ### For Compress PDF
 
@@ -1061,6 +1063,35 @@ The 110 MB file's Node peak (1.37 GB) is over the 1.19 GB the other tools are he
 **Crafted files at the bounds** (Node, 28 Nov 2026): 150,000 Flate drawing streams over 3,000 pages (79 MB): 208 s, 81 qpdf instances, 6.6 GB copied into them (83.9 × the input; the copy bound is 100 × the input and 512 MiB), peak 1.42 GB, a file given. 200,000 drawing streams on 200,000 pages (97 MB): 62 s, peak 1.68 GB; its JSON of dictionaries passes the 64 MB cap, so it is not swept.
 
 **Hostile files** (`tests/unit/repair-hostile.test.ts`; reading step in Chromium, the built page): every one of the threats table ends within 0.8 to 3.2 s as damaged, ready, or with the shared `output-limit` words, at most 0.37 GB over the baseline. Jobs: the 2 GB drawing bomb stops with `page-too-large` (0.8 s on the pdf-lib route; 4.4 s at +0.86 GB on the qpdf route, where qpdf's first check reads the drawing until its own heap runs out); the 1 GB `/Metadata` bomb stops with `output-limit` in 0.3 s; the 2 GB picture bomb and the cross-reference stream bomb give a file in under a second; 15 MiB of `0 ` in an object stream gives a file (read 3.1 s at +0.37 GB, job +0.59 GB), 16 MiB stops at the decode budget.
+
+### Flatten PDF (`src/engines/tools/flatten-pdf.ts`, with `src/engines/fields.ts`)
+
+Each file was run in Node with the same qpdf the browser uses (`tests/unit/flatten-pdf.test.ts`), read first as the page reads it (`inspect`), the encrypted ones with `open-sesame`. Every file given back passes `qpdf --check`, is not encrypted, and has no form. Sizes in bytes, from a run on 29 Nov 2026.
+
+| File | Reading | Outcome |
+| --- | --- | --- |
+| `form.pdf` | ready, 1 page | New file (1,777): both fields drawn and removed, the form gone, "Sample text" still found by PDF.js |
+| `tagged.pdf` | ready, 2 pages | New file: both fields drawn and removed; the note with no drawing (`SECRET-NOTE`) and the link kept with their tags; no tag points to a removed field; the field names gone, `SECRET-TAGGED-VALUE` only as drawn text |
+| `flatten-kinds.pdf` | ready, 2 pages | New file: drawn as the design says; markers kept: `SECRET-UNDER` (text under the black box and the redaction mark), `SECRET-LONG-TAIL` (drawn), `SECRET-ATTACHED` (the kept attachment), every `Kept …` string; every other `SECRET-` marker gone, with `/AcroForm`, `/Perms`, `/DSS` and `/ByteRange`; the square in the layer that is off stays hidden in PDF.js |
+| `flatten-cannot-draw.pdf` | turned away (`unsupported`) | The job refuses it too ("The file cannot be flattened by this tool.") |
+| `compress-json-bomb.pdf` | turned away (`unsupported`) after about 14 s: its JSON of dictionaries passes the page-reading cap, so it cannot be judged; the row says "Cannot be flattened by this tool" and the advice names a file too large to check | |
+| `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` | damaged | |
+| `password.pdf` | needs its password; `open-sesame` reads it | No new file: nothing to flatten |
+| `rich.pdf` | ready | No new file: its one link has no drawing and is a kept kind |
+| `multilingual.pdf` | ready | No new file; a copy with a drawn highlight on each page is flattened with every page's text unchanged |
+| Every other fixture | ready | No new file: no widget and no drawn annotation of a flattened kind |
+
+**Large files** (Node: each in a process of its own under the test runner, qpdf loaded first on `text.pdf`, peak the process's highest resident memory, the runner's own about 0.23 GB included; Chromium: the built page through Playwright at 1280 pixels, the resident memory of every browser process added up every 0.1 s, over its level before the step). Ceilings: 1.19 GB in Node, 1.36 GB in Chromium.
+
+| File | Out | Node: read; job; peak | Chromium: read, peak; job, peak |
+| --- | --- | --- | --- |
+| `make-large.mjs` (105 MB attachment, nothing to flatten) | none | 0.96 s; 0.71 s; 1.11 GB | 1.7 s, 0.98 GB; 1.4 s, 0.61 GB |
+| `form.pdf` with 105 MB attached (110 MB) | 110,124,903 | 0.8 s; 1.7 s; 1.21–1.23 GB | 1.7 s, 0.92 GB; 2.9 s, 0.71 GB |
+| `make-many-pages.mjs` (120,000 pages, nothing to flatten) | none | 15.3 s; 14.2 s; 0.84 GB | 8.9 s, 0.47 GB; 8.4 s, 0.00 GB |
+| 100 pages of 1,000 fields asking to be drawn (19.4 MB, `fieldsFile(100, 1000)`) | 26,915,232 | 11.4 s; 65.7 s (`--check` of the result alone 6.2 s); 1.32 GB | 7.8 s, 0.71 GB; 40.7 s, 0.29 GB |
+| `make-many-pages.mjs --coloured` (20,000 pages, nothing to flatten) | none | 4.5 s; 3.6 s; 0.33 GB | |
+| One drawn square listed 5,000 times (30,600 bytes) | turned away | 0.17 s | 0.7 s, 0.07 GB |
+| 120,000 pages sharing one list of one square and 500 links | turned away (set-aside bound) | 15.0 s | |
 
 ### Content reader (`src/engines/content.ts`, no tool yet)
 

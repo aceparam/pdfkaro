@@ -200,6 +200,37 @@ describe('the Privacy page', () => {
     });
   });
 
+  describe('Flatten PDF guard', () => {
+    // add-flatten-pdf, design decision 13 and its owner question 10.
+    it('names Flatten PDF as the registry does', () => {
+      expect(registryTools.find((tool) => tool.id === 'flatten-pdf')?.pages[0]?.name).toBe('Flatten PDF');
+    });
+
+    it('says what a flattened file keeps, as the tool page and its result say', () => {
+      const paragraph = section('What happens to your file').paragraphs.find((each) => each.startsWith('Flatten PDF'));
+      expect(paragraph).toBeDefined();
+      for (const words of ['the part of a long field value that its box hid', 'Text under a drawn mark, such as a black box, stays and can be found and copied', 'Redaction marks not yet applied are kept as marks; nothing under them is removed, and the text can still be found and copied', 'Comments with no drawing of their own stay as comments, with their words and author', 'What is in a hidden layer stays in the file', 'Scripts, the document’s details, attached files, links and bookmarks stay too', 'Earlier saved versions stored inside the file are not kept'])
+        expect(paragraph).toContain(words);
+      const toolText = readFileSync(new URL('../../src/content/tools/flatten-pdf.md', import.meta.url), 'utf8');
+      for (const words of ['Text under a drawn black box or highlight can still be found and copied', 'Redaction marks that have not been applied are kept as marks: nothing under them is removed', 'stay as comments with their words and author']) expect(toolText).toContain(words);
+      const notes = registryTools.find((tool) => tool.id === 'flatten-pdf')!.widget!.resultNotes.join(' ');
+      expect(notes).toContain('Text under a drawn mark, such as a black box, and the hidden part of a long field value can still be found and copied. Redaction marks not yet applied are kept as marks, and nothing under them is removed.');
+    });
+
+    it('says what the number of requests for the PDF program can tell, at read time and in a job, and what starting a job tells', () => {
+      const paragraph = section('Who serves the site').paragraphs.find((each) => each.startsWith('On the Flatten PDF page'));
+      expect(paragraph).toBeDefined();
+      for (const words of [
+        'whether your file was damaged, waiting for its password or too large to check',
+        'whether a job’s file had anything to flatten',
+        'It does not depend on how many form fields or comments your file has',
+        'Starting a job tells GitHub that your file was not turned away',
+        'Nothing of your file is sent',
+      ])
+        expect(paragraph).toContain(words);
+    });
+  });
+
   describe('target size guard', () => {
     // add-compress-to-target, design decision 11: a file at or under a target page's size starts no job, so whether a
     // job's programs are fetched there depends on the file's size, and the page says so in both places.

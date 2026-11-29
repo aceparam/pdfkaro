@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { plainCopy } from '../../src/engines/plain';
 import { OutputLimit } from '../../src/engines/qpdf';
-import { pageBox, pdfNumber, readPages, sizeLimit, writePageUpdate } from '../../src/engines/pages';
+import { pageBox, pageUpdateWriter, pdfNumber, readPages, sizeLimit, writePageUpdate } from '../../src/engines/pages';
 import { fixture, makeQpdf, tools } from './stamp-helpers';
 
 describe('where a page is shown', () => {
@@ -71,6 +71,43 @@ describe('the update', { timeout: 60_000 }, () => {
     expect(qpdf.size('/out.pdf')).toBeLessThanOrEqual(20_000);
   });
 
+  it('with no write options, writes as it always did; flags, the object-stream mode and the check can be chosen', async () => {
+    const plain = (await plainCopy(tools, fixture('text.pdf'), undefined)).plain;
+    const empty = '{"qpdf":[{"jsonversion":2,"pushedinheritedpageresources":false,"calledgetallpages":false,"maxobjectid":1},{}]}';
+    const write = async (options?: Parameters<typeof writePageUpdate>[3]) => {
+      const qpdf = await makeQpdf();
+      qpdf.write('/in.pdf', plain);
+      qpdf.write('/update.json', new TextEncoder().encode(empty));
+      const calls: string[][] = [];
+      const call = qpdf.call.bind(qpdf);
+      qpdf.call = (args) => {
+        calls.push(args[0] === '@/args' ? new TextDecoder().decode(qpdf.read('/args')).trim().split('\n') : [...args]);
+        return call(args);
+      };
+      return { bytes: writePageUpdate(qpdf, 1e8, undefined, options), calls };
+    };
+    const shared = await write();
+    expect(shared.calls).toEqual([
+      ['--progress', '/in.pdf', '--update-from-json=/update.json', '--object-streams=generate', '/out.pdf'],
+      ['--check', '/out.pdf'],
+    ]);
+    expect(Buffer.from((await write({})).bytes).equals(Buffer.from(shared.bytes))).toBe(true);
+    const own = await write({ flags: ['--flatten-annotations=print'], objectStreams: 'disable', intermediate: true });
+    expect(own.calls).toEqual([['--progress', '/in.pdf', '--update-from-json=/update.json', '--flatten-annotations=print', '--object-streams=disable', '/out.pdf']]);
+  });
+
+  it('the shared update writer counts every piece against its limit before it goes in', async () => {
+    const pieces: string[] = [];
+    const sink = { append: (_path: string, data: Uint8Array) => void pieces.push(new TextDecoder().decode(data)) };
+    const writer = pageUpdateWriter(sink, 7, 1000);
+    writer.entry('8 0 R', { value: [1, 2] });
+    writer.entry('9 0 R', { value: null });
+    writer.close();
+    expect(JSON.parse(pieces.join(''))).toEqual({ qpdf: [{ jsonversion: 2, pushedinheritedpageresources: false, calledgetallpages: false, maxobjectid: 7 }, { 'obj:8 0 R': { value: [1, 2] }, 'obj:9 0 R': { value: null } }] });
+    const small = pageUpdateWriter({ append: () => {} }, 7, 150);
+    expect(() => small.entry('8 0 R', { value: 'x'.repeat(100) })).toThrow(OutputLimit);
+  });
+
   it('the budget is twice the plain copy, 2 KB a page and 16 MB', () => {
     expect(sizeLimit(1000, 10)).toBe(2000 + 20480 + 16 * 1024 * 1024);
   });
@@ -102,6 +139,9 @@ describe('readPages', { timeout: 60_000 }, () => {
         expect(Object.keys((stream as { stream: object }).stream)).toEqual(['dict']);
       }
     }
+    // The trailer comes too, so a tool finds the catalog only through /Root.
+    expect(read.trailer).toMatchObject({ '/Root': expect.stringMatching(/^\d+ \d+ R$/) });
+    expect(without.trailer).toBeUndefined();
     // The outline's items are read too, so a tool can follow destinations without a second qpdf read.
     expect([...objects.values()].some((entry) => 'value' in entry && typeof entry.value === 'object' && entry.value !== null && '/Title' in entry.value)).toBe(true);
   });

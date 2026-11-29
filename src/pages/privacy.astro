@@ -51,6 +51,12 @@ import { draftSentence, footerPage, siteName } from '../site';
   <p>Grayscale PDF shows colours in grey but keeps the colours of the pages’ drawing and pictures in the new file, where a program can still read them.</p>
   {/* Draft words for the owner (add-repair-pdf, design section 13): tied to its decision 6 and tests/unit/repair-pdf.test.ts (a cut-off last save). */}
   <p>A file made by Repair PDF can hold parts of an earlier saved version of your file, when its last save was lost in the damage.</p>
+  {/* Draft words for the owner (add-flatten-pdf, design decision 13): tied to tests/unit/flatten-pdf.test.ts (flatten-kinds.pdf's markers). */}
+  <p>
+    Flatten PDF makes filled-in form fields and comments with their own drawing part of the page, where their text can be found and copied, including the part of a long field value that its box
+    hid. Text under a drawn mark, such as a black box, stays and can be found and copied. Redaction marks not yet applied are kept as marks; nothing under them is removed, and the text can still be found and copied. Comments with no drawing of their own stay as comments, with their words and author. What is in a hidden
+    layer stays in the file. Scripts, the document’s details, attached files, links and bookmarks stay too. Earlier saved versions stored inside the file are not kept.
+  </p>
   <p>
     Pictures from PDF to JPG and PDF to PNG hold only the drawn page, with what was typed in its form fields as the page shows it, and no title, author or date. Image to PDF copies no details of your
     pictures, such as the camera, date or place, into the PDF.
@@ -149,6 +155,12 @@ import { draftSentence, footerPage, siteName } from '../site';
   {/* Draft words for the owner (add-repair-pdf, design section 13): the qpdf instance count, under the uniform-requests question. */}
   <p>
     On the Repair PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file could be read in the usual way, and roughly how many parts it holds.
+  </p>
+  {/* Draft words for the owner (add-flatten-pdf, design decision 13 and "As built: stage 2, round 3", owner question 10): the qpdf instance count at read time (five for every file that can be read) and in a job (seven, or four with nothing to flatten), and starting a job. */}
+  <p>
+    On the Flatten PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file was damaged, waiting for its password or too large to check when you
+    chose it, and whether a job’s file had anything to flatten. It does not depend on how many form fields or comments your file has. Starting a job tells GitHub that your file was not turned away.
+    Nothing of your file is sent.
   </p>
   {/* Draft words for the owner (add-compress-to-target, design decision 11): whether a job's programs are fetched on those pages depends on the file's size. */}
   <p>

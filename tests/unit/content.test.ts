@@ -909,6 +909,8 @@ const fixtureCounts: Record<string, Counts | string> = {
   'compress-text.pdf': { pages: 3, forms: 0, streams: 3, unchanged: 3 },
   'damaged-cut.pdf': 'qpdf could not read the file.',
   'damaged-xref.pdf': 'qpdf could not read the file.',
+  'flatten-cannot-draw.pdf': { pages: 1, forms: 0, streams: 0 },
+  'flatten-kinds.pdf': { pages: 2, forms: 21, streams: 23, edited: 21, unchanged: 2 },
   'form.pdf': { pages: 1, forms: 5, streams: 6, edited: 5, unchanged: 1 },
   'grey-only.pdf': { pages: 2, forms: 2, streams: 4, edited: 4 },
   'images.pdf': { pages: 1, forms: 0, streams: 1, edited: 1 },
