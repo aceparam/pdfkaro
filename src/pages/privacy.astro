@@ -156,10 +156,11 @@ import { draftSentence, footerPage, siteName } from '../site';
   <p>
     On the Repair PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file could be read in the usual way, and roughly how many parts it holds.
   </p>
-  {/* Draft words for the owner (add-flatten-pdf, design decision 13, owner question 10): the qpdf instance count at read time and in a job, and starting a job. */}
+  {/* Draft words for the owner (add-flatten-pdf, design decision 13 and "As built: stage 2, round 3", owner question 10): the qpdf instance count at read time (five for every file that can be read) and in a job (seven, or four with nothing to flatten), and starting a job. */}
   <p>
-    On the Flatten PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file was damaged or waiting for its password when you chose it, and
-    whether a job’s file had anything to flatten. Starting a job tells GitHub that your file was not turned away. Nothing of your file is sent.
+    On the Flatten PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file was damaged, waiting for its password or too large to check when you
+    chose it, and whether a job’s file had anything to flatten. It does not depend on how many form fields or comments your file has. Starting a job tells GitHub that your file was not turned away.
+    Nothing of your file is sent.
   </p>
   {/* Draft words for the owner (add-compress-to-target, design decision 11): whether a job's programs are fetched on those pages depends on the file's size. */}
   <p>

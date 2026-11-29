@@ -254,6 +254,16 @@ The read and the job SHALL take time and memory proportional to the file: dictio
 - **WHEN** a form asking readers to draw its 600 one-line fields has an ordinary compressed drawing for each
 - **THEN** the drawings are measured, and the file is flattened
 
+#### Scenario: Many field drawings measured
+
+- **WHEN** a form asks readers to draw 100,000 widget entries, each with its own compressed drawing, or 20 pages of 1,000 such fields
+- **THEN** every drawing is measured in one qpdf call, judging the first in well under a minute, and reading and flattening the second takes time that grows with the file, not its square
+
+#### Scenario: One drawing redrawn for many fields
+
+- **WHEN** fields are drawn and more than 50 widget entries, counted on every page that lists them, have their fields redrawn over one shared drawing
+- **THEN** the file is turned away before the job (qpdf's WebAssembly fails at job time from about 200)
+
 #### Scenario: Field text work
 
 - **WHEN** a list box with 100,000 `/Opt` entries is shared by 1,000 widgets, or a 100 KB `/DA` by 1,000 widgets, or a long value by 100,000 widgets
@@ -309,7 +319,12 @@ Which site files the page fetches SHALL depend on the tool only: the read set (q
 #### Scenario: The differences are named
 
 - **WHEN** the pull request is opened and the Privacy draft is built
-- **THEN** both say that the qpdf instance count can tell whether a file was damaged or waiting for a password at read time, and whether it had anything to flatten in the job, and that starting a job tells GitHub the file was not turned away
+- **THEN** both say that the qpdf instance count can tell whether a file was damaged, waiting for a password or too large to check at read time, and whether it had anything to flatten in the job, that it does not follow how many fields or comments the file has, and that starting a job tells GitHub the file was not turned away
+
+#### Scenario: One qpdf to judge every file
+
+- **WHEN** a file is judged, at read time or in the job, whether its fields' drawings are measured or not, and whether it is flattened, has nothing to flatten or is turned away
+- **THEN** exactly one qpdf is started to judge it, and every drawing that needs measuring is measured in one call
 
 ### Requirement: Keyboard and screen reader
 

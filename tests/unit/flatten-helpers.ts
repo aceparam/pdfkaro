@@ -1,6 +1,7 @@
 // Flatten PDF's tests: files written by hand for each case the plan must judge, and ways to read results.
 // Every value a result must not keep starts SECRET.
 
+import { deflateSync } from 'node:zlib';
 import { makeQpdf, fixture } from './stamp-helpers';
 import { pdf, stream } from './resize-helpers';
 import { readPages } from '../../src/engines/pages';
@@ -160,4 +161,37 @@ export function radioFanOut(kids: number, entries: number): Uint8Array {
     '<< /Type /Annot /Subtype /Widget /Parent 6 0 R /AS /A /Rect [20 20 40 40] /P 3 0 R /F 4 /AP << /N << /A 8 0 R >> >> >>',
     stream('0 0 1 rg 0 0 20 20 re f', '/Type /XObject /Subtype /Form /BBox [0 0 20 20]'),
   ]);
+}
+
+/**
+ * A form asking readers to draw its `widgets` one-line text fields, `perPage` a page, each field's drawing a small
+ * Flate stream: its own (`shared` false) or one stream shared by every field. `relist` more entries, on pages of their
+ * own, list the first fields again (so a file of 100,000 entries stays under the shared reading caps).
+ */
+export function drawnFieldsForm(widgets: number, shared = false, perPage = 1000, relist = 0): Uint8Array {
+  const ownPages = Math.ceil(widgets / perPage);
+  const pages = ownPages + Math.ceil(relist / perPage);
+  const firstPage = 6;
+  const firstWidget = firstPage + pages;
+  const firstDrawing = firstWidget + widgets;
+  const bodies: (string | Buffer)[] = [
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${Array.from({ length: widgets }, (_, n) => `${firstWidget + n} 0 R`).join(' ')}] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) /NeedAppearances true >> >>`,
+    `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, p) => `${firstPage + p} 0 R`).join(' ')}] /Count ${pages} >>`,
+    '<< >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    stream('BT ET'),
+  ];
+  for (let p = 0; p < pages; p++) {
+    const ids =
+      p < ownPages
+        ? Array.from({ length: Math.min(perPage, widgets - p * perPage) }, (_, k) => `${firstWidget + p * perPage + k} 0 R`)
+        : Array.from({ length: Math.min(perPage, relist - (p - ownPages) * perPage) }, (_, k) => `${firstWidget + (p - ownPages) * perPage + k} 0 R`);
+    bodies.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R /Annots [${ids.join(' ')}] >>`);
+  }
+  for (let n = 0; n < widgets; n++) bodies.push(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (f${n}) /V (v) /DA (/Helv 9 Tf 0 g) /Rect [20 20 200 44] /F 4 /AP << /N ${firstDrawing + (shared ? 0 : n)} 0 R >> >>`);
+  for (let n = 0; n < (shared ? 1 : widgets); n++) {
+    const data = deflateSync(Buffer.from(`/Tx BMC EMC % ${n}\n`));
+    bodies.push(Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Form /BBox [0 0 180 24] /Filter /FlateDecode /Length ${data.length} >>\nstream\n`, 'latin1'), data, Buffer.from('\nendstream', 'latin1')]));
+  }
+  return pdfBytes(bodies);
 }

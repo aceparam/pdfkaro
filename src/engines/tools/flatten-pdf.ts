@@ -33,7 +33,7 @@ import { outOfMemory } from '../../widget/memory';
 import { pageUpdateWriter, readPages, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { finished, oneFileLimit } from '../qpdf';
-import { callWithArgumentFile, isDict, isRef, objectArg, objectsPerCall, type Dict } from '../qpdf-json';
+import { callWithArgumentFile, isDict, isRef, objectArg, type Dict } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, InspectOutcome, Inspector } from '../types';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
@@ -68,6 +68,11 @@ export const limits = {
   resourceNames: 1_000_000,
   /** The most radio-group kids qpdf walks when it sets each drawn button's state: each widget entry's group /Kids, summed. */
   radioWork: 20_000_000,
+  /**
+   * The most widget entries (counted on every page that lists them) whose fields qpdf redraws over one shared drawing:
+   * qpdf's WebAssembly fails at job time from about 200.
+   */
+  sharedDrawing: 50,
 } as const;
 
 export type Limits = { readonly [K in keyof typeof limits]: number };
@@ -359,7 +364,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   const reached = reachedFields(resolve, acroForm);
   const dr = acroForm ? resolve(acroForm['/DR']) : undefined;
   const fonts = isDict(dr) ? resolve(dr['/Font']) : undefined;
-  type Judged = { doubt: boolean; work: number; options: number; drawn: boolean; radio?: number };
+  type Judged = { doubt: boolean; work: number; options: number; drawn: boolean; radio?: number; drawing?: string };
   const judged = new Map<unknown, Judged>();
   // Flate drawings of redrawn fields not yet measured: when their estimate passes the text work, the caller measures them.
   const unmeasured = new Set<string>();
@@ -448,6 +453,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
     let drawingWork = 0;
     const apValue = resolve(annotation['/AP']);
     const normal = isDict(apValue) ? apValue['/N'] : undefined;
+    const drawing = isRef(normal) ? normal : undefined;
     if (normal !== undefined) {
       const dict = streamDict(normal);
       if (!dict) return away;
@@ -475,11 +481,22 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
       if (encoding !== undefined && !(typeof encoding === 'string' && fontSafeEncodings.has(encoding))) return away;
       if (!strings.every((text) => drawable(text, encoding as string | undefined))) return away;
     }
-    return { doubt: false, work, options: optionCount, drawn: true };
+    return { doubt: false, work, options: optionCount, drawn: true, drawing };
   };
 
   // Every widget judged once before the sums, so every drawing to measure is known even if the sums stop early.
   for (const { read: found } of pageArrays) for (const widget of found.widgets) if (!judged.has(widget)) judged.set(widget, judge(widget));
+  // One drawing redrawn for many widget entries: qpdf replaces it once per entry and fails (stage 2, round 3).
+  const drawingUses = new Map<string, number>();
+  for (const { read: found } of pageArrays) {
+    for (const widget of found.widgets) {
+      const drawing = judged.get(widget)?.drawing;
+      if (drawing === undefined) continue;
+      const uses = (drawingUses.get(drawing) ?? 0) + 1;
+      if (uses > bounds.sharedDrawing) return { kind: 'doubt', doubt: 'widget' };
+      drawingUses.set(drawing, uses);
+    }
+  }
   const measureOrDoubt = (doubt: Doubt): FlattenPlan => (doubt === 'text-work' && unmeasured.size > 0 ? { kind: 'measure', ids: [...unmeasured] } : { kind: 'doubt', doubt });
   const arraySums = new Map<ArrayRead, { work: number; options: number; drawn: number; radio: number } | Doubt>();
   let work = 0;
@@ -574,56 +591,62 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
 }
 
 // ---------------------------------------------------------------------------
-// Measuring field drawings (stage 2, round 2).
+// Measuring field drawings (stage 2, rounds 2 and 3).
+
+/** What the JSON file may hold for each measured stream beyond its data: its dictionary and keys (stage 2, round 3). */
+const measureAllowance = 1024;
 
 /**
- * The decoded size of each of these Flate streams in the plain copy, decoded by qpdf into a JSON file in its memory
- * that refuses to grow past what `budget` bytes of decoded data take as base64, so a bomb stops there. In batches of
- * `objectsPerCall`, each on a fresh qpdf; the sizes are added up as they come and measuring stops at the budget.
- * Gives the sizes, or 'over' when they pass the budget (or a batch cannot be measured: then the plan cannot be sure).
+ * The decoded size of each of these Flate streams in the plain copy, decoded by qpdf in one call into a JSON file in
+ * its memory that refuses to grow past what `budget` bytes of decoded data take as base64, plus `measureAllowance` for
+ * each stream, so a bomb stops there. One fresh qpdf whether or not there is anything to measure, so how many are
+ * started does not follow the file's drawings (owner question 10). The ids are distinct drawings of widget entries the
+ * plan counted, so at most `limits.total`.
+ * Gives the sizes, or 'over' when they pass the budget (or a stream cannot be measured: then the plan cannot be sure).
  */
 export async function measureDrawings(tools: EngineTools, plain: Uint8Array, ids: readonly string[], budget: number): Promise<Map<string, number> | 'over'> {
   const sizes = new Map<string, number>();
+  const qpdf = await freshQpdf(tools, plain);
+  // With no object named, qpdf would write every object: nothing is asked.
+  if (ids.length === 0) return sizes;
+  const cap = Math.ceil((budget * 4) / 3) + measureAllowance * ids.length + 4096;
+  qpdf.capFile('/sizes.json', cap);
+  const args = ['--json=2', '--json-key=qpdf', '--decode-level=generalized', '--json-stream-data=inline', ...ids.map(objectArg), '/in.pdf', '/sizes.json'];
+  const { code } = callWithArgumentFile(qpdf, args);
+  if (qpdf.refused('/sizes.json') || !finished(code) || qpdf.size('/sizes.json') > cap) return 'over';
+  let body: unknown;
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(qpdf.read('/sizes.json')));
+    body = isDict(parsed) && Array.isArray(parsed.qpdf) ? (parsed.qpdf as unknown[])[1] : undefined;
+  } catch {
+    return 'over';
+  }
+  if (!isDict(body)) return 'over';
   let total = 0;
-  for (let start = 0; start < ids.length; start += objectsPerCall) {
-    const batch = ids.slice(start, start + objectsPerCall);
-    const qpdf = await freshQpdf(tools, plain);
-    const cap = Math.ceil(((budget - total) * 4) / 3) + 1024 * batch.length + 4096;
-    qpdf.capFile('/sizes.json', cap);
-    const args = ['--json=2', '--json-key=qpdf', '--decode-level=generalized', '--json-stream-data=inline', ...batch.map(objectArg), '/in.pdf', '/sizes.json'];
-    const { code } = callWithArgumentFile(qpdf, args);
-    if (qpdf.refused('/sizes.json') || !finished(code) || qpdf.size('/sizes.json') > cap) return 'over';
-    let body: unknown;
-    try {
-      const parsed: unknown = JSON.parse(new TextDecoder().decode(qpdf.read('/sizes.json')));
-      body = isDict(parsed) && Array.isArray(parsed.qpdf) ? (parsed.qpdf as unknown[])[1] : undefined;
-    } catch {
-      return 'over';
-    }
-    if (!isDict(body)) return 'over';
-    for (const id of batch) {
-      const entry = body[`obj:${id}`];
-      const streamEntry = isDict(entry) && isDict(entry.stream) ? entry.stream : undefined;
-      // A stream qpdf could not decode keeps its filter: the plan cannot know what qpdf will read.
-      if (!streamEntry || typeof streamEntry.data !== 'string' || (isDict(streamEntry.dict) && streamEntry.dict['/Filter'] !== undefined)) return 'over';
-      const data = streamEntry.data;
-      const size = Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
-      sizes.set(id, size);
-      total += size;
-      if (total > budget) return 'over';
-    }
+  for (const id of ids) {
+    const entry = body[`obj:${id}`];
+    const streamEntry = isDict(entry) && isDict(entry.stream) ? entry.stream : undefined;
+    // A stream qpdf could not decode keeps its filter: the plan cannot know what qpdf will read.
+    if (!streamEntry || typeof streamEntry.data !== 'string' || (isDict(streamEntry.dict) && streamEntry.dict['/Filter'] !== undefined)) return 'over';
+    const data = streamEntry.data;
+    const size = Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+    sizes.set(id, size);
+    total += size;
+    if (total > budget) return 'over';
   }
   return sizes;
 }
 
 /**
  * The plan for the plain copy as read, measuring redrawn fields' Flate drawings when their estimate passes the text
- * work (`plan` asks with `measure`). Used by the job and by the read alike.
+ * work (`plan` asks with `measure`). Every file starts one qpdf here, measuring or not, turned away or not, so the count
+ * does not follow the file (owner question 10).
+ * Used by the job and by the read alike.
  */
 export async function judgeFile(tools: EngineTools, plain: Uint8Array, read: PagesRead, bounds: Limits = limits): Promise<FlattenPlan> {
   const first = plan(read, bounds);
+  const sizes = await measureDrawings(tools, plain, first.kind === 'measure' ? first.ids : [], bounds.textWork);
   if (first.kind !== 'measure') return first;
-  const sizes = await measureDrawings(tools, plain, first.ids, bounds.textWork);
   if (sizes === 'over') return { kind: 'doubt', doubt: 'text-work' };
   const second = plan(read, bounds, sizes);
   return second.kind === 'measure' ? { kind: 'doubt', doubt: 'text-work' } : second;

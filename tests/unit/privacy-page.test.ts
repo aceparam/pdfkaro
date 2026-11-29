@@ -220,7 +220,13 @@ describe('the Privacy page', () => {
     it('says what the number of requests for the PDF program can tell, at read time and in a job, and what starting a job tells', () => {
       const paragraph = section('Who serves the site').paragraphs.find((each) => each.startsWith('On the Flatten PDF page'));
       expect(paragraph).toBeDefined();
-      for (const words of ['whether your file was damaged or waiting for its password', 'whether a job’s file had anything to flatten', 'Starting a job tells GitHub that your file was not turned away', 'Nothing of your file is sent'])
+      for (const words of [
+        'whether your file was damaged, waiting for its password or too large to check',
+        'whether a job’s file had anything to flatten',
+        'It does not depend on how many form fields or comments your file has',
+        'Starting a job tells GitHub that your file was not turned away',
+        'Nothing of your file is sent',
+      ])
         expect(paragraph).toContain(words);
     });
   });

@@ -5,9 +5,11 @@
 
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { limits, makeInspect } from '../../src/engines/tools/flatten-pdf';
+import { inspect, judgeFile, limits, makeInspect } from '../../src/engines/tools/flatten-pdf';
+import { readPages } from '../../src/engines/pages';
+import { plainCopy } from '../../src/engines/plain';
 import { dictionaries, pdf, picture, redPixels, stream } from './resize-helpers';
-import { decodedText, flatten, form, holds, look, namedResources, pdfBytes, planOf, radioFanOut, sharedList, textWidget, tools } from './flatten-helpers';
+import { decodedText, flatten, form, holds, look, namedResources, drawnFieldsForm, pdfBytes, planOf, radioFanOut, sharedList, textWidget, tools } from './flatten-helpers';
 
 describe('qpdf work bounded before it runs', { timeout: 300_000 }, () => {
   it('counts resource names once per dictionary: entries × names on flattened pages at most 20,000,000', async () => {
@@ -316,5 +318,69 @@ describe('round 2: field drawings measured, not guessed', { timeout: 300_000 }, 
   it('counts the measured size at the bound, and turns away one byte past it', async () => {
     expect(await planOf(oneDrawing(limits.textWork - 17))).toMatchObject({ kind: 'flatten' });
     expect(await planOf(oneDrawing(limits.textWork - 16))).toEqual({ kind: 'doubt', doubt: 'text-work' });
+  });
+});
+
+describe('round 3: measuring field drawings in one qpdf call', { timeout: 600_000 }, () => {
+  it('measures the drawings of 100,000 redrawn widget entries (80,000 fields, the most the shared reading caps let through) in one call, judging the file in well under a minute', async () => {
+    const bytes = drawnFieldsForm(80_000, false, 1000, 20_000);
+    const { plain } = await plainCopy(tools, bytes, undefined);
+    const read = await readPages(tools, plain, { objects: true });
+    let instances = 0;
+    const counting = { qpdf: async () => (instances++, tools.qpdf!()) };
+    const started = performance.now();
+    const judged = await judgeFile(counting, plain, read);
+    const elapsed = performance.now() - started;
+    expect(judged).toMatchObject({ kind: 'flatten', drawnWidgets: 100_000 });
+    expect(instances).toBe(1);
+    expect(elapsed).toBeLessThan(30_000);
+  });
+
+  it('reads and flattens 20 pages of 1,000 ordinary redrawn fields in time growing with the file, not its square', async () => {
+    const timed = async (fields: number) => {
+      const bytes = drawnFieldsForm(fields);
+      let started = performance.now();
+      expect(await inspect(bytes, undefined, tools)).toMatchObject({ kind: 'ready' });
+      const read = performance.now() - started;
+      started = performance.now();
+      const { output } = await flatten(bytes);
+      expect(output).toBeInstanceOf(Uint8Array);
+      return { read, total: read + (performance.now() - started) };
+    };
+    await tools.qpdf!();
+    const small = await timed(5_000);
+    const large = await timed(20_000);
+    // Four times the fields: about four times the time when linear (measured 4.5 and 4.3), sixteen when quadratic.
+    expect(large.read / small.read).toBeLessThan(7);
+    expect(large.total / small.total).toBeLessThan(7);
+    // Measured: read 4.7 s, read and job 17.7 s, most of the job qpdf's flattening of 1,000 entries a page (design, As built: stage 2, round 3).
+    expect(large.read).toBeLessThan(15_000);
+    expect(large.total).toBeLessThan(45_000);
+  });
+
+  it('starts one qpdf to judge a file, measuring or not, turned away or not, so the count does not follow the file', async () => {
+    const files: [Uint8Array, string][] = [
+      [drawnFieldsForm(3), 'flatten'],
+      [drawnFieldsForm(1_000), 'flatten'],
+      [drawnFieldsForm(51, true), 'doubt'],
+      [pdf(['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>']), 'nothing'],
+    ];
+    for (const [bytes, kind] of files) {
+      const { plain } = await plainCopy(tools, bytes, undefined);
+      const read = await readPages(tools, plain, { objects: true });
+      let instances = 0;
+      const counting = { qpdf: async () => (instances++, tools.qpdf!()) };
+      expect(await judgeFile(counting, plain, read)).toMatchObject({ kind });
+      expect(instances).toBe(1);
+    }
+  });
+});
+
+describe('round 3: one drawing redrawn for many fields', { timeout: 120_000 }, () => {
+  it('turns away a drawing that more than 50 redrawn widget entries share, at read time', async () => {
+    expect(limits.sharedDrawing).toBe(50);
+    expect(await planOf(drawnFieldsForm(50, true))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drawnFieldsForm(51, true))).toEqual({ kind: 'doubt', doubt: 'widget' });
+    expect(await inspect(drawnFieldsForm(200, true), undefined, tools)).toEqual({ kind: 'unsupported' });
   });
 });

@@ -65,6 +65,8 @@
 
 - [x] 10.7 Round 2: keep thread beads (a field node needs a string `/T` or a `/TU`); count widget entries × `/AcroForm /DR` names into the name work; measure redrawn fields' Flate drawings (capped qpdf decode) when their guess passes the text work, instead of turning ordinary forms away; turn away a check box whose `/V` other than `/Off` would choose another state, and a radio group whose widgets disagree. Verify: the failing-first tests in `flatten-stage2.test.ts`; times in design "As built: stage 2, round 2".
 
+- [x] 10.8 Round 3: measure every field drawing in one qpdf call, with one qpdf started to judge every file so the instance count does not follow the file; turn away more than 50 widget entries redrawn over one shared drawing; update owner question 10 and the Privacy draft. Verify: the failing-first round 3 tests in `flatten-stage2.test.ts` (100,000 entries in one instance; 20 pages of 1,000 fields growing linearly; one instance on every path; 50, 51 and 200 sharing one drawing); the privacy-page guard; times in design "As built: stage 2, round 3".
+
 ## Workflow follow-up
 
 - After the pull request is merged, run `/opsx:archive`, add the entry to "Where the project stands" in `CLAUDE.md`, and add questions 3 to 11 to "Questions waiting for the owner".
