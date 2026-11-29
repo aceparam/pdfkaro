@@ -19,16 +19,30 @@ The catalogue's "HEIC, WebP, TIFF to PDF" SHALL be one registry entry, `webp-tif
 - **WHEN** the catalogue test compares the registry with `catalogue.ts`
 - **THEN** `/heic-to-pdf` is named as left out by the owner's decision of 29 Nov 2026, not as missing, and a published `/heic-to-pdf` fails the test
 
-### Requirement: Accepted types may name file extensions
+### Requirement: Every accepted type has a first-bytes check
 
-A tool's accepted list in the registry MAY name file extensions beside media types, and the picker's `accept` attribute SHALL carry both, so a system that does not know a picture type still offers the file. Which files are taken SHALL still be decided by their first bytes, never by the name. (SPEC.md: Tool page anatomy, 3; Privacy, limits and security)
+A tool's `accepts` in the registry SHALL list media types only, and every one SHALL have a first-bytes check, so no file of another kind reaches the worker. The picker's `accept` attribute SHALL add the extensions for those types from one map kept beside the first-bytes checks, used only for that attribute. Which files are taken SHALL be decided by first bytes, never by name. (SPEC.md: Tool page anatomy, 3; Privacy, limits and security)
 
-#### Scenario: A TIFF with no known type
+#### Scenario: A media type with no check
 
-- **WHEN** a visitor's system reports no media type for `scan.tif`
-- **THEN** the picker on `/tiff-to-pdf` still offers it, and it is taken because its first bytes are a TIFF's
+- **WHEN** a registry entry accepts a media type that has no first-bytes check
+- **THEN** the registry test fails
+
+#### Scenario: The TIFF picker
+
+- **WHEN** `/tiff-to-pdf` is built
+- **THEN** its picker's `accept` attribute is `image/webp,image/tiff,image/jpeg,image/png,.webp,.tif,.tiff,.jpg,.jpeg,.png`, checked in the built HTML
 
 #### Scenario: A renamed file
 
 - **WHEN** a PNG is named `scan.tif`
 - **THEN** it is taken as a PNG, from its first bytes
+
+### Requirement: A tool's own words for a recognised file it refuses
+
+A tool MAY carry, in its registry words, a sentence and advice for HEIC files; shared code SHALL use them only when present and SHALL NOT check a tool's id. Without them a HEIC SHALL get the tool's ordinary refusal. (SPEC.md: Rules for the code, 1; CLAUDE.md: Owner decisions, 29 Nov 2026)
+
+#### Scenario: Other tools' words
+
+- **WHEN** the refusal words of every other tool are rendered for a HEIC and a text file
+- **THEN** they are word for word as before this change

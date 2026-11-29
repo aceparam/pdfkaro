@@ -18,17 +18,17 @@ The tool SHALL be served at `/webp-to-pdf` and `/tiff-to-pdf` from one registry 
 #### Scenario: The TIFF page is opened
 
 - **WHEN** a visitor opens `/tiff-to-pdf`
-- **THEN** the title tag is "Convert TIFF to PDF in your browser - PDFkaro", the heading "Convert TIFF to PDF", and the sentence "Turn TIFF scans and pictures, every page of them, into one PDF. Files stay on your device."
+- **THEN** the title tag is "Convert TIFF to PDF in your browser - PDFkaro", the heading "Convert TIFF to PDF", and the sentence "Turn TIFF scans and faxes into one PDF, every page included. Files stay on your device."
 
 #### Scenario: There is no HEIC page
 
 - **WHEN** the site is built
 - **THEN** `/heic-to-pdf` is not published, not in the sitemap and not linked
 
-#### Scenario: The descriptions are read
+#### Scenario: The descriptions and summaries are read
 
-- **WHEN** the meta descriptions are read
-- **THEN** each is under 155 characters, names its kind of picture, and says the files stay on the device and are not uploaded
+- **WHEN** the meta descriptions and home-page summaries are read
+- **THEN** each description is under 155 characters, names its kind of picture and says the files stay on the device, and the summaries are "Turn WebP pictures into one PDF." and "Turn TIFF scans and faxes into one PDF."
 
 ### Requirement: Each page has its own text
 
@@ -37,50 +37,64 @@ The text below the tool SHALL be 250 to 500 words on each page, written for that
 #### Scenario: The texts are compared
 
 - **WHEN** the WebP and TIFF texts are read side by side
-- **THEN** the WebP text answers questions about pictures saved from the web and animated WebP, the TIFF text about scans, faxes and pages of one file, and neither is the other with a word swapped
+- **THEN** the WebP text answers questions about pictures saved from the web, animated WebP and turned photos, the TIFF text about scans, faxes and pages of one file, and neither is the other with a word swapped
 
 ### Requirement: Which pictures are taken
 
-Every page SHALL take WebP, TIFF, JPG and PNG pictures, from the picker, a drop anywhere on the page and paste. The picker's accepted list SHALL name their types and the extensions `.webp`, `.tif`, `.tiff`, `.jpg`, `.jpeg` and `.png`. A HEIC file, known by its first bytes, SHALL be refused with a sentence to save it as a JPG first; any other file whose first bytes are none of these SHALL be refused naming it. (SPEC.md: Tool page anatomy, 3; CLAUDE.md: Owner decisions, 29 Nov 2026)
+Every page SHALL take WebP, TIFF, JPG and PNG pictures, judged by their first bytes, from the picker, a drop anywhere on the page and paste. The picker's `accept` attribute SHALL name their media types and the extensions `.webp`, `.tif`, `.tiff`, `.jpg`, `.jpeg` and `.png`. A file that is none of these SHALL never reach the worker. (SPEC.md: Tool page anatomy, 3)
 
 #### Scenario: A JPG is dropped on the WebP page
 
 - **WHEN** a visitor drops `photo.jpg` on `/webp-to-pdf`
 - **THEN** it is listed and converted as Image to PDF converts a JPG
 
-#### Scenario: A HEIC is dropped
+#### Scenario: A file is not a picture
+
+- **WHEN** a visitor chooses a text file renamed `scan.tif`
+- **THEN** it is not listed, it is never sent to the worker, and the page says "scan.tif is not a WebP, TIFF, JPG or PNG picture, so it was not added." then "To add a picture of another kind, save it as a JPG or PNG first."
+
+### Requirement: HEIC files are refused with their own words
+
+A HEIC file, known by its first bytes whatever its name, SHALL be refused on the page and never sent to the worker, with one sentence naming each HEIC, then the HEIC advice once. In a mixed refusal, the HEIC sentences and advice SHALL come first, then the ordinary not-a-picture sentences, then the ordinary advice once. (CLAUDE.md: Owner decisions, 29 Nov 2026; SPEC.md: How the words should read)
+
+#### Scenario: One HEIC is dropped
 
 - **WHEN** a visitor drops `IMG_0042.HEIC` on `/webp-to-pdf` or `/tiff-to-pdf`
-- **THEN** it is not listed, nothing of it is decoded, and the page says "IMG_0042.HEIC is a HEIC photo, which this tool cannot read yet. Save it as a JPG first, then add it."
+- **THEN** nothing is listed, no inspect message reaches the worker, and the page says "IMG_0042.HEIC is a HEIC photo, which this tool cannot read." then "Open it in a photo app, save a copy as a JPG, and add the copy."
+
+#### Scenario: Several HEICs and a text file
+
+- **WHEN** `a.heic`, `b.heic` and `notes.tif` (a text file) are dropped together
+- **THEN** the page says "a.heic is a HEIC photo, which this tool cannot read.", "b.heic is a HEIC photo, which this tool cannot read.", "Open them in a photo app, save copies as JPGs, and add the copies.", then "notes.tif is not a WebP, TIFF, JPG or PNG picture, so it was not added." and "To add a picture of another kind, save it as a JPG or PNG first."
 
 #### Scenario: A HEIC renamed as a WebP
 
 - **WHEN** a HEIC file is named `photo.webp`
-- **THEN** it is recognised by its first bytes and refused with the same HEIC sentence
+- **THEN** it is refused with the HEIC sentence
 
-#### Scenario: A file is not a picture
+#### Scenario: Other tools are unchanged
 
-- **WHEN** a visitor chooses a text file renamed `scan.tif`
-- **THEN** it is not listed, and the page says "scan.tif is not a WebP, TIFF, JPG or PNG picture, so it was not added."
+- **WHEN** a HEIC is dropped on `/jpg-to-pdf` or `/merge-pdf`
+- **THEN** it gets that tool's ordinary refusal, word for word as before
 
 ### Requirement: Each picture is read before the job
 
-While the engine loads, each file SHALL show "Getting ready" beside its name. A file that has been read SHALL show its size, and for a TIFF of more than one page its page count, and a thumbnail of its first picture as it comes into view, turned as its file records. (SPEC.md: States every tool handles; Details that apply everywhere)
+While the engine loads, each file SHALL show "Getting ready" beside its name with a Remove button naming it. A file that has been read SHALL show its page count when it has more than one page, then its size, and a thumbnail of its first picture as it comes into view. The summary SHALL give the files, the total pages and the total size. (SPEC.md: States every tool handles; Details that apply everywhere)
 
 #### Scenario: The engine is loading
 
 - **WHEN** a picture has been picked and the engine has not finished loading
-- **THEN** its name is shown with "Getting ready" beside it, and a Cancel button
+- **THEN** its name is shown with "Getting ready" beside it, and a "Remove scan.tif" button
 
-#### Scenario: A TIFF of three pages
+#### Scenario: A TIFF of three pages and a WebP
 
-- **WHEN** a TIFF of three pages of 1.2 MB has been read
-- **THEN** its row shows "1.2 MB, 3 pages" and a thumbnail of its first page
+- **WHEN** `scan.tif` (three pages, 1.2 MB) and `cover.webp` (300 KB) have been read
+- **THEN** the rows show "3 pages, 1.2 MB" and "300 KB", and the summary reads "2 files, 4 pages, 1.5 MB."
 
-#### Scenario: A WebP of one picture
+#### Scenario: A WebP stored with an EXIF turn
 
-- **WHEN** a WebP of 300 KB has been read
-- **THEN** its row shows "300 KB", with no page count
+- **WHEN** a WebP whose EXIF says Orientation 6 is listed and converted
+- **THEN** its thumbnail and its page both show it as stored, unturned, and the WebP page text says turned WebP photos may need Rotate PDF afterwards
 
 ### Requirement: The visitor sets the order
 
@@ -102,139 +116,178 @@ The main button SHALL read "Convert and download" and work with one file listed.
 
 ### Requirement: How a picture sits on its page
 
-Each picture or TIFF page SHALL sit on an A4 page as Image to PDF places a picture: upright or on its side by its shape as shown, centred, as large as fits, never larger than its size at 96 pixels to the inch, turned and mirrored by the turn its file records. (SPEC.md: Tool page anatomy, 4)
+Each picture or TIFF page SHALL sit on an A4 page as Image to PDF places a picture: upright or on its side by its shape as shown, centred, as large as fits, never larger than its original size at 96 pixels to the inch. A TIFF page SHALL be turned by its Orientation tag; a WebP SHALL NOT be turned. (SPEC.md: Tool page anatomy, 4)
 
 #### Scenario: A TIFF page with a turn
 
 - **WHEN** a TIFF page with Orientation 6 and four coloured corners is converted
-- **THEN** the page, drawn by PDF.js, has its corners where the browser draws them for that turn
+- **THEN** the page, drawn by PDF.js, has its corners where a reader that applies TIFF orientation shows them
 
 #### Scenario: A small WebP
 
 - **WHEN** a 300 by 200 pixel WebP is converted
 - **THEN** it is drawn 225 by 150 points, centred on an A4 page on its side
 
-### Requirement: Lossless pictures stay lossless
+### Requirement: TIFF pages stay lossless and unscaled
 
-A lossless WebP, and a TIFF page stored uncompressed or with PackBits, LZW, Deflate, CCITT Group 3 or Group 4, SHALL be stored without loss: drawn over the white page, every pixel SHALL be as the source drawn over white. Bit depths of 1 and 8 SHALL be kept; 2 and 4 SHALL be widened to 8; 16 SHALL be stored at 8. (SPEC.md: Definition of done, "Produces a correct result")
+A TIFF page stored uncompressed or with PackBits, LZW, Deflate, CCITT Group 3 or Group 4 SHALL be stored without loss and never scaled: every pixel SHALL equal the source's. Bit depths of 1 and 8 SHALL be kept; 2 and 4 SHALL be widened to 8; 16 SHALL be stored at 8. (SPEC.md: Definition of done; owner questions 2b and 4)
 
-#### Scenario: A Group 4 fax page
+#### Scenario: A 600 dpi A4 fax page
 
-- **WHEN** a one-bit Group 4 TIFF page is converted
-- **THEN** the PDF holds a one-bit picture whose pixels equal the TIFF's, read by PDF.js
-
-#### Scenario: A lossless WebP with see-through parts
-
-- **WHEN** a lossless WebP whose see-through parts fade from 0 to 255 is converted
-- **THEN** each pixel drawn over white differs from the source drawn over white by at most 1 in each colour
+- **WHEN** a Group 4 page of 4,960 by 7,016 pixels (600 dpi A4, 34.8 million pixels) is converted
+- **THEN** the PDF holds one one-bit picture of 4,960 by 7,016 pixels whose pixels equal the TIFF's, read by PDF.js
 
 #### Scenario: A palette TIFF
 
 - **WHEN** an LZW TIFF with a colour palette is converted
 - **THEN** its pixels are kept exactly
 
-### Requirement: Lossy pictures are saved once as JPG
+### Requirement: Pictures drawn through a canvas
 
-A lossy WebP, and a JPEG-compressed TIFF page that is not one whole JPG, SHALL be decoded and saved once as JPG at quality 92, keeping their colours; a TIFF page that is one whole JPG SHALL go in as its own data. See-through parts SHALL be kept, without loss, as a soft mask. (SPEC.md: Definition of done; owner question 1)
+A WebP, and a JPEG-in-TIFF page that is not one whole JPG, SHALL be decoded by the browser and drawn on a canvas, scaled down keeping its shape only above 16,777,216 pixels; this scaling rule applies before the lossless rule. A lossy one SHALL then be saved once as JPG at quality 92; a lossless WebP SHALL be stored without loss at the drawn size. (SPEC.md: Definition of done; owner questions 1 and 2b)
 
 #### Scenario: A lossy WebP photo
 
 - **WHEN** a lossy WebP of 12 megapixels is converted
 - **THEN** the page holds one JPG picture of the same pixel size, and the result is about twice the WebP's size, not twenty times
 
-#### Scenario: A TIFF that holds one whole JPG
+#### Scenario: A lossless WebP over the cap
 
-- **WHEN** a TIFF page stored as one JPEG strip covering the whole page is converted
-- **THEN** the PDF holds that JPG's frame and scan data as they are, not saved again
+- **WHEN** a lossless WebP of 8,192 by 6,144 pixels is converted
+- **THEN** its picture is scaled to fit 16,777,216 pixels with the same shape, and stored without loss at that size
+
+#### Scenario: A lossless WebP with see-through parts
+
+- **WHEN** a lossless WebP whose see-through parts fade from 0 to 255 is converted
+- **THEN** each pixel drawn over white differs from the source drawn over white by at most 1 in each colour
 
 #### Scenario: A lossy WebP with see-through parts
 
-- **WHEN** a lossy WebP with a see-through background is converted
-- **THEN** the page shows the picture on white, with its see-through parts as a soft mask
+- **WHEN** a lossy WebP with a soft see-through edge is converted
+- **THEN** its colours are blended over white with the soft mask marked `/Matte [1 1 1]`, so the edge shows no dark fringe in PDF.js
+
+#### Scenario: A TIFF that holds one whole JPG
+
+- **WHEN** a TIFF page stored as one baseline JPEG strip covering the whole page is converted
+- **THEN** the PDF holds that JPG's frame and scan data, rebuilt with only the parts needed to draw it, not saved again
 
 ### Requirement: Several pictures in one file
 
-Every page of a TIFF SHALL become a page, skipping reduced-size copies of a page. An animated WebP SHALL give its first picture, and its page text SHALL say so. (SPEC.md: Tool page anatomy, 4; owner question 3)
+Every main page of a TIFF SHALL become a page; reduced-size copies and sub-pictures SHALL be skipped. An animated WebP SHALL give its first picture, and its page text SHALL say so. (SPEC.md: Tool page anatomy, 4; owner question 3)
 
 #### Scenario: An animated WebP
 
 - **WHEN** an animated WebP of two pictures is converted
 - **THEN** the result has one page, holding the first picture
 
-#### Scenario: A TIFF with a reduced-size copy
+#### Scenario: A TIFF with a reduced-size copy and a sub-picture
 
-- **WHEN** a TIFF holds a page and a reduced-size copy of it marked as such
-- **THEN** the result has one page
+- **WHEN** a TIFF holds a main page, a reduced-size copy of it and a SubIFD picture, each with different marker pixels
+- **THEN** the result has one page with one picture, holding only the main page's pixels
 
 ### Requirement: Picture details are not copied
 
-The PDF SHALL NOT carry the pictures' details: no EXIF, XMP, IPTC, TIFF text tags (artist, software, date, description, host computer), GPS, or document information. Only a colour profile's colour data SHALL be kept, as Image to PDF keeps it. (SPEC.md: Privacy, limits and security)
+The PDF SHALL NOT carry the pictures' details: no EXIF (MakerNote included), XMP, IPTC, Photoshop data, TIFF text tags, GPS, unknown chunks or tags, bytes after a WebP's RIFF, or document information. Only a colour profile's colour data SHALL be kept, as Image to PDF keeps it. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: Details in every place they hide
 
-- **WHEN** a WebP with marker text in its EXIF and XMP chunks, and a TIFF with marker text in its Artist, Software, DateTime, ImageDescription, HostComputer, XMP and IPTC tags and a GPS directory, are converted
+- **WHEN** a WebP with marker text in its EXIF (with a MakerNote), XMP, an unknown chunk and bytes after the RIFF, and a TIFF with marker text in Artist, Software, DateTime, ImageDescription, HostComputer, Make, Model, DocumentName, PageName, Copyright, XMP, IPTC, tags 34377 and 37724 and a GPS directory, are converted
 - **THEN** no marker text and no GPS value appears in the PDF, read with its streams decoded, and the PDF has no `/Info` and no `/Metadata`
+
+#### Scenario: Profiles with text and dates
+
+- **WHEN** a WebP `ICCP` profile and a TIFF tag 34675 profile carry marker text in `desc`, `cprt`, `dmnd` and `dmdd` and a creation date
+- **THEN** the PDF's profiles hold none of them
+
+#### Scenario: Details inside JPEG-in-TIFF
+
+- **WHEN** a JPEG-in-TIFF with marker text in COM and APP1 segments inside its JPEGTables and inside its strip is converted, once as a whole-page JPG and once redrawn
+- **THEN** no marker text appears in either PDF
 
 ### Requirement: Pictures that cannot be converted
 
-A picture SHALL be refused by name, with a way to leave it out or choose another, when its structure is damaged or it is coded in a way this tool does not read, found from its bytes before anything is decoded. (SPEC.md: States every tool handles, "Damaged file"; Definition of done)
+A picture SHALL be refused by name, with a way to leave it out or choose another, when its structure is damaged or it is coded in a way this tool does not read. Structure SHALL be checked when the file is read; damage inside compressed data that is found only while converting SHALL fail the job naming the file. (SPEC.md: States every tool handles, "Damaged file"; Definition of done)
 
 #### Scenario: A TIFF coded in a way this tool cannot read
 
-- **WHEN** a TIFF with old-style JPEG, LZMA or floating-point samples is listed
-- **THEN** the page says "odd.tif is saved in a way this tool cannot read." and "Open it in a photo or scanning app, save a copy as a TIFF or PNG, and add the copy."
+- **WHEN** a TIFF with old-style JPEG, progressive JPEG, LZMA or floating-point samples is listed
+- **THEN** the page says "odd.tif is saved in a way this tool cannot read." and "Open it in a photo or scanning app, save a copy as a PNG or JPG, and add the copy."
 
 #### Scenario: A damaged TIFF
 
-- **WHEN** a TIFF whose strip runs past the end of the file is listed with a good picture
+- **WHEN** a TIFF whose strip runs past the end of the file, or whose strips overlap, is listed with a good picture
 - **THEN** the page says "broken.tif is damaged and cannot be read." and offers "Leave this file out"
-
-#### Scenario: A TIFF whose data unpacks to more than its size says
-
-- **WHEN** a 20 KB Deflate TIFF of 1 by 1 pixels whose strip inflates to 20 MB is listed
-- **THEN** the page says it is damaged before the main button, and no more than the strip's stated size plus 1 KB is ever unpacked
 
 #### Scenario: A WebP that the browser cannot decode
 
 - **WHEN** a WebP whose structure passes but whose data the browser refuses is converted
-- **THEN** the page names the file as damaged and keeps the list as it was
+- **THEN** the page says "cover.webp is damaged and cannot be read.", then "Open it in a photo app, save a copy, and add the copy.", then offers "Leave this file out" (or "Choose another file" when it is alone), and the list is as it was
+
+#### Scenario: A browser that cannot decode WebP in a worker
+
+- **WHEN** the browser's worker cannot decode even a known-good 1-pixel WebP
+- **THEN** every WebP is refused as "cover.webp cannot be read in this browser." with "Try another browser, or save it as a PNG or JPG first.", and no request is made for the check
 
 ### Requirement: Very large pictures
 
-A picture or TIFF page of more than 50 million pixels SHALL get no thumbnail and a notice naming the file and its pixels, and the job SHALL still run. Any decoded picture of more than 16,777,216 pixels SHALL be scaled down, keeping its shape, to fit that before it is saved. Sizes SHALL be read from the header before any decoding. (SPEC.md: Privacy, limits and security, Browser tools; owner question 2)
+Sizes SHALL be read from headers before any decoding. A picture or TIFF page of more than 50 million pixels SHALL get no thumbnail and the large-picture notice, and the job SHALL still run. A WebP, or a JPEG-in-TIFF page that must be redrawn, of more than 100 million pixels SHALL be refused when read, with the limit and its size. (SPEC.md: Privacy, limits and security; States every tool handles, "Too large"; owner questions 2a and 2c)
+
+#### Scenario: A WebP of 50.3 million pixels
+
+- **WHEN** a WebP of 8,192 by 6,144 pixels is listed
+- **THEN** nothing is decoded on listing, its blank box stays, the notice "big.webp has 50 million pixels" says "Converting it may be slow, and a phone may run out of memory. You can still go ahead.", and the main button works
 
 #### Scenario: A small WebP that claims a huge size
 
 - **WHEN** a 10 KB WebP that claims 16,383 by 16,383 pixels is listed
-- **THEN** nothing is decoded on listing, its blank box stays, the notice "huge.webp has 268 million pixels" says "Converting it may be slow, and a phone may run out of memory. You can still go ahead.", and the main button works
+- **THEN** nothing is decoded, and the page says "huge.webp has 268 million pixels. This tool can convert pictures of up to 100 million pixels." with "Save a smaller copy and add it."
 
-#### Scenario: A 48-megapixel photo
+#### Scenario: An animated WebP whose canvas is too large
 
-- **WHEN** a lossy WebP of 8,064 by 6,048 pixels is converted
-- **THEN** its picture in the PDF is at most 16,777,216 pixels, with the same shape
+- **WHEN** an animated WebP claims a canvas wider or taller than 16,383 pixels
+- **THEN** it is refused as damaged and never given to the decoder
 
-#### Scenario: It runs out of memory
+### Requirement: Bounds on TIFF size and work
 
-- **WHEN** the worker runs out of memory during a job
-- **THEN** the page says "Your browser ran out of memory. Try fewer pictures, or smaller ones." and the list is as it was
+A TIFF page SHALL be at most 65,535 pixels a side and 256 MiB decoded, computed from its header. A job's decoding work, read-time checks included, SHALL be at most 2 GiB, worked out at read time before decoding. Past any bound the file SHALL be refused, naming the limit. The output SHALL be held to a limit and fail with the output-limit sentence past it. (SPEC.md: Privacy, limits and security; owner question 6)
+
+#### Scenario: A fax claiming 60,000 by 60,000 pixels
+
+- **WHEN** a 390 KB Group 4 TIFF claiming 60,000 by 60,000 pixels (450 MB at one bit) is listed
+- **THEN** it is refused within 0.1 s as larger than this tool can convert, with nothing decoded
+
+#### Scenario: Pages that together pass the work budget
+
+- **WHEN** TIFFs whose pages each fit but together need more than 2 GiB of decoding are listed
+- **THEN** the file that passes the budget is refused, naming the limit, before the main button
+
+#### Scenario: A very long TIFF
+
+- **WHEN** a TIFF of 20,001 pages that fits the budget is listed
+- **THEN** the notice "scan.tif has more than 20,000 pages" is shown and the main button works
 
 ### Requirement: Bounds on TIFF structure
 
-A TIFF SHALL be read within fixed bounds counted before any work: at most 100,000 directories, 1,000 entries per directory, 1,000,000 strips or tiles in all, every offset inside the file, and every strip or tile unpacked to no more than its stated size. A file past a bound SHALL be refused as damaged. (SPEC.md: Privacy, limits and security)
+A TIFF SHALL be read within fixed bounds counted before any work: at most 100,000 directories, 1,000 entries per directory and 2,000,000 in all, 1,000,000 strips or tiles, tile counts matching the picture, every offset inside the file, and strip and tile ranges that do not overlap. A file past a bound SHALL be refused as damaged. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: A directory loop
 
 - **WHEN** a TIFF whose last directory points back to its first is listed
 - **THEN** it is refused as damaged at once, with each directory read once
 
-#### Scenario: A very long TIFF
+#### Scenario: Strips that overlap
 
-- **WHEN** a TIFF of 20,001 pages is listed
-- **THEN** the shared notice for files of more than 20,000 pages is shown and the main button works, as for the page tools (owner, 13 Nov 2026)
+- **WHEN** a TIFF whose two strips share bytes is listed
+- **THEN** it is refused as damaged
+
+#### Scenario: A stream made only of filler
+
+- **WHEN** a TIFF page's CCITT data is only fill bits and end-of-line codes, or its LZW data only clear codes, or its PackBits data only no-op bytes
+- **THEN** converting it ends, damaged or padded with white, in time linear in the data
 
 ### Requirement: Progress and cancel
 
-While the job runs the page SHALL show progress in real units, with a Cancel button that stops the work and returns to the list. The page MUST stay responsive. (SPEC.md: States every tool handles; Rules for the code, 3)
+While the job runs the page SHALL show progress in real units, with a Cancel button that stops the work and returns to the list. No task SHALL block the page for more than 100 ms. (SPEC.md: States every tool handles; Definition of done)
 
 #### Scenario: A job is running
 
@@ -245,6 +298,11 @@ While the job runs the page SHALL show progress in real units, with a Cancel but
 
 - **WHEN** the visitor presses Cancel during a job
 - **THEN** the work stops, no result is shown, and the list is as it was
+
+#### Scenario: Many pictures on a slow phone
+
+- **WHEN** 200 pictures and the 20,001-page TIFF are listed and converted with the CPU slowed four times
+- **THEN** no long task on the page passes 100 ms
 
 ### Requirement: The result
 
@@ -257,12 +315,17 @@ When the job is done the page SHALL show the result's name, size and page count,
 
 ### Requirement: A job that fails
 
-When the engine fails or cannot be fetched, the page SHALL say what happened in one sentence and one thing to try, keeping the list as it was. (SPEC.md: States every tool handles, "Failed")
+When the engine fails, runs out of memory in our own code, or cannot be fetched, the page SHALL say what happened in one sentence and one thing to try, keeping the list as it was. (SPEC.md: States every tool handles, "Failed")
 
 #### Scenario: The engine cannot be fetched
 
 - **WHEN** the engine's file cannot be fetched
 - **THEN** the page says the tool could not be loaded and to check the connection and try again
+
+#### Scenario: Out of memory in the engine
+
+- **WHEN** an allocation in the engine fails
+- **THEN** the page says "Your browser ran out of memory. Try fewer pictures, or smaller ones." and the list is as it was
 
 ### Requirement: Large files
 
@@ -270,17 +333,17 @@ When the files add up to more than 100 MB, the page SHALL warn that the job may 
 
 #### Scenario: The files pass 100 MB
 
-- **WHEN** TIFFs adding up to 120 MB are listed
+- **WHEN** TIFFs adding up to 120 MB, within the budget, are listed
 - **THEN** the notice "These files add up to more than 100 MB" is shown and the main button works
 
 ### Requirement: Nothing is uploaded
 
-No request that leaves the page SHALL carry a picture's contents, its name or its details. After a pick the page SHALL fetch the same set of the site's own files whatever the file. (SPEC.md: Privacy, limits and security, Browser tools; CLAUDE.md: Owner decisions, 22 Nov 2026)
+No request that leaves the page SHALL carry a picture's contents, its name or its details. After a pick the page SHALL fetch the same set of the site's own files whatever the file, taken from the build. Nothing about a picture SHALL be written to the console. (SPEC.md: Privacy, limits and security, Browser tools; CLAUDE.md: Owner decisions, 22 Nov 2026)
 
 #### Scenario: The no-upload test
 
-- **WHEN** the no-upload test picks a WebP and a TIFF, one with a camera name and a GPS place in its details, reorders them, converts and downloads
-- **THEN** every request is to the site's own files on an exact list taken from the build, with no qpdf and no PDF.js, no request, console line or page title holds either file name, its stem, the camera name or the place, and the PDF holds neither
+- **WHEN** the no-upload test picks a WebP, a TIFF and a HEIC under secret names, one with a camera name and a GPS place in its details, reorders, converts and downloads, and also converts a WebP the browser cannot decode
+- **THEN** every request is to the site's own files on an exact list taken from the build, with no qpdf, `plain`, `shrink` or PDF.js, no request, console line or page title holds a file name, its stem, the camera name or the place, and the PDF holds neither
 
 #### Scenario: The same files for every pick
 
@@ -299,4 +362,4 @@ Every part of the tool SHALL work with a keyboard alone and with a screen reader
 #### Scenario: A screen reader reads a TIFF row
 
 - **WHEN** a screen reader reads a listed three-page TIFF
-- **THEN** it hears its name, size and "3 pages", and buttons such as "Move scan.tif down", and no thumbnail
+- **THEN** it hears its name, "3 pages, 1.2 MB", and buttons such as "Move scan.tif down", and no thumbnail

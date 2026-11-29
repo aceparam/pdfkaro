@@ -1,8 +1,8 @@
 ## ADDED Requirements
 
-### Requirement: Pictures no browser decodes in a worker
+### Requirement: How WebP and TIFF to PDF reads pictures
 
-A picture format that the browsers this site supports do not all decode in a worker SHALL be read by our own engine code within fixed bounds, as TIFF is. WebP SHALL be decoded by the browser's own decoder in the tool worker. HEIC SHALL NOT be decoded: no HEIC decoder is shipped (owner, 29 Nov 2026). No picture SHALL be decoded on the page's own thread. (SPEC.md: Rules for the code, 2 and 3; CLAUDE.md: Owner decisions, 29 Nov 2026)
+WebP and TIFF to PDF SHALL read TIFF with our own engine code within fixed bounds and decode WebP with the browser's own decoder in the tool worker, never on the page's own thread. It SHALL NOT decode HEIC until the owner revisits the decision of 29 Nov 2026. (SPEC.md: Rules for the code, 2 and 3; CLAUDE.md: Owner decisions, 29 Nov 2026)
 
 #### Scenario: A TIFF is converted
 
@@ -16,8 +16,22 @@ A picture format that the browsers this site supports do not all decode in a wor
 
 #### Scenario: A HEIC decoder is proposed
 
-- **WHEN** a change would add a HEIC decoder
+- **WHEN** a change would add a HEIC decoder to this tool
 - **THEN** the change is blocked until the owner revisits the decision of 29 Nov 2026
+
+### Requirement: An engine may draw its own thumbnails
+
+An engine whose thumbnails are pictures MAY offer an optional hook that draws a thumbnail for a file it knows, through the worker's `tools`; other files SHALL fall back to the shared JPG and PNG drawer. The draw set SHALL NOT change, and no code SHALL be fetched by a dynamic import chosen from a file's type. (SPEC.md: Rules for the code, 4; CLAUDE.md: Owner decisions, 22 Nov 2026)
+
+#### Scenario: Image to PDF's draw set
+
+- **WHEN** a JPG is picked on `/jpg-to-pdf` after this change
+- **THEN** the same thumbnail files are fetched as before
+
+#### Scenario: The build is checked
+
+- **WHEN** `check:worker` runs
+- **THEN** it fails on a dynamic `import()` in engine or thumbnail code whose target is not a fixed library of the table in `libraries.ts`
 
 ### Requirement: A picture's size is read before it is decoded
 
