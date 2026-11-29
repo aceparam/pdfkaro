@@ -81,6 +81,11 @@ Engines SHALL use the library that the tech stack table in `SPEC.md` names for t
 - **WHEN** Repair PDF is given a file qpdf cannot open
 - **THEN** it reads the file with `@cantoo/pdf-lib` after our own pre-pass, with pdf-lib's decoders and parser guarded, and qpdf writes and checks the result, by the owner's decision of 28 Nov 2026
 
+#### Scenario: Form fields and comments are flattened
+
+- **WHEN** Flatten PDF draws a file's form fields and comments into its pages
+- **THEN** it uses qpdf's own flattening and field drawing, with our own steps before and after it, and no pdf-lib; the tech stack table names no library for flattening, and the choice is justified in `add-flatten-pdf`'s design
+
 #### Scenario: A drawing tool is designed
 
 - **WHEN** a tool adds page numbers, a watermark or a signature, turns images into a PDF, or fills a form
