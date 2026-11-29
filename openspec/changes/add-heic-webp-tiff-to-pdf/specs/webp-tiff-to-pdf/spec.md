@@ -2,13 +2,13 @@
 
 ## Purpose
 
-HEIC, WebP, TIFF to PDF: the visitor lists WebP and TIFF pictures (and HEIC once the owner chooses how it is decoded), with JPG and PNG, in the order they choose, and gets one PDF with one A4 page per picture or TIFF page, made in the browser, with no picture details copied.
+WebP and TIFF to PDF (the catalogue's "HEIC, WebP, TIFF to PDF", with HEIC left out by the owner): the visitor lists WebP and TIFF pictures, with JPG and PNG, in the order they choose, and gets one PDF with one A4 page per picture or TIFF page, made in the browser, with no picture details copied.
 
 ## ADDED Requirements
 
 ### Requirement: Pages of the tool
 
-The tool SHALL be served at `/webp-to-pdf` and `/tiff-to-pdf` from one registry entry, each with its own title tag, meta description, heading and sentence; `/heic-to-pdf` SHALL be added to that entry only once the owner has chosen how HEIC is decoded. Each sentence and description SHALL say the files stay on the device. (SPEC.md: Tool catalogue; Tool page anatomy, 1 and 2; SEO, Every tool page)
+The tool SHALL be served at `/webp-to-pdf` and `/tiff-to-pdf` from one registry entry, each with its own title tag, meta description, heading and sentence, saying the files stay on the device. `/heic-to-pdf` SHALL NOT be published. (SPEC.md: Tool catalogue; Tool page anatomy, 1 and 2; SEO, Every tool page; CLAUDE.md: Owner decisions, 29 Nov 2026)
 
 #### Scenario: The WebP page is opened
 
@@ -20,9 +20,9 @@ The tool SHALL be served at `/webp-to-pdf` and `/tiff-to-pdf` from one registry 
 - **WHEN** a visitor opens `/tiff-to-pdf`
 - **THEN** the title tag is "Convert TIFF to PDF in your browser - PDFkaro", the heading "Convert TIFF to PDF", and the sentence "Turn TIFF scans and pictures, every page of them, into one PDF. Files stay on your device."
 
-#### Scenario: The HEIC page before the owner's answer
+#### Scenario: There is no HEIC page
 
-- **WHEN** the site is built before the owner has answered how HEIC is decoded
+- **WHEN** the site is built
 - **THEN** `/heic-to-pdf` is not published, not in the sitemap and not linked
 
 #### Scenario: The descriptions are read
@@ -41,17 +41,22 @@ The text below the tool SHALL be 250 to 500 words on each page, written for that
 
 ### Requirement: Which pictures are taken
 
-Every page SHALL take WebP, TIFF, JPG and PNG pictures, from the picker, a drop anywhere on the page and paste. The picker's accepted list SHALL name their types and the extensions `.webp`, `.tif`, `.tiff`, `.jpg`, `.jpeg` and `.png`. A file whose first bytes are none of these SHALL be refused with a sentence naming it. (SPEC.md: Tool page anatomy, 3)
+Every page SHALL take WebP, TIFF, JPG and PNG pictures, from the picker, a drop anywhere on the page and paste. The picker's accepted list SHALL name their types and the extensions `.webp`, `.tif`, `.tiff`, `.jpg`, `.jpeg` and `.png`. A HEIC file, known by its first bytes, SHALL be refused with a sentence to save it as a JPG first; any other file whose first bytes are none of these SHALL be refused naming it. (SPEC.md: Tool page anatomy, 3; CLAUDE.md: Owner decisions, 29 Nov 2026)
 
 #### Scenario: A JPG is dropped on the WebP page
 
 - **WHEN** a visitor drops `photo.jpg` on `/webp-to-pdf`
 - **THEN** it is listed and converted as Image to PDF converts a JPG
 
-#### Scenario: A HEIC is dropped before the owner's answer
+#### Scenario: A HEIC is dropped
 
-- **WHEN** a visitor drops `IMG_0042.HEIC` on `/webp-to-pdf` before HEIC is decoded by this tool
-- **THEN** it is not listed, and the page says "IMG_0042.HEIC is a HEIC photo, which this tool cannot read yet. Save it as a JPG first, then add it."
+- **WHEN** a visitor drops `IMG_0042.HEIC` on `/webp-to-pdf` or `/tiff-to-pdf`
+- **THEN** it is not listed, nothing of it is decoded, and the page says "IMG_0042.HEIC is a HEIC photo, which this tool cannot read yet. Save it as a JPG first, then add it."
+
+#### Scenario: A HEIC renamed as a WebP
+
+- **WHEN** a HEIC file is named `photo.webp`
+- **THEN** it is recognised by its first bytes and refused with the same HEIC sentence
 
 #### Scenario: A file is not a picture
 
@@ -130,7 +135,7 @@ A lossless WebP, and a TIFF page stored uncompressed or with PackBits, LZW, Defl
 
 ### Requirement: Lossy pictures are saved once as JPG
 
-A lossy WebP, and a JPEG-compressed TIFF page that is not one whole JPG, SHALL be decoded and saved once as JPG at quality 92, keeping their colours; a TIFF page that is one whole JPG SHALL go in as its own data. See-through parts SHALL be kept, without loss, as a soft mask. (SPEC.md: Definition of done; owner question 3)
+A lossy WebP, and a JPEG-compressed TIFF page that is not one whole JPG, SHALL be decoded and saved once as JPG at quality 92, keeping their colours; a TIFF page that is one whole JPG SHALL go in as its own data. See-through parts SHALL be kept, without loss, as a soft mask. (SPEC.md: Definition of done; owner question 1)
 
 #### Scenario: A lossy WebP photo
 
@@ -149,7 +154,7 @@ A lossy WebP, and a JPEG-compressed TIFF page that is not one whole JPG, SHALL b
 
 ### Requirement: Several pictures in one file
 
-Every page of a TIFF SHALL become a page, skipping reduced-size copies of a page. An animated WebP SHALL give its first picture, and its page text SHALL say so. (SPEC.md: Tool page anatomy, 4; owner question 5)
+Every page of a TIFF SHALL become a page, skipping reduced-size copies of a page. An animated WebP SHALL give its first picture, and its page text SHALL say so. (SPEC.md: Tool page anatomy, 4; owner question 3)
 
 #### Scenario: An animated WebP
 
@@ -196,7 +201,7 @@ A picture SHALL be refused by name, with a way to leave it out or choose another
 
 ### Requirement: Very large pictures
 
-A picture or TIFF page of more than 50 million pixels SHALL get no thumbnail and a notice naming the file and its pixels, and the job SHALL still run. Any decoded picture of more than 16,777,216 pixels SHALL be scaled down, keeping its shape, to fit that before it is saved. Sizes SHALL be read from the header before any decoding. (SPEC.md: Privacy, limits and security, Browser tools; owner question 4)
+A picture or TIFF page of more than 50 million pixels SHALL get no thumbnail and a notice naming the file and its pixels, and the job SHALL still run. Any decoded picture of more than 16,777,216 pixels SHALL be scaled down, keeping its shape, to fit that before it is saved. Sizes SHALL be read from the header before any decoding. (SPEC.md: Privacy, limits and security, Browser tools; owner question 2)
 
 #### Scenario: A small WebP that claims a huge size
 
@@ -279,7 +284,7 @@ No request that leaves the page SHALL carry a picture's contents, its name or it
 
 #### Scenario: The same files for every pick
 
-- **WHEN** the uniform-requests test picks a WebP, a TIFF, a damaged TIFF and a text file on each page
+- **WHEN** the uniform-requests test picks a WebP, a TIFF, a damaged TIFF, a HEIC and a text file on each page
 - **THEN** the files fetched after each pick are the same
 
 ### Requirement: Keyboard and screen reader use

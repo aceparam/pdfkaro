@@ -1,6 +1,6 @@
 # Tasks
 
-Before building: owner question 2 (one new tool) should be answered, or its default taken, as it sets the registry entry. Owner question 1 blocks group 10 (HEIC) only; groups 0 to 9 build WebP and TIFF.
+The owner decided on 29 Nov 2026 (CLAUDE.md: Owner decisions, 29 Nov 2026): HEIC is left out for now, and WebP and TIFF are a new tool. No open owner question blocks building; questions 1 to 5 in the proposal keep their defaults.
 
 ## 0. Before this change (own pull request, no change in behaviour)
 
@@ -8,9 +8,9 @@ Before building: owner question 2 (one new tool) should be answered, or its defa
 
 ## 1. Registry entry
 
-- [ ] 1.1 Add the `heic-webp-tiff-to-pdf` entry after `images-to-pdf` in `src/tools/registry.ts`, phase 2, group `to-pdf`, with the pages `webp-to-pdf` and `tiff-to-pdf` and the words in design decision 3; the registry test checks titles under 60 characters, descriptions under 155, the order test counts the entry after PNG to PDF, and names `/heic-to-pdf` as waiting for the owner; `check:seo` passes with two new pages in the sitemap
+- [ ] 1.1 Add the `webp-tiff-to-pdf` entry after `images-to-pdf` in `src/tools/registry.ts`, phase 2, group `to-pdf`, with the pages `webp-to-pdf` and `tiff-to-pdf` and the words in design decision 3; the registry test checks titles under 60 characters, descriptions under 155, the order test counts the entry after PNG to PDF, and the catalogue test names `/heic-to-pdf` as left out by the owner's decision of 29 Nov 2026 (a published one fails); `check:seo` passes with two new pages in the sitemap
 - [ ] 1.2 Extensions in `accepts` (registry type, `FilePicker`'s `accept`); the registry test refuses an extension with no matching media type; a component test of the attribute
-- [ ] 1.3 First bytes for WebP, TIFF and HEIC in `src/widget/accept.ts`, and the HEIC refusal sentence; `accept.test.ts` covers each and a renamed file
+- [ ] 1.3 First bytes for WebP and TIFF in `src/widget/accept.ts`, and HEIC recognised only to refuse it (design decision 6): the refusal carries its reason through `useToolRun.ts` to the refused-names sentence in `failures.ts`; `accept.test.ts` covers each type, a renamed file, a HEIC named `.webp` and an AVIF (ordinary refusal); unit tests that every other tool's refusal sentence is unchanged
 - [ ] 1.4 `listPages: 'when-several'` in the widget words and rows; unit tests that Image to PDF's rows are unchanged
 
 ## 2. Engine: WebP and TIFF readers
@@ -21,13 +21,13 @@ Before building: owner question 2 (one new tool) should be answered, or its defa
 
 ## 3. Engine: the tool
 
-- [ ] 3.1 `src/engines/tools/heic-webp-tiff-to-pdf.ts`: `loads` (`read: ['fflate']`, `job: ['fflate', 'pdflib']`), `thumbnails: 'picture'`, `inspect` (header sizes, pages, `pixels` above 50 million, HEIC refused, damaged and unsupported outcomes), and `run` (JPG and PNG through Image to PDF's shared steps; lossy WebP and redrawn JPEG-in-TIFF saved once at quality 0.92 through `encodeJpeg`; whole-JPG TIFF pages put in as they are; lossless sources deflated with soft masks; pictures over 16,777,216 pixels scaled; profiles through `profileColourOnly`; no Info or XMP; progress by page then writing)
+- [ ] 3.1 `src/engines/tools/webp-tiff-to-pdf.ts`: `loads` (`read: ['fflate']`, `job: ['fflate', 'pdflib']`), `thumbnails: 'picture'`, `inspect` (header sizes, pages, `pixels` above 50 million, damaged and unsupported outcomes), and `run` (JPG and PNG through Image to PDF's shared steps; lossy WebP and redrawn JPEG-in-TIFF saved once at quality 0.92 through `encodeJpeg`; whole-JPG TIFF pages put in as they are; lossless sources deflated with soft masks; pictures over 16,777,216 pixels scaled; profiles through `profileColourOnly`; no Info or XMP; progress by page then writing)
 - [ ] 3.2 `decodePicture` in `tool.worker.ts` takes a WebP, with `colorSpaceConversion: 'none'` for a job; the engine gets `canvas.jpeg` and `canvas.pixels` as Compress and Crop do; no change to `libraries.ts`
 
 ## 4. Engine unit tests and fixtures
 
-- [ ] 4.1 Fixtures, committed with how they were made in `tests/fixtures/README.md` (none are shipped): WebPs (lossy, lossless, see-through lossy and lossless, alpha fading 0 to 255, animated, Display P3 profile, EXIF and XMP with marker texts and GPS, a 10 KB claim of 16,383 × 16,383, truncated, canvas-frame mismatch); TIFFs (none, PackBits with `0x80` bytes, LZW with and without predictor 2, Deflate, a Deflate bomb, JPEG with `JPEGTables` in one strip and in several, old JPEG, Group 3 1D, Group 3 2D, Group 4 in one and several strips with FillOrder 1 and 2, WhiteIsZero and BlackIsZero, 2/4/16-bit grey, 16-bit RGB, palette, CMYK, associated and unassociated alpha, planar, tiled, multi-page with a reduced-size copy, Orientation 1 to 8 with four coloured corners, text tags, XMP, IPTC and GPS with marker texts, a directory loop, an offset past the end, a 60,000 × 60,000 Group 4 claim, a 20,001-page file made by script and not committed, BigTIFF, floating point, CIELab, LZMA); and a HEIC (for the refusal)
-- [ ] 4.2 `heic-webp-tiff-to-pdf.test.ts`: every fixture through `inspect` and `run`, checking with qpdf's JSON each page's size, the image's filter, bit depth, colour space, decode array and soft mask, `qpdf --check`, no `/Info`, `/Metadata` or marker text in decoded output; pixels of lossless pages equal the source's drawn by PDF.js (one-bit and palette exactly, see-through within 1 over white); TIFF orientation corners; large pictures scaled to at most 16,777,216 pixels; the decoded-size budget never exceeded (spy on allocations); run against every file in `tests/fixtures/` (PDFs are refused by the page's type check), each outcome recorded in the fixtures README
+- [ ] 4.1 Fixtures, committed with how they were made in `tests/fixtures/README.md` (none are shipped): WebPs (lossy, lossless, see-through lossy and lossless, alpha fading 0 to 255, animated, Display P3 profile, EXIF and XMP with marker texts and GPS, a 10 KB claim of 16,383 × 16,383, truncated, canvas-frame mismatch); TIFFs (none, PackBits with `0x80` bytes, LZW with and without predictor 2, Deflate, a Deflate bomb, JPEG with `JPEGTables` in one strip and in several, old JPEG, Group 3 1D, Group 3 2D, Group 4 in one and several strips with FillOrder 1 and 2, WhiteIsZero and BlackIsZero, 2/4/16-bit grey, 16-bit RGB, palette, CMYK, associated and unassociated alpha, planar, tiled, multi-page with a reduced-size copy, Orientation 1 to 8 with four coloured corners, text tags, XMP, IPTC and GPS with marker texts, a directory loop, an offset past the end, a 60,000 × 60,000 Group 4 claim, a 20,001-page file made by script and not committed, BigTIFF, floating point, CIELab, LZMA); and one small HEIC made by libheif (for the refusal only; never decoded)
+- [ ] 4.2 `webp-tiff-to-pdf.test.ts`: every fixture through `inspect` and `run`, checking with qpdf's JSON each page's size, the image's filter, bit depth, colour space, decode array and soft mask, `qpdf --check`, no `/Info`, `/Metadata` or marker text in decoded output; pixels of lossless pages equal the source's drawn by PDF.js (one-bit and palette exactly, see-through within 1 over white); TIFF orientation corners; large pictures scaled to at most 16,777,216 pixels; the decoded-size budget never exceeded (spy on allocations); run against every file in `tests/fixtures/` (PDFs are refused by the page's type check), each outcome recorded in the fixtures README
 - [ ] 4.3 `picture-thumbnail.ts` gains WebP and TIFF paths; unit tests with `@napi-rs/canvas` that nothing over 50 million pixels is decoded and a TIFF thumbnail never builds a full-size buffer
 
 ## 5. Worker wiring checks
@@ -42,8 +42,8 @@ Before building: owner question 2 (one new tool) should be answered, or its defa
 
 ## 7. End-to-end test
 
-- [ ] 7.1 `tests/e2e/heic-webp-tiff-to-pdf.spec.ts` at 360px and 1280px: choose a WebP and a three-page TIFF, rows (no count for the WebP, "3 pages" for the TIFF), thumbnails, a JPG on the WebP page, a HEIC refused with its sentence, a renamed text file refused, reorder by keyboard with announcement, remove, convert and check the download (page count, order, name, `qpdf --check`), damaged and unsupported TIFFs with others and alone, the huge WebP notice with the main button working, Cancel, engine-load failure, the 100 MB notice
-- [ ] 7.2 `uniform-requests.spec.ts` gains both pages with a WebP, a TIFF, a damaged TIFF and a text file; `csp.spec.ts` runs a WebP job, so Firefox in CI decodes WebP in the worker
+- [ ] 7.1 `tests/e2e/webp-tiff-to-pdf.spec.ts` at 360px and 1280px: choose a WebP and a three-page TIFF, rows (no count for the WebP, "3 pages" for the TIFF), thumbnails, a JPG on the WebP page, a HEIC (and a HEIC named `photo.webp`) refused with its sentence and nothing listed, a renamed text file refused, reorder by keyboard with announcement, remove, convert and check the download (page count, order, name, `qpdf --check`), damaged and unsupported TIFFs with others and alone, the huge WebP notice with the main button working, Cancel, engine-load failure, the 100 MB notice
+- [ ] 7.2 `uniform-requests.spec.ts` gains both pages with a WebP, a TIFF, a damaged TIFF, a HEIC and a text file; `csp.spec.ts` runs a WebP job, so Firefox in CI decodes WebP in the worker
 
 ## 8. No-upload test
 
@@ -55,12 +55,11 @@ Before building: owner question 2 (one new tool) should be answered, or its defa
 - [ ] 9.2 `LICENSES.md`: no line needed (no new dependency); confirm in the pull request
 - [ ] 9.3 Run lint, the type check, unit tests, the build, `weigh`, `check:worker`, `check:base`, `check:csp`, `check:seo`, end-to-end tests and `openspec validate --all --strict`; record measured job times and memory for the 12-megapixel WebP, a 100 MB multi-page TIFF and the bomb fixtures in Chromium
 - [ ] 9.4 Add hand checks to issue #7: WebP decoding in a worker in Safari and iOS Safari; PDFs opened in Chrome, Firefox, Adobe Reader and macOS Preview (fax pages, CMYK, palette, see-through); pages tried in Firefox, Safari, Edge, Android Chrome and iOS Safari at phone size; the TIFF picker on Windows and Android; screen reader
-- [ ] 9.5 Run the review panel (see the review-panel skill) and resolve its findings; the pull request lists the owner questions with their defaults and does not call the tool done
+- [ ] 9.5 Run the review panel (see the review-panel skill) and resolve its findings; the pull request lists the owner decisions of 29 Nov 2026, the remaining owner questions 1 to 5 with their defaults, the agent's choice of id and name and the departure from the catalogue row, and does not call the tool done
 
-## 10. HEIC (only after owner question 1)
+## 10. Not in this change: HEIC
 
-- [ ] 10.1 Update this change's proposal, design and specs to the owner's answer (and, for option a, add `heif` to `LibraryName`, `libraries.ts` and this tool's sets) before any HEIC code; the review panel's stage 1 reads the update
-- [ ] 10.2 Build the chosen HEIC path (design decision 6), with `/heic-to-pdf`, its page text, HEIC fixtures (plain, grid, see-through, `irot`/`imir`, `thmb`, depth and gain-map items, sequence, a size claim past libheif's limits, details with marker texts), unit, e2e, uniform-requests, CSP and no-upload tests; for option a, the `LICENSES.md` line with LGPL-3.0, its licence text shipped beside the wasm, and the measured fetch cost on every page
+HEIC is left out for now by the owner's decision of 29 Nov 2026 (CLAUDE.md: Owner decisions, 29 Nov 2026): no HEIC decoder, no `/heic-to-pdf` page, no HEIC fixtures beyond the one used to test the refusal, no `LICENSES.md` line. The only HEIC work in this change is the refusal by first bytes (tasks 1.3, 4.1 and 7.1). Any later HEIC work needs its own change after the owner revisits the decision.
 
 ## Workflow follow-up
 

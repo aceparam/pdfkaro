@@ -1,18 +1,23 @@
 ## ADDED Requirements
 
-### Requirement: HEIC, WebP, TIFF to PDF is one tool with pages
+### Requirement: WebP and TIFF to PDF is one tool with two pages
 
-HEIC, WebP, TIFF to PDF SHALL be one registry entry, `heic-webp-tiff-to-pdf`, in the "Convert to PDF" group after Image to PDF, with the pages `/webp-to-pdf` and `/tiff-to-pdf`, and `/heic-to-pdf` once the owner has chosen how HEIC is decoded. It SHALL NOT change Image to PDF's entry. (SPEC.md: Tool catalogue; CLAUDE.md: Owner decisions, 13 Nov 2026)
+The catalogue's "HEIC, WebP, TIFF to PDF" SHALL be one registry entry, `webp-tiff-to-pdf`, in the "Convert to PDF" group after Image to PDF, with the pages `/webp-to-pdf` and `/tiff-to-pdf`. `/heic-to-pdf` SHALL NOT be published: HEIC is left out for now. Image to PDF's entry SHALL NOT change. (SPEC.md: Tool catalogue; CLAUDE.md: Owner decisions, 13 Nov 2026 and 29 Nov 2026)
 
 #### Scenario: The home page lists the pages
 
-- **WHEN** the home page is built before the owner's HEIC answer
-- **THEN** "WebP to PDF" and "TIFF to PDF" are listed under "Convert to PDF" after "Image to PDF", each linking to its own page, and "HEIC to PDF" is not listed
+- **WHEN** the home page is built
+- **THEN** "WebP to PDF" and "TIFF to PDF" are listed under "Convert to PDF" after "Image to PDF", each linking to its own page, and no "HEIC to PDF" is listed
 
 #### Scenario: The catalogue order is checked
 
 - **WHEN** the registry test checks catalogue order
-- **THEN** `heic-webp-tiff-to-pdf` counts at the catalogue place of HEIC, WebP, TIFF to PDF, after PNG to PDF, and an unpublished `/heic-to-pdf` is named as waiting for the owner
+- **THEN** `webp-tiff-to-pdf` counts at the catalogue place of HEIC, WebP, TIFF to PDF, after PNG to PDF
+
+#### Scenario: The catalogue test runs
+
+- **WHEN** the catalogue test compares the registry with `catalogue.ts`
+- **THEN** `/heic-to-pdf` is named as left out by the owner's decision of 29 Nov 2026, not as missing, and a published `/heic-to-pdf` fails the test
 
 ### Requirement: Accepted types may name file extensions
 

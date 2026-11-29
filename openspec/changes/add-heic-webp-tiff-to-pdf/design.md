@@ -44,13 +44,15 @@ A lossless WebP of 256 pixels of one colour (200, 100, 37) with alpha 0 to 255: 
 | `tiff` (image-js) | 7.1.3, 18 Dec 2025 | MIT | TypeScript | about 9.7 KB | none, LZW, Deflate | Maintained, but throws "Unsupported Compression" for CCITT Group 3 and PackBits, and has no JPEG or Group 4. Dropped: it would cover the easy half only |
 | `geotiff` | 3.0.5, 11 Mar 2026 | MIT | JavaScript, with eight dependencies | 3.8 MB unpacked | GeoTIFF; no CCITT | Too large for this job; dropped |
 
-No other existing code decodes HEVC. HEVC patents: the Access Advance FAQ says HEVC software downloaded by users needs a licence (its 2016 "royalty-free software" statement is contradicted by the current FAQ). This is why HEIC is owner question 1.
+No other existing code decodes HEVC. HEVC patents: the Access Advance FAQ says HEVC software downloaded by users needs a licence (its 2016 "royalty-free software" statement is contradicted by the current FAQ). This is why HEIC went to the owner, who left it out on 29 Nov 2026.
 
 ## Decisions
 
 ### 1. A new tool, not an extension of Image to PDF
 
-`heic-webp-tiff-to-pdf`, group `to-pdf`, phase 2, right after `images-to-pdf` in the registry. Folding the formats into Image to PDF would change finished Phase 1 pages, their accepted types and words, and (with a HEIC decoder) add about 512 KB fetched after every JPG or PNG pick, because `loads` is per engine and never per page or per file. A per-page set would be a shared change to uniform requests in its own pull request; it is not proposed. Owner question 2.
+`webp-tiff-to-pdf`, group `to-pdf`, phase 2, right after `images-to-pdf` in the registry: a new tool, by the owner's decision of 29 Nov 2026 (CLAUDE.md: Owner decisions, 29 Nov 2026). Folding the formats into Image to PDF would have changed finished Phase 1 pages, their accepted types and words.
+
+**The id and name** (the agent's choice, named in the proposal): `webp-tiff-to-pdf`, and "WebP and TIFF to PDF" wherever one name for the tool is needed; each page keeps its own name. It is the plainest choice: it names what is built and nothing the tool turns away. The id is internal (no address or page shows it), so a later change that adds HEIC can rename or keep it at small cost. **Departure from the catalogue row**, recorded: the row is "HEIC, WebP, TIFF to PDF" with `/heic-to-pdf`; HEIC is left out by the owner's decision of 29 Nov 2026, and the catalogue test names `/heic-to-pdf` as left out by the owner (`catalogue.ts` keeps the slug, which stays unpublished).
 
 The pages take the tool's formats **and JPG and PNG**, treated exactly as Image to PDF treats them, so an iPhone or download folder with mixed pictures is not refused.
 
@@ -60,7 +62,7 @@ Before this change, in its own pull request with no change in behaviour (as entr
 
 ### 3. The registry entry and words
 
-- Pages: `webp-to-pdf` ("WebP to PDF") and `tiff-to-pdf` ("TIFF to PDF"); `heic-to-pdf` only after owner question 1. Titles, headings and sentences as the spec gives; descriptions:
+- Pages: `webp-to-pdf` ("WebP to PDF") and `tiff-to-pdf` ("TIFF to PDF"); no `heic-to-pdf` (owner, 29 Nov 2026). Titles, headings and sentences as the spec gives; descriptions:
   - `/webp-to-pdf`: "Turn WebP pictures into one PDF, in the order you choose. The pictures stay on your device and are not uploaded."
   - `/tiff-to-pdf`: "Turn TIFF scans and faxes into one PDF, every page included. The files stay on your device and are not uploaded."
 - `accepts`: `image/webp`, `image/tiff`, `image/jpeg`, `image/png`, `.webp`, `.tif`, `.tiff`, `.jpg`, `.jpeg`, `.png` (decision 9).
@@ -91,19 +93,19 @@ Our own code, written for this tool, in a pure module; no new dependency (decisi
 - **Unpacking.** Each strip or tile is unpacked to exactly its stated size `rows × ceil(width × samples × bits / 8)` (planar: per plane), never more: Deflate through `inflateLimited` (zlib.ts) with that limit plus 1 KB, refused above (as `pngDataFits` does, checked at `inspect` so the visitor sees "damaged" before the main button); LZW by a small decoder with a 4,096-entry table, stopping at the stated size; PackBits by a loop that stops at the stated size (an `0x80` byte is a no-op, as TIFF says); CCITT by `ccitt.ts`, a decoder written from ITU-T T.4 and T.6, one row at a time, at most the stated rows, with run lengths checked against the width, stopping at end-of-block or the row count. A short strip is padded with white and is not damage, as libtiff does; a strip that decodes past its size is damaged. All work is counted against a per-file byte budget before allocation.
 - **What goes into the PDF** (all lossless except JPEG):
   - 1-bit grey: one Flate image, `BitsPerComponent 1`, `DeviceGray`, with `/Decode [1 0]` for WhiteIsZero; CCITT pages are unpacked and stored this way (about two to four times the size of Group 4, still small), so every reader draws them alike and strips join without seams.
-  - 2- and 4-bit grey widened to 8; 16-bit samples stored at 8 by their high byte (owner question 6); palette as `/Indexed` with its colour table at 8 bits; RGB `DeviceRGB`; CMYK `DeviceCMYK`; associated alpha divided out, unassociated taken as it is, into a Flate soft mask.
+  - 2- and 4-bit grey widened to 8; 16-bit samples stored at 8 by their high byte (owner question 4); palette as `/Indexed` with its colour table at 8 bits; RGB `DeviceRGB`; CMYK `DeviceCMYK`; associated alpha divided out, unassociated taken as it is, into a Flate soft mask.
   - JPEG (compression 7): each strip or tile is rebuilt as a whole JPG from `JPEGTables` and its own data, checked by `walkJpeg` (8-bit, size as the TIFF says), decoded by the browser (`decodePicture`, colours as stored), drawn into its place on one canvas and saved once at quality 92 (decision 7). A single-strip RGB or YCbCr JPEG whose frame is the whole page is put in as it is, like a JPG (no second saving).
 - **Pages.** Every taken directory is one page; the read reports `pages` to the widget (the shared 20,000-page notice applies above 20,000).
 
-### 6. HEIC (only after owner question 1)
+### 6. HEIC: refused, not decoded
 
-Not built until the owner answers. With option (a): `src/workers/heif.ts` loads `libheif-js`'s `libheif.js` and `libheif.wasm` as separate files (no inlined bundle, so the LGPL library stays replaceable and `check:worker` can name it); a new `LibraryName` `heif` in `libraries.ts`, in this tool's `loads.read` and `loads.job`; `src/engines/heic.ts` reads the `ftyp` brands and `meta`/`iinf`/`ispe` boxes itself (sizes before decoding, as decision 8), then decodes only the primary item, applying `irot`/`imir` (the container's turn; EXIF orientation inside HEIC is ignored, as HEIF says), thumbnails from the `thmb` item when it is at most 1,024 pixels a side; libheif's security limits set no looser than its defaults. The picture is saved as JPG at quality 92, alpha as a soft mask, its `colr` ICC profile through `profileColourOnly`, nclx-only files as sRGB. Depth maps, gain maps, other items and sequences are ignored. With option (b): HEIC is decoded by `createImageBitmap` where it works and refused with the spec's sentence where it does not, which makes behaviour depend on the browser (named in that case's spec). With option (c), the default: a file whose `ftyp` brand is `heic`, `heix`, `heim`, `heis`, `hevc`, `hevx`, `mif1` or `msf1` is refused with "…is a HEIC photo, which this tool cannot read yet. Save it as a JPG first, then add it."
+Not in this change, by the owner's decision of 29 Nov 2026 ("Leave HEIC out for now"): no HEIC decoder, no `LibraryName`, no `/heic-to-pdf`. Only the refusal is built. `accept.ts` recognises a HEIF file by `ftyp` at byte 4 and a brand of `heic`, `heix`, `heim`, `heis`, `hevc`, `hevx`, `mif1` or `msf1` (the major brand or a compatible brand within the first 32 bytes), whatever the file's name. It is handled exactly as any wrong-kind pick is today (`addFiles` in `useToolRun.ts`): the pick still starts the tool's fixed set (uniform requests), the file is never sent to the worker, and it is refused on the page, but with its own sentence: "<name> is a HEIC photo, which this tool cannot read yet. Save it as a JPG first, then add it." For this, the page's refusal carries a reason (`'heic'` or the ordinary one), a small shared change to `accept.ts`, `useToolRun.ts` and the refused-names line in `failures.ts`, with tests that every other tool's refusal sentence is unchanged. Nothing of a HEIC is decoded or read past its first 1,024 bytes (the existing sniff length). A HEIC that does not match (for example a damaged `ftyp`) falls to the ordinary not-a-picture refusal. An AVIF (brand `avif`) is not recognised as HEIC and gets the ordinary refusal. The measurements and candidate decoders above stay in this design as the record for a later change, should the owner revisit the decision.
 
 ### 7. Decoded pictures become JPG or Flate
 
-- **Lossy sources** (lossy WebP colour, JPEG-in-TIFF that must be redrawn, HEIC): decoded with `colorSpaceConversion: 'none'`, drawn on an `OffscreenCanvas` and saved with the worker's existing `canvas.jpeg` at quality 0.92 (owner question 3), then cleaned by `jpegForPdf` and checked by `walkJpeg` (as `encodeJpeg` in `shrink.ts` does; the function is reused). The picture's own ICC profile, read by our code (WebP `ICCP`, TIFF tag 34675, HEIC `colr`), is kept through `profileColourOnly` as an `/ICCBased` space when it fits the stored components; otherwise `DeviceRGB`.
+- **Lossy sources** (lossy WebP colour, JPEG-in-TIFF that must be redrawn): decoded with `colorSpaceConversion: 'none'`, drawn on an `OffscreenCanvas` and saved with the worker's existing `canvas.jpeg` at quality 0.92 (owner question 1), then cleaned by `jpegForPdf` and checked by `walkJpeg` (as `encodeJpeg` in `shrink.ts` does; the function is reused). The picture's own ICC profile, read by our code (WebP `ICCP`, TIFF tag 34675), is kept through `profileColourOnly` as an `/ICCBased` space when it fits the stored components; otherwise `DeviceRGB`.
 - **Lossless sources** (lossless WebP, lossless TIFF): WebP pixels come from the canvas (`canvas.pixels`); TIFF pixels from our decoder. Colour samples are deflated with `zlibDeflate` (zlib.ts) into one image stream written by pdf-lib's `context.flateStream`; alpha into a soft mask. No pixels are rounded except the premultiplication the browser applies to see-through WebP pixels (measured, at most 1 in 255 over white).
-- **Size before saving:** a decoded picture over 16,777,216 pixels is drawn smaller onto the canvas, keeping its shape (owner question 4), with `imageSmoothingQuality: 'high'`; for TIFF, our decoder writes rows into a band buffer and the band is scaled, so a 60,000 × 60,000 fax never exists as RGBA. Pages are placed by the picture's original size at 96 ppi, so a scaled picture sits exactly where the full one would.
+- **Size before saving:** a decoded picture over 16,777,216 pixels is drawn smaller onto the canvas, keeping its shape (owner question 2), with `imageSmoothingQuality: 'high'`; for TIFF, our decoder writes rows into a band buffer and the band is scaled, so a 60,000 × 60,000 fax never exists as RGBA. Pages are placed by the picture's original size at 96 ppi, so a scaled picture sits exactly where the full one would.
 - pdf-lib writes the document with no Info and no XMP (`updateMetadata: false`), as Image to PDF.
 
 ### 8. Sizes before decoding, and the large-picture notice
@@ -112,35 +114,36 @@ Not built until the owner answers. With option (a): `src/workers/heif.ts` loads 
 
 ### 9. Shared pieces riding along
 
-- **Extensions in `accepts`** (`src/tools/registry.ts` type, `FilePicker`'s `accept`): Chromium's file dialog on Windows and some Android pickers do not know `image/tiff` or `image/heic`; extensions make them offer the file. Sniffing by first bytes still decides. The registry test refuses an extension with no matching media type in the same list.
-- **First bytes in `accept.ts`**: WebP (`RIFF????WEBP`), TIFF (`II*\0`, `MM\0*`), and HEIC (`????ftyp` with a HEIF brand in the first 32 bytes, used only to give the HEIC sentence).
+- **Extensions in `accepts`** (`src/tools/registry.ts` type, `FilePicker`'s `accept`): Chromium's file dialog on Windows and some Android pickers do not know `image/tiff` or `image/webp`; extensions make them offer the file. Sniffing by first bytes still decides. The registry test refuses an extension with no matching media type in the same list.
+- **First bytes in `accept.ts`**: WebP (`RIFF????WEBP`), TIFF (`II*\0`, `MM\0*`), and HEIC (decision 6), used only to refuse it with its own sentence; the refusal's reason travels with the refused name.
 - **`listPages: 'when-several'`** in the widget words, beside the existing `false`.
 
 Each is tested in this change and named in its pull request.
 
 ### 10. Requests: one set per tool
 
-`loads = { read: ['fflate'], job: ['fflate', 'pdflib'] }`, `thumbnails: 'picture'` (draw set `pictureThumbnail`). The same files are fetched for every pick on these pages, a wrong-kind file included; no qpdf, no PDF.js. `tests/e2e/uniform-requests.spec.ts` gains both pages, with a WebP, a TIFF, a damaged TIFF and a text file. With owner question 1 (a), `heif` joins both sets on all three pages: about 512 KB more after every pick, including WebP and TIFF ones.
+`loads = { read: ['fflate'], job: ['fflate', 'pdflib'] }`, `thumbnails: 'picture'` (draw set `pictureThumbnail`). The same files are fetched for every pick on these pages, a wrong-kind file included; no qpdf, no PDF.js. `tests/e2e/uniform-requests.spec.ts` gains both pages, with a WebP, a TIFF, a damaged TIFF and a text file. A HEIC pick is a wrong-kind pick: it loads the same set, is never sent to the worker, and no HEIC decoder is in any set; the uniform-requests test picks a HEIC too.
 
 ### 11. Page budget and late loading
 
-Nothing changes before a pick: the pages are the same shell with the text below the tool (about the same 79 KB as other tool pages). The engine, `webp.ts`, `tiff.ts` and `ccitt.ts` are inlined into this tool's engine file, measured at build; `picture-pages.ts` may split into its own file shared with Image to PDF, which that pull request must name. No WebAssembly is fetched unless owner question 1 (a).
+Nothing changes before a pick: the pages are the same shell with the text below the tool (about the same 79 KB as other tool pages). The engine, `webp.ts`, `tiff.ts` and `ccitt.ts` are inlined into this tool's engine file, measured at build; `picture-pages.ts` may split into its own file shared with Image to PDF, which that pull request must name. No WebAssembly is fetched.
 
 ### 12. Alternatives considered
 
 - **TIFF strips straight into PDF filters** (`/CCITTFaxDecode`, `/LZWDecode` with predictors, `/RunLengthDecode`): no decoding, smallest output, but PDF's run-length code 128 means end of data where PackBits means nothing, each Group 4 strip restarts its reference line so strips cannot be joined, multi-strip pages become many images that some readers draw with hairline gaps, and thumbnails would still need a decoder. Rejected for unpacking ourselves.
 - **`utif2`** covers every compression, but has had no release since May 2023 and inflates without a limit. **`tiff`** is maintained but lacks CCITT, PackBits and JPEG, the formats scanners write most. Our own CCITT decoder is tested against PDF.js (already shipped) as the reference, by drawing the same strip wrapped as `/CCITTFaxDecode`.
-- **Lossless everywhere**: about 21 times the WebP's size on a photo (measured). Owner question 3.
+- **Lossless everywhere**: about 21 times the WebP's size on a photo (measured). Owner question 1.
 
 ## Threats considered
 
-- **Hostile picture headers (decode bombs):** sizes read first; no thumbnail over 50 million pixels; WebP canvas and frame must agree; the decoder is given rebuilt bytes only. The job still decodes a huge WebP after the notice (measured 2 GB for 268 million pixels in Chromium), which may end the worker; the out-of-memory sentence covers it, as for PNGs. Owner question 4 may turn this into a refusal.
+- **Hostile picture headers (decode bombs):** sizes read first; no thumbnail over 50 million pixels; WebP canvas and frame must agree; the decoder is given rebuilt bytes only. The job still decodes a huge WebP after the notice (measured 2 GB for 268 million pixels in Chromium), which may end the worker; the out-of-memory sentence covers it, as for PNGs. Owner question 2 may turn this into a refusal.
 - **Hostile TIFF structure:** loops, deep chains, offsets out of the file, counts that overflow, millions of strips: all bounded and counted before allocation (spec, "Bounds on TIFF structure"). CCITT and LZW decoders are linear in their output and stop at the stated size; Deflate is capped by `inflateLimited`. Fuzz-style unit tests with truncated and bit-flipped fixtures, and a timing test (no file under 1 MB takes more than 2 s).
 - **The browser's own decoders** (WebP, JPEG strips) run in the worker, never on the page, on bytes our code has checked; a decoder failure is "damaged", never a crash of the page.
 - **Hostile file names:** cleaned by `stem` as now.
 - **Picture details:** EXIF, XMP, IPTC, TIFF text tags and GPS are never read past what is needed and never written; tested with marker texts.
-- **Content Security Policy:** unchanged; `createImageBitmap` and canvases need nothing new. With question 1 (a), libheif's loader uses no `eval` (searched) and WebAssembly is covered by `'wasm-unsafe-eval'`; `csp.spec.ts` would run a HEIC job.
-- **Supply chain:** no new dependency by default. With question 1 (a): pinned exact version, `LICENSES.md` line with LGPL-3.0 and the patent note, its licence text shipped beside the wasm, the security reviewer checks which libde265 it builds.
+- **Content Security Policy:** unchanged; `createImageBitmap` and canvases need nothing new.
+- **Supply chain:** no new dependency. With HEIC left out, no HEVC decoder (and none of libde265's published memory-safety bugs) reaches visitors.
+- **HEIC files:** refused on the page from their first bytes; never sent to the worker or any decoder.
 
 ## Risks and trade-offs
 
@@ -148,7 +151,7 @@ Nothing changes before a pick: the pages are the same shell with the text below 
 - **A second saving of lossy pictures** loses a little quality and roughly doubles a WebP's size (measured); stated on the page.
 - **CCITT unpacked to one bit** is about two to four times larger than Group 4 (to be measured on the fixtures at build).
 - **Memory:** a 12-megapixel WebP job grows the browser by about 100 MB (measured); TIFF bands keep fax pages small; the notice covers the rest.
-- **HEIC is the search most people make** of the three; leaving it out until the owner decides costs that page.
+- **HEIC is the search most people make** of the three; leaving it out (owner, 29 Nov 2026) costs that page. An iPhone turns a HEIC photo into a JPG when a page asks only for JPG or PNG, so Image to PDF still serves most iPhone visitors.
 
 ## Migration plan
 
