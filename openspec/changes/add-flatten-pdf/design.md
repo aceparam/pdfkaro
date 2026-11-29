@@ -2,31 +2,31 @@
 
 ## Context
 
-See `proposal.md` for why. Flatten PDF is the fifth browser row of "Make smaller and fix". `SPEC.md` says nothing about it beyond its catalogue row, so this design rests on the recommended answers to owner questions 1 and 2, and must be revisited if the owner answers otherwise.
+See `proposal.md` for why. Flatten PDF is the fifth browser row of "Make smaller and fix". `SPEC.md` gives only its catalogue row; its scope is the owner's (CLAUDE.md: Owner decisions, 28 and 29 Nov 2026): forms and drawn comments flattened as printed, links kept, layers, attachments and transparency left; fields qpdf would draw wrongly turned away; comments with no drawing kept with their words and author; signature data removed, keeping only the look.
 
 What is already in the repo and is reused:
 
 - `plainCopy` (`plain.ts`): the input decrypted, with no object streams, so a qpdf JSON update reaches every object; page tools drop passwords (owner, 13 Nov 2026).
-- `readPages(tools, plain, { objects: true })` (`pages.ts`): every page in order with its dictionary, and every object's dictionary without stream data, within the shared 64 MB JSON caps (Resize pages reads annotations this way).
+- `readPages(tools, plain, { objects: true })` (`pages.ts`): every page in order with its dictionary, and every object's dictionary without stream data, within the shared 64 MB JSON caps; `writePageUpdate` and `PlainSource` (the plain copy let go once qpdf holds it).
 - `opening`, `entryText`, `passwordArgsFor`, `callWithArgumentFile` (`qpdf-json.ts`); `cappedWrite`, `oneFileLimit`, `OutputLimit`, `finished`, `qpdfFrom` (`qpdf.ts`); `readPdf` (`inspect.ts`).
-- `characterRules['standard-font']` (`src/widget/option-values.ts`): the 217 Western European characters the standard fonts draw, already shared by Watermark and Sign PDF's engines (its own built file, `option-values-*.js`).
-- The widget's `unsupported` outcome with a tool's `unsupportedAdvice` (Image to PDF, Remove a password) and its `noSmaller` words (Grayscale, Repair).
+- `characterRules['standard-font']` (`src/widget/option-values.ts`), already read by Watermark's and Sign PDF's engines (its own built file, `option-values-*.js`).
+- The widget's `unsupported` outcome with a tool's `unsupportedAdvice`, and `noSmaller` words.
 
-Not used: `content.ts` (no drawing instructions are read or edited; qpdf adds the drawing), `rewrite` (two JSON updates around qpdf's flattening, not one plain rewrite), `stamp.ts`, pdf-lib, PDF.js in the job.
+Not used: `content.ts` (no drawing instructions are read or edited), `rewrite`, `stamp.ts`, pdf-lib, PDF.js in the job.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- Draw form fields and comments into the page exactly as a reader prints them, and remove them, with no new dependency.
-- Never give a file that looks different from what the visitor's reader showed in a way the visitor did not ask for: no `?` for letters, no visible password, no hidden layer shown, no dead link, no lost attached file.
-- Leave nothing behind that points to what was removed: no stray widgets, popups or tag pointers, so removed field values, names and comments' text do not stay in the file.
-- Bounded time and memory on hostile files, with every walk linear.
+- Draw form fields and drawn comments into the page as a reader prints them, and remove them, with no new dependency (CLAUDE.md: Owner decisions, 28 Nov 2026).
+- Never give a file that differs from what the visitor's reader showed in a way the visitor did not ask for: no `?` for letters, no visible password, no dead link, no lost attached file, no hidden layer drawn outside its layer.
+- Leave nothing behind that holds what was removed: no field, widget, signature data, removed comment, popup or tag pointer, wherever it was pointed to from (owner, 29 Nov 2026).
+- Bounded time and memory on hostile files, every walk linear, every bound counted before qpdf or an update is asked to do the work.
 
 **Non-Goals:**
 
-- Drawing fields qpdf cannot draw (owner question 2, options (b) and (c)).
-- Layers, transparency, tagging drawn values, filling forms.
+- Drawing fields qpdf cannot draw, layers, transparency (CLAUDE.md: Owner decisions, 28 Nov 2026); tagging drawn values (owner question 7); filling forms.
+- Removing text under drawn marks: drawing a mark hides nothing, and the page says so.
 
 ## Measurements
 
@@ -57,7 +57,7 @@ Made on 28 Nov 2026 in a separate worktree with its own `npm ci`, in Node 22.23.
 | `/NeedAppearances` true: several lines, centred, right-aligned, comb, password, auto size, red, a long value | lines joined; centred and right-aligned drawn left; comb drawn plain; **password drawn in clear**; auto size and colour right; long value cut at the box (its whole text still in the drawing) | layout lost; **password shown** | turned away (decision 3); a long one-line value is drawn as readers draw it, cut at the box |
 | `/NeedAppearances` true, `/DA` font missing from `/DR` (pdf-lib with drawing removed) | text drawn with no font, so **nothing shows**; check box and radio with no drawing: "unable to set the value", **left on the page as widgets after the form is removed** | values lost; stray widgets | turned away when on (decision 3); stray widgets removed (decision 6) |
 | signature field with a drawing; empty one with none; `/SigFlags 3` | the drawn one drawn and removed; **the empty one left as a stray widget**; `/SigFlags` gone with the form | stray widget | removed (decision 6) |
-| a note with an icon and a popup, a file-attachment annotation, a square in a layer that is off | note icon drawn and removed, **its popup left pointing to it, so its comment text stays in the file**; attachment icon drawn and **its attached file dropped**; **the square drawn with no layer, so it shows** | comment text kept; file lost; hidden shown | popups removed with their note, attachments set aside (decision 4); the layer carried onto the drawing, which then stays hidden in poppler (decision 5) |
+| a note with an icon and a popup, a file-attachment annotation, a square in a layer that is off | note icon drawn and removed, **its popup left pointing to it, so its comment text stays in the file**; attachment icon drawn and **its attached file dropped**; **the square drawn with no layer, so it shows** | comment text kept; file lost; hidden shown | popups removed with their note, attachments set aside (decision 4); the layer carried onto a wrapper form (decision 5); measured with `/OC` on the drawing: hidden in poppler |
 | a JSON update and `--flatten-annotations` in one call | the update is applied before flattening (a highlight hidden by the update was not drawn) | | one call for both (decision 7) |
 | a page with optional content (`/OCProperties`) and no annotations | unchanged | | layers kept |
 
@@ -77,159 +77,182 @@ Made on 28 Nov 2026 in a separate worktree with its own `npm ci`, in Node 22.23.
 | 100,000 fields, 1,000 a page (`/NeedAppearances`) | gen only 11.4 s | 25.8 s, 618 MB, 26.5 MB out |
 | one page of 10,000 fields, gen only | | 1.1 s |
 
-Flattening costs about what a rewrite costs, except that time grows with the square of the annotations on one page (about 1.9 × 10⁻⁷ s × N² a page), whatever their kind; drawing fields is linear (about 0.11 ms a field). Generated drawings make the output larger (100,000 fields: 26.5 MB from a file of about 8.6 MB).
+Flattening costs about what a rewrite costs, except that time grows with the square of the `/Annots` entries on one page (about 1.9 × 10⁻⁷ s × N² a page), whatever their kind; drawing fields is linear (about 0.11 ms a field). Generated drawings make the output larger (100,000 fields: 26.5 MB from a file of about 8.6 MB).
+
+### Measured by the stage 1 security review (29 Nov 2026, Node)
+
+| Case | Result |
+| --- | --- |
+| a widget in field A's `/Kids` whose `/Parent` is B, a password field with a value | qpdf draws it, reading B: the value in clear |
+| `/Fields []` and an orphan text widget, a password field with a value | qpdf draws it |
+| one drawn square listed 5,000 times on one page (30 KB) | 4.7 s; 10,000 times: 20.3 s (entries count, not distinct annotations) |
+| a list box with 100,000 `/Opt` entries shared by 1,000 widgets (1 MB) | 66 s |
+| a 100 KB `/DA` shared by 1,000 widgets | 39 s and 100 MB of output, which compresses, so the size cap does not stop it |
+| a long value shared by 100,000 widgets | about 3.2 GB of drawing |
+| 500,000 links in one list shared by 120,000 pages | 6 × 10¹⁰ steps for a set-aside written page by page |
+
+Each is answered in decisions 3, 4 and 8, with a test.
 
 ## Decisions
 
 ### 1. The approach: qpdf's flattening, with our steps before and after
 
-**Chosen (A):** one qpdf call does the flattening and field drawing (`--flatten-annotations=print --generate-appearances`), after a JSON update in the same call that sets aside what must be kept and carries layers onto drawings, then a second update cleans up, and the final write and check follow. Every problem in "Measurements" is answered by a step of ours or by turning the file away.
+**Chosen (A):** one qpdf call does the flattening and field drawing (`--flatten-annotations=print --generate-appearances`), after a JSON update in the same call that sets aside what must be kept and puts layers on wrappers; a second update cleans up, with the final write and check. Every problem in "Measurements" is answered by a step of ours or by turning the file away. No finding of the stage 1 review makes this route unworkable: each is a check we can make from dictionaries before qpdf runs, or a clean-up after it.
 
 **Alternatives:**
 
-- **(B) Our own flattening** through `readPages` and a page update appended to `/Contents` (as `stamp.ts` places its layers): linear time, could tag drawn values (owner question 7), and needs no set-aside. But it must reproduce the appearance-placing algorithm (`/Rect`, `/BBox`, `/Matrix`, `/AS` states, NoRotate and NoZoom), which qpdf already does, tested; and field drawing would still be qpdf's or pdf-lib's. Kept as the way to answer question 7 later, in its own change.
-- **(C) pdf-lib's `form.flatten()`**: pdf-lib would have to read visitors' files outside Repair's guards; it flattens fields only (not comments), draws fields with the same Western European limit, and its `updateFieldAppearances` throws on letters it cannot encode. No gain over qpdf.
-- **qpdf alone**, as it is: rejected by every "Problem" in the crafted-files table.
+- **(B) Our own flattening** through `readPages` and a page update appended to `/Contents` (as `stamp.ts` places its layers): linear time, could tag drawn values (owner question 7). But it must reproduce the appearance-placing algorithm (`/Rect`, `/BBox`, `/Matrix`, `/AS`, NoRotate, NoZoom) that qpdf already does, and field drawing would still be qpdf's or pdf-lib's. Kept as the way to answer question 7 later, in its own change.
+- **(C) pdf-lib's `form.flatten()`**: pdf-lib would read visitors' files outside Repair's guards, flattens fields only, and has the same Western European limit.
+- **qpdf alone**: rejected by every problem in the crafted-files table.
 
 ### 2. As printed
 
-`--flatten-annotations=print`: what prints is drawn, what does not print is removed. It matches what most people flatten for (sending or printing a form), removes on-screen-only controls such as "Reset" and "Print" buttons, and keeps print-only marks. Owner question 1f; `screen` is a one-word change.
+`--flatten-annotations=print` (CLAUDE.md: Owner decisions, 28 Nov 2026, "as printed"): what prints is drawn, what does not print is removed; a mark set to print but not to show on screen (NoView) is drawn and becomes visible on screen, and the page says so.
 
-### 3. The plan, and fields that cannot be drawn (`plan` in the engine, a pure function over dictionaries)
+### 3. The plan, and widgets that cannot be drawn
 
-From `readPages(…, { objects: true })` the engine builds one plan, used both at read time (`inspect`) and in the job:
+The plan is one pure function over `readPages(…, { objects: true })`'s pages, objects and trailer, used at read time (`inspect`) and in the job. The widget part is its own self-contained pure function in `src/engines/fields.ts` (`readWidgets(pages, resolve, acroForm)`), with no qpdf or tool knowledge, so Fill a form can reuse it (CLAUDE.md: Owner decisions, 28 Nov 2026, "Turn it away").
 
-- **Annotations per page,** each page's `/Annots` resolved (array or reference), each entry resolved, counted on every page where it appears (an array shared by pages is counted for each), with no annotation looked at twice per page.
-- **Kinds:** flattened (`Widget`, `Highlight`, `Underline`, `Squiggly`, `StrikeOut`, `Caret`, `Text`, `FreeText`, `Line`, `Square`, `Circle`, `Polygon`, `PolyLine`, `Ink`, `Stamp`, `Watermark`) or set aside (everything else, including `Link`, `FileAttachment`, `Redact`, `Sound`, `Movie`, `Screen`, `RichMedia`, `3D` and unknown names). `Popup` follows its parent. Owner question 1g.
-- **Something to flatten** when any flattened-kind annotation is present (with or without a drawing: one with none and not a widget is kept, as qpdf keeps it; a widget with none is removed in decision 6), or the catalog has `/AcroForm`. Otherwise the job gives no file.
-- **Fields qpdf will draw itself:** every text (`/FT /Tx`) and choice (`/FT /Ch`) field when `/AcroForm /NeedAppearances` is true; and when it is not, if any such field with a value has no `/AP /N`, the engine sets `/NeedAppearances` true in its update (so qpdf draws the field rather than leaving it as a stray widget) and every text and choice field counts as drawn by qpdf. Fields are found by an iterative walk of `/AcroForm /Fields` and `/Kids` (each node once, depth 32; a deeper or looping tree is turned away), with inherited `/FT`, `/Ff`, `/V`, `/DA`, `/Q` taken down the walk.
-- **Doubt,** for each field qpdf will draw with a non-empty value (shown value: `/V` for text; `/V` or the display string of `/Opt` for choice):
-  - a character outside `characterRules['standard-font']`;
-  - its font (the `/DA` name, inherited, else `/AcroForm /DA`) missing from `/AcroForm /DR /Font`, or not `/Type1` or `/TrueType`, or with an `/Encoding` other than absent, `/WinAnsiEncoding`, `/MacRomanEncoding` or `/StandardEncoding`, or with `/Differences`; and for any font but `/WinAnsiEncoding`, a character outside printable ASCII (qpdf's table for the others is checked in task 2.2; until then they take ASCII only);
-  - a `/Symbol` or `/ZapfDingbats` base font;
-  - several lines (`/Ff` bit 13), comb (bit 25), password (bit 14), `/Q` 1 or 2 (inherited, else `/AcroForm /Q`), `/RV`, or a format action (`/AA /F`);
-  - a value or display string longer than 32,767 characters (the shared text limits are far below; this bounds the check).
-- **Buttons:** a check box or radio widget (`/FT /Btn`, not a push button) whose state (`/AS`, else its field's `/V`) is not `/Off` and is not a key of `/AP /N` is doubt; one that is off with no drawing is removed with nothing lost.
-- **XFA:** `/AcroForm /XFA` present with no field in `/Fields` (a dynamic XFA form; its pages hold only a "please wait" text) is doubt. A form with both is flattened from its fields, and `/XFA` goes with the form.
-- **Bounds** (decision 8).
+- **Catalog:** found only through the trailer's `/Root` (never by scanning for `/Type /Catalog`), before and after flattening; `/AcroForm`, `/StructTreeRoot`, `/Perms` and `/DSS` are read from it.
+- **Entries per page:** each page's `/Annots` resolved (array or reference) and read entry by entry. Every entry counts: repeats of one annotation, popups and entries that are not dictionaries. An entry is either set aside (decision 4) or left for the flattening call; the two are counted against their bounds (decision 8) as they are read, and reading stops as soon as one is passed.
+- **Kinds:** flattened (`Widget`, `Highlight`, `Underline`, `Squiggly`, `StrikeOut`, `Caret`, `Text`, `FreeText`, `Line`, `Square`, `Circle`, `Polygon`, `PolyLine`, `Ink`, `Stamp`, `Watermark`) or set aside (everything else, including `Link`, `FileAttachment`, `Redact`, `Sound`, `Movie`, `Screen`, `RichMedia`, `3D` and unknown names). A non-widget of a flattened kind with no `/AP /N` is left on `/Annots` (qpdf keeps it, measured) and keeps its words and author (owner, 29 Nov 2026); it does not count as something to flatten. `Popup` entries follow their parent.
+- **Something to flatten:** a widget on any page, or a non-widget of a flattened kind with a drawing. Otherwise the job gives no file.
+- **Which widgets qpdf draws itself:** qpdf draws every text and choice widget on every page's `/Annots`, reading its settings up the widget's own `/Parent` chain (measured by the security review), when `/AcroForm /NeedAppearances` is true. When it is not, and a text or choice widget with a value has no `/AP /N`, the first update sets `/NeedAppearances` true and every text and choice widget counts as drawn by qpdf.
+- **The widget walk:** for each widget in every page's `/Annots`, its `/FT`, `/Ff`, `/V`, `/DA`, `/Q`, `/Opt`, `/MaxLen`, `/RV` and `/AA` are taken widget first, then up `/Parent` (visited set; depth 32), then `/AcroForm` for `/DA` and `/Q`; each node's result is memoised, so shared parents are read once. A widget not reachable from `/AcroForm /Fields` (found by an iterative walk of `/Fields` and `/Kids`, each node once, depth 32), or with a looping or too-deep chain, is doubt.
+- **Doubt for a widget qpdf will draw:**
+  - a password field (`/Ff` bit 14), with a value or not;
+  - `/Ff` not a whole number from 0 to 2³² − 1;
+  - several lines (bit 13), comb (bit 25), `/Q` 1 or 2, `/RV`, or a format action (`/AA /F`);
+  - a `/DA` over 256 bytes, or not exactly: numbers, one `/Name size Tf`, and at most one colour (`g`, `rg` or `k` with their numbers); anything else (`gs`, `Do`, `cm`, a second `Tf`, inline pictures, other operators) is doubt;
+  - its font missing from `/AcroForm /DR /Font`, not `/Type1` or `/TrueType`, a `/Symbol` or `/ZapfDingbats` base font, or with an `/Encoding` other than absent, `/WinAnsiEncoding`, `/MacRomanEncoding` or `/StandardEncoding`, or with `/Differences`;
+  - in the value or any `/Opt` entry (export and display strings, for drop-downs and list boxes alike): a character outside `characterRules['standard-font']`, or, for any font but `/WinAnsiEncoding`, outside printable ASCII (qpdf's tables for the others are checked in task 2.2, which may widen this only where exact);
+  - text not decoded exactly as qpdf decodes it: a string qpdf's JSON gives as `b:` bytes, broken UTF-16 (an odd byte count after the mark, or unpaired surrogates);
+  - a value or `/Opt` string over 32,767 characters.
+- **Buttons:** a check box or radio widget whose state (`/AS`, else `/V` up the chain) is not `/Off` and is not a key of `/AP /N` is doubt; one that is off with no drawing is removed in the clean-up with nothing lost.
+- **XFA:** `/AcroForm /XFA` with no widget on any page is doubt; a form with both is flattened from its widgets, and `/XFA` goes with the form.
 
-Any doubt or bound turns the file away (`unsupported`) at read time, and the job runs the same plan again on the plain copy and throws before writing. The rule is conservative: any field it cannot be sure of turns the whole file away. Owner question 2.
+Any doubt or bound turns the file away (`unsupported`) at read time, and the job runs the same plan on the plain copy and throws before writing. Conservative by design: any widget the plan cannot be sure of turns the whole file away.
 
 ### 4. Setting aside what is kept
 
-qpdf flattens every annotation with a drawing on `/Annots`, and has no switch to spare a kind. In the same call's JSON update, each page with set-aside annotations gets a private key, `/PDFkaroKept`, holding them in order, and its `/Annots` holds only the rest; qpdf never looks at the private key, so it writes those objects unchanged. In the clean-up update (decision 6) they go back to the end of `/Annots`, in their order, and the key is deleted. A page that already has a key of that name has it deleted in the first update. Kept annotations' popups go aside with them; a link's or attachment's own look is kept.
+qpdf flattens every annotation with a drawing on `/Annots` and has no switch to spare a kind. In the same call's JSON update each page with set-aside entries gets a private key, `/PDFkaroKept`, holding them in order, and `/Annots` holds only the rest; qpdf never reads the private key, so it writes those objects unchanged. The clean-up update puts them back at the end of `/Annots` and deletes the key. A page that already has that key has it deleted first. Pages sharing one `/Annots` array share one set-aside array and one rest array (one pair per distinct array, not per page), so a shared list is written once; the size of each update is estimated from the counts before it is built (decision 9).
 
 ### 5. Layers
 
-An annotation with `/OC` has that `/OC` written onto its normal drawing stream's dictionary in the first update, which qpdf keeps on the form XObject it draws, so the drawing stays in the layer (measured: hidden in poppler; hand checks in Acrobat, Chrome and Firefox, issue #7). When the drawing stream already has an `/OC` of its own, or is shared by annotations whose `/OC` differ (or by one with `/OC` and one without), the engine does not touch that stream: it writes a small new form XObject for that annotation, with identity `/Matrix`, a `/BBox` equal to the original `/BBox` taken through the original `/Matrix` (so qpdf places it exactly as it would have placed the original), content `/Fx Do` naming the original in its `/Resources`, and `/OC` set to the annotation's (or to an optional-content membership dictionary `/AllOn` of both when the original has its own), and points the annotation's `/AP /N` (or the chosen state's entry) at it. No stream data is read or copied; each wrapper is a few hundred bytes, counted against the size budget and the bound of decision 8. Task 2.2 checks the wrapper draws pixel for pixel like the original.
+An annotation with `/OC` always gets a small new form XObject (a wrapper), never a change to its own drawing stream, which may be shared: identity `/Matrix`, a `/BBox` equal to the original `/BBox` taken through the original `/Matrix` (so qpdf places it as it would have placed the original), content `/Fx Do` naming the original in its `/Resources`, and `/OC` set to the annotation's (or an optional-content membership dictionary `/AllOn` of both when the original has its own). The annotation's `/AP /N` (or the chosen state's entry) points at it. No stream data is read or copied; each wrapper is a few hundred bytes, counted against the size budget. Measured: `/OC` on the drawn form keeps it hidden in poppler; task 2.2 checks the wrapper draws pixel for pixel like the original and stays hidden in PDF.js; Acrobat, Chrome, Firefox and Preview are hand checks (issue #7), and the page makes no promise beyond "drawn in its layer".
 
 ### 6. Clean-up after flattening
 
-qpdf renumbers objects, so the flattened file is read again (`readPages(…, { objects: true })`). Then one update:
+qpdf renumbers objects, so the flattened file is read again (`readPages(…, { objects: true })`, with the trailer). Then one update:
 
-- set-aside annotations go back (decision 4);
-- any `Widget` left on a page (a check box or radio that was off with no drawing, an empty signature field, a field qpdf could not draw) is removed from `/Annots`;
-- any `Popup` whose `/Parent` is not on a page's `/Annots` is removed from `/Annots`;
-- in the structure tree (`/StructTreeRoot /K` down), every `/OBJR` kid whose `/Obj` is an annotation no longer on any page is removed, by an iterative walk with a visited set and a depth limit of 64 (past it the subtree is left as it is, named in Risks); an element left with no kids is kept (removing elements would change the reading order the owner chose to keep whole, 13 Nov 2026);
-- `/ParentTree` entries are left; they only point to elements.
+- set-aside entries go back (decision 4);
+- any `Widget` left on a page is removed from `/Annots`; any `Popup` whose `/Parent` is not a kept annotation is removed;
+- `/AcroForm`, `/Perms` and `/DSS` are removed from the catalog (trailer `/Root`) by us, whatever qpdf did;
+- every object in the re-read that has `/FT`, is a `/Widget`, has `/Type /Sig` or `/ByteRange`, is an annotation on no page's `/Annots` and not set aside, or is a popup without a kept parent, is replaced by `null` (one linear pass over the object map, any depth of reference), so a kept link's submit, reset or hide action, a reply's `/IRT` or `/RT`, a bookmark's action, `/OpenAction`, `/AA` or a tag that still points to one finds null, and the field names, values, signature data and drawn comments' words leave the file;
+- in the structure tree (from trailer `/Root /StructTreeRoot`), each `/OBJR` kid whose `/Obj` is nulled is removed, by an iterative walk with a visited set; past depth 64 the walk stops, which is safe because the objects themselves are already null; an element left with no kids keeps its place but loses `/Alt`, `/ActualText` and `/E` (they described what was removed);
+- `/ParentTree` entries are left; they point only to elements.
 
-Removed objects are then not referenced, so the final write drops them, with the field names, values and comments' text they held. Tests search the new file's decoded objects for each marked string.
+The update and the final write are one call through `writePageUpdate` (decision 7).
 
-### 7. The engine (`src/engines/tools/flatten-pdf.ts`), progress and qpdf instances
+### 7. The engine (`src/engines/tools/flatten-pdf.ts`), memory, progress and qpdf instances
 
-1. `plainCopy(tools, file, password)` (two instances).
-2. `readPages(tools, plain, { objects: true })` (one instance); `plan`; doubt or bound → throw; nothing to flatten → `[]`.
-3. One fresh qpdf: the first update (set-aside, `/OC`, `/NeedAppearances` when decision 3 sets it, the private key removed) and `--flatten-annotations=print --generate-appearances --object-streams=disable` in one call, through `callWithArgumentFile` and `cappedWrite` at the budget of decision 9.
+1. `plainCopy(tools, file, password)` (two instances); the input is not held after.
+2. `readPages(tools, plain, { objects: true })` (one instance; the plain copy goes to qpdf through `PlainSource` and is let go once qpdf holds it); `plan`; doubt or bound → throw; nothing to flatten → `[]`.
+3. One fresh qpdf: the first update (set-aside, wrappers, `/NeedAppearances` when decision 3 sets it, a planted private key deleted) and `--flatten-annotations=print --generate-appearances --object-streams=disable`, through `writePageUpdate` with its new options (extra qpdf options and the object-stream mode; ride-along, byte-identical for today's callers, tested in `pages.test.ts`) at the budget of decision 9. The first object map is let go before the second read.
 4. `readPages` again on the flattened file (one instance).
-5. One fresh qpdf: the clean-up update and the final write with `--object-streams=generate`, through `cappedWrite`, then `--check` on the same instance, as every writing tool does.
+5. One fresh qpdf: the clean-up update and the final write with `--object-streams=generate`, through `writePageUpdate`, which runs `--check`.
 
-Five to six instances for a file with something to flatten, three for one with nothing (named under uniform requests). Progress: "Reading the file" through steps 1, 2 and 4 (`reading`, file 0 of 1); step 3's write fills 0 to 45%, step 5's 50 to 90%, the check moves it to 100%. `loads: { read: ['qpdf'], job: ['qpdf'] }`. Imports: `plain`, `pages`, `qpdf`, `qpdf-json`, `inspect`, `src/widget/option-values` (types and `characterRules`).
+Six instances for a file with something to flatten, three with nothing (plain copy and read). At read time, `inspect` runs `readPdf` (one instance; a damaged file or one waiting for its password stops here), then `plainCopy` and `readPages` (three more), and `plan`: about four instances for a file that can be judged. Both counts are named under uniform requests (owner question 10). Task 3.4 measures read-time time-to-ready and peak memory on the 110 MB and 120,000-page files in Node and Chromium; if material, `inspect` judges the input in one instance with its password (`readPages` taking password arguments) instead of a plain copy, recorded here.
 
-`inspect`: `readPdf`; if ready, `plainCopy` and `readPages` on a fresh pair, `plan`; doubt or bound → `{ kind: 'unsupported' }`; else ready with the page count. A file qpdf calls damaged stays damaged.
+Progress: "Reading the file" through steps 1, 2 and 4; step 3's write fills 0 to 45%, step 5's 50 to 90%, the check moves it to 100%. `loads: { read: ['qpdf'], job: ['qpdf'] }`. Imports: `plain`, `pages`, `fields`, `qpdf`, `qpdf-json`, `inspect`, `src/widget/option-values`. Every thrown message is a fixed sentence holding nothing of the file.
 
 ### 8. Bounds
 
-- At most **1,000 flattened-kind annotations on one page** (measured about 0.2 s for qpdf's square-time part at 1,000) and **100,000 in all**, counted on each page where one appears. Worst case inside the bounds: 100 pages of 1,000, measured 25.8 s in Node. Owner question 5.
-- The dictionaries are read within `readPages`' caps (64 MB of JSON); over them, the read throws and the file is turned away at read time as `unsupported` (it holds nothing a page tool could judge), the job fails as `engine`.
-- Field tree: each node once, depth 32. Structure tree: each node once, depth 64. Annotation lists: each page's list once.
-- Popups, `/OC` and kept annotations are each handled once per page.
+- **Flattening call:** at most 1,000 `/Annots` entries left on one page and 100,000 in all, every entry counted (repeats, popups, non-dictionaries). Inside the bounds the worst measured case is 100 pages of 1,000 fields, 25.8 s in Node.
+- **Set aside:** at most 100,000 entries in all, counted per page as read (a shared list counts on every page that lists it); with one set-aside array per distinct `/Annots` array, the update holds each list once.
+- **Field text work:** the sum over widgets qpdf will draw of `/DA` length + value length + number of `/Opt` entries × their mean length at most 32 MiB; `/Opt` entries summed over widgets at most 1,000,000; each `/DA` at most 256 bytes (decision 3). Checked at read time and again before writing.
+- Dictionaries within `readPages`' caps (64 MB of JSON); over them the file is turned away at read time and the job fails as `engine`.
+- Trees: `/Fields` and `/Parent` chains each node once, depth 32, memoised; structure tree each node once, depth 64; null pass once over the object map.
 
 ### 9. Size budget
 
-`oneFileLimit(plain) + 2 KiB × (fields qpdf draws) + 1 KiB × (flattened annotations)` for each write (measured about 265 bytes a generated field and a few dozen a flattened annotation; the factor covers fonts in each drawing's resources). Past it, `OutputLimit` (`output-limit`, the shared sentence).
+For each write, `oneFileLimit(plain) + 2 KiB × (widgets qpdf draws) + 1 KiB × (flattened entries) + 512 B × (wrappers)`. Before building an update, its size is estimated from the counts (set-aside arrays, wrappers, `/Annots` rewrites, nulls); past the budget the job stops with `OutputLimit` (`output-limit`, the shared sentence) before the update is built. The field-text bound (decision 8) stops drawings that compress well before they are made.
 
 ### 10. The registry entry (words drafts for the owner's review)
 
-After `repair-pdf`, group `smaller`, `runsIn: 'browser'`, phase 2, `accepts: ['application/pdf']`, related `compress-pdf`, `merge-pdf`, `sign-pdf`, `protect-pdf`, `repair-pdf`. Page: slug `flatten-pdf`, name "Flatten PDF", summary "Turn form fields and comments into part of the page.", title "Flatten a PDF in your browser - PDFkaro", description "Turn a PDF's form fields and comments into part of the page, so they can no longer be changed. The file stays on your device and is not uploaded.", heading "Flatten a PDF", sentence "Turn form fields and comments into part of the page. Your file stays on your device."
+After `repair-pdf`, group `smaller`, `runsIn: 'browser'`, phase 2, `accepts: ['application/pdf']`, related `compress-pdf`, `merge-pdf`, `sign-pdf`, `protect-pdf`, `repair-pdf`. Page: slug `flatten-pdf`, name "Flatten PDF", summary "Make form fields and comments a fixed part of the page, so they can no longer be filled in or edited.", title "Flatten a PDF in your browser - PDFkaro", description "Make form fields and comments part of the page, so they can no longer be filled in or edited. The file stays on your device and is not uploaded." (under 155), heading "Flatten a PDF", sentence "Make form fields and comments a fixed part of the page, so they can no longer be filled in or edited. Your file stays on your device."
 
 Widget: the shared picker words; `actionLabel` "Flatten and download"; `writingLabel` "Writing the flattened file"; `doneHeading` "Your flattened file is ready"; `failedHeading` "The file was not flattened."; `tooFewFiles` "Choose a PDF file to flatten."; `outputSuffix` `flattened`; one file; `resultPages: 'input'`; `memoryAdvice` "Try on a computer."; `items: 'files'`, no item controls, one output;
 
-- `unsupportedHeading` (decision 11): "has form fields or notes this tool cannot flatten.";
-- `unsupportedAdvice`: "Some of its fields cannot be drawn the way your PDF reader shows them yet, such as letters outside Western European ones, several lines, centred text or a password, or it has a very large number of notes on one page. Your PDF reader's own print to PDF may flatten it.";
-- `noSmaller`: heading "There is nothing to flatten in this file.", advice "No new file was made. It has no form fields or comments this tool flattens. Links, bookmarks and attached files are left as they are.";
-- `resultNotes`: "Form fields and comments are now part of the page, drawn as they would print. The words written in comments are not kept. Links, attached files and layers are left as they are, and the text can still be searched." and "Bookmarks and the document's details are kept. In a file with accessibility tags, a screen reader may not read the drawn field values. A digital signature will no longer be valid. The new file has no password and no restrictions, even if the file you chose had them."
+- `unsupportedHeading` (decision 11): "has form fields or comments this tool cannot flatten.";
+- `unsupportedAdvice`: "Some of its fields cannot be drawn the way your PDF reader shows them yet, such as letters outside Western European ones, several lines, centred text or a hidden password field. A page may also have too many comments. Open it in your PDF reader and print it to a new PDF instead.";
+- `noSmaller`: heading "There is nothing to flatten in this file.", advice "No new file was made. It has no form fields, and no comments with a drawing of their own. This tool does not flatten links, bookmarks or attached files.";
+- `resultNotes`: "Form fields and comments that have their own drawing are now part of the page, as they look when printed, and their words are not kept. Comments with no drawing of their own keep their words. Text under a drawn mark, such as a black box, and the hidden part of a long field value can still be found and copied." and "Links, attached files, bookmarks and the document's details are kept. In a file with accessibility tags, a screen reader may not read the drawn field values. A digital signature is removed; only its look is kept. The new file has no password and no restrictions, even if the file you chose had them."
 
-Hub (`smaller`): description "Make a PDF smaller, small enough for an upload limit or grey, repair a damaged one, or flatten its forms and comments, in your browser. The file stays on your device and is not uploaded."; sentence "Tools that make a PDF file smaller, small enough for an upload limit or grey, repair a damaged one, or flatten its forms and comments." (`claimsDevice` stays true.)
+Hub (`smaller`): description "Make a PDF smaller, grey, repaired or flattened, in your browser. The file stays on your device and is not uploaded." (116 characters); sentence "Tools that make a PDF file smaller, small enough for an upload limit or grey, repair a damaged one, or flatten its forms and comments." (`claimsDevice` stays true.)
 
 ### 11. Riding along: `unsupportedHeading`
 
-The shared notice heading for `unsupported` is "<name> is saved in a way this tool cannot read." That is not true of a file this tool can read but will not flatten. An optional widget word `unsupportedHeading` (the words after the name) in `catalogue.ts`, used by `unreadableNotice` in `failures.ts` when set; every other tool unchanged, tested. Named in the pull request; it can go first in its own pull request if the panel prefers.
+The shared notice heading for `unsupported` is "<name> is saved in a way this tool cannot read.", not true of a file this tool reads but will not flatten. An optional word `unsupportedHeading` in `ToolWidgetWords` (`src/tools/registry.ts`), used by `unreadableNotice` in `failures.ts` when set; every other tool unchanged, tested. Named in the pull request.
 
 ### 12. Page text (`src/content/tools/flatten-pdf.md`)
 
-250 to 500 words, marked as a draft: three how-to steps; questions "What does flattening do?" (drawn as printed, removed, searchable), "What is left as it is?" (links, attached files, layers, notes with no drawing of their own, bookmarks), "Why can my form not be flattened?" (the reasons in plain words, fonts for other scripts coming later, and printing to PDF from the reader as the thing to try), "What happens to comments?" (their marks drawn, their words removed), "Will it still work with a screen reader?", "Is a signed form still signed?"; the password sentence. No banned word ("unlock" is not needed here).
+250 to 500 words, marked as a draft: three how-to steps; "What does flattening do?" (drawn as printed, removed, searchable; print-only marks become visible on screen); "What is left as it is?" (links, attached files, layers, bookmarks, comments with no drawing with their words); "What happens to comments?" (drawn comments lose their words; comments with no drawing keep theirs); "Does it hide what is under a black box?" (no: text under drawn marks, and the hidden part of a long field value, can still be found and copied; use Redact when it ships); "Why can my form not be flattened?" (the reasons in plain words, fonts for other scripts later, print to a new PDF from the reader as the thing to try); "Will it still work with a screen reader?"; "Is a signed form still signed?" (the signature is removed, only its look kept); the password sentence. "comments" throughout, "notes" only for sticky notes.
 
 ### 13. The Privacy page draft
 
-One visible draft sentence beside the uniform-requests paragraphs: on Flatten PDF, a file with nothing to flatten makes fewer requests for qpdf than one with something to flatten, which can tell GitHub that much; nothing of the file is sent.
+A Flatten paragraph, marked as a draft, modelled on Crop PDF's: drawn values and marks become searchable page content, including the hidden part of a long field value; text under drawn marks stays and can be found and copied; comments with no drawing stay with their words and author; content in hidden layers stays; scripts, details, attachments, links and bookmarks stay; earlier saved versions inside the file are dropped. And beside the uniform-requests paragraphs: on Flatten PDF the number of requests for qpdf can tell GitHub whether a picked file was damaged or waiting for a password, and whether a job's file had anything to flatten; starting a job tells it the file was not turned away; nothing of the file is sent. Guarded in `privacy-page.test.ts`.
 
 ### 14. Fixtures (`make.mjs`, section 19)
 
-- `flatten-kinds.pdf`: two pages (the second turned 90°): the 11 annotations of the crafted table (with `SECRET-` comment texts), a note with a popup, a file-attachment annotation with `SECRET-ATTACHED`, a square in a layer that is off, a link with its own drawing, a text field and check box with drawings, a signed-looking signature field with a drawing and an empty one, and a tag tree pointing at a field and the note.
-- `flatten-cannot-draw.pdf`: `/NeedAppearances` true, Helvetica in `/DR`, fields holding Hindi, Telugu, Arabic and Chinese values.
+- `flatten-kinds.pdf`: two pages (the second turned 90°) with `SECRET-` markers: the 11 annotations of the crafted table; a drawn note with a popup and a reply with no drawing (`/IRT`); a note with no drawing; a file-attachment annotation (`SECRET-ATTACHED`); a drawn square in a layer that is off; a link with its own drawing; a link with a hide action naming a field and one with a submit action naming fields; a drawn black square and an unapplied redaction mark over `SECRET-UNDER`; a text field with a long value whose end the box hides; a check box; a signed signature field with a drawing, signer name, reason and certificate bytes, `/Perms /DocMDP` and `/DSS`; an empty signature field; tags pointing at a field, the drawn note (with `/Alt`, `/ActualText`, `/E`) and the link.
+- `flatten-cannot-draw.pdf`: `/NeedAppearances` true, Helvetica in `/DR`, fields named and valued with Hindi, Telugu, Arabic and Chinese and `SECRET-` markers.
 
-Each other doubt case is made in memory by `tests/unit/flatten-helpers.ts`.
+Each other doubt and bound case (P1, P2, the repeats, shared lists, `/Opt` and `/DA` cases, 70-deep tags) is made in memory by `tests/unit/flatten-helpers.ts`.
 
 ## Effect on page weight and on when WebAssembly is fetched
 
-The page is a tool page like the others: about 79 KB by gzip before a file is picked, unchanged by this tool except its words (task 6.3 weighs it). No WebAssembly or engine is fetched before a pick; after it, the same read set as every qpdf tool. The job fetches `flatten-pdf-*.js` and shared chunks already built (`pages-*.js`, `option-values-*.js`); no new shared built file is expected (task 4.2).
+The page is a tool page like the others, about 79 KB by gzip before a file is picked, unchanged by this tool except its words (weighed in task 9.2). No WebAssembly or engine is fetched before a pick; after it, the same read set as every qpdf tool. The job fetches `flatten-pdf-*.js` and shared chunks already built (`pages-*.js`, `option-values-*.js`); `fields.ts` is inlined into the engine's chunk unless a second importer appears; no new shared built file is expected (task 4.2).
 
 ## Threats considered
 
 | Threat | Handling |
 | --- | --- |
-| Malicious PDF: deep or looping field, page or structure trees | iterative walks, visited sets, depth limits (decisions 3, 6); `readPages`' own page-tree limits |
-| One `/Annots` array shared by many pages, or one annotation on many pages | counted per page against the bounds before qpdf flattens (decision 8) |
-| Many annotations on one page (qpdf's square time) | 1,000 a page, 100,000 in all, checked at read time (decision 8) |
-| Huge dictionaries (JSON bomb) | `readPages`' 64 MB caps; over them the file is turned away |
-| Values and display strings built to slow the check | each capped at 32,767 characters before it is looked at |
-| A password field drawn in clear | turned away (decision 3); tested with `SECRET-PASSWORD` absent from the output |
-| Letters replaced silently | turned away (decision 3); tests search the output for `?` where a value was |
-| A hidden layer shown | `/OC` carried onto the drawing (decision 5); tested |
-| Removed data kept (field values, names, comments' text, scripts in field actions) | clean-up (decision 6); tests search every decoded object for marked strings |
-| Our private key planted in the input | deleted in the first update (decision 4) |
-| Oversized output (generated drawings, copied streams) | size budget (decision 9) through `cappedWrite` |
+| Settings reached through a widget's own `/Parent`, or orphan widgets | every widget on every page judged up its own chain; unreachable from `/Fields`, looping or too deep is doubt (decision 3); tests P1, P2 |
+| Password fields drawn in clear | every password field qpdf would draw is doubt, value or not |
+| Letters replaced silently; undecodable text | doubt (decision 3); tests search the output for `?` where a value was |
+| Hostile `/DA` (graphics state, pictures, a second font) | strict grammar, 256 bytes (decision 3) |
+| Repeated `/Annots` entries; shared lists across pages | counted entry by entry, set-aside included, stopping at the bound (decisions 3, 4, 8) |
+| Field text work (shared list boxes, long `/DA`, long values) | 32 MiB and 1,000,000-entry bounds before any drawing (decision 8) |
+| Deep or looping trees | iterative walks, visited sets, depth limits, memoised `/Parent` results |
+| Huge dictionaries | `readPages`' 64 MB caps |
+| A hidden layer drawn outside it | wrappers carry `/OC` (decision 5) |
+| Removed data kept through other references (actions, replies, bookmarks, tags, signature data) | catalog keys removed and every such object nulled (decision 6); tests |
+| Our private key planted | deleted in the first update (decision 4) |
+| Oversized output or updates | estimated before building; `cappedWrite` through `writePageUpdate` (decision 9) |
 | Oversized file | no limit; the shared 100 MB and 20,000-page notices |
-| Hostile file name | never passed to qpdf or into any message; qpdf paths are made by the engine |
-| Fonts and drawings inside appearances | not decoded by us; qpdf copies them; `qpdf --check` on the result |
+| Hostile file name or field text in messages | never passed to qpdf paths or into any message; fixed sentences only; unit test |
+| Fonts and drawings inside appearances | not decoded by us; qpdf copies them; `qpdf --check` |
 | Document scripts | left as they are; not run by this site |
 
 ## Tests
 
-- `tests/unit/flatten-pdf.test.ts`: `plan` on each crafted case (kinds, flags, shared arrays counted per page, bounds at 1,000 and 1,001 a page and 100,000 and 100,001 in all, each doubt reason, buttons on and off, XFA alone and hybrid, fonts and encodings, the 32,767 cap); the engine on `form.pdf`, `tagged.pdf`, `flatten-kinds.pdf` (drawn where expected by PDF.js pixels at each annotation's place; kept kinds still annotations with their own drawing; hidden layer still hidden with `/OC` on the drawn form; no stray widget or popup; no tag pointer to a removed object; no `SECRET-` comment, field name or value in any decoded object except drawn values; `/AcroForm` gone); `flatten-cannot-draw.pdf` and every in-memory doubt case refused by `inspect` and by `run`; every other fixture giving `[]` or its shared failure; output passes `qpdf --check`, has no password or restrictions; size budget refused on a crafted file; a 10,000-annotation page refused at read in under a second; a planted `/PDFkaroKept` removed.
-- The multilingual file: `[]` (nothing to flatten), and a copy with a highlight added is flattened with every page's text unchanged (the shared stream check).
+- `tests/unit/fields.test.ts`: the widget walk on its own: inheritance widget first, up `/Parent`, then `/AcroForm`; P1 and P2; unreachable, looping and 33-deep chains; memoised shared parents (a 20,000-widget form under one parent finishes linearly); `/Ff` edge values; each `/DA` grammar case; `b:` and broken UTF-16 strings; `/Opt` export and display strings checked.
+- `tests/unit/flatten-pdf.test.ts`: `plan` on every case of decision 3 and 8 (bounds at 1,000 and 1,001 entries a page, 100,000 and 100,001 in all and set aside, repeats, popups and non-dictionaries counted, the 5,000-repeat square refused at read in under a second, 120,000 pages sharing 500 links refused before any update, the `/Opt`, `/DA` and text-work bounds); the engine on `form.pdf`, `tagged.pdf` (`SECRET-NOTE` present), `flatten-kinds.pdf` (drawn where expected by PDF.js pixels; kept kinds still annotations with their own drawing; the layered square hidden in PDF.js with `/OC` on its wrapper; no stray widget or popup; no tag pointer to a nulled object; emptied tag without `/Alt`, `/ActualText`, `/E`; no `/AcroForm`, `/Perms`, `/DSS`, `/ByteRange`; `SECRET-UNDER` still found by text extraction; every other `SECRET-` marker absent unless expected to stay); `flatten-cannot-draw.pdf` and every in-memory doubt case refused by `inspect` and by `run`; every other fixture giving `[]` or its shared failure; output passes `qpdf --check` with no password or restrictions; size budget refused before an update on a crafted file; a planted `/PDFkaroKept` removed; no thrown message holds a field name or value, comment, password or file name (as `resize-pdf.test.ts` does).
+- `tests/unit/pages.test.ts`: the trailer from `readPages`; `writePageUpdate`'s new options, and byte-identical output for today's callers.
+- The multilingual file: `[]`, and a copy with a drawn highlight added flattened with every page's text unchanged.
 - `engine-loads` shard: `flatten-pdf` asks for `qpdf` only, reading and in the job, over every fixture.
-- `tests/e2e/flatten-pdf.spec.ts` at 360 and 1280: every state of the spec; the no-upload test with `qz7form.pdf` on the three outcomes; `uniform-requests.spec.ts`; `performance.spec.ts` (flattening a 500-page file of 50 fields a page blocks the page no more than 100 ms at a time).
+- `tests/e2e/flatten-pdf.spec.ts` at 360 and 1280: every state of the spec; the no-upload test with `qz7form.pdf`, `qz7away.pdf` and `qz7plain.pdf`; `uniform-requests.spec.ts` with a damaged and a password pick; `performance.spec.ts`.
 
 ## Risks / Trade-offs
 
-- [The doubt rule turns away forms a reader would flatten well] → it is conservative by design; question 2 lets the owner choose more work; the page names print to PDF as the thing to try.
-- [qpdf's drawing of a field differs from a reader's in details (no border or background from `/MK`, padding)] → those are drawn by readers from `/MK` and qpdf does not; measured: values in place, no border. Named in the hand checks; owner text review may add a sentence.
+- [The doubt rule turns away forms a reader would flatten well, now including every password field] → conservative by design (owner, 28 Nov 2026); the page names printing to a new PDF as the thing to try.
+- [qpdf's drawing of a field differs from a reader's in details (no border or background from `/MK`, padding)] → measured: values in place, no border. Named in the hand checks; the owner's text review may add a sentence.
 - [Drawn values are untagged] → owner question 7; alternative B later.
-- [`/OC` on a form XObject is honoured by poppler; other readers untested] → hand checks in Acrobat, Chrome, Firefox and Preview (issue #7).
-- [A structure tree deeper than 64 keeps pointers below that depth] → crafted files only; the pointed-to objects then stay in the file; named.
-- [qpdf's flattening of annotations with NoRotate or NoZoom on turned pages] → `flatten-kinds.pdf`'s second page is turned; checked by drawing and by hand.
-- [Five or six qpdf instances, two of them `readPages` reads] → measured cost is that of a rewrite each; the 110 MB file's job is expected under 3 s in Node (task 3.4 measures and records it, with Chromium peak memory against the shared ceilings).
+- [`/OC` on a form XObject: poppler and, by test, PDF.js honour it; other readers unchecked] → hand checks (issue #7); no promise on the page beyond "drawn in its layer".
+- [Text under drawn marks stays] → said on the page, in a result note and in the Privacy draft; Redact is its own tool.
+- [Nulling objects others still point to] → readers treat null as absent; `qpdf --check` passes on the null references (task 2.2 checks with a kept link's submit action and a reply's `/IRT`).
+- [Six qpdf instances in a job, four at read time] → each costs about a rewrite; task 3.4 measures and may move `inspect` to one instance.
 
 ## Migration Plan
 
@@ -238,3 +261,9 @@ None: a new page. Rollback is removing the registry entry.
 ## Open Questions
 
 - qpdf's character tables for `/MacRomanEncoding` and `/StandardEncoding` fonts: until task 2.2 checks them, such fonts accept printable ASCII only, which turns away more files, never fewer.
+
+## Left for later
+
+- The widget walk (`fields.ts`) is written for reuse by Fill a form, which should import it rather than copy it.
+- Naming the reason a file is turned away, and "nothing to flatten" before the main button (a shared hold piece, owner question 6).
+- Tagging drawn values (alternative B, owner question 7).
