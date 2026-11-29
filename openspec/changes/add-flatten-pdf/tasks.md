@@ -49,7 +49,7 @@
 ## 9. Checks and review
 
 - [x] 9.1 `LICENSES.md`: confirm no new line is needed (no dependency added). Verify: `git diff LICENSES.md` is empty.
-- [ ] 9.2 Run lint, the type check, unit tests, the build, `weigh` (the page stays about 79 KB), `check:worker`, `check:base`, `check:csp`, `check:seo`, end-to-end tests, `npm audit` and `npm run spec`. Verify: each passes.
+- [x] 9.2 Run lint, the type check, unit tests, the build, `weigh` (the page stays about 79 KB), `check:worker`, `check:base`, `check:csp`, `check:seo`, end-to-end tests, `npm audit` and `npm run spec`. Verify: each passes.
 - [x] 9.3 Write this tool's hand checks for issue #7 (`issue-7-hand-checks.md` in this change): flattened `form.pdf`, `flatten-kinds.pdf` and a real filled form opened in Chrome, Firefox, Adobe Reader and macOS Preview (values in place; the layered square hidden while its layer is off; links working; attachment icon opening its file; no form or signature panel left; print-only marks now on screen); printing; browsers and phones; keyboard and screen reader, including a tagged file; the multilingual file. Verify: the file exists and lists each check.
 - [ ] 9.4 When the pull request opens, name in it: the measurements and the stage 1 findings with their answers; the owner's decisions of 28 and 29 Nov 2026; questions 3 to 11 with their defaults; the two riders (`unsupportedHeading`, `pages.ts`); the request differences at read time, job start and job; and the hand checks waiting in issue #7. Verify: the pull request description holds each.
 - [ ] 9.5 Run the review panel (see the review-panel skill), stage 2, and resolve its findings. Verify: the panel's verdicts are in the pull request description, using `.github/pull_request_template.md`.

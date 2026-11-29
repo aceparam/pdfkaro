@@ -289,11 +289,11 @@ function asPicked(name: string): { name: string; mimeType: string; buffer: Buffe
   return { name: `qz7pick${pickCount}x${base}`, mimeType: type, buffer: readFileSync(fixture(name)) };
 }
 
-/** What a pick shows once it has been read: a thumbnail, a file it cannot read, a password field, or the picker saying why. */
+/** What a pick shows once it has been read: a thumbnail, a file it cannot read (in the shared words or a tool's own, Flatten PDF's), a password field, or the picker saying why. */
 const pickShown = (page: Page) =>
   page
     .locator('astro-island img')
-    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read/))
+    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Has form fields or comments this tool cannot flatten/))
     .or(page.getByLabel(/^Password for /))
     .or(page.getByRole('status').filter({ hasText: /is not a/ }))
     .or(page.locator('p:not([role=status])', { hasText: /is already .+ or smaller, so there is nothing to do here/ }))
