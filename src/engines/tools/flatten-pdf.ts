@@ -1,0 +1,816 @@
+// Flatten PDF: draws one PDF's form fields, and its comments that have their own
+// drawing, into the pages as they look when printed, and removes them with the
+// form (the owner's decisions of 28 and 29 Nov 2026: forms and comments, as
+// printed; links, attachments, layers and transparency left; fields qpdf would
+// draw wrongly turned away; comments with no drawing kept with their words;
+// signature data removed, keeping only the look).
+//
+// qpdf does the drawing (`--flatten-annotations=print --generate-appearances`),
+// with our own steps around it (design decisions 3 to 9 of add-flatten-pdf):
+//
+// 1. A plan from every object's dictionary: each page's /Annots read entry by
+//    entry and counted against the bounds; kinds this tool flattens left for
+//    qpdf, every other kind set aside; every widget qpdf would draw itself
+//    judged as qpdf reads it, up its own /Parent chain (fields.ts). Any doubt
+//    or bound turns the file away, at read time and again before writing.
+// 2. One qpdf call: an update that moves set-aside annotations to a private
+//    page key qpdf does not read, puts each annotation in a layer on a wrapper
+//    form that carries the layer, and asks for field drawing when a field with a
+//    value has none; then the flattening, with no object streams.
+// 3. The flattened file is read again and one more update puts the set-aside
+//    annotations back, removes stray widgets and popups, removes /AcroForm,
+//    /Perms and /DSS from the catalog, replaces every field, widget, signature
+//    and removed annotation object by null, and takes the tags' pointers to
+//    them out; the final write runs `qpdf --check`.
+//
+// Errors are fixed sentences; nothing of the file, and nothing qpdf printed,
+// goes into one.
+
+import { characterRules } from '../../widget/option-values';
+import { reachedFields, widgetSettingsReader, type Resolve } from '../fields';
+import { readPdf } from '../inspect';
+import { readPages, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
+import { freshQpdf, passwordFrom, plainCopy } from '../plain';
+import { oneFileLimit, OutputLimit } from '../qpdf';
+import { entryText, isDict, isRef, opening, type Dict } from '../qpdf-json';
+import type { Engine, EngineModule, EngineTools, InspectOutcome, Inspector } from '../types';
+
+/** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
+export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['qpdf'] };
+
+type Options = { passwords?: unknown };
+
+// ---------------------------------------------------------------------------
+// Bounds (design decision 8; owner question 5).
+
+export const limits = {
+  /** The most /Annots entries left for the flattening call on one page: qpdf's time grows with their square. */
+  perPage: 1000,
+  /** The most /Annots entries left for the flattening call in all, counted on every page that lists them. */
+  total: 100_000,
+  /** The most set-aside entries in all, counted on every page that lists them. */
+  setAside: 100_000,
+  /** The longest /DA qpdf may copy into a drawing, in bytes. */
+  da: 256,
+  /** The most field text qpdf may draw, summed over the widgets it draws: each /DA, value and /Opt string. */
+  textWork: 32 * 1024 * 1024,
+  /** The most /Opt entries, summed over the widgets qpdf draws. */
+  options: 1_000_000,
+  /** The longest value or /Opt string looked at, in characters. */
+  string: 32_767,
+} as const;
+
+export type Limits = { readonly [K in keyof typeof limits]: number };
+
+/** The private page key that holds set-aside annotations while qpdf flattens; qpdf never reads it. */
+export const keptKey = '/PDFkaroKept';
+
+/** Annotation kinds this tool flattens (decision 3). Every other kind, known or not, is set aside and kept as it is. */
+export const flattenedKinds: ReadonlySet<string> = new Set(
+  ['Widget', 'Highlight', 'Underline', 'Squiggly', 'StrikeOut', 'Caret', 'Text', 'FreeText', 'Line', 'Square', 'Circle', 'Polygon', 'PolyLine', 'Ink', 'Stamp', 'Watermark'].map((kind) => `/${kind}`),
+);
+
+/**
+ * Every annotation kind named in the clean-up's null pass (flattened, popup and set-aside kinds of PDF 2.0). An object
+ * is a removed annotation only with `/Type /Annot`, or one of these with a `/Rect`; never by any other `/Subtype`, as
+ * qpdf's drawn objects are `/Subtype /Form` streams.
+ */
+/** Actions that name fields: with no form left, their field names are removed (decision 6). */
+const fieldActions: ReadonlySet<string> = new Set(['/Hide', '/SubmitForm', '/ResetForm', '/ImportData']);
+
+const annotationKinds: ReadonlySet<string> = new Set([
+  ...flattenedKinds,
+  ...['Popup', 'Link', 'FileAttachment', 'Sound', 'Movie', 'Screen', 'PrinterMark', 'TrapNet', '3D', 'Redact', 'RichMedia', 'Projection'].map((kind) => `/${kind}`),
+]);
+
+/** Why a file is turned away; a fixed code, for tests, never shown. */
+export type Doubt = 'catalog' | 'per-page' | 'total' | 'set-aside' | 'widget' | 'text-work' | 'options' | 'xfa' | 'layer';
+
+/** The one sentence the job throws when the plan turns a file away; the page shows the tool's own notice at read time. */
+export const refusedSentence = 'The file has form fields or comments this tool cannot flatten.';
+
+// ---------------------------------------------------------------------------
+// Field text (decision 3).
+
+const standardFont = characterRules['standard-font'];
+const fontSafeEncodings = new Set(['/WinAnsiEncoding', '/MacRomanEncoding', '/StandardEncoding']);
+
+/** A string as qpdf's JSON gives it, decoded, or undefined when qpdf could not give it as text (`b:`) or it is too long. */
+function textOf(value: unknown, most: number): string | undefined {
+  if (typeof value !== 'string' || !value.startsWith('u:')) return undefined;
+  const text = value.slice(2);
+  return text.length <= most ? text : undefined;
+}
+
+/** Whether every character can be drawn: the shared Western European set, and printable ASCII only unless the font is WinAnsi. */
+function drawable(text: string, encoding: string | undefined): boolean {
+  for (const character of text) {
+    const point = character.codePointAt(0)!;
+    if (!standardFont.has(point)) return false;
+    if (encoding !== '/WinAnsiEncoding' && (point > 0x7e || point === 0x27 || point === 0x60)) return false;
+  }
+  return true;
+}
+
+const daNumber = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const daName = /^\/[A-Za-z0-9_.+-]{1,127}$/;
+
+/**
+ * The font name in a /DA, when the /DA is exactly numbers, one `/Name size Tf` and at most one `g`, `rg` or `k` with
+ * its numbers, in any order, and at most `limits.da` bytes; undefined for anything else. Exported for the unit test.
+ */
+export function daFont(da: string, most: number = limits.da): string | undefined {
+  if (new TextEncoder().encode(da).length > most) return undefined;
+  const tokens = da.trim().split(/[\0\t\n\f\r ]+/).filter(Boolean);
+  let operands: string[] = [];
+  let font: string | undefined;
+  let colour = false;
+  for (const token of tokens) {
+    if (daNumber.test(token) || daName.test(token)) {
+      operands.push(token);
+      continue;
+    }
+    if (token === 'Tf') {
+      if (font !== undefined || operands.length !== 2 || !daName.test(operands[0]!) || !daNumber.test(operands[1]!)) return undefined;
+      font = operands[0]!.slice(1);
+    } else if (token === 'g' || token === 'rg' || token === 'k') {
+      const count = token === 'g' ? 1 : token === 'rg' ? 3 : 4;
+      if (colour || operands.length !== count || !operands.every((operand) => daNumber.test(operand))) return undefined;
+      colour = true;
+    } else return undefined;
+    operands = [];
+  }
+  return operands.length === 0 ? font : undefined;
+}
+
+const flag = { multiline: 1 << 12, password: 1 << 13, pushButton: 1 << 16, comb: 1 << 24 };
+
+// ---------------------------------------------------------------------------
+// The plan (decision 3).
+
+/** A wrapper form for an annotation in a layer (decision 5). */
+type Wrapper = { annotation: string; state: string | undefined; original: string; bbox: number[]; oc: unknown };
+
+/** One distinct /Annots array: its entries split into those left for qpdf and those set aside, and what they hold. */
+type ArrayRead = {
+  rest: unknown[];
+  aside: unknown[];
+  widgets: unknown[];
+  drawn: boolean;
+  layered: unknown[];
+};
+
+export type FlattenPlan =
+  | { kind: 'doubt'; doubt: Doubt }
+  | { kind: 'nothing' }
+  | {
+      kind: 'flatten';
+      /** Each distinct /Annots array by its key (its reference, or `page:` and the page's id when held on the page), with the pages that list it. */
+      arrays: Map<string, { ref: string | undefined; pages: string[]; rest: unknown[]; aside: unknown[] }>;
+      /** Pages that already hold the private key, which the first update deletes. */
+      planted: string[];
+      /** Whether the first update asks qpdf to draw fields (`/NeedAppearances`), as a field with a value has no drawing. */
+      setNeed: boolean;
+      wrappers: Wrapper[];
+      /** Widgets qpdf draws itself, and entries left for the flattening, counted per page; for the size budget. */
+      drawnWidgets: number;
+      flattened: number;
+    };
+
+/** A resolver over one read's objects: a reference gives its value, or undefined for a stream or a missing object. */
+function resolverFor(read: PagesRead): { resolve: Resolve; streamDict: (value: unknown) => Dict | undefined } {
+  const objects = read.objects!;
+  const resolve: Resolve = (value) => {
+    if (!isRef(value)) return value;
+    const entry = objects.get(value);
+    return entry && 'value' in entry ? entry.value : undefined;
+  };
+  const streamDict = (value: unknown) => {
+    if (!isRef(value)) return undefined;
+    const entry = objects.get(value);
+    return entry && 'stream' in entry ? entry.stream.dict : undefined;
+  };
+  return { resolve, streamDict };
+}
+
+const numbers = (value: unknown, count: number): number[] | undefined =>
+  Array.isArray(value) && value.length === count && value.every((n) => typeof n === 'number' && Number.isFinite(n)) ? (value as number[]) : undefined;
+
+/** The original /BBox taken through the original /Matrix: the box qpdf places on the annotation's rectangle. */
+function placedBox(bbox: number[], matrix: number[]): number[] {
+  const [a, b, c, d, e, f] = matrix as [number, number, number, number, number, number];
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const [x, y] of [
+    [bbox[0]!, bbox[1]!],
+    [bbox[2]!, bbox[1]!],
+    [bbox[0]!, bbox[3]!],
+    [bbox[2]!, bbox[3]!],
+  ] as const) {
+    xs.push(a * x + c * y + e);
+    ys.push(b * x + d * y + f);
+  }
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/**
+ * The plan for one read of a file: nothing to flatten, a reason to turn it away, or what the first update must do.
+ * Pure over the read; every walk is linear (each distinct /Annots array classified once, each widget judged once,
+ * /Parent chains memoised), and counting stops at the first bound passed. Exported for the unit test.
+ */
+export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
+  if (!read.objects) throw new Error('The file was read without its objects.');
+  const { resolve, streamDict } = resolverFor(read);
+  const catalog = resolve(read.trailer?.['/Root']);
+  if (!isDict(catalog)) return { kind: 'doubt', doubt: 'catalog' };
+  const acroFormValue = resolve(catalog['/AcroForm']);
+  const acroForm = isDict(acroFormValue) ? acroFormValue : undefined;
+
+  const hasDrawing = (annotation: Dict) => {
+    const ap = resolve(annotation['/AP']);
+    return isDict(ap) && ap['/N'] !== undefined;
+  };
+
+  // 1. Each distinct /Annots array once, entry by entry; each page then adds its arrays' counts.
+  const reads = new Map<string, ArrayRead | Doubt>();
+  const arrays = new Map<string, { ref: string | undefined; pages: string[]; rest: unknown[]; aside: unknown[] }>();
+  const classify = (entries: unknown[]): ArrayRead | Doubt => {
+    const found: ArrayRead = { rest: [], aside: [], widgets: [], drawn: false, layered: [] };
+    for (const entry of entries) {
+      const annotation = isRef(entry) ? resolve(entry) : entry;
+      if (!isDict(annotation)) {
+        found.rest.push(entry);
+      } else {
+        const kind = annotation['/Subtype'];
+        let aside: boolean;
+        if (kind === '/Popup') {
+          const parent = resolve(annotation['/Parent']);
+          aside = isDict(parent) && typeof parent['/Subtype'] === 'string' && !flattenedKinds.has(parent['/Subtype']) && parent['/Subtype'] !== '/Popup';
+        } else aside = typeof kind !== 'string' || !flattenedKinds.has(kind);
+        if (aside) found.aside.push(entry);
+        else {
+          found.rest.push(entry);
+          if (kind === '/Widget') found.widgets.push(entry);
+          else if (kind !== '/Popup' && hasDrawing(annotation)) found.drawn = true;
+          if (kind !== '/Popup' && annotation['/OC'] !== undefined && hasDrawing(annotation)) found.layered.push(entry);
+        }
+      }
+      if (found.rest.length > bounds.perPage) return 'per-page';
+      if (found.aside.length > bounds.setAside) return 'set-aside';
+    }
+    return found;
+  };
+
+  let total = 0;
+  let asideTotal = 0;
+  const planted: string[] = [];
+  const pageArrays: { key: string; read: ArrayRead }[] = [];
+  for (const page of read.pages) {
+    if (Object.hasOwn(page.dict, keptKey)) planted.push(page.id);
+    const value = page.dict['/Annots'];
+    const key = isRef(value) ? value : `page:${page.id}`;
+    let found = reads.get(key);
+    if (found === undefined) {
+      const entries = resolve(value);
+      found = classify(Array.isArray(entries) ? entries : []);
+      reads.set(key, found);
+    }
+    if (typeof found === 'string') return { kind: 'doubt', doubt: found };
+    total += found.rest.length;
+    asideTotal += found.aside.length;
+    if (total > bounds.total) return { kind: 'doubt', doubt: 'total' };
+    if (asideTotal > bounds.setAside) return { kind: 'doubt', doubt: 'set-aside' };
+    pageArrays.push({ key, read: found });
+    const listed = arrays.get(key);
+    if (listed) listed.pages.push(page.id);
+    else arrays.set(key, { ref: isRef(value) ? value : undefined, pages: [page.id], rest: found.rest, aside: found.aside });
+  }
+
+  const anyWidget = pageArrays.some(({ read: found }) => found.widgets.length > 0);
+  if (acroForm && acroForm['/XFA'] !== undefined && !anyWidget) return { kind: 'doubt', doubt: 'xfa' };
+  if (!anyWidget && !pageArrays.some(({ read: found }) => found.drawn)) return { kind: 'nothing' };
+
+  // 2. Whether qpdf draws text and choice fields itself.
+  const settings = widgetSettingsReader(resolve, acroForm);
+  const textOrChoice = (ft: unknown) => ft === '/Tx' || ft === '/Ch';
+  let setNeed = false;
+  const asked = acroForm !== undefined && resolve(acroForm['/NeedAppearances']) === true;
+  if (!asked) {
+    search: for (const { read: found } of pageArrays) {
+      for (const widget of found.widgets) {
+        const annotation = resolve(widget);
+        if (!isDict(annotation) || hasDrawing(annotation)) continue;
+        const own = settings(widget);
+        if (!own.readable || !textOrChoice(own.ft)) continue;
+        const values = Array.isArray(own.v) ? own.v : [own.v];
+        if (values.some((value) => typeof value === 'string' && value !== 'u:' && value !== 'b:')) {
+          setNeed = true;
+          break search;
+        }
+      }
+    }
+  }
+  const generating = asked || setNeed;
+
+  // 3. Each widget judged once; its text work counted for every page that lists it.
+  const reached = reachedFields(resolve, acroForm);
+  const dr = acroForm ? resolve(acroForm['/DR']) : undefined;
+  const fonts = isDict(dr) ? resolve(dr['/Font']) : undefined;
+  type Judged = { doubt: boolean; work: number; options: number; drawn: boolean };
+  const judged = new Map<unknown, Judged>();
+  const judge = (widget: unknown): Judged => {
+    const annotation = resolve(widget);
+    if (!isDict(annotation)) return { doubt: false, work: 0, options: 0, drawn: false };
+    const own = settings(widget);
+    const ff = own.ff ?? 0;
+    const ffValid = typeof ff === 'number' && Number.isInteger(ff) && ff >= 0 && ff <= 0xffffffff;
+    // A widget whose /Parent chain loops or is too deep cannot be read as a reader reads it.
+    if (!own.readable) return { doubt: true, work: 0, options: 0, drawn: false };
+    if (own.ft === '/Btn') {
+      if (!ffValid) return { doubt: true, work: 0, options: 0, drawn: false };
+      if ((ff as number) & flag.pushButton) return { doubt: false, work: 0, options: 0, drawn: false };
+      const state = annotation['/AS'] !== undefined ? resolve(annotation['/AS']) : own.v;
+      if (typeof state !== 'string' || !state.startsWith('/') || state === '/Off') return { doubt: false, work: 0, options: 0, drawn: false };
+      const ap = resolve(annotation['/AP']);
+      const normal = isDict(ap) ? ap['/N'] : undefined;
+      if (streamDict(normal)) return { doubt: false, work: 0, options: 0, drawn: false };
+      const states = resolve(normal);
+      return { doubt: !(isDict(states) && Object.hasOwn(states, state)), work: 0, options: 0, drawn: false };
+    }
+    if (!generating) return { doubt: false, work: 0, options: 0, drawn: false };
+    if (!textOrChoice(own.ft)) return { doubt: false, work: 0, options: 0, drawn: false };
+    const away: Judged = { doubt: true, work: 0, options: 0, drawn: true };
+    if (!isRef(widget) || !reached.has(widget) || !ffValid) return away;
+    const flags = ff as number;
+    if (flags & flag.password || flags & flag.comb || (own.ft === '/Tx' && flags & flag.multiline)) return away;
+    if (own.q !== undefined && own.q !== 0) return away;
+    if (own.rv !== undefined || own.formatted) return away;
+    const da = textOf(own.da, bounds.da);
+    const font = da === undefined ? undefined : daFont(da, bounds.da);
+    if (da === undefined || font === undefined) return away;
+    // Every string qpdf may draw: the value (one string, or several for a choice) and every /Opt entry.
+    const strings: string[] = [];
+    let optionCount = 0;
+    const take = (value: unknown): boolean => {
+      if (value === undefined || value === null) return true;
+      const text = textOf(value, bounds.string);
+      if (text === undefined) return false;
+      strings.push(text);
+      return true;
+    };
+    if (Array.isArray(own.v) && own.ft === '/Ch') {
+      for (const value of own.v) if (!take(resolve(value))) return away;
+    } else if (!take(own.v)) return away;
+    if (own.opt !== undefined) {
+      if (!Array.isArray(own.opt)) return away;
+      for (const option of own.opt) {
+        optionCount++;
+        if (optionCount > bounds.options) return { ...away, options: optionCount };
+        const pair = resolve(option);
+        if (Array.isArray(pair)) {
+          if (pair.length !== 2 || !take(resolve(pair[0])) || !take(resolve(pair[1]))) return away;
+        } else if (!take(pair)) return away;
+      }
+    }
+    const work = da.length + strings.reduce((sum, text) => sum + text.length, 0);
+    if (strings.some((text) => text !== '')) {
+      const fontDict = isDict(fonts) ? resolve(fonts[`/${font}`]) : undefined;
+      if (!isDict(fontDict)) return away;
+      const subtype = fontDict['/Subtype'];
+      const base = fontDict['/BaseFont'];
+      const encoding = resolve(fontDict['/Encoding']);
+      if (subtype !== '/Type1' && subtype !== '/TrueType') return away;
+      if (typeof base !== 'string' || /Symbol|Dingbats/i.test(base)) return away;
+      if (encoding !== undefined && !(typeof encoding === 'string' && fontSafeEncodings.has(encoding))) return away;
+      if (!strings.every((text) => drawable(text, encoding as string | undefined))) return away;
+    }
+    return { doubt: false, work, options: optionCount, drawn: true };
+  };
+
+  const arraySums = new Map<ArrayRead, { work: number; options: number; drawn: number } | Doubt>();
+  let work = 0;
+  let optionTotal = 0;
+  let drawnWidgets = 0;
+  for (const { read: found } of pageArrays) {
+    let sums = arraySums.get(found);
+    if (sums === undefined) {
+      const counted = { work: 0, options: 0, drawn: 0 };
+      let doubt: Doubt | undefined;
+      for (const widget of found.widgets) {
+        let result = judged.get(widget);
+        if (result === undefined) {
+          result = judge(widget);
+          judged.set(widget, result);
+        }
+        if (result.doubt) {
+          doubt = result.options > bounds.options ? 'options' : 'widget';
+          break;
+        }
+        counted.work += result.work;
+        counted.options += result.options;
+        if (result.drawn) counted.drawn++;
+        if (counted.work > bounds.textWork) {
+          doubt = 'text-work';
+          break;
+        }
+        if (counted.options > bounds.options) {
+          doubt = 'options';
+          break;
+        }
+      }
+      sums = doubt ?? counted;
+      arraySums.set(found, sums);
+    }
+    if (typeof sums === 'string') return { kind: 'doubt', doubt: sums };
+    work += sums.work;
+    optionTotal += sums.options;
+    drawnWidgets += sums.drawn;
+    if (work > bounds.textWork) return { kind: 'doubt', doubt: 'text-work' };
+    if (optionTotal > bounds.options) return { kind: 'doubt', doubt: 'options' };
+  }
+
+  // 4. A wrapper for each annotation in a layer, once each (decision 5).
+  const wrappers: Wrapper[] = [];
+  const wrapped = new Set<string>();
+  for (const { read: found } of pageArrays) {
+    for (const entry of found.layered) {
+      if (!isRef(entry)) return { kind: 'doubt', doubt: 'layer' };
+      if (wrapped.has(entry)) continue;
+      wrapped.add(entry);
+      const annotation = resolve(entry) as Dict;
+      // A widget qpdf draws again would lose its wrapper, and so its layer.
+      if (generating && annotation['/Subtype'] === '/Widget') return { kind: 'doubt', doubt: 'layer' };
+      const ap = resolve(annotation['/AP']) as Dict;
+      let state: string | undefined;
+      let original: unknown = ap['/N'];
+      if (!streamDict(original)) {
+        const states = resolve(original);
+        const as = resolve(annotation['/AS']);
+        if (!isDict(states)) return { kind: 'doubt', doubt: 'layer' };
+        if (typeof as !== 'string' || !Object.hasOwn(states, as)) continue; // nothing of it is drawn
+        state = as;
+        original = states[as];
+      }
+      const dict = streamDict(original);
+      if (!dict || !isRef(original)) return { kind: 'doubt', doubt: 'layer' };
+      const bbox = numbers(resolve(dict['/BBox']), 4);
+      const matrix = dict['/Matrix'] === undefined ? [1, 0, 0, 1, 0, 0] : numbers(resolve(dict['/Matrix']), 6);
+      if (!bbox || !matrix) return { kind: 'doubt', doubt: 'layer' };
+      let oc: unknown = annotation['/OC'];
+      if (dict['/OC'] !== undefined && JSON.stringify(dict['/OC']) !== JSON.stringify(oc)) {
+        const ocg = (value: unknown) => isRef(value) && isDict(resolve(value)) && (resolve(value) as Dict)['/Type'] === '/OCG';
+        if (!ocg(oc) || !ocg(dict['/OC'])) return { kind: 'doubt', doubt: 'layer' };
+        oc = { '/Type': '/OCMD', '/OCGs': [oc, dict['/OC']], '/P': '/AllOn' };
+      }
+      const box = placedBox(bbox, matrix);
+      if (!box.every(Number.isFinite) || !(box[2]! > box[0]!) || !(box[3]! > box[1]!)) return { kind: 'doubt', doubt: 'layer' };
+      wrappers.push({ annotation: entry, state, original, bbox: box, oc });
+    }
+  }
+
+  return { kind: 'flatten', arrays, planted, setNeed, wrappers, drawnWidgets, flattened: total };
+}
+
+// ---------------------------------------------------------------------------
+// The updates (decisions 4 to 6).
+
+/** Writes an --update-from-json file into qpdf's memory in pieces, each counted against `limit` before it goes in. */
+function updateWriter(qpdf: { append(path: string, data: Uint8Array): void }, max: number, limit: number) {
+  const encoder = new TextEncoder();
+  let written = 0;
+  let first = true;
+  const append = (text: string) => {
+    const bytes = encoder.encode(text);
+    written += bytes.length;
+    if (written > limit) throw new OutputLimit();
+    qpdf.append('/update.json', bytes);
+  };
+  append(opening(max));
+  return {
+    entry(id: string, entry: unknown) {
+      append(`${first ? '' : ','}${entryText(id, entry)}`);
+      first = false;
+    },
+    close() {
+      append('}]}');
+    },
+  };
+}
+
+const wrapperData = btoa('q /Fx Do Q');
+
+/** The first update's entries (decisions 4 and 5): set-aside annotations under the private key, wrappers, /NeedAppearances. */
+function firstUpdate(read: PagesRead, chosen: Extract<FlattenPlan, { kind: 'flatten' }>, write: (id: string, entry: unknown) => void): void {
+  const { resolve } = resolverFor(read);
+  const pageDicts = new Map(read.pages.map((page) => [page.id, page.dict]));
+  const changedPages = new Map<string, Dict>();
+  const pageCopy = (id: string) => {
+    let copy = changedPages.get(id);
+    if (!copy) {
+      copy = { ...pageDicts.get(id)! };
+      changedPages.set(id, copy);
+    }
+    return copy;
+  };
+  for (const id of chosen.planted) delete pageCopy(id)[keptKey];
+  let next = read.max + 1;
+  for (const array of chosen.arrays.values()) {
+    if (array.aside.length === 0) continue;
+    if (array.ref) {
+      // A shared array: rewritten once, and one set-aside array shared by its pages.
+      write(array.ref, { value: array.rest });
+      const asideId = `${next++} 0 R`;
+      write(asideId, { value: array.aside });
+      for (const id of array.pages) pageCopy(id)[keptKey] = asideId;
+    } else {
+      const copy = pageCopy(array.pages[0]!);
+      copy['/Annots'] = array.rest;
+      copy[keptKey] = array.aside;
+    }
+  }
+  for (const [id, dict] of changedPages) write(id, { value: dict });
+  for (const wrapper of chosen.wrappers) {
+    const id = `${next++} 0 R`;
+    write(id, {
+      stream: {
+        dict: { '/Type': '/XObject', '/Subtype': '/Form', '/BBox': wrapper.bbox, '/Resources': { '/XObject': { '/Fx': wrapper.original } }, '/OC': wrapper.oc },
+        data: wrapperData,
+      },
+    });
+    const annotation = { ...(resolve(wrapper.annotation) as Dict) };
+    const ap = { ...(resolve(annotation['/AP']) as Dict) };
+    ap['/N'] = wrapper.state === undefined ? id : { ...(resolve(ap['/N']) as Dict), [wrapper.state]: id };
+    annotation['/AP'] = ap;
+    write(wrapper.annotation, { value: annotation });
+  }
+  if (chosen.setNeed) {
+    const catalogRef = read.trailer!['/Root'] as string;
+    const catalog = resolve(catalogRef) as Dict;
+    const formValue = catalog['/AcroForm'];
+    if (isRef(formValue)) write(formValue, { value: { ...(resolve(formValue) as Dict), '/NeedAppearances': true } });
+    else write(catalogRef, { value: { ...catalog, '/AcroForm': { ...(formValue as Dict), '/NeedAppearances': true } } });
+  }
+}
+
+/** The depth the tag clean-up follows; past it the pointers are left, as the objects they point to are already null. */
+export const tagDepthLimit = 64;
+
+/**
+ * The clean-up update's entries (decision 6), from the read of the flattened file: set-aside annotations back, stray
+ * widgets and popups out, /AcroForm, /Perms and /DSS out of the catalog, removed objects null, tag pointers out.
+ */
+function cleanUp(read: PagesRead, write: (id: string, entry: unknown) => void): void {
+  const { resolve } = resolverFor(read);
+  const objects = read.objects!;
+  const catalogRef = read.trailer?.['/Root'];
+  const catalog = resolve(catalogRef);
+  if (!isRef(catalogRef) || !isDict(catalog)) throw new Error('The flattened file could not be read.');
+  let next = read.max + 1;
+
+  // 1. Each page's new annotation list, worked out once for each distinct pair of lists; kept annotations collected.
+  const kept = new Set<string>();
+  const lists = new Map<string, { list: unknown[]; uses: string[] }>();
+  const pageLists = new Map<string, string>();
+  const subtypeOf = (entry: unknown) => {
+    const annotation = isRef(entry) ? resolve(entry) : entry;
+    return isDict(annotation) ? annotation['/Subtype'] : undefined;
+  };
+  for (const page of read.pages) {
+    const annotsValue = page.dict['/Annots'];
+    const keptValue = page.dict[keptKey];
+    if (annotsValue === undefined && keptValue === undefined) continue;
+    const key = `${isRef(annotsValue) ? annotsValue : `page:${page.id}`}|${isRef(keptValue) ? keptValue : `page:${page.id}`}`;
+    let found = lists.get(key);
+    if (!found) {
+      const annots = resolve(annotsValue);
+      const aside = resolve(keptValue);
+      const joined = [...(Array.isArray(annots) ? annots : []), ...(Array.isArray(aside) ? aside : [])].filter((entry) => subtypeOf(entry) !== '/Widget');
+      const parents = new Set(joined.filter((entry) => isRef(entry) && subtypeOf(entry) !== '/Popup') as string[]);
+      const list = joined.filter((entry) => {
+        if (subtypeOf(entry) !== '/Popup') return true;
+        const popup = (isRef(entry) ? resolve(entry) : entry) as Dict;
+        return isRef(popup['/Parent']) && parents.has(popup['/Parent']);
+      });
+      found = { list, uses: [] };
+      lists.set(key, found);
+      for (const entry of list) if (isRef(entry)) kept.add(entry);
+    }
+    found.uses.push(page.id);
+    pageLists.set(page.id, key);
+  }
+  const listRefs = new Map<string, string>();
+  for (const [key, found] of lists) {
+    if (found.uses.length > 1 && found.list.length > 0) {
+      const id = `${next++} 0 R`;
+      write(id, { value: found.list });
+      listRefs.set(key, id);
+    }
+  }
+  // The newest value of each object written here, so a later step edits it rather than the value read.
+  const written = new Map<string, unknown>();
+  for (const page of read.pages) {
+    const key = pageLists.get(page.id);
+    if (key === undefined) continue;
+    const found = lists.get(key)!;
+    const copy: Dict = { ...page.dict };
+    delete copy[keptKey];
+    if (found.list.length === 0) delete copy['/Annots'];
+    else copy['/Annots'] = listRefs.get(key) ?? found.list;
+    written.set(page.id, copy);
+  }
+
+  // 2. Every field, widget, signature and removed annotation object becomes null, in one pass.
+  const nulled = new Set<string>();
+  for (const [id, entry] of objects) {
+    if (!('value' in entry) || kept.has(id) || id === catalogRef) continue;
+    const value = entry.value;
+    if (!isDict(value)) continue;
+    const subtype = value['/Subtype'];
+    const annotation = value['/Type'] === '/Annot' || (typeof subtype === 'string' && annotationKinds.has(subtype) && Object.hasOwn(value, '/Rect'));
+    if (Object.hasOwn(value, '/FT') || subtype === '/Widget' || value['/Type'] === '/Sig' || Object.hasOwn(value, '/ByteRange') || annotation) {
+      nulled.add(id);
+      write(id, { value: null });
+    }
+  }
+
+  // 2b. Actions that name fields (hide, submit, reset, import) lose the names: with no form left they act on nothing,
+  // and a field's name is a string that nulling objects does not reach. One walk over every kept value, each nested
+  // value once (qpdf's JSON is a tree inside each object).
+  for (const [id, entry] of objects) {
+    if (!('value' in entry) || nulled.has(id)) continue;
+    const value = written.get(id) ?? entry.value;
+    if (typeof value !== 'object' || value === null) continue;
+    const stack: unknown[] = [value];
+    let changed = false;
+    // Find first; copy only an object that holds such an action.
+    while (stack.length > 0) {
+      const item = stack.pop();
+      if (Array.isArray(item)) stack.push(...item);
+      else if (isDict(item)) {
+        if (typeof item['/S'] === 'string' && fieldActions.has(item['/S']) && (Object.hasOwn(item, '/T') || Object.hasOwn(item, '/Fields'))) {
+          changed = true;
+          break;
+        }
+        for (const nested of Object.values(item)) if (typeof nested === 'object' && nested !== null) stack.push(nested);
+      }
+    }
+    if (!changed) continue;
+    const copy = structuredClone(value);
+    const edit: unknown[] = [copy];
+    while (edit.length > 0) {
+      const item = edit.pop();
+      if (Array.isArray(item)) edit.push(...item);
+      else if (isDict(item)) {
+        if (typeof item['/S'] === 'string' && fieldActions.has(item['/S'])) {
+          delete item['/T'];
+          delete item['/Fields'];
+        }
+        for (const nested of Object.values(item)) if (typeof nested === 'object' && nested !== null) edit.push(nested);
+      }
+    }
+    written.set(id, copy);
+  }
+
+
+  // 3. The catalog without the form or the signature's data.
+  const catalogCopy: Dict = { ...((written.get(catalogRef) as Dict | undefined) ?? catalog) };
+  delete catalogCopy['/AcroForm'];
+  delete catalogCopy['/Perms'];
+  delete catalogCopy['/DSS'];
+
+  // 4. The tags: each pointer to a nulled object taken out; a tag left with no kids loses what described them.
+  const rootValue = catalog['/StructTreeRoot'];
+  const pointsAtNulled = (kid: unknown): boolean => {
+    const objr = isRef(kid) ? resolve(kid) : kid;
+    return isDict(objr) && (objr['/Type'] === '/OBJR' || Object.hasOwn(objr, '/Obj')) && isRef(objr['/Obj']) && nulled.has(objr['/Obj']);
+  };
+  const visited = new Set<string>();
+  const owners: { ref: string | undefined; value: Dict; depth: number }[] = [];
+  if (isRef(rootValue)) {
+    const root = resolve(rootValue);
+    if (isDict(root)) owners.push({ ref: rootValue, value: root, depth: 0 });
+    visited.add(rootValue);
+  } else if (isDict(rootValue)) owners.push({ ref: undefined, value: rootValue, depth: 0 });
+  let rootChanged: Dict | undefined;
+  while (owners.length > 0) {
+    const owner = owners.pop()!;
+    // Each object of the tree is copied once, its direct elements walked inside the copy, and written only if changed.
+    const copy = structuredClone(owner.ref !== undefined && written.has(owner.ref) ? (written.get(owner.ref) as Dict) : owner.value);
+    let changed = false;
+    const inside: { element: Dict; depth: number }[] = [{ element: copy, depth: owner.depth }];
+    while (inside.length > 0) {
+      const { element, depth } = inside.pop()!;
+      const kids = element['/K'];
+      const list = Array.isArray(kids) ? kids : kids === undefined ? [] : [kids];
+      const remaining = list.filter((kid) => !pointsAtNulled(kid));
+      if (remaining.length !== list.length) {
+        changed = true;
+        if (remaining.length === 0) {
+          delete element['/K'];
+          delete element['/Alt'];
+          delete element['/ActualText'];
+          delete element['/E'];
+        } else element['/K'] = Array.isArray(kids) ? remaining : remaining[0];
+      }
+      if (depth + 1 > tagDepthLimit) continue;
+      for (const kid of remaining) {
+        if (isRef(kid)) {
+          if (visited.has(kid)) continue;
+          const value = resolve(kid);
+          if (isDict(value) && (Object.hasOwn(value, '/S') || Object.hasOwn(value, '/K'))) {
+            visited.add(kid);
+            owners.push({ ref: kid, value, depth: depth + 1 });
+          }
+        } else if (isDict(kid) && (Object.hasOwn(kid, '/S') || Object.hasOwn(kid, '/K'))) inside.push({ element: kid, depth: depth + 1 });
+      }
+    }
+    if (!changed) continue;
+    if (owner.ref !== undefined) written.set(owner.ref, copy);
+    else rootChanged = copy;
+  }
+  if (rootChanged) catalogCopy['/StructTreeRoot'] = rootChanged;
+  written.set(catalogRef, catalogCopy);
+  // Each changed object once.
+  for (const [id, value] of written) write(id, { value });
+}
+
+// ---------------------------------------------------------------------------
+// The engine.
+
+/** The size budget of each write (decision 9). */
+export function budgetFor(plainBytes: number, chosen: Extract<FlattenPlan, { kind: 'flatten' }>): number {
+  return oneFileLimit(plainBytes) + 2048 * chosen.drawnWidgets + 1024 * chosen.flattened + 512 * chosen.wrappers.length;
+}
+
+/** The qpdf options of the flattening call (decision 2). Fixed; never text from the file. */
+export const flattenFlags = ['--flatten-annotations=print', '--generate-appearances'] as const;
+
+/** The engine, with the bounds and size budget given; tests pass small ones. */
+export function makeRun(bounds: Limits = limits, budget: typeof budgetFor = budgetFor): Engine<Options> {
+  return async (files, options, onProgress, tools) => {
+    const file = files[0];
+    if (!file || files.length !== 1) throw new Error('Flatten PDF takes one file.');
+    onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
+    // The plain copy is handed over in an object and read only through it, so it can be let go once qpdf holds it.
+    const source: PlainSource = { plain: (await plainCopy(tools, file, passwordFrom(options))).plain };
+    const plainBytes = source.plain!.length;
+    // The first read is held in an object so it can be let go before the second read.
+    const held: { read?: PagesRead } = { read: await readPages(tools, source.plain!, { objects: true }) };
+    const chosen = plan(held.read!, bounds);
+    if (chosen.kind === 'doubt') throw new Error(refusedSentence);
+    if (chosen.kind === 'nothing') return [];
+    const limit = budget(plainBytes, chosen);
+
+    // 2. The first update and the flattening, in one call, with no object streams and no check (the last write checks).
+    const flattener = await freshQpdf(tools, source.plain!);
+    delete source.plain;
+    const first = updateWriter(flattener, held.read!.max, limit);
+    firstUpdate(held.read!, chosen, first.entry);
+    first.close();
+    delete held.read;
+    const flattened: PlainSource = {
+      plain: writePageUpdate(flattener, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(percent * 0.45, 45) }), {
+        flags: flattenFlags,
+        objectStreams: 'disable',
+        check: false,
+      }),
+    };
+
+    // 3. Read again, clean up, write and check.
+    onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
+    const again = await readPages(tools, flattened.plain!, { objects: true });
+    const writer = await freshQpdf(tools, flattened.plain!);
+    delete flattened.plain;
+    const second = updateWriter(writer, again.max, limit);
+    cleanUp(again, second.entry);
+    second.close();
+    const output = writePageUpdate(writer, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(50 + percent * 0.4, 90) }));
+    onProgress({ stage: 'writing', percent: 100 });
+    return [output];
+  };
+}
+
+export const run: Engine<Options> = makeRun();
+
+/** Reads the file, and judges it with the job's own plan, so a file the job would turn away is turned away now. */
+export function makeInspect(bounds: Limits = limits): Inspector {
+  return async (file, password, tools: EngineTools): Promise<InspectOutcome> => {
+    const { outcome } = await readPdf(file, password, tools);
+    if (outcome.kind !== 'ready') return outcome;
+    let plainCopied: Uint8Array;
+    try {
+      plainCopied = (await plainCopy(tools, file, password)).plain;
+    } catch {
+      return { kind: 'damaged' };
+    }
+    try {
+      const chosen = plan(await readPages(tools, plainCopied, { objects: true }), bounds);
+      return chosen.kind === 'doubt' ? { kind: 'unsupported' } : outcome;
+    } catch {
+      // Dictionaries over the shared caps, or pages that cannot be read: nothing this tool can judge.
+      return { kind: 'unsupported' };
+    }
+  };
+}
+
+export const inspect: Inspector = makeInspect();

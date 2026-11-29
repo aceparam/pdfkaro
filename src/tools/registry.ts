@@ -228,6 +228,12 @@ export type ToolWidgetWords = {
   refusedAdvice?: string;
   /** Said under "… is saved in a way this tool cannot read.": what to do with such a file. Without it, only leaving it out is offered. */
   unsupportedAdvice?: string;
+  /**
+   * The words after the file's name in the heading for a file the tool turns away as `unsupported`, for a tool that can
+   * read such a file but will not work on it (Flatten PDF): "has form fields or comments this tool cannot flatten.".
+   * Left out, the shared "is saved in a way this tool cannot read.".
+   */
+  unsupportedHeading?: string;
   /** Said under "… is damaged and cannot be read.": what to try with such a file. Without it, only leaving it out is offered. */
   damagedAdvice?: string;
   /** Under the summary of listed files, if the order matters: "They will be joined in this order." */
@@ -359,9 +365,10 @@ export const groups: Group[] = [
     name: 'Make smaller and fix',
     slug: 'make-smaller-and-fix',
     title: 'Make a PDF smaller - PDFkaro',
-    // Grey added with Grayscale PDF (add-grayscale-pdf), repair with Repair PDF (add-repair-pdf), drafts for the owner.
-    description: 'Make a PDF smaller, small enough for an upload limit or grey, or repair a damaged one, in your browser. The file stays on your device and is not uploaded.',
-    sentence: 'Tools that make a PDF file smaller, small enough for an upload limit or grey, or repair a damaged one.',
+    // Grey added with Grayscale PDF (add-grayscale-pdf), repair with Repair PDF (add-repair-pdf), flattening with Flatten PDF
+    // (add-flatten-pdf, the description shortened to stay under 155 characters), drafts for the owner.
+    description: 'Make a PDF smaller, grey, repaired or flattened, in your browser. The file stays on your device and is not uploaded.',
+    sentence: 'Tools that make a PDF file smaller, small enough for an upload limit or grey, repair a damaged one, or flatten its forms and comments.',
     claimsDevice: true,
   },
   {
@@ -1136,6 +1143,61 @@ export const tools: Tool[] = [
       resultNotes: [
         "The new file holds every page and part that could be read. Anything lost in the damage, such as missing pages, text or pictures, cannot be brought back. If the file's last save was lost, parts of an earlier version may show. Check the new file before you rely on it.",
         "Links, form fields, bookmarks, attached files and the document's details that could be read are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid. The new file has no password and no restrictions, even if the file you chose had them.",
+      ],
+    },
+  },
+  {
+    // The fifth row of "Make smaller and fix". Form fields and comments with their own drawing are drawn into the page as
+    // printed and removed, by qpdf with our own steps around it; fields qpdf would draw wrongly are turned away; comments
+    // with no drawing keep their words; signature data is removed (the owner's decisions of 28 and 29 Nov 2026). The
+    // words are drafts for the owner's review.
+    id: 'flatten-pdf',
+    group: 'smaller',
+    runsIn: 'browser',
+    phase: 2,
+    accepts: ['application/pdf'],
+    related: ['compress-pdf', 'merge-pdf', 'sign-pdf', 'protect-pdf', 'repair-pdf'],
+    pages: [
+      {
+        slug: 'flatten-pdf',
+        name: 'Flatten PDF',
+        summary: 'Make form fields and comments a fixed part of the page, so they can no longer be filled in or edited.',
+        title: 'Flatten a PDF in your browser - PDFkaro',
+        description: 'Make form fields and comments part of the page, so they can no longer be filled in or edited. The file stays on your device and is not uploaded.',
+        heading: 'Flatten a PDF',
+        sentence: 'Make form fields and comments a fixed part of the page, so they can no longer be filled in or edited. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      // A file this tool reads but will not flatten (design decision 11 of add-flatten-pdf).
+      unsupportedHeading: 'has form fields or comments this tool cannot flatten.',
+      unsupportedAdvice:
+        'Some of its fields cannot be drawn the way your PDF reader shows them yet, such as letters outside Western European ones, several lines, centred text or a hidden password field. A page may also have too many comments. Open it in your PDF reader and print it to a new PDF instead.',
+      actionLabel: 'Flatten and download',
+      writingLabel: 'Writing the flattened file',
+      doneHeading: 'Your flattened file is ready',
+      failedHeading: 'The file was not flattened.',
+      tooFewFiles: 'Choose a PDF file to flatten.',
+      outputSuffix: 'flattened',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      noSmaller: {
+        heading: 'There is nothing to flatten in this file.',
+        advice: 'No new file was made. It has no form fields, and no comments with a drawing of their own. This tool does not flatten links, bookmarks or attached files.',
+      },
+      // Passwords are dropped, as for every page tool (the owner's decision of 13 Nov 2026, extended by default).
+      resultNotes: [
+        'Form fields and comments that have their own drawing are now part of the page, as they look when printed. The words written in those comments, other than what is drawn on the page, are not kept. Comments with no drawing of their own keep their words. Text under a drawn mark, such as a black box, and the hidden part of a long field value can still be found and copied.',
+        "Links, attached files, bookmarks and the document's details are kept. In a file with accessibility tags, a screen reader may not read the drawn field values. A digital signature is removed; only its look is kept. The new file has no password and no restrictions, even if the file you chose had them.",
       ],
     },
   },

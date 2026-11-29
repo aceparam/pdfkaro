@@ -96,7 +96,9 @@ async function shown(bytes: Uint8Array, given?: string) {
   expect(finished(code)).toBe(true);
   const json = JSON.parse(out) as { outlines: Outline[]; acroform: { fields: Field[] }; attachments: Record<string, Attachment> };
   const outline = (items: Outline[]): unknown[] => items.map((item) => ({ title: item.title, page: item.destpageposfrom1, kids: outline(item.kids) }));
-  const fields = json.acroform.fields.map(({ fullname, fieldtype, value, pageposfrom1 }) => ({ fullname, fieldtype, value, pageposfrom1 }));
+  // A signature field's value is a reference to its signature dictionary, which qpdf numbers afresh in a new file
+  // (flatten-kinds.pdf): compared as a reference, not by its number.
+  const fields = json.acroform.fields.map(({ fullname, fieldtype, value, pageposfrom1 }) => ({ fullname, fieldtype, value: typeof value === 'string' && /^\d+ \d+ R$/.test(value) ? 'a reference' : value, pageposfrom1 }));
   const attachments: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(json.attachments)) {
     const contents = await qpdfOn(bytes, [...withPassword(given), `--show-attachment=${key}`]);

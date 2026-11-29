@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { PDFDocument, PDFName, PDFNumber, PDFString, StandardFonts, cmyk, degrees, drawObject, popGraphicsState, pushGraphicsState, concatTransformationMatrix } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString, StandardFonts, cmyk, degrees, drawObject, popGraphicsState, pushGraphicsState, concatTransformationMatrix } from '@cantoo/pdf-lib';
 
 const require = createRequire(import.meta.url);
 const out = process.argv[2] ?? dirname(fileURLToPath(import.meta.url));
@@ -1038,4 +1038,153 @@ save('compress-packed.pdf', qpdfRun(textBytes, ['--deterministic-id', '--object-
     context.obj([context.obj({ Type: 'OutputIntent', S: 'GTS_PDFA1', OutputConditionIdentifier: PDFString.of('Display P3'), DestOutputProfile: profile })]),
   );
   save('grey-only.pdf', await doc.save({ useObjectStreams: false }));
+}
+
+// ---------------------------------------------------------------------------
+// 19. Files for Flatten PDF (add-flatten-pdf, design decision 14). Every string the flattened file must not keep
+// starts SECRET-; the ones it must keep (drawn text, text under a drawn mark, comments with no drawing) are named in
+// tests/fixtures/README.md.
+{
+  const doc = await newDoc('A file to flatten');
+  const context = doc.context;
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const helv = context.register(context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' }));
+  /** A drawing of a filled box, w by h, in an RGB colour. */
+  const look = (r, g, b, w = 100, h = 20) => context.register(context.stream(`${r} ${g} ${b} rg 0 0 ${w} ${h} re f`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, w, h], Resources: {} }));
+  const drawn = (r, g, b, w, h) => context.obj({ N: look(r, g, b, w, h) });
+  const page = doc.addPage([595, 842]);
+  page.drawText('A page with every kind of comment and a form', { x: 50, y: 800, size: 12, font });
+  page.drawText('SECRET-UNDER the black box', { x: 300, y: 405, size: 10, font });
+  page.drawText('SECRET-UNDER the redaction mark', { x: 300, y: 355, size: 10, font });
+  const annots = [];
+  const add = (dict) => {
+    const ref = context.register(context.obj({ Type: 'Annot', P: page.ref, ...dict }));
+    annots.push(ref);
+    return ref;
+  };
+  add({ Subtype: 'Highlight', Rect: [50, 700, 150, 720], F: 4, C: [1, 1, 0], QuadPoints: [50, 720, 150, 720, 50, 700, 150, 700], AP: drawn(1, 1, 0), Contents: PDFString.of('SECRET-HIGHLIGHT-COMMENT'), T: PDFString.of('SECRET-AUTHOR') });
+  add({ Subtype: 'Square', Rect: [50, 650, 150, 670], F: 4, AP: drawn(0, 0, 1) });
+  add({ Subtype: 'Stamp', Rect: [50, 600, 150, 620], F: 4, Name: 'Approved', AP: drawn(1, 0, 0) });
+  add({ Subtype: 'Square', Rect: [200, 650, 300, 670], F: 2 | 4, AP: drawn(0, 1, 0), Contents: PDFString.of('SECRET-HIDDEN-SQUARE') });
+  add({ Subtype: 'Square', Rect: [200, 600, 300, 620], F: 1 | 4, AP: drawn(0.5, 0.5, 0), Contents: PDFString.of('SECRET-INVISIBLE-SQUARE') });
+  add({ Subtype: 'Square', Rect: [200, 550, 300, 570], F: 4 | 32, AP: drawn(1, 0, 1), Contents: PDFString.of('SECRET-PRINT-ONLY') });
+  add({ Subtype: 'Square', Rect: [200, 500, 300, 520], F: 0, AP: drawn(0, 1, 1), Contents: PDFString.of('SECRET-SCREEN-ONLY') });
+  // A drawn note with its popup, and a reply to it with no drawing, which is kept with its words.
+  const note = context.nextRef();
+  const notePopup = context.register(context.obj({ Type: 'Annot', Subtype: 'Popup', Rect: [160, 450, 300, 520], F: 4, Parent: note, Open: false }));
+  context.assign(note, context.obj({ Type: 'Annot', Subtype: 'Text', P: page.ref, Rect: [50, 550, 70, 570], F: 4 | 24, AP: drawn(1, 0.8, 0, 20, 20), Contents: PDFString.of('SECRET-DRAWN-NOTE'), T: PDFString.of('SECRET-AUTHOR'), Popup: notePopup }));
+  annots.push(note, notePopup);
+  add({ Subtype: 'Text', Rect: [80, 550, 100, 570], F: 4, IRT: note, RT: 'R', Contents: PDFString.of('Kept reply words'), T: PDFString.of('Kept reply author') });
+  add({ Subtype: 'Text', Rect: [110, 550, 130, 570], F: 4, Contents: PDFString.of('Kept note words') });
+  add({ Subtype: 'FreeText', Rect: [50, 500, 150, 520], F: 4, DA: PDFString.of('/Helv 10 Tf 0 g'), Contents: PDFString.of('Kept free text with no drawing') });
+  add({ Subtype: 'Link', Rect: [50, 450, 150, 470], F: 4, Border: [0, 0, 0], A: { Type: 'Action', S: 'URI', URI: PDFString.of('https://example.org/plain') } });
+  add({ Subtype: 'Link', Rect: [200, 450, 300, 470], F: 4, Border: [0, 0, 0], AP: drawn(0.9, 0.9, 0.9), A: { Type: 'Action', S: 'URI', URI: PDFString.of('https://example.org/drawn') } });
+  // An attached file, with a popup that belongs to it: both kept.
+  const attachment = context.nextRef();
+  const attachmentPopup = context.register(context.obj({ Type: 'Annot', Subtype: 'Popup', Rect: [160, 380, 300, 440], F: 4, Parent: attachment }));
+  const attached = context.register(context.stream('SECRET-ATTACHED file body, kept', { Type: 'EmbeddedFile' }));
+  context.assign(attachment, context.obj({ Type: 'Annot', Subtype: 'FileAttachment', P: page.ref, Rect: [50, 400, 70, 420], F: 4, AP: drawn(0, 0, 0.5, 20, 20), FS: { Type: 'Filespec', F: PDFString.of('kept.txt'), UF: PDFString.of('kept.txt'), EF: { F: attached } }, Contents: PDFString.of('Kept attachment'), Popup: attachmentPopup }));
+  annots.push(attachment, attachmentPopup);
+  // A drawn square in a layer that is off.
+  const layer = context.register(context.obj({ Type: 'OCG', Name: PDFString.of('Off layer') }));
+  doc.catalog.set(PDFName.of('OCProperties'), context.obj({ OCGs: [layer], D: { OFF: [layer], Order: [layer] } }));
+  add({ Subtype: 'Square', Rect: [50, 250, 150, 270], F: 4, AP: drawn(1, 0, 0), OC: layer });
+  // A drawn black box over text, and a redaction mark not yet applied over other text.
+  add({ Subtype: 'Square', Rect: [295, 400, 450, 420], F: 4, AP: drawn(0, 0, 0, 155, 20) });
+  add({ Subtype: 'Redact', Rect: [295, 350, 470, 370], F: 4, QuadPoints: [295, 370, 470, 370, 295, 350, 470, 350], Contents: PDFString.of('Kept redaction mark') });
+
+  // The form: a text field, a field whose value runs past its box, a ticked check box, a signed signature and an empty one.
+  const form = doc.getForm();
+  const named = form.createTextField('SECRET-FIELD-NAME');
+  named.setText('Drawn value');
+  named.addToPage(page, { x: 50, y: 750, width: 200, height: 24 });
+  const long = form.createTextField('SECRET-LONG-NAME');
+  long.setText('Start of a long value, then SECRET-LONG-TAIL that the box hides');
+  long.addToPage(page, { x: 300, y: 750, width: 120, height: 24 });
+  const box = form.createCheckBox('SECRET-CHECK-NAME');
+  box.addToPage(page, { x: 450, y: 750, width: 18, height: 18 });
+  box.check();
+  const fieldRef = context.getObjectRef(named.acroField.dict);
+  // Links that point at a field: a hide action and a submit action.
+  add({ Subtype: 'Link', Rect: [50, 300, 150, 320], F: 4, Border: [0, 0, 0], A: { Type: 'Action', S: 'Hide', T: PDFString.of('SECRET-FIELD-NAME'), H: true } });
+  add({ Subtype: 'Link', Rect: [200, 300, 300, 320], F: 4, Border: [0, 0, 0], A: { Type: 'Action', S: 'SubmitForm', F: { FS: 'URL', F: PDFString.of('https://example.org/submit') }, Fields: [fieldRef] } });
+  const signature = context.register(
+    context.obj({
+      Type: 'Sig',
+      Filter: 'Adobe.PPKLite',
+      SubFilter: 'adbe.pkcs7.detached',
+      Name: PDFString.of('SECRET-SIGNER'),
+      Reason: PDFString.of('SECRET-REASON'),
+      M: PDFString.of('D:20260101000000Z'),
+      ByteRange: [0, 0, 0, 0],
+      Contents: PDFString.of('SECRET-CERTIFICATE-BYTES'),
+      Reference: [{ Type: 'SigRef', TransformMethod: 'DocMDP', TransformParams: { Type: 'TransformParams', P: 2, V: '1.2' } }],
+    }),
+  );
+  const signed = add({ Subtype: 'Widget', FT: 'Sig', T: PDFString.of('SECRET-SIGNATURE-NAME'), V: signature, Rect: [50, 150, 250, 200], F: 4, AP: { N: context.register(context.stream('0 0 0 RG 2 w 10 10 m 190 40 l S', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 200, 50] })) } });
+  const empty = add({ Subtype: 'Widget', FT: 'Sig', T: PDFString.of('SECRET-EMPTY-SIGNATURE'), Rect: [300, 150, 500, 200], F: 4 });
+  page.node.set(PDFName.of('Annots'), context.obj([...page.node.lookup(PDFName.of('Annots')).asArray(), ...annots]));
+  form.acroForm.dict.lookup(PDFName.of('Fields')).push(signed);
+  form.acroForm.dict.lookup(PDFName.of('Fields')).push(empty);
+  form.acroForm.dict.set(PDFName.of('SigFlags'), PDFNumber.of(3));
+  doc.catalog.set(PDFName.of('Perms'), context.obj({ DocMDP: signature }));
+  doc.catalog.set(PDFName.of('DSS'), context.obj({ Certs: [context.register(context.stream('SECRET-DSS-CERTIFICATE'))] }));
+  form.acroForm.dict.set(PDFName.of('DR'), context.obj({ Font: { Helv: helv } }));
+
+  // Tags: the field, the drawn note (with words that describe it) and the drawn link.
+  const root = context.nextRef();
+  const tag = (S, kid, extra = {}) => context.register(context.obj({ Type: 'StructElem', S, P: root, Pg: page.ref, K: context.obj({ Type: 'OBJR', Obj: kid, Pg: page.ref }), ...extra }));
+  const widgetRef = context.getObjectRef(named.acroField.getWidgets()[0].dict);
+  const kids = [
+    tag('Form', widgetRef),
+    tag('Annot', note, { Alt: PDFString.of('SECRET-ALT-NOTE'), ActualText: PDFString.of('SECRET-ACTUAL-NOTE'), E: PDFString.of('SECRET-E-NOTE') }),
+    tag('Link', annots[annots.indexOf(attachment) - 1]),
+  ];
+  context.assign(root, context.obj({ Type: 'StructTreeRoot', K: kids }));
+  doc.catalog.set(PDFName.of('StructTreeRoot'), root);
+  doc.catalog.set(PDFName.of('MarkInfo'), context.obj({ Marked: true }));
+
+  // Page 2, turned a quarter: a highlight and a note's icon that does not turn with the page.
+  const second = doc.addPage([595, 842]);
+  second.setRotation(degrees(90));
+  second.drawText('Page two, turned', { x: 50, y: 800, size: 12, font });
+  second.node.set(
+    PDFName.of('Annots'),
+    context.obj([
+      context.register(context.obj({ Type: 'Annot', Subtype: 'Highlight', P: second.ref, Rect: [50, 700, 150, 720], F: 4, QuadPoints: [50, 720, 150, 720, 50, 700, 150, 700], AP: drawn(1, 1, 0) })),
+      context.register(context.obj({ Type: 'Annot', Subtype: 'Text', P: second.ref, Rect: [200, 700, 220, 720], F: 4 | 16, AP: drawn(0, 0.6, 0, 20, 20), Contents: PDFString.of('SECRET-TURNED-NOTE') })),
+    ]),
+  );
+  save('flatten-kinds.pdf', await doc.save({ useObjectStreams: false }));
+}
+{
+  // A form that asks readers to draw its fields, with values in Hindi, Telugu, Arabic and Chinese: qpdf would draw them as '?'.
+  const doc = await newDoc('A form this tool cannot flatten');
+  const context = doc.context;
+  const page = doc.addPage([595, 842]);
+  const form = doc.getForm();
+  const helv = context.register(context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' }));
+  const values = [
+    ['SECRET-नाम', 'SECRET-नमस्ते दुनिया'],
+    ['SECRET-పేరు', 'SECRET-నమస్కారం'],
+    ['SECRET-اسم', 'SECRET-مرحبا بالعالم'],
+    ['SECRET-名字', 'SECRET-你好世界'],
+  ];
+  let y = 750;
+  for (const [name, value] of values) {
+    const field = form.createTextField(name.replace(/[^\x20-\x7e]/g, 'x') + y);
+    field.addToPage(page, { x: 50, y, width: 400, height: 24 });
+    field.acroField.dict.set(PDFName.of('T'), PDFHexString.fromText(name));
+    field.acroField.dict.set(PDFName.of('V'), PDFHexString.fromText(value));
+    field.acroField.dict.set(PDFName.of('DA'), PDFString.of('/Helv 12 Tf 0 g'));
+    for (const widget of field.acroField.getWidgets()) {
+      widget.dict.delete(PDFName.of('AP'));
+      widget.dict.delete(PDFName.of('DA'));
+    }
+    y -= 60;
+  }
+  form.acroForm.dict.set(PDFName.of('DR'), context.obj({ Font: { Helv: helv } }));
+  form.acroForm.dict.set(PDFName.of('DA'), PDFString.of('/Helv 0 Tf 0 g'));
+  form.acroForm.dict.set(PDFName.of('NeedAppearances'), context.obj(true));
+  save('flatten-cannot-draw.pdf', await doc.save({ updateFieldAppearances: false, useObjectStreams: false }));
 }

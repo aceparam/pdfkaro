@@ -145,10 +145,11 @@ export const repairLinkLabel = 'Go to Repair PDF';
 export function unreadableNotice(
   name: string,
   status: 'damaged' | 'unsupported',
-  words: Pick<ToolWidgetWords, 'damagedAdvice' | 'unsupportedAdvice'>,
+  words: Pick<ToolWidgetWords, 'damagedAdvice' | 'unsupportedAdvice' | 'unsupportedHeading'>,
   repair = false,
 ): { heading: string; advice?: string; repair?: string; announcement: string } {
-  const heading = status === 'damaged' ? `${name} is damaged and cannot be read.` : `${name} is saved in a way this tool cannot read.`;
+  const heading =
+    status === 'damaged' ? `${name} is damaged and cannot be read.` : `${name} ${words.unsupportedHeading ?? 'is saved in a way this tool cannot read.'}`;
   const advice = status === 'damaged' ? words.damagedAdvice : words.unsupportedAdvice;
   const linked = repair && status === 'damaged' ? repairSentence : undefined;
   const announcement = [heading, advice, linked].filter(Boolean).join(' ');

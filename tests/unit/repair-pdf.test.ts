@@ -123,7 +123,7 @@ describe('fidelity: sound files forced through the pdf-lib route', () => {
   const forced = makeRun(limits, { route: 'pdflib' });
 
   it('holds the same catalog keys, details, pages, page contents, fields, bookmarks and attachments as qpdf’s own rewrite', { timeout: 300_000 }, async () => {
-    expect(sound).toHaveLength(23);
+    expect(sound).toHaveLength(25);
     for (const name of sound) {
       const given = ['password.pdf', 'compress-password.pdf'].includes(name) ? password : undefined;
       const [out] = await one(fixture(name), given, forced);
