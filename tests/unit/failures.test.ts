@@ -144,11 +144,11 @@ describe('a file that cannot be read', () => {
   });
 
   it('uses the tool own unsupported heading when it has one (Flatten PDF), and never for a damaged file', () => {
-    const words = { unsupportedHeading: 'has form fields or comments this tool cannot flatten.', unsupportedAdvice: 'Print it to a new PDF instead.' };
+    const words = { unsupportedHeading: 'cannot be flattened by this tool.', unsupportedAdvice: 'Print it to a new PDF instead.' };
     expect(unreadableNotice('form.pdf', 'unsupported', words)).toEqual({
-      heading: 'form.pdf has form fields or comments this tool cannot flatten.',
+      heading: 'form.pdf cannot be flattened by this tool.',
       advice: 'Print it to a new PDF instead.',
-      announcement: 'form.pdf has form fields or comments this tool cannot flatten. Print it to a new PDF instead.',
+      announcement: 'form.pdf cannot be flattened by this tool. Print it to a new PDF instead.',
     });
     expect(unreadableNotice('form.pdf', 'damaged', words).heading).toBe('form.pdf is damaged and cannot be read.');
   });

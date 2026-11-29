@@ -54,6 +54,15 @@
 - [ ] 9.4 When the pull request opens, name in it: the measurements and the stage 1 findings with their answers; the owner's decisions of 28 and 29 Nov 2026; questions 3 to 11 with their defaults; the two riders (`unsupportedHeading`, `pages.ts`); the request differences at read time, job start and job; and the hand checks waiting in issue #7. Verify: the pull request description holds each.
 - [ ] 9.5 Run the review panel (see the review-panel skill), stage 2, and resolve its findings. Verify: the panel's verdicts are in the pull request description, using `.github/pull_request_template.md`.
 
+## 10. Stage 2 review fixes
+
+- [x] 10.1 Bound qpdf's work before it runs: resource names on flattened pages (1,000,000 names, 20,000,000 entries × names, names counted once per dictionary), radio-group kids walked when fields are drawn (20,000,000), and the most a replaced field drawing unpacks to, counted into the 32 MiB text work (other filters turned away). Verify: `tests/unit/flatten-stage2.test.ts` at each bound and one past it, and the timings in design "As built: stage 2".
+- [x] 10.2 Let out-of-memory errors through `makeInspect`; turn away a check box whose `/V` would change its shown `/AS`; walk long arrays without spreading them; drop tag pointers to anything but kept annotations and streams, null parent fields' names and tooltips, and clear a changed tag's descriptions. Verify: the failing-first tests in `flatten-stage2.test.ts`.
+- [x] 10.3 Make the turned-away words true for every reason ("cannot be flattened by this tool", row "Cannot be flattened by this tool", advice naming a file too large to check); say what redaction marks keep in a result note, the page text and the Privacy draft; report the re-read as writing progress. Verify: registry, failures and privacy-page tests; the end-to-end test, including `compress-json-bomb.pdf`.
+- [x] 10.4 Export `pageUpdateWriter` from `pages.ts` and rename the in-between write's option `intermediate: true`. Verify: `tests/unit/pages.test.ts`.
+- [x] 10.5 Test every layer branch, a shared `/Annots` list with kept entries, and resolve a choice field's `/V` items; re-measure memory the shared way and update owner question 11. Verify: `flatten-stage2.test.ts`; design "As built: stage 2" 12.
+- [x] 10.6 Run lint, the type check, unit tests, spec, the build, `weigh`, the `check:*` scripts and the Flatten, uniform-requests and performance end-to-end specs; retake the screenshots. Verify: each passes.
+
 ## Workflow follow-up
 
 - After the pull request is merged, run `/opsx:archive`, add the entry to "Where the project stands" in `CLAUDE.md`, and add questions 3 to 11 to "Questions waiting for the owner".

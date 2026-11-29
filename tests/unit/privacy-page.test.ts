@@ -209,12 +209,12 @@ describe('the Privacy page', () => {
     it('says what a flattened file keeps, as the tool page and its result say', () => {
       const paragraph = section('What happens to your file').paragraphs.find((each) => each.startsWith('Flatten PDF'));
       expect(paragraph).toBeDefined();
-      for (const words of ['the part of a long field value that its box hid', 'Text under a drawn mark, such as a black box, stays and can be found and copied', 'Comments with no drawing of their own stay as comments, with their words and author', 'What is in a hidden layer stays in the file', 'Scripts, the document’s details, attached files, links and bookmarks stay too', 'Earlier saved versions stored inside the file are not kept'])
+      for (const words of ['the part of a long field value that its box hid', 'Text under a drawn mark, such as a black box, stays and can be found and copied', 'Redaction marks not yet applied are kept as marks; nothing under them is removed, and the text can still be found and copied', 'Comments with no drawing of their own stay as comments, with their words and author', 'What is in a hidden layer stays in the file', 'Scripts, the document’s details, attached files, links and bookmarks stay too', 'Earlier saved versions stored inside the file are not kept'])
         expect(paragraph).toContain(words);
       const toolText = readFileSync(new URL('../../src/content/tools/flatten-pdf.md', import.meta.url), 'utf8');
-      for (const words of ['Text under a drawn black box or highlight can still be found and copied', 'stay as comments with their words and author']) expect(toolText).toContain(words);
+      for (const words of ['Text under a drawn black box or highlight can still be found and copied', 'Redaction marks that have not been applied are kept as marks: nothing under them is removed', 'stay as comments with their words and author']) expect(toolText).toContain(words);
       const notes = registryTools.find((tool) => tool.id === 'flatten-pdf')!.widget!.resultNotes.join(' ');
-      expect(notes).toContain('Text under a drawn mark, such as a black box, and the hidden part of a long field value can still be found and copied.');
+      expect(notes).toContain('Text under a drawn mark, such as a black box, and the hidden part of a long field value can still be found and copied. Redaction marks not yet applied are kept as marks, and nothing under them is removed.');
     });
 
     it('says what the number of requests for the PDF program can tell, at read time and in a job, and what starting a job tells', () => {

@@ -787,7 +787,7 @@ describe('Flatten PDF', () => {
       failedHeading: 'The file was not flattened.',
       tooFewFiles: 'Choose a PDF file to flatten.',
       memoryAdvice: 'Try on a computer.',
-      unsupportedHeading: 'has form fields or comments this tool cannot flatten.',
+      unsupportedHeading: 'cannot be flattened by this tool.',
       noSmaller: {
         heading: 'There is nothing to flatten in this file.',
         advice: 'No new file was made. It has no form fields, and no comments with a drawing of their own. This tool does not flatten links, bookmarks or attached files.',
@@ -799,6 +799,9 @@ describe('Flatten PDF', () => {
     expect(notes[0]).toMatch(/as they look when printed/);
     expect(notes[0]).toMatch(/Comments with no drawing of their own keep their words/);
     expect(notes[0]).toMatch(/can still be found and copied/);
+    expect(notes[0]).toMatch(/Redaction marks not yet applied are kept as marks, and nothing under them is removed\./);
+    // The turned-away words claim nothing about the file, as a file too large to check is turned away with them too.
+    expect(tool.widget?.unsupportedAdvice).toMatch(/or the file may be too large to check/);
     expect(notes[1]).toMatch(/A digital signature is removed; only its look is kept\./);
     expect(notes[1]).toMatch(/no password and no restrictions/);
     const texts = [...notes, ...Object.values(tool.widget!.noSmaller!), tool.widget!.unsupportedAdvice!, tool.widget!.unsupportedHeading!, ...Object.values(tool.pages[0]!)];

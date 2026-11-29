@@ -78,8 +78,8 @@ export function widgetSettingsReader(resolve: Resolve, acroForm: Dict | undefine
         }
         seen.add(ref);
       }
-      // Too deep from this widget: not readable, and nothing is memoised, as a node higher up may be within the limit
-      // from a widget nearer to it. Each walk is still at most the limit long.
+      // Too deep from this widget: not readable. Nothing passed is memoised, so a node higher up may still be read
+      // from a widget nearer to it; each walk climbs at most the limit, though the same nodes may be climbed again.
       if (chain.length >= fieldDepthLimit) return null;
       chain.push({ node, ref });
       const parent: unknown = node['/Parent'];

@@ -1073,8 +1073,8 @@ Each file was run in Node with the same qpdf the browser uses (`tests/unit/flatt
 | `form.pdf` | ready, 1 page | New file (1,777): both fields drawn and removed, the form gone, "Sample text" still found by PDF.js |
 | `tagged.pdf` | ready, 2 pages | New file: both fields drawn and removed; the note with no drawing (`SECRET-NOTE`) and the link kept with their tags; no tag points to a removed field; the field names gone, `SECRET-TAGGED-VALUE` only as drawn text |
 | `flatten-kinds.pdf` | ready, 2 pages | New file: drawn as the design says; markers kept: `SECRET-UNDER` (text under the black box and the redaction mark), `SECRET-LONG-TAIL` (drawn), `SECRET-ATTACHED` (the kept attachment), every `Kept …` string; every other `SECRET-` marker gone, with `/AcroForm`, `/Perms`, `/DSS` and `/ByteRange`; the square in the layer that is off stays hidden in PDF.js |
-| `flatten-cannot-draw.pdf` | turned away (`unsupported`) | The job refuses it too ("The file has form fields or comments this tool cannot flatten.") |
-| `compress-json-bomb.pdf` | turned away (`unsupported`) after about 14 s: its JSON of dictionaries passes the page-reading cap, so it cannot be judged | |
+| `flatten-cannot-draw.pdf` | turned away (`unsupported`) | The job refuses it too ("The file cannot be flattened by this tool.") |
+| `compress-json-bomb.pdf` | turned away (`unsupported`) after about 14 s: its JSON of dictionaries passes the page-reading cap, so it cannot be judged; the row says "Cannot be flattened by this tool" and the advice names a file too large to check | |
 | `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` | damaged | |
 | `password.pdf` | needs its password; `open-sesame` reads it | No new file: nothing to flatten |
 | `rich.pdf` | ready | No new file: its one link has no drawing and is a kept kind |

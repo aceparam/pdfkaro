@@ -293,7 +293,7 @@ function asPicked(name: string): { name: string; mimeType: string; buffer: Buffe
 const pickShown = (page: Page) =>
   page
     .locator('astro-island img')
-    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Has form fields or comments this tool cannot flatten/))
+    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool/))
     .or(page.getByLabel(/^Password for /))
     .or(page.getByRole('status').filter({ hasText: /is not a/ }))
     .or(page.locator('p:not([role=status])', { hasText: /is already .+ or smaller, so there is nothing to do here/ }))

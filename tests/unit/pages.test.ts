@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { plainCopy } from '../../src/engines/plain';
 import { OutputLimit } from '../../src/engines/qpdf';
-import { pageBox, pdfNumber, readPages, sizeLimit, writePageUpdate } from '../../src/engines/pages';
+import { pageBox, pageUpdateWriter, pdfNumber, readPages, sizeLimit, writePageUpdate } from '../../src/engines/pages';
 import { fixture, makeQpdf, tools } from './stamp-helpers';
 
 describe('where a page is shown', () => {
@@ -92,8 +92,20 @@ describe('the update', { timeout: 60_000 }, () => {
       ['--check', '/out.pdf'],
     ]);
     expect(Buffer.from((await write({})).bytes).equals(Buffer.from(shared.bytes))).toBe(true);
-    const own = await write({ flags: ['--flatten-annotations=print'], objectStreams: 'disable', check: false });
+    const own = await write({ flags: ['--flatten-annotations=print'], objectStreams: 'disable', intermediate: true });
     expect(own.calls).toEqual([['--progress', '/in.pdf', '--update-from-json=/update.json', '--flatten-annotations=print', '--object-streams=disable', '/out.pdf']]);
+  });
+
+  it('the shared update writer counts every piece against its limit before it goes in', async () => {
+    const pieces: string[] = [];
+    const sink = { append: (_path: string, data: Uint8Array) => void pieces.push(new TextDecoder().decode(data)) };
+    const writer = pageUpdateWriter(sink, 7, 1000);
+    writer.entry('8 0 R', { value: [1, 2] });
+    writer.entry('9 0 R', { value: null });
+    writer.close();
+    expect(JSON.parse(pieces.join(''))).toEqual({ qpdf: [{ jsonversion: 2, pushedinheritedpageresources: false, calledgetallpages: false, maxobjectid: 7 }, { 'obj:8 0 R': { value: [1, 2] }, 'obj:9 0 R': { value: null } }] });
+    const small = pageUpdateWriter({ append: () => {} }, 7, 150);
+    expect(() => small.entry('8 0 R', { value: 'x'.repeat(100) })).toThrow(OutputLimit);
   });
 
   it('the budget is twice the plain copy, 2 KB a page and 16 MB', () => {

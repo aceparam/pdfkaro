@@ -124,6 +124,16 @@ Annotations not of a flattened kind, and annotations other than widgets with no 
 - **WHEN** `flatten-kinds.pdf`, which holds a link with its own drawing, is flattened
 - **THEN** the link is still an annotation with its address and drawing, and nothing of it is drawn into the page
 
+#### Scenario: A check box shown one way
+
+- **WHEN** fields are drawn and a check box's `/V` would choose another state than the `/AS` it shows
+- **THEN** the file is turned away, so a box shown unchecked never prints checked
+
+#### Scenario: Tags that pointed at removed objects
+
+- **WHEN** a tag points at a removed widget and at a kept link, carries alternate text, and a parent field holds a name and tooltip
+- **THEN** only the pointer to the link stays, the tag's `/Alt`, `/ActualText` and `/E` are gone, and the parent field's name and tooltip are not in the new file
+
 #### Scenario: Tags
 
 - **WHEN** `tagged.pdf` is flattened
@@ -174,7 +184,12 @@ When qpdf would draw fields itself, every widget it would draw SHALL be judged a
 #### Scenario: Letters in other scripts
 
 - **WHEN** a visitor chooses `flatten-cannot-draw.pdf`, a form that asks readers to draw its fields and holds Hindi, Telugu, Arabic and Chinese values
-- **THEN** the page says "flatten-cannot-draw.pdf has form fields or comments this tool cannot flatten." with the tool's advice and "Choose another file", and shows no main button
+- **THEN** the file's row says "Cannot be flattened by this tool", and the page says "flatten-cannot-draw.pdf cannot be flattened by this tool." with the tool's advice (fields it cannot draw yet, too many comments on a page, or a file too large to check) and "Choose another file", and shows no main button
+
+#### Scenario: A file too large to check
+
+- **WHEN** a visitor chooses `compress-json-bomb.pdf`, whose dictionaries pass the shared 64 MB cap
+- **THEN** it is turned away with the same row words, heading and advice, none of which claims the file has fields or comments
 
 #### Scenario: Settings read through the widget's own parent
 
@@ -214,6 +229,21 @@ The read and the job SHALL take time and memory proportional to the file: dictio
 - **WHEN** 120,000 pages share one list of 500 links
 - **THEN** the set-aside total is passed and the file is turned away before any update is built
 
+#### Scenario: Resource names on flattened pages
+
+- **WHEN** the flattened pages' resource names add up to more than 1,000,000 (a shared dictionary counted on every page), or their entries times names to more than 20,000,000
+- **THEN** the file is turned away before the job, the names of each dictionary counted once
+
+#### Scenario: Radio groups walked when fields are drawn
+
+- **WHEN** fields are drawn and the widget entries' radio-group kids add up to more than 20,000,000
+- **THEN** the file is turned away before the job
+
+#### Scenario: A field drawing that unpacks to a bomb
+
+- **WHEN** fields are drawn and a redrawn field's existing drawing is a Flate stream whose length times 1,032 passes the 32 MiB text work, or uses another filter
+- **THEN** the file is turned away before qpdf reads it
+
 #### Scenario: Field text work
 
 - **WHEN** a list box with 100,000 `/Opt` entries is shared by 1,000 widgets, or a 100 KB `/DA` by 1,000 widgets, or a long value by 100,000 widgets
@@ -231,7 +261,7 @@ While the job runs the page SHALL show "Reading the file", then the writing prog
 #### Scenario: A job runs to the end
 
 - **WHEN** a visitor flattens `form.pdf`
-- **THEN** progress is shown with Cancel, then "Your flattened file is ready", `form-flattened.pdf` with its size, Download, and the result notes
+- **THEN** progress is shown with Cancel, "Reading the file" only before writing starts, then "Your flattened file is ready", `form-flattened.pdf` with its size, Download, and the result notes
 
 #### Scenario: Cancel
 

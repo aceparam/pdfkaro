@@ -54,7 +54,7 @@ import { draftSentence, footerPage, siteName } from '../site';
   {/* Draft words for the owner (add-flatten-pdf, design decision 13): tied to tests/unit/flatten-pdf.test.ts (flatten-kinds.pdf's markers). */}
   <p>
     Flatten PDF makes filled-in form fields and comments with their own drawing part of the page, where their text can be found and copied, including the part of a long field value that its box
-    hid. Text under a drawn mark, such as a black box, stays and can be found and copied. Comments with no drawing of their own stay as comments, with their words and author. What is in a hidden
+    hid. Text under a drawn mark, such as a black box, stays and can be found and copied. Redaction marks not yet applied are kept as marks; nothing under them is removed, and the text can still be found and copied. Comments with no drawing of their own stay as comments, with their words and author. What is in a hidden
     layer stays in the file. Scripts, the document’s details, attached files, links and bookmarks stay too. Earlier saved versions stored inside the file are not kept.
   </p>
   <p>

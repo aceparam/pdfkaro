@@ -26,9 +26,9 @@ const outputLimitSentence = 'The new file would be far larger than expected, so 
 const noneHeading = 'There is nothing to flatten in this file.';
 const noneAdvice = 'No new file was made. It has no form fields, and no comments with a drawing of their own. This tool does not flatten links, bookmarks or attached files.';
 const awayAdvice =
-  'Some of its fields cannot be drawn the way your PDF reader shows them yet, such as letters outside Western European ones, several lines, centred text or a hidden password field. A page may also have too many comments. Open it in your PDF reader and print it to a new PDF instead.';
+  'It may have fields that cannot be drawn the way your PDF reader shows them yet. For example, fields with letters outside Western European ones, fields of several lines, centred text, or password fields. A page may also have too many comments, or the file may be too large to check. Open it in your PDF reader and print it to a new PDF instead.';
 const resultNotes = [
-  'Form fields and comments that have their own drawing are now part of the page, as they look when printed. The words written in those comments, other than what is drawn on the page, are not kept. Comments with no drawing of their own keep their words. Text under a drawn mark, such as a black box, and the hidden part of a long field value can still be found and copied.',
+  'Form fields and comments that have their own drawing are now part of the page, as they look when printed. The words written in those comments, other than what is drawn on the page, are not kept. Comments with no drawing of their own keep their words. Text under a drawn mark, such as a black box, and the hidden part of a long field value can still be found and copied. Redaction marks not yet applied are kept as marks, and nothing under them is removed.',
   "Links, attached files, bookmarks and the document's details are kept. In a file with accessibility tags, a screen reader may not read the drawn field values. A digital signature is removed; only its look is kept. The new file has no password and no restrictions, even if the file you chose had them.",
 ];
 
@@ -342,17 +342,29 @@ test.describe('problems with the file', () => {
   test('flatten-cannot-draw.pdf is turned away with its own heading and advice, read in the status region, with no main button', async ({ page }) => {
     await openPage(page);
     await pick(page, 'flatten-cannot-draw.pdf');
-    const heading = 'flatten-cannot-draw.pdf has form fields or comments this tool cannot flatten.';
+    const heading = 'flatten-cannot-draw.pdf cannot be flattened by this tool.';
     await expect(page.getByRole('heading', { name: heading })).toBeVisible({ timeout: 30000 });
     await expect(page.locator('p:not([role=status])', { hasText: awayAdvice })).toBeVisible();
     // The row says the tool's own words, not the shared "Saved in a way this tool cannot read".
-    await expect(page.locator('astro-island')).toContainText('Has form fields or comments this tool cannot flatten');
+    await expect(page.locator('astro-island')).toContainText('Cannot be flattened by this tool');
     await expect(page.locator('astro-island')).not.toContainText('Saved in a way this tool cannot read');
     await expect(mainButton(page)).toHaveCount(0);
     await expect(page.locator('[role=status]', { hasText: heading })).toContainText(awayAdvice);
     await noSidewaysScroll(page);
     await page.getByRole('button', { name: 'Choose another file' }).click();
     await expect(page.locator('label', { hasText: 'Choose a PDF file' })).toBeVisible();
+  });
+});
+
+test.describe('a file too large to check', () => {
+  test('compress-json-bomb.pdf is turned away with the same words, which claim nothing about fields or comments', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openPage(page);
+    await pick(page, 'compress-json-bomb.pdf');
+    await expect(page.getByRole('heading', { name: 'compress-json-bomb.pdf cannot be flattened by this tool.' })).toBeVisible({ timeout: 90000 });
+    await expect(page.locator('astro-island')).toContainText('Cannot be flattened by this tool');
+    await expect(page.locator('p:not([role=status])', { hasText: awayAdvice })).toBeVisible();
+    await expect(mainButton(page)).toHaveCount(0);
   });
 });
 
@@ -478,7 +490,7 @@ test.describe('nothing is uploaded', () => {
     await startAgain(page).click();
 
     await pick(page, asFile('qz7away.pdf', new Uint8Array(readFileSync(fixture('flatten-cannot-draw.pdf')))));
-    await expect(page.getByRole('heading', { name: 'qz7away.pdf has form fields or comments this tool cannot flatten.' })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('heading', { name: 'qz7away.pdf cannot be flattened by this tool.' })).toBeVisible({ timeout: 30000 });
     await page.getByRole('button', { name: 'Choose another file' }).click();
 
     await pickReady(page, asFile('qz7plain.pdf', new Uint8Array(readFileSync(fixture('text.pdf')))));

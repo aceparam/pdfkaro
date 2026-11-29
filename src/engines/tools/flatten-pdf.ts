@@ -29,10 +29,11 @@
 import { characterRules } from '../../widget/option-values';
 import { reachedFields, widgetSettingsReader, type Resolve } from '../fields';
 import { readPdf } from '../inspect';
-import { readPages, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
+import { outOfMemory } from '../../widget/memory';
+import { pageUpdateWriter, readPages, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
-import { oneFileLimit, OutputLimit } from '../qpdf';
-import { entryText, isDict, isRef, opening, type Dict } from '../qpdf-json';
+import { oneFileLimit } from '../qpdf';
+import { isDict, isRef, type Dict } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, InspectOutcome, Inspector } from '../types';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
@@ -58,6 +59,15 @@ export const limits = {
   options: 1_000_000,
   /** The longest value or /Opt string looked at, in characters. */
   string: 32_767,
+  /**
+   * The most work qpdf's naming of each drawn form may take: for every flattened page, its flattened /Annots entries
+   * times the names in its resources (qpdf scans them all for each new name), summed over pages.
+   */
+  nameWork: 20_000_000,
+  /** The most resource names on flattened pages, summed over pages: qpdf copies a shared /XObject dictionary onto each. */
+  resourceNames: 1_000_000,
+  /** The most radio-group kids qpdf walks when it sets each drawn button's state: each widget entry's group /Kids, summed. */
+  radioWork: 20_000_000,
 } as const;
 
 export type Limits = { readonly [K in keyof typeof limits]: number };
@@ -70,24 +80,24 @@ export const flattenedKinds: ReadonlySet<string> = new Set(
   ['Widget', 'Highlight', 'Underline', 'Squiggly', 'StrikeOut', 'Caret', 'Text', 'FreeText', 'Line', 'Square', 'Circle', 'Polygon', 'PolyLine', 'Ink', 'Stamp', 'Watermark'].map((kind) => `/${kind}`),
 );
 
+/** Actions that name fields: with no form left, their field names are removed (decision 6). */
+const fieldActions: ReadonlySet<string> = new Set(['/Hide', '/SubmitForm', '/ResetForm', '/ImportData']);
+
 /**
  * Every annotation kind named in the clean-up's null pass (flattened, popup and set-aside kinds of PDF 2.0). An object
  * is a removed annotation only with `/Type /Annot`, or one of these with a `/Rect`; never by any other `/Subtype`, as
  * qpdf's drawn objects are `/Subtype /Form` streams.
  */
-/** Actions that name fields: with no form left, their field names are removed (decision 6). */
-const fieldActions: ReadonlySet<string> = new Set(['/Hide', '/SubmitForm', '/ResetForm', '/ImportData']);
-
 const annotationKinds: ReadonlySet<string> = new Set([
   ...flattenedKinds,
   ...['Popup', 'Link', 'FileAttachment', 'Sound', 'Movie', 'Screen', 'PrinterMark', 'TrapNet', '3D', 'Redact', 'RichMedia', 'Projection'].map((kind) => `/${kind}`),
 ]);
 
 /** Why a file is turned away; a fixed code, for tests, never shown. */
-export type Doubt = 'catalog' | 'per-page' | 'total' | 'set-aside' | 'widget' | 'text-work' | 'options' | 'xfa' | 'layer';
+export type Doubt = 'catalog' | 'per-page' | 'total' | 'set-aside' | 'widget' | 'text-work' | 'options' | 'xfa' | 'layer' | 'name-work' | 'resource-names' | 'radio-work';
 
 /** The one sentence the job throws when the plan turns a file away; the page shows the tool's own notice at read time. */
-export const refusedSentence = 'The file has form fields or comments this tool cannot flatten.';
+export const refusedSentence = 'The file cannot be flattened by this tool.';
 
 // ---------------------------------------------------------------------------
 // Field text (decision 3).
@@ -144,6 +154,9 @@ export function daFont(da: string, most: number = limits.da): string | undefined
 }
 
 const flag = { multiline: 1 << 12, password: 1 << 13, pushButton: 1 << 16, comb: 1 << 24 };
+
+/** The most Flate data can grow when unpacked (deflate's limit is about 1,032 to 1). */
+const flateMostRatio = 1032;
 
 // ---------------------------------------------------------------------------
 // The plan (decision 3).
@@ -263,6 +276,23 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
 
   let total = 0;
   let asideTotal = 0;
+  let nameWork = 0;
+  let resourceNames = 0;
+  // The names in each resources dictionary, counted once per dictionary (keys of every sub-dictionary added up).
+  const namesIn = new Map<Dict, number>();
+  const namesOf = (resources: Dict | undefined): number => {
+    if (!resources) return 0;
+    let count = namesIn.get(resources);
+    if (count === undefined) {
+      count = 0;
+      for (const value of Object.values(resources)) {
+        const sub = resolve(value);
+        if (isDict(sub)) count += Object.keys(sub).length;
+      }
+      namesIn.set(resources, count);
+    }
+    return count;
+  };
   const planted: string[] = [];
   const pageArrays: { key: string; read: ArrayRead }[] = [];
   for (const page of read.pages) {
@@ -280,6 +310,13 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
     asideTotal += found.aside.length;
     if (total > bounds.total) return { kind: 'doubt', doubt: 'total' };
     if (asideTotal > bounds.setAside) return { kind: 'doubt', doubt: 'set-aside' };
+    if (found.rest.length > 0) {
+      const names = namesOf(page.resources);
+      resourceNames += names;
+      nameWork += found.rest.length * names;
+      if (resourceNames > bounds.resourceNames) return { kind: 'doubt', doubt: 'resource-names' };
+      if (nameWork > bounds.nameWork) return { kind: 'doubt', doubt: 'name-work' };
+    }
     pageArrays.push({ key, read: found });
     const listed = arrays.get(key);
     if (listed) listed.pages.push(page.id);
@@ -302,7 +339,8 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
         if (!isDict(annotation) || hasDrawing(annotation)) continue;
         const own = settings(widget);
         if (!own.readable || !textOrChoice(own.ft)) continue;
-        const values = Array.isArray(own.v) ? own.v : [own.v];
+        // A choice field's /V may be an array whose items are themselves references.
+        const values = (Array.isArray(own.v) ? own.v : [own.v]).map(resolve);
         if (values.some((value) => typeof value === 'string' && value !== 'u:' && value !== 'b:')) {
           setNeed = true;
           break search;
@@ -316,7 +354,7 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
   const reached = reachedFields(resolve, acroForm);
   const dr = acroForm ? resolve(acroForm['/DR']) : undefined;
   const fonts = isDict(dr) ? resolve(dr['/Font']) : undefined;
-  type Judged = { doubt: boolean; work: number; options: number; drawn: boolean };
+  type Judged = { doubt: boolean; work: number; options: number; drawn: boolean; radio?: number };
   const judged = new Map<unknown, Judged>();
   const judge = (widget: unknown): Judged => {
     const annotation = resolve(widget);
@@ -329,13 +367,27 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
     if (own.ft === '/Btn') {
       if (!ffValid) return { doubt: true, work: 0, options: 0, drawn: false };
       if ((ff as number) & flag.pushButton) return { doubt: false, work: 0, options: 0, drawn: false };
+      const ap0 = resolve(annotation['/AP']);
+      const states0 = isDict(ap0) ? resolve(ap0['/N']) : undefined;
+      let radio = 0;
+      if (generating) {
+        // qpdf sets each button's /AS from its field's /V, walking the group's kids: a box shown one way could print
+        // the other way, and the walk is counted.
+        const v = own.v;
+        if (typeof v === 'string' && v.startsWith('/') && isDict(states0) && !streamDict(ap0 && (ap0 as Dict)['/N'])) {
+          const chosen = Object.hasOwn(states0, v) ? v : '/Off';
+          const shown = resolve(annotation['/AS']);
+          if (chosen !== (typeof shown === 'string' ? shown : '/Off')) return { doubt: true, work: 0, options: 0, drawn: false };
+        }
+        const parent = resolve(annotation['/Parent']);
+        const kids = isDict(parent) ? resolve(parent['/Kids']) : undefined;
+        if (Array.isArray(kids)) radio = kids.length;
+      }
       const state = annotation['/AS'] !== undefined ? resolve(annotation['/AS']) : own.v;
-      if (typeof state !== 'string' || !state.startsWith('/') || state === '/Off') return { doubt: false, work: 0, options: 0, drawn: false };
-      const ap = resolve(annotation['/AP']);
-      const normal = isDict(ap) ? ap['/N'] : undefined;
-      if (streamDict(normal)) return { doubt: false, work: 0, options: 0, drawn: false };
-      const states = resolve(normal);
-      return { doubt: !(isDict(states) && Object.hasOwn(states, state)), work: 0, options: 0, drawn: false };
+      if (typeof state !== 'string' || !state.startsWith('/') || state === '/Off') return { doubt: false, work: 0, options: 0, drawn: false, radio };
+      const normal = isDict(ap0) ? ap0['/N'] : undefined;
+      if (streamDict(normal)) return { doubt: false, work: 0, options: 0, drawn: false, radio };
+      return { doubt: !(isDict(states0) && Object.hasOwn(states0, state)), work: 0, options: 0, drawn: false, radio };
     }
     if (!generating) return { doubt: false, work: 0, options: 0, drawn: false };
     if (!textOrChoice(own.ft)) return { doubt: false, work: 0, options: 0, drawn: false };
@@ -372,7 +424,22 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
         } else if (!take(pair)) return away;
       }
     }
-    const work = da.length + strings.reduce((sum, text) => sum + text.length, 0);
+    // qpdf reads the drawing it replaces, decoded: the most it can unpack to counts as work.
+    let drawingWork = 0;
+    const apValue = resolve(annotation['/AP']);
+    const normal = isDict(apValue) ? apValue['/N'] : undefined;
+    if (normal !== undefined) {
+      const dict = streamDict(normal);
+      if (!dict) return away;
+      const length = resolve(dict['/Length']);
+      const filter = resolve(dict['/Filter']);
+      const filters = filter === undefined ? [] : Array.isArray(filter) ? filter.map(resolve) : [filter];
+      if (typeof length !== 'number' || !Number.isFinite(length) || length < 0) return away;
+      if (filters.length === 0) drawingWork = length;
+      else if (filters.length === 1 && filters[0] === '/FlateDecode') drawingWork = length * flateMostRatio;
+      else return away;
+    }
+    const work = da.length + strings.reduce((sum, text) => sum + text.length, 0) + drawingWork;
     if (strings.some((text) => text !== '')) {
       const fontDict = isDict(fonts) ? resolve(fonts[`/${font}`]) : undefined;
       if (!isDict(fontDict)) return away;
@@ -387,14 +454,15 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
     return { doubt: false, work, options: optionCount, drawn: true };
   };
 
-  const arraySums = new Map<ArrayRead, { work: number; options: number; drawn: number } | Doubt>();
+  const arraySums = new Map<ArrayRead, { work: number; options: number; drawn: number; radio: number } | Doubt>();
   let work = 0;
+  let radioWork = 0;
   let optionTotal = 0;
   let drawnWidgets = 0;
   for (const { read: found } of pageArrays) {
     let sums = arraySums.get(found);
     if (sums === undefined) {
-      const counted = { work: 0, options: 0, drawn: 0 };
+      const counted = { work: 0, options: 0, drawn: 0, radio: 0 };
       let doubt: Doubt | undefined;
       for (const widget of found.widgets) {
         let result = judged.get(widget);
@@ -408,7 +476,12 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
         }
         counted.work += result.work;
         counted.options += result.options;
+        counted.radio += result.radio ?? 0;
         if (result.drawn) counted.drawn++;
+        if (counted.radio > bounds.radioWork) {
+          doubt = 'radio-work';
+          break;
+        }
         if (counted.work > bounds.textWork) {
           doubt = 'text-work';
           break;
@@ -425,6 +498,8 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
     work += sums.work;
     optionTotal += sums.options;
     drawnWidgets += sums.drawn;
+    radioWork += sums.radio;
+    if (radioWork > bounds.radioWork) return { kind: 'doubt', doubt: 'radio-work' };
     if (work > bounds.textWork) return { kind: 'doubt', doubt: 'text-work' };
     if (optionTotal > bounds.options) return { kind: 'doubt', doubt: 'options' };
   }
@@ -474,29 +549,6 @@ export function plan(read: PagesRead, bounds: Limits = limits): FlattenPlan {
 // ---------------------------------------------------------------------------
 // The updates (decisions 4 to 6).
 
-/** Writes an --update-from-json file into qpdf's memory in pieces, each counted against `limit` before it goes in. */
-function updateWriter(qpdf: { append(path: string, data: Uint8Array): void }, max: number, limit: number) {
-  const encoder = new TextEncoder();
-  let written = 0;
-  let first = true;
-  const append = (text: string) => {
-    const bytes = encoder.encode(text);
-    written += bytes.length;
-    if (written > limit) throw new OutputLimit();
-    qpdf.append('/update.json', bytes);
-  };
-  append(opening(max));
-  return {
-    entry(id: string, entry: unknown) {
-      append(`${first ? '' : ','}${entryText(id, entry)}`);
-      first = false;
-    },
-    close() {
-      append('}]}');
-    },
-  };
-}
-
 const wrapperData = btoa('q /Fx Do Q');
 
 /** The first update's entries (decisions 4 and 5): set-aside annotations under the private key, wrappers, /NeedAppearances. */
@@ -544,8 +596,9 @@ function firstUpdate(read: PagesRead, chosen: Extract<FlattenPlan, { kind: 'flat
     write(wrapper.annotation, { value: annotation });
   }
   if (chosen.setNeed) {
-    const catalogRef = read.trailer!['/Root'] as string;
-    const catalog = resolve(catalogRef) as Dict;
+    const catalogRef = read.trailer?.['/Root'];
+    const catalog = resolve(catalogRef);
+    if (!isRef(catalogRef) || !isDict(catalog)) throw new Error('The file could not be read.');
     const formValue = catalog['/AcroForm'];
     if (isRef(formValue)) write(formValue, { value: { ...(resolve(formValue) as Dict), '/NeedAppearances': true } });
     else write(catalogRef, { value: { ...catalog, '/AcroForm': { ...(formValue as Dict), '/NeedAppearances': true } } });
@@ -627,7 +680,10 @@ function cleanUp(read: PagesRead, write: (id: string, entry: unknown) => void): 
     if (!isDict(value)) continue;
     const subtype = value['/Subtype'];
     const annotation = value['/Type'] === '/Annot' || (typeof subtype === 'string' && annotationKinds.has(subtype) && Object.hasOwn(value, '/Rect'));
-    if (Object.hasOwn(value, '/FT') || subtype === '/Widget' || value['/Type'] === '/Sig' || Object.hasOwn(value, '/ByteRange') || annotation) {
+    // A field node with no type of its own (a parent field: its name /T, its tooltip /TU) goes too; a structure element
+    // has /S, and name and number tree nodes have no /T or /TU.
+    const fieldNode = value['/Type'] === undefined && value['/S'] === undefined && (Object.hasOwn(value, '/T') || Object.hasOwn(value, '/TU'));
+    if (Object.hasOwn(value, '/FT') || subtype === '/Widget' || value['/Type'] === '/Sig' || Object.hasOwn(value, '/ByteRange') || annotation || fieldNode) {
       nulled.add(id);
       write(id, { value: null });
     }
@@ -645,8 +701,9 @@ function cleanUp(read: PagesRead, write: (id: string, entry: unknown) => void): 
     // Find first; copy only an object that holds such an action.
     while (stack.length > 0) {
       const item = stack.pop();
-      if (Array.isArray(item)) stack.push(...item);
-      else if (isDict(item)) {
+      if (Array.isArray(item)) {
+        for (const each of item) stack.push(each);
+      } else if (isDict(item)) {
         if (typeof item['/S'] === 'string' && fieldActions.has(item['/S']) && (Object.hasOwn(item, '/T') || Object.hasOwn(item, '/Fields'))) {
           changed = true;
           break;
@@ -659,8 +716,9 @@ function cleanUp(read: PagesRead, write: (id: string, entry: unknown) => void): 
     const edit: unknown[] = [copy];
     while (edit.length > 0) {
       const item = edit.pop();
-      if (Array.isArray(item)) edit.push(...item);
-      else if (isDict(item)) {
+      if (Array.isArray(item)) {
+        for (const each of item) edit.push(each);
+      } else if (isDict(item)) {
         if (typeof item['/S'] === 'string' && fieldActions.has(item['/S'])) {
           delete item['/T'];
           delete item['/Fields'];
@@ -671,7 +729,6 @@ function cleanUp(read: PagesRead, write: (id: string, entry: unknown) => void): 
     written.set(id, copy);
   }
 
-
   // 3. The catalog without the form or the signature's data.
   const catalogCopy: Dict = { ...((written.get(catalogRef) as Dict | undefined) ?? catalog) };
   delete catalogCopy['/AcroForm'];
@@ -680,9 +737,16 @@ function cleanUp(read: PagesRead, write: (id: string, entry: unknown) => void): 
 
   // 4. The tags: each pointer to a nulled object taken out; a tag left with no kids loses what described them.
   const rootValue = catalog['/StructTreeRoot'];
-  const pointsAtNulled = (kid: unknown): boolean => {
+  // A pointer (/OBJR) stays only when it points at a kept annotation or a stream (a form a tag may name); any other
+  // target was removed here or is missing.
+  const pointsAtRemoved = (kid: unknown): boolean => {
     const objr = isRef(kid) ? resolve(kid) : kid;
-    return isDict(objr) && (objr['/Type'] === '/OBJR' || Object.hasOwn(objr, '/Obj')) && isRef(objr['/Obj']) && nulled.has(objr['/Obj']);
+    if (!isDict(objr) || !(objr['/Type'] === '/OBJR' || Object.hasOwn(objr, '/Obj'))) return false;
+    const target = objr['/Obj'];
+    if (!isRef(target)) return true;
+    const entry = objects.get(target);
+    if (!entry || nulled.has(target)) return true;
+    return !('stream' in entry) && !kept.has(target);
   };
   const visited = new Set<string>();
   const owners: { ref: string | undefined; value: Dict; depth: number }[] = [];
@@ -702,15 +766,15 @@ function cleanUp(read: PagesRead, write: (id: string, entry: unknown) => void): 
       const { element, depth } = inside.pop()!;
       const kids = element['/K'];
       const list = Array.isArray(kids) ? kids : kids === undefined ? [] : [kids];
-      const remaining = list.filter((kid) => !pointsAtNulled(kid));
+      const remaining = list.filter((kid) => !pointsAtRemoved(kid));
       if (remaining.length !== list.length) {
+        // A tag that pointed at something removed loses the words that may describe it, even when it keeps other kids.
         changed = true;
-        if (remaining.length === 0) {
-          delete element['/K'];
-          delete element['/Alt'];
-          delete element['/ActualText'];
-          delete element['/E'];
-        } else element['/K'] = Array.isArray(kids) ? remaining : remaining[0];
+        delete element['/Alt'];
+        delete element['/ActualText'];
+        delete element['/E'];
+        if (remaining.length === 0) delete element['/K'];
+        else element['/K'] = Array.isArray(kids) ? remaining : remaining[0];
       }
       if (depth + 1 > tagDepthLimit) continue;
       for (const kid of remaining) {
@@ -767,9 +831,15 @@ export function makeRun(bounds: Limits = limits, budget: typeof budgetFor = budg
       plain: await flattenStep(tools, source, held, chosen, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(percent * 0.45, 45) })),
     };
 
-    // 3. Read again, clean up, write and check.
-    onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
-    const output = await cleanUpStep(tools, flattened, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(50 + percent * 0.4, 90) }));
+    // 3. Read again, clean up, write and check. The read is part of writing on the bar (45 to 50), so the line never goes back to reading.
+    onProgress({ stage: 'writing', percent: 45 });
+    const output = await cleanUpStep(
+      tools,
+      flattened,
+      limit,
+      () => onProgress({ stage: 'writing', percent: 50 }),
+      (percent) => onProgress({ stage: 'writing', percent: Math.min(50 + percent * 0.4, 90) }),
+    );
     onProgress({ stage: 'writing', percent: 100 });
     return [output];
   };
@@ -786,19 +856,20 @@ async function flattenStep(
 ): Promise<Uint8Array> {
   const flattener = await freshQpdf(tools, source.plain!);
   delete source.plain;
-  const first = updateWriter(flattener, held.read!.max, limit);
+  const first = pageUpdateWriter(flattener, held.read!.max, limit);
   firstUpdate(held.read!, chosen, first.entry);
   first.close();
   delete held.read;
-  return writePageUpdate(flattener, limit, onWriting, { flags: flattenFlags, objectStreams: 'disable', check: false });
+  return writePageUpdate(flattener, limit, onWriting, { flags: flattenFlags, objectStreams: 'disable', intermediate: true });
 }
 
 /** Step 3: the flattened file read again, cleaned up, written with object streams and checked, on qpdfs made and let go here. */
-async function cleanUpStep(tools: EngineTools, flattened: PlainSource, limit: number, onWriting: (percent: number) => void): Promise<Uint8Array> {
+async function cleanUpStep(tools: EngineTools, flattened: PlainSource, limit: number, onRead: () => void, onWriting: (percent: number) => void): Promise<Uint8Array> {
   const again = await readPages(tools, flattened.plain!, { objects: true });
+  onRead();
   const writer = await freshQpdf(tools, flattened.plain!);
   delete flattened.plain;
-  const second = updateWriter(writer, again.max, limit);
+  const second = pageUpdateWriter(writer, again.max, limit);
   cleanUp(again, second.entry);
   second.close();
   return writePageUpdate(writer, limit, onWriting);
@@ -814,13 +885,16 @@ export function makeInspect(bounds: Limits = limits): Inspector {
     let plainCopied: Uint8Array;
     try {
       plainCopied = (await plainCopy(tools, file, password)).plain;
-    } catch {
+    } catch (error) {
+      // Running out of memory is said as that, not as a damaged file (as Remove a password and Sign PDF do).
+      if (outOfMemory(error)) throw error;
       return { kind: 'damaged' };
     }
     try {
       const chosen = plan(await readPages(tools, plainCopied, { objects: true }), bounds);
       return chosen.kind === 'doubt' ? { kind: 'unsupported' } : outcome;
-    } catch {
+    } catch (error) {
+      if (outOfMemory(error)) throw error;
       // Dictionaries over the shared caps, or pages that cannot be read: nothing this tool can judge.
       return { kind: 'unsupported' };
     }

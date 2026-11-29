@@ -13,6 +13,7 @@ In Chrome, Firefox, Adobe Reader (desktop) and macOS Preview, for each flattened
 - [ ] No form, field list or signature panel is left (Acrobat: Prepare Form and the Signatures panel show nothing).
 - [ ] `flatten-kinds.pdf`: the highlight, blue square, stamp, drawn note icon and the magenta print-only square show; the cyan screen-only, green hidden and olive invisible squares do not.
 - [ ] `flatten-kinds.pdf`: the red square in the layer "Off layer" does not show while the layer is off, and shows when it is turned on in the reader's layers panel (Acrobat, Firefox; Chrome and Preview have no layers panel: it must stay hidden).
+- [ ] A square whose own layer (A) is on and whose drawing's layer (B) is off, as in `tests/unit/flatten-stage2.test.ts`: PDF.js shows it before flattening and hides it after (the drawing is placed with both layers, `/AllOn`); check what Acrobat, Firefox and Preview show before and after.
 - [ ] `flatten-kinds.pdf`: both plain links and the drawn link open their addresses; the attachment icon opens `kept.txt`; the note and the reply with no drawing still open with their words and author; the redaction mark is still a redaction mark, not applied.
 - [ ] `flatten-kinds.pdf`: the signature's line is drawn; Acrobat does not show the document as signed or certified.
 - [ ] `flatten-kinds.pdf` page 2 (turned a quarter): the highlight and the note's icon sit where they did before flattening.

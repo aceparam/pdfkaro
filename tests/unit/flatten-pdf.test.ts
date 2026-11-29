@@ -5,10 +5,8 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { daFont, inspect, limits, makeInspect, makeRun, plan, refusedSentence, run, type Limits } from '../../src/engines/tools/flatten-pdf';
+import { daFont, inspect, limits, makeInspect, makeRun, refusedSentence, type Limits } from '../../src/engines/tools/flatten-pdf';
 import { OutputLimit } from '../../src/engines/qpdf';
-import { readPages } from '../../src/engines/pages';
-import { plainCopy } from '../../src/engines/plain';
 import { failureKind } from '../../src/workers/worker-core';
 import { pdf, stream, picture, redPixels, watchFetch, dictionaries } from './resize-helpers';
 import { qpdfOn, texts } from './stamp-helpers';
@@ -152,9 +150,7 @@ describe('the plan: bounds', { timeout: 300_000 }, () => {
   it('counts set-aside entries on every page against 100,000, so 120,000 pages sharing 500 links are turned away before any update', async () => {
     expect(await planOf(sharedList(200, 1, 500))).toMatchObject({ kind: 'flatten' });
     expect(await planOf(sharedList(201, 1, 500))).toEqual({ kind: 'doubt', doubt: 'set-aside' });
-    const started = performance.now();
     expect(await planOf(sharedList(120_000, 1, 500))).toEqual({ kind: 'doubt', doubt: 'set-aside' });
-    console.log(`120,000 pages sharing 500 links: plan in ${Math.round(performance.now() - started)} ms`);
   });
 
   it('turns away a list box shared by many widgets past 1,000,000 /Opt entries', async () => {
@@ -381,9 +377,5 @@ describe('what goes into an error', { timeout: 120_000 }, () => {
     const small = makeInspect(smaller({ perPage: 10 }));
     expect(await small(repeatedSquare(11), undefined, tools)).toEqual({ kind: 'unsupported' });
     expect(await small(repeatedSquare(10), undefined, tools)).toEqual({ kind: 'ready', pages: 1 });
-    void run;
-    void plan;
-    void readPages;
-    void plainCopy;
   });
 });

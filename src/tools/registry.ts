@@ -230,7 +230,7 @@ export type ToolWidgetWords = {
   unsupportedAdvice?: string;
   /**
    * The words after the file's name in the heading for a file the tool turns away as `unsupported`, for a tool that can
-   * read such a file but will not work on it (Flatten PDF): "has form fields or comments this tool cannot flatten.".
+   * read such a file but will not work on it (Flatten PDF): "cannot be flattened by this tool.".
    * Left out, the shared "is saved in a way this tool cannot read.".
    */
   unsupportedHeading?: string;
@@ -1174,9 +1174,9 @@ export const tools: Tool[] = [
       dropHint: 'You can also drop a file anywhere on this page, or paste it.',
       acceptsName: 'a PDF',
       // A file this tool reads but will not flatten (design decision 11 of add-flatten-pdf).
-      unsupportedHeading: 'has form fields or comments this tool cannot flatten.',
+      unsupportedHeading: 'cannot be flattened by this tool.',
       unsupportedAdvice:
-        'Some of its fields cannot be drawn the way your PDF reader shows them yet, such as letters outside Western European ones, several lines, centred text or a hidden password field. A page may also have too many comments. Open it in your PDF reader and print it to a new PDF instead.',
+        'It may have fields that cannot be drawn the way your PDF reader shows them yet. For example, fields with letters outside Western European ones, fields of several lines, centred text, or password fields. A page may also have too many comments, or the file may be too large to check. Open it in your PDF reader and print it to a new PDF instead.',
       actionLabel: 'Flatten and download',
       writingLabel: 'Writing the flattened file',
       doneHeading: 'Your flattened file is ready',
@@ -1196,7 +1196,7 @@ export const tools: Tool[] = [
       },
       // Passwords are dropped, as for every page tool (the owner's decision of 13 Nov 2026, extended by default).
       resultNotes: [
-        'Form fields and comments that have their own drawing are now part of the page, as they look when printed. The words written in those comments, other than what is drawn on the page, are not kept. Comments with no drawing of their own keep their words. Text under a drawn mark, such as a black box, and the hidden part of a long field value can still be found and copied.',
+        'Form fields and comments that have their own drawing are now part of the page, as they look when printed. The words written in those comments, other than what is drawn on the page, are not kept. Comments with no drawing of their own keep their words. Text under a drawn mark, such as a black box, and the hidden part of a long field value can still be found and copied. Redaction marks not yet applied are kept as marks, and nothing under them is removed.',
         "Links, attached files, bookmarks and the document's details are kept. In a file with accessibility tags, a screen reader may not read the drawn field values. A digital signature is removed; only its look is kept. The new file has no password and no restrictions, even if the file you chose had them.",
       ],
     },

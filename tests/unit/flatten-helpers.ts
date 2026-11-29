@@ -106,5 +106,58 @@ export function sharedList(pages: number, drawn: number, links: number): Uint8Ar
   return pdf(bodies);
 }
 
-
 export { fieldsFile } from './flatten-files';
+
+/**
+ * A hand-written PDF whose bodies may hold binary data (a compressed stream), as Buffers or Latin-1 strings:
+ * `bodies[0]` is object 1, the catalog.
+ */
+export function pdfBytes(bodies: readonly (string | Buffer)[]): Uint8Array {
+  const parts: Buffer[] = [Buffer.from('%PDF-1.7\n', 'latin1')];
+  const offsets: number[] = [];
+  let size = parts[0]!.length;
+  bodies.forEach((body, index) => {
+    offsets[index + 1] = size;
+    const part = Buffer.concat([Buffer.from(`${index + 1} 0 obj\n`, 'latin1'), typeof body === 'string' ? Buffer.from(body, 'latin1') : body, Buffer.from('\nendobj\n', 'latin1')]);
+    parts.push(part);
+    size += part.length;
+  });
+  const count = bodies.length + 1;
+  let table = `xref\n0 ${count}\n0000000000 65535 f \n`;
+  for (let n = 1; n < count; n++) table += `${String(offsets[n]).padStart(10, '0')} 00000 n \n`;
+  parts.push(Buffer.from(`${table}trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${size}\n%%EOF\n`, 'latin1'));
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+/**
+ * `pages` pages, each listing one drawn square `entries` times and holding `names` resource names, in one /XObject
+ * dictionary that every page shares, or one of its own on each page.
+ */
+export function namedResources(pages: number, entries: number, names: number, shared = true): Uint8Array {
+  const list = Array.from({ length: names }, (_, n) => `/N${n} 5 0 R`).join(' ');
+  const kids = Array.from({ length: pages }, (_, n) => `${7 + n} 0 R`).join(' ');
+  const bodies = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`,
+    `[${Array(entries).fill('4 0 R').join(' ')}]`,
+    '<< /Type /Annot /Subtype /Square /Rect [10 10 110 30] /F 4 /AP << /N 5 0 R >> >>',
+    look(),
+    `<< /XObject << ${list} >> >>`,
+  ];
+  for (let n = 0; n < pages; n++) bodies.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources ${shared ? '6 0 R' : `<< /XObject << ${list} >> >>`} /Annots 3 0 R >>`);
+  return pdf(bodies);
+}
+
+/** A radio group of `kids` kid entries, its one widget listed `entries` times on one page, in a form asking readers to draw its fields. */
+export function radioFanOut(kids: number, entries: number): Uint8Array {
+  return pdf([
+    '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) /NeedAppearances true >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 5 0 R /Annots [${Array(entries).fill('7 0 R').join(' ')}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    stream('BT ET'),
+    `<< /FT /Btn /Ff 32768 /T (r) /V /A /Kids [${Array(kids).fill('7 0 R').join(' ')}] >>`,
+    '<< /Type /Annot /Subtype /Widget /Parent 6 0 R /AS /A /Rect [20 20 40 40] /P 3 0 R /F 4 /AP << /N << /A 8 0 R >> >> >>',
+    stream('0 0 1 rg 0 0 20 20 re f', '/Type /XObject /Subtype /Form /BBox [0 0 20 20]'),
+  ]);
+}
