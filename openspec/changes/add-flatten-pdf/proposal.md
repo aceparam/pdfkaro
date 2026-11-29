@@ -61,9 +61,9 @@ Everything happens in the visitor's browser, in the tool worker. No request carr
 
 **Request differences named,** under the uniform-requests owner question (2), and as owner question 10:
 
-- **at read time,** the qpdf instance count follows the file: one for a damaged file or one waiting for its password, about four for a file that can be read and judged (design decision 7);
+- **at read time,** the qpdf instance count can tell whether a file was damaged or waiting for its password (one to three instances), too large to check (four) or readable (five, whether it is then ready or turned away); it does not follow how many fields or comments a file has (design decision 7, superseded by "As built: stage 2, round 3" 1);
 - **starting a job** tells GitHub the file was not turned away;
-- **in the job,** a file with nothing to flatten uses three instances, one with something to flatten six.
+- **in the job,** a file with nothing to flatten uses four instances, one with something to flatten seven.
 
 ## Owner decisions and questions
 
