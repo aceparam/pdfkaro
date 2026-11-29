@@ -130,6 +130,8 @@ export type PagesRead = {
    * no stream data, so a tool can find annotations, beads and destinations without a second qpdf read.
    */
   objects?: ReadonlyMap<string, ObjectEntry>;
+  /** Asked for with `{ objects: true }`: the file's trailer as qpdf gave it, so a tool finds the catalog only through `/Root`. */
+  trailer?: Dict | null;
 };
 
 /**
@@ -321,7 +323,7 @@ export async function readPages(tools: EngineTools, plain: Uint8Array, options: 
       ...(options.pictures ? { largestPicture: largestPicture(own) } : {}),
     };
   });
-  return options.objects ? { max: dictionaries.max, pages, objects } : { max: dictionaries.max, pages };
+  return options.objects ? { max: dictionaries.max, pages, objects, trailer: dictionaries.trailer } : { max: dictionaries.max, pages };
 }
 
 // ---------------------------------------------------------------------------
@@ -331,20 +333,28 @@ export async function readPages(tools: EngineTools, plain: Uint8Array, options: 
 export type PlainSource = { plain?: Uint8Array };
 
 /**
+ * How `writePageUpdate` writes, for a tool that needs more than the shared write (Flatten PDF's in-between step):
+ * qpdf options put after the update (fixed options made by the engine, never text from the file), the object-stream
+ * mode, and whether to run `qpdf --check` on the result. Left out: no options, `generate`, and the check.
+ */
+export type PageUpdateWrite = { flags?: readonly string[]; objectStreams?: 'generate' | 'disable'; check?: boolean };
+
+/**
  * Writes the update held in /update.json into the file held as /in.pdf, as
  * /out.pdf, capped at `limit`; removes /in.pdf and /update.json; checks the
- * result with `qpdf --check`; and gives its bytes. A write refused at the cap,
+ * result with `qpdf --check` (unless `write.check` is false); and gives its bytes. A write refused at the cap,
  * or a file past it, throws `OutputLimit`; any other failure is the engine's.
  */
-export function writePageUpdate(qpdf: Qpdf, limit: number, onWriting?: (percent: number) => void): Uint8Array {
+export function writePageUpdate(qpdf: Qpdf, limit: number, onWriting?: (percent: number) => void, write: PageUpdateWrite = {}): Uint8Array {
+  const { flags = [], objectStreams = 'generate', check = true } = write;
   const written = cappedWrite(
     qpdf,
     limit,
-    (q) => callWithArgumentFile(q, ['--progress', '/in.pdf', '--update-from-json=/update.json', '--object-streams=generate', '/out.pdf']),
+    (q) => callWithArgumentFile(q, ['--progress', '/in.pdf', '--update-from-json=/update.json', ...flags, `--object-streams=${objectStreams}`, '/out.pdf']),
     onWriting,
   );
   if (!finished(written.code)) throw new Error(`qpdf could not write the new file (exit ${written.code}).`);
   qpdf.remove('/update.json');
-  if (!finished(qpdf.call(['--check', '/out.pdf']).code)) throw new Error("The new file did not pass qpdf's check.");
+  if (check && !finished(qpdf.call(['--check', '/out.pdf']).code)) throw new Error("The new file did not pass qpdf's check.");
   return qpdf.read('/out.pdf');
 }
