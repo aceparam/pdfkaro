@@ -19,7 +19,7 @@ The owner decided on 29 Nov 2026 (CLAUDE.md: Owner decisions, 29 Nov 2026): HEIC
 
 - [x] 2.1 `src/engines/webp.ts` (design decision 4): RIFF walk, sizes, lossless, alpha, animated (canvas at most 16,383 a side), profile, frame-against-canvas check, rebuilt decoder bytes holding only what draws (the first `ANMF` only for an animated file; no `EXIF`, `XMP `, `ICCP`, unknown chunks or trailing bytes); no orientation read; bounded loops; `webp.test.ts` with truncated, looping, oversized and random inputs
 - [x] 2.2 `src/engines/tiff.ts` (design decisions 5 and 9): header, directory chain with seen-offset set, entry caps (1,000 per directory, 2,000,000 in all), taken and refused codings, photometrics, bit depths, `SamplesPerPixel` and extra samples, planar, strips and tiles with the tile-count and tile-area rules, sorted non-overlapping ranges, reduced-size copies and SubIFDs skipped, orientation; PackBits and LZW (prefix and suffix table) unpackers stopping at the stated size and 64 MiB; Deflate through fflate's `Inflate` and `pushPieces`, counted against the stated size; predictor 2; 4 MiB bands; the page and work bounds computed from headers; `tiff.test.ts` for each rule, each refusal, overlapping strips, filler-only PackBits and ClearCode-only LZW streams
-- [x] 2.3 `src/engines/ccitt.ts`: modified Huffman, Group 3 1D and 2D and Group 4 from ITU-T T.4 and T.6, with the linear-time rules in design decision 5; `ccitt.test.ts` compares every strip of the CCITT fixtures with PDF.js drawing the same data as `/CCITTFaxDecode`, and streams made only of fill bits, EOL/RTC codes and zero runs end damaged or padded in linear time
+- [x] 2.3 `src/engines/ccitt.ts`: modified Huffman, Group 3 1D and 2D and Group 4 from ITU-T T.4 and T.6, with the linear-time rules in design decision 5; `ccitt.test.ts` compares the one-strip Group 4 fixture with PDF.js drawing the same data as `/CCITTFaxDecode`, and `tiff.test.ts` compares every other CCITT fixture (Group 4 in strips, Group 3 1D and 2D, modified Huffman, FillOrder 2, WhiteIsZero) with the uncompressed copy of the same scan, so each matches PDF.js through the same pixels (reworded at stage 2), and streams made only of fill bits, EOL/RTC codes and zero runs end damaged or padded in linear time
 - [x] 2.4 `deflateBands` in `src/engines/zlib.ts` (design decision 11); a test that its output equals `zlibDeflate` on small inputs and that pieces are counted against a limit
 
 ## 3. Engine: the tool
@@ -61,6 +61,23 @@ The owner decided on 29 Nov 2026 (CLAUDE.md: Owner decisions, 29 Nov 2026): HEIC
 - [x] 9.3 Run lint, the type check, unit tests, the build, `weigh`, `check:worker`, `check:base`, `check:csp`, `check:seo`, end-to-end tests and `openspec validate --all --strict`; measure in Chromium and record: the 12-megapixel WebP job, a JPEG-in-TIFF of many tiny tiles up to the 10,000-decode cap (time and that the budget refuses past it), the largest allowed TIFF page (256 MiB decoded, incompressible) peak against the 1.19 GB ceiling, a job at the 2 GiB work budget, a 100 MB multi-page TIFF, and each bomb fixture
 - [ ] 9.4 Add hand checks to issue #7: WebP decoding in a worker in Safari and iOS Safari (and the "cannot be read in this browser" words if not); the iOS Photos picker on each page (does a HEIC arrive as a JPG or get refused?); Android Chrome (is the photo gallery still offered with the extension list?); the TIFF picker on Windows; PDFs opened in Chrome, Firefox, Adobe Reader and macOS Preview (fax pages, CMYK, palette, see-through with `/Matte`); pages tried in Firefox, Safari, Edge, Android Chrome and iOS Safari at phone size; screen reader
 - [ ] 9.5 Run the review panel (see the review-panel skill) and resolve its findings; the pull request lists the owner decisions of 29 Nov 2026, the owner decisions of 30 Nov 2026 (2c and 6) and the departure from "There is no fixed size limit", the remaining owner questions with their defaults, the agent's choice of id and name and the departure from the catalogue row, and names every shared piece under the open owner question on shared pieces in tool pull requests; it does not call the tool done
+
+## 9a. Stage 2, round 1 fixes
+
+- [x] 9a.1 Security S1 (decision 7): every JPEG piece's frame checked against the page or piece in `pageOf` and again in `drawThumbnail` and the job before each decode; test with a 64 × 64 TIFF carrying a 20,000² frame
+- [x] 9a.2 Security S2 (decision 9): each TIFF page charged at least 64 KiB (`pageCharge`); a file of 100,000 one-pixel pages refused when read; the 20,001-page file still converts; the job at 32,768 pages measured in Node and Chromium
+- [x] 9a.3 Security S3 (decision 9): CCITT reference and coding arrays allocated once per page (`ccittScratch`) and reused for every strip; measured at the budget with one row per strip
+- [x] 9a.4 Security S4 (decision 7): the redraw-piece total kept across directories in `walk`, the file refused past 10,000 before any `jpegPiece` or `walkJpeg` call; one joining buffer per page at read time
+- [x] 9a.5 Code C1 (decision 11a): `FileDamaged` with the file's place, failure kind `file-damaged` carrying `file`, the page marking that file damaged and going back to the list; the e2e checks the exact words
+- [x] 9a.6 Code C2: CCITT changes bounded at width + 2 in both one- and two-dimensional rows; no `!` on values read from the file; the reviewers' stream as a unit test
+- [x] 9a.7 Code C3 (decision 17): `JobTurn` in `run-job.ts` holding the current job and whether it has made its file; Cancel ignored once it has; Node tests
+- [x] 9a.8 Code C4 (decision 11a): the pixel count below 101 million shown with one decimal rounded up; tested at 100,000,001
+- [x] 9a.9 Architect A1: every measurement written into decision 9; no "to be measured" left
+- [x] 9a.10 Architect A2 (decisions 11 and 16): deflate level 6 and 9 measured on the 256 MiB page and one chosen; the band deflate in the engine, its pieces written without joining
+- [x] 9a.11 Architect A3 (decision 12): the named 20,000-page notice only with this tool's `namesLongFile` word; Merge PDF's notices as on `main`, tested
+- [x] 9a.12 UX U1 (decision 11a): the side and memory limits named in the too-large page sentence
+- [x] 9a.13 Program P1: proposal.md brought up to date
+- [x] 9a.14 Should-fix items from round 1, each done or named in the pull request with why not (`OutputLimit` stays the engine's own class: a shared `limits.ts` split into a new built file every qpdf tool would fetch; decision 16)
 
 ## 10. Not in this change: HEIC
 

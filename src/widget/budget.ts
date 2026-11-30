@@ -10,6 +10,8 @@ import type { FileCost } from '../engines/types';
 export const workBudget = 2 * 1024 * 1024 * 1024;
 /** The most pictures the browser may decode for one job (JPEG strips and tiles). */
 export const decodeBudget = 10_000;
+/** The most pixels a picture the browser must decode may have (the owner's limit of 30 Nov 2026). */
+export const pixelBudget = 100_000_000;
 
 /** Whether a cost alone fits the budget. */
 export function fitsBudget(cost: FileCost, limits: { work: number; decodes: number } = { work: workBudget, decodes: decodeBudget }): boolean {

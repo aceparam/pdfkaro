@@ -4,7 +4,7 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 
 ## How to turn TIFF files into a PDF
 
-1. Choose your TIFF files. You can choose several at once, or drop them anywhere on this page. JPG, PNG and WebP pictures can go in the same PDF.
+1. Press “Choose pictures” and pick your TIFF files. You can pick several at once, or drop them anywhere on this page. JPG, PNG and WebP pictures can go in the same PDF.
 2. Put the files in order with “Move up” and “Move down”, or drag them. Every page of a TIFF becomes a page of the PDF, in its own order.
 3. Press “Convert and download”, then Download when the PDF is ready.
 
@@ -32,7 +32,7 @@ A little. The PDF stores 8 bits per colour, which is what screens and printers s
 
 ### Is there a size limit?
 
-A page of more than 65,535 pixels across or down, or one that would take more than 256 MB to unpack, cannot be converted. Nor can files that together would take this tool past 2 GB of work in one go: convert some of them in a second PDF. Above 20,000 pages the page warns you that the job may take a long time.
+A page of more than 65,535 pixels across or down, or one that takes more than 256 MB of memory, cannot be converted. A very large set of files, or a file of more than about 32,000 pages, is too much for one go: convert the rest in a second PDF. Above 20,000 pages the page warns you that the job may take a long time.
 
 ### Are a file's details kept?
 

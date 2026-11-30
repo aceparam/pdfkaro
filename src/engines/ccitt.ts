@@ -112,8 +112,8 @@ class Bits {
   }
   private byte(index: number): number {
     if (index >= this.data.length) return 0;
-    const value = this.data[index]!;
-    return this.reversed ? reverseBits[value]! : value;
+    const value = this.data[index] ?? 0;
+    return this.reversed ? (reverseBits[value] ?? 0) : value;
   }
   /** The next `count` bits (at most 24), not consumed. */
   peek(count: number): number {
@@ -148,10 +148,10 @@ function readRun(bits: Bits, black: boolean): number {
   for (;;) {
     if (bits.ended) return -1;
     const code = bits.peek(13);
-    const length = table.bits[code]!;
+    const length = table.bits[code] ?? 0;
     if (length === 0) throw new CcittDamaged();
     bits.skip(length);
-    const run = table.runs[code]!;
+    const run = table.runs[code] ?? 0;
     total += run;
     if (run < 64) return total;
   }
@@ -174,20 +174,31 @@ function paint(row: Uint8Array, from: number, to: number): void {
   for (let x = from; x < to; x++) row[x >> 3]! |= 0x80 >> (x & 7);
 }
 
+/** The two rows of changing elements a decode works with, allocated once per page and reused for every strip. */
+export type CcittScratch = { width: number; reference: Int32Array; coding: Int32Array };
+
+/** Working arrays for strips up to `width` pixels wide (stage 2, security S3: not allocated again for each strip). */
+export function ccittScratch(width: number): CcittScratch {
+  return { width, reference: new Int32Array(width + 4), coding: new Int32Array(width + 4) };
+}
+
 /**
  * Decodes one strip of `rows` rows of `width` pixels into packed rows (1 is black, rows padded to whole bytes),
  * calling `onRow` with each. Rows the data does not reach are given white. Throws `CcittDamaged` on damage.
+ * A row has at most `width + 1` changes; one more is damage (stage 2, code C2).
  */
-export function decodeCcitt(data: Uint8Array, width: number, rows: number, mode: CcittMode, onRow: (row: Uint8Array) => void): void {
+export function decodeCcitt(data: Uint8Array, width: number, rows: number, mode: CcittMode, onRow: (row: Uint8Array) => void, scratch?: CcittScratch): void {
   if (width < 1 || rows < 1) return;
   const rowBytes = (width + 7) >> 3;
   const bits = new Bits(data, mode.reversed === true);
+  const arrays = scratch && scratch.width >= width ? scratch : ccittScratch(width);
   // Changing elements: positions where the colour changes, white to black at even indexes. Ended by two `width`s.
-  let reference = new Int32Array(width + 4);
+  let reference = arrays.reference;
   let referenceLength = 0;
   reference[0] = width;
   reference[1] = width;
-  let coding = new Int32Array(width + 4);
+  let coding = arrays.coding;
+  const most = width + 2;
   let ended = false;
   for (let y = 0; y < rows; y++) {
     const row = new Uint8Array(rowBytes);
@@ -222,7 +233,7 @@ export function decodeCcitt(data: Uint8Array, width: number, rows: number, mode:
           ended = true;
           break;
         }
-        if (at + run > width) throw new CcittDamaged();
+        if (at + run > width || codingLength >= most) throw new CcittDamaged();
         at += run;
         coding[codingLength++] = at;
         colour ^= 1;
@@ -239,14 +250,14 @@ export function decodeCcitt(data: Uint8Array, width: number, rows: number, mode:
         }
         // b1: the first change on the reference row past a0 into the colour opposite a0's (white to black at even indexes).
         const start = Math.max(a0, 0);
-        while (b < referenceLength && (reference[b]! <= a0 || (b & 1) !== colour)) b++;
-        const b1 = b < referenceLength ? reference[b]! : width;
-        const b2 = b + 1 < referenceLength ? reference[b + 1]! : width;
+        while (b < referenceLength && ((reference[b] ?? width) <= a0 || (b & 1) !== colour)) b++;
+        const b1 = b < referenceLength ? (reference[b] ?? width) : width;
+        const b2 = b + 1 < referenceLength ? (reference[b + 1] ?? width) : width;
         const code = bits.peek(13);
-        const length = modeTable.bits[code]!;
+        const length = modeTable.bits[code] ?? 0;
         if (length === 0) throw new CcittDamaged();
         bits.skip(length);
-        const kind = modeTable.runs[code]!;
+        const kind = modeTable.runs[code] ?? Mode.Extension;
         if (kind === Mode.Extension) throw new CcittDamaged();
         if (kind === Mode.Pass) {
           a0 = b2;
@@ -261,25 +272,27 @@ export function decodeCcitt(data: Uint8Array, width: number, rows: number, mode:
           }
           const a1 = start + first;
           const a2 = a1 + second;
-          if (a2 > width) throw new CcittDamaged();
+          if (a2 > width || codingLength + 2 > most) throw new CcittDamaged();
           coding[codingLength++] = a1;
           coding[codingLength++] = a2;
           a0 = a2;
           continue;
         }
-        const a1 = b1 + verticalOffset[kind]!;
-        if (a1 < start || a1 > width) throw new CcittDamaged();
+        const offset = verticalOffset[kind];
+        if (offset === undefined) throw new CcittDamaged();
+        const a1 = b1 + offset;
+        if (a1 < start || a1 > width || codingLength >= most) throw new CcittDamaged();
         coding[codingLength++] = a1;
         a0 = a1;
         colour ^= 1;
-        if (b > 0 && verticalOffset[kind]! < 0) b--;
+        if (b > 0 && offset < 0) b--;
       }
     }
     // Paint the row from its changes: black between each odd and even change.
     let from = 0;
     let black = false;
     for (let index = 0; index < codingLength; index++) {
-      const to = Math.min(coding[index]!, width);
+      const to = Math.min(coding[index] ?? width, width);
       if (black) paint(row, from, to);
       from = to;
       black = !black;

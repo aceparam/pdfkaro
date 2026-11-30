@@ -164,7 +164,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
 
   // The first files: add them once, then move focus to the summary.
   const refusedText = useCallback(
-    (names: string[], heic: readonly string[] = []) => refusedSentence(names, words, heic),
+    (names: string[], heic: readonly boolean[] = []) => refusedSentence(names, words, heic),
     [words],
   );
   // A tool that takes one file keeps the first of several dropped or pasted, and says so.
@@ -943,8 +943,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
               <p>The job may take a long time. You can still go ahead.</p>
             </Notice>
           ) : null}
-          {/* A tool that lists several files names each such file (WebP and TIFF to PDF). */}
-          {!pages && words.multiple
+          {/* A tool that lists several files and asks for it names each such file (WebP and TIFF to PDF alone). */}
+          {!pages && words.multiple && words.namesLongFile
             ? manyPagesFiles(state).map((file) => (
                 <Notice key={`many-${file.id}`} heading={manyPagesHeading(file.name)}>
                   <p>The job may take a long time. You can still go ahead.</p>

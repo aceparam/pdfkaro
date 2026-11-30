@@ -100,6 +100,18 @@ describe('messages from the worker', () => {
     expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'page-too-large', page: 14, text: 'x' })).toBe(false);
   });
 
+  it('takes a file number with a file-damaged failure only, as a whole number from 1 (stage 2, code C1)', () => {
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'file-damaged' })).toBe(true);
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'file-damaged', file: 2 })).toBe(true);
+    for (const file of [0, -1, 1.5, '2', Number.NaN, 2 ** 53, null]) {
+      expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'file-damaged', file }), String(file)).toBe(false);
+    }
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'engine', file: 2 })).toBe(false);
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'page-too-large', file: 2 })).toBe(false);
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'file-damaged', page: 2 })).toBe(false);
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'file-damaged', file: 2, name: 'x' })).toBe(false);
+  });
+
   it('ignores anything else, including a failure that carries a message', () => {
     expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'TypeError: x is undefined' })).toBe(false);
     expect(isFromWorker({ type: 'done', requestId: 1, outputs: ['text'] })).toBe(false);
@@ -147,7 +159,8 @@ describe('the too-large outcome, the browser reason and a file\'s cost, in their
 
   it('accepts each in its exact shape', () => {
     for (const outcome of [
-      { kind: 'too-large', reason: 'page', width: 60000, height: 60000 },
+      { kind: 'too-large', reason: 'page', width: 60000, height: 60000, limit: 'memory' },
+      { kind: 'too-large', reason: 'page', width: 70000, height: 1, limit: 'side' },
       { kind: 'too-large', reason: 'work' },
       { kind: 'too-large', reason: 'pixels', pixels: 268_402_689 },
       { kind: 'unsupported', reason: 'browser' },
@@ -164,6 +177,8 @@ describe('the too-large outcome, the browser reason and a file\'s cost, in their
       { kind: 'too-large', reason: 'shared' },
       { kind: 'too-large', reason: 'odd' },
       { kind: 'too-large', reason: 'page', width: 60000 },
+      { kind: 'too-large', reason: 'page', width: 60000, height: 60000 },
+      { kind: 'too-large', reason: 'page', width: 60000, height: 60000, limit: 'pixels' },
       { kind: 'too-large', reason: 'page', width: 0, height: 5 },
       { kind: 'too-large', reason: 'page', width: 1.5, height: 5 },
       { kind: 'too-large', reason: 'page', width: 5, height: 5, name: 'scan.tif' },

@@ -62,7 +62,7 @@ export type InspectOutcome =
 
 /** A page past the tool's bounds, the file's own work past the budget, or a picture with too many pixels for the browser to decode. */
 export type TooLargeOutcome =
-  | { kind: 'too-large'; reason: 'page'; width: number; height: number }
+  | { kind: 'too-large'; reason: 'page'; width: number; height: number; limit: 'side' | 'memory' }
   | { kind: 'too-large'; reason: 'work' }
   | { kind: 'too-large'; reason: 'pixels'; pixels: number };
 
@@ -70,7 +70,8 @@ export type TooLargeOutcome =
 export type FileCost = { work: number; decodes: number };
 
 /** An outcome an engine must declare before it may give it (`outcomes` on the engine module). */
-export type DeclaredOutcome = 'too-large' | 'unsupported-browser';
+/** `shared-budget`: the engine's ready outcomes carry each file's own `cost`, added up by the page (WebP and TIFF to PDF). */
+export type DeclaredOutcome = 'too-large' | 'unsupported-browser' | 'shared-budget';
 
 /** Reads one file before a job, so the page can show its page count or a problem. */
 export type Inspector = (file: Uint8Array, password: string | undefined, tools: EngineTools) => Promise<InspectOutcome>;

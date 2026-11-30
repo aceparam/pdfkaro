@@ -15,10 +15,10 @@ import { decodeBudget, fitsBudget, workBudget } from '../../widget/budget';
 import { isHuge, jpegForPdf, orientedMatrix, pngDataFits, profileColourOnly, profileFits, readPicture, walkJpeg, type Decoded } from '../picture';
 import { addPicturePage, place } from '../picture-pages';
 import type { CanvasMaker, JpegCanvasMaker } from '../thumbnail';
-import { componentsOf, deflateFits, jpegPiece, piecesOf, readTiff, storedBits, tiffBounds, TiffDamaged, unpackPage, type TiffPage } from '../tiff';
+import { componentsOf, deflateFits, frameFits, jpegPiece, piecesOf, readTiff, storedBits, tiffBounds, TiffDamaged, unpackPage, type TiffPage } from '../tiff';
 import type { DeclaredOutcome, Engine, EngineModule, EngineTools, FileCost, InspectOutcome, Inspector } from '../types';
 import { probeWebp, readWebp, type WebpPicture } from '../webp';
-import { deflateBands, zlibDeflate, type DeflateClass, type InflateClass } from '../zlib';
+import { zlibDeflate, type DeflateClass, type InflateClass } from '../zlib';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
 export const loads: EngineModule['loads'] = { read: ['fflate'], job: ['fflate', 'pdflib'] };
@@ -27,7 +27,7 @@ export const loads: EngineModule['loads'] = { read: ['fflate'], job: ['fflate', 
 export const thumbnails = 'picture';
 
 /** The reading outcomes beyond the shared ones this engine gives, each worded in the registry. */
-export const outcomes: readonly DeclaredOutcome[] = ['too-large', 'unsupported-browser'];
+export const outcomes: readonly DeclaredOutcome[] = ['too-large', 'unsupported-browser', 'shared-budget'];
 
 /** The most pixels a picture drawn on a canvas keeps: Safari's canvas limit (owner question 2b). */
 export const canvasPixels = 16_777_216;
@@ -128,6 +128,20 @@ function costOf(file: Uint8Array): FileCost | undefined {
   return undefined;
 }
 
+/**
+ * Thrown when damage inside a file's data is found only while converting: `file` is its place in the job, from 1, so
+ * the page can name it (stage 2, code C1). Its message carries nothing from the file.
+ */
+class FileDamaged extends Error {
+  constructor(readonly file: number) {
+    super('A file is damaged.');
+    this.name = 'FileDamaged';
+  }
+}
+
+/** Damage found in a file's data: our readers' own errors, and a picture the browser could not decode. */
+const isDamage = (error: unknown) => error instanceof TiffDamaged || (error instanceof Error && (error.name === 'CcittDamaged' || error.message === 'A picture cannot be read.'));
+
 /** Thrown when a job's files together pass the shared budget: only a page out of step with its files could send such a job. */
 class OverBudget extends Error {
   constructor() {
@@ -136,13 +150,6 @@ class OverBudget extends Error {
   }
 }
 
-/** Thrown when the new file would pass its size limit; named as the shared output limit, so the page has its words. */
-class OutputLimit extends Error {
-  constructor() {
-    super('The new file would pass its size limit.');
-    this.name = 'OutputLimit';
-  }
-}
 
 /** The size a canvas picture is drawn at: its own, or scaled down to fit `canvasPixels`, keeping its shape. */
 export function canvasSize(width: number, height: number): { width: number; height: number } {
@@ -161,6 +168,104 @@ type Writer = {
   /** What deflating may still make. */
   room(): number;
 };
+
+/**
+ * Thrown when the new file would pass its size limit. Named as the shared `OutputLimit` (qpdf.ts), which the worker
+ * knows by name; not imported, as a shared file holding it would be a new built file every qpdf tool fetches.
+ */
+export class OutputLimit extends Error {
+  constructor() {
+    super('The new file would pass its size limit.');
+    this.name = 'OutputLimit';
+  }
+}
+
+/**
+ * Deflates rows pushed band by band into one zlib stream, as /FlateDecode reads, at level 6 (design decision 16).
+ * Nothing holds a whole page of rows: each band is deflated and let go, and the compressed pieces are kept as they
+ * come, never joined into one buffer (they are written one after another by `piecesStream`). What it makes is counted
+ * against `limit` as it comes; passing it throws the shared `OutputLimit`.
+ */
+export function deflateBands(Deflate: DeflateClass, limit: number): { push(band: Uint8Array): void; finish(): { pieces: Uint8Array[]; size: number } } {
+  const pieces: Uint8Array[] = [Uint8Array.of(0x78, 0x9c)];
+  let size = 2;
+  let a = 1;
+  let b = 0;
+  // fflate's Deflate takes any level; the shared type names the 9 that zlibDeflate uses.
+  const Level6 = Deflate as unknown as new (options: { level: 6 }, ondata: (chunk: Uint8Array) => void) => { push(data: Uint8Array, final?: boolean): void };
+  const deflater = new Level6({ level: 6 }, (chunk) => {
+    size += chunk.length;
+    if (size + 4 > limit) throw new OutputLimit();
+    pieces.push(chunk);
+  });
+  return {
+    push(band) {
+      for (let at = 0; at < band.length; ) {
+        const end = Math.min(band.length, at + 5552);
+        for (; at < end; at++) {
+          a += band[at] ?? 0;
+          b += a;
+        }
+        a %= 65521;
+        b %= 65521;
+      }
+      deflater.push(band, false);
+    },
+    finish() {
+      deflater.push(new Uint8Array(0), true);
+      const adler = new Uint8Array(4);
+      new DataView(adler.buffer).setUint32(0, ((b << 16) | a) >>> 0);
+      pieces.push(adler);
+      size += 4;
+      return { pieces, size };
+    },
+  };
+}
+
+/**
+ * Registers a stream whose data is given in pieces, written one after another when the file is saved, so a large
+ * page's compressed data is never joined into one more buffer (design decision 11).
+ */
+function piecesStream(writer: Writer, data: { pieces: Uint8Array[]; size: number }, dict: Record<string, unknown>): PdfLib.PDFRef {
+  writer.spend(data.size);
+  const { PDFStream } = writer.pdflib;
+  const ascii = (text: string) => Uint8Array.from(text, (character) => character.charCodeAt(0));
+  const opening = ascii('\nstream\n');
+  const closing = ascii('\nendstream');
+  class PiecesStream extends PDFStream {
+    override getContentsSize(): number {
+      return data.size;
+    }
+    override getContents(): Uint8Array {
+      const joined = new Uint8Array(data.size);
+      let at = 0;
+      for (const piece of data.pieces) {
+        joined.set(piece, at);
+        at += piece.length;
+      }
+      return joined;
+    }
+    override getContentsString(): string {
+      return Array.from(this.getContents(), (byte) => String.fromCharCode(byte)).join('');
+    }
+    override copyBytesInto(buffer: Uint8Array, offset: number): number {
+      this.updateDict();
+      const start = offset;
+      offset += this.dict.copyBytesInto(buffer, offset);
+      buffer.set(opening, offset);
+      offset += opening.length;
+      for (const piece of data.pieces) {
+        buffer.set(piece, offset);
+        offset += piece.length;
+      }
+      buffer.set(closing, offset);
+      offset += closing.length;
+      return offset - start;
+    }
+  }
+  const stream = new PiecesStream(writer.doc.context.obj(dict as never) as unknown as PdfLib.PDFDict);
+  return writer.doc.context.register(stream);
+}
 
 /** Registers a stream already deflated (or JPG data) with its dictionary, never deflating anything a second time. */
 function stream(writer: Writer, data: Uint8Array, dict: Record<string, unknown>): PdfLib.PDFRef {
@@ -310,7 +415,7 @@ async function addTiffPage(writer: Writer, file: Uint8Array, page: TiffPage, too
     const cleaned = jpegForPdf(jpegPiece(file, page, piece));
     const frame = cleaned ? walkJpeg(cleaned.bytes) : undefined;
     // Baseline only, the size the TIFF says.
-    if (!cleaned || frame?.kind !== 'ok' || frame.frame.width !== page.width || frame.frame.height !== page.height || !baseline(frame.frame)) throw new TiffDamaged();
+    if (!cleaned || frame?.kind !== 'ok' || !frameFits(page, piece, frame.frame) || !baseline(frame.frame)) throw new TiffDamaged();
     const components = frame.frame.components;
     if (components !== 1 && components !== 3) throw new TiffDamaged();
     const space = colourSpace(writer, components, page.profile ?? cleaned.profile);
@@ -338,7 +443,7 @@ async function addTiffPage(writer: Writer, file: Uint8Array, page: TiffPage, too
         for (const piece of pieces) {
           const whole = jpegForPdf(jpegPiece(file, page, piece));
           const frame = whole ? walkJpeg(whole.bytes) : undefined;
-          if (!whole || frame?.kind !== 'ok' || !baseline(frame.frame) || frame.frame.width !== piece.width || frame.frame.height > piece.rows) throw new TiffDamaged();
+          if (!whole || frame?.kind !== 'ok' || !baseline(frame.frame) || !frameFits(page, piece, frame.frame)) throw new TiffDamaged();
           let decoded: Decoded;
           try {
             decoded = await decoder.decode(whole.bytes, frame.frame.width, frame.frame.height, { colours: 'none', orientation: 'none' });
@@ -376,7 +481,7 @@ async function addTiffPage(writer: Writer, file: Uint8Array, page: TiffPage, too
   const alphaData = alpha?.finish();
   const { PDFName, PDFHexString } = writer.pdflib;
   const mask = alphaData
-    ? stream(writer, alphaData, { Type: 'XObject', Subtype: 'Image', Width: page.width, Height: page.height, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Filter: 'FlateDecode' })
+    ? piecesStream(writer, alphaData, { Type: 'XObject', Subtype: 'Image', Width: page.width, Height: page.height, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Filter: 'FlateDecode' })
     : undefined;
   let space: unknown;
   if (page.colour === 'palette') {
@@ -393,7 +498,7 @@ async function addTiffPage(writer: Writer, file: Uint8Array, page: TiffPage, too
   }
   // WhiteIsZero grey: 0 is white, so the values are read the other way round.
   const decode = page.colour === 'grey' && page.whiteIsZero ? { Decode: [1, 0] } : {};
-  const ref = stream(writer, colourData, {
+  const ref = piecesStream(writer, colourData, {
     Type: 'XObject',
     Subtype: 'Image',
     Width: page.width,
@@ -431,10 +536,10 @@ export const run: Engine<Record<string, unknown>> = async (files, _options, onPr
   // The job's files together, from their headers, before anything is decoded.
   let work = 0;
   let decodes = 0;
-  const reads = files.map((file) => {
+  const reads = files.map((file, index) => {
     const kind = kindOf(file);
     const tiff = kind === 'tiff' ? readTiff(file) : undefined;
-    if (tiff && tiff.kind !== 'ok') throw new Error('A picture cannot be read.');
+    if (tiff && tiff.kind !== 'ok') throw new FileDamaged(index + 1);
     const cost = kind === 'tiff' && tiff?.kind === 'ok' ? tiff.cost : costOf(file);
     if (cost) {
       work += cost.work;
@@ -464,20 +569,26 @@ export const run: Engine<Record<string, unknown>> = async (files, _options, onPr
   for (let index = 0; index < files.length; index++) {
     const file = files[index]!;
     const read = reads[index]!;
-    if (read.kind === 'jpeg' || read.kind === 'png') {
-      onProgress({ stage: 'working', unit: 'page', done: ++done, total });
-      await addPicturePage(doc, pdflib, fflate, file);
-      writer.spend(file.length);
-    } else if (read.kind === 'webp') {
-      onProgress({ stage: 'working', unit: 'page', done: ++done, total });
-      await addWebp(writer, file, tools);
-    } else if (read.tiff) {
-      for (const page of read.tiff.pages) {
+    try {
+      if (read.kind === 'jpeg' || read.kind === 'png') {
         onProgress({ stage: 'working', unit: 'page', done: ++done, total });
-        await addTiffPage(writer, file, page, tools);
+        await addPicturePage(doc, pdflib, fflate, file);
+        writer.spend(file.length);
+      } else if (read.kind === 'webp') {
+        onProgress({ stage: 'working', unit: 'page', done: ++done, total });
+        await addWebp(writer, file, tools);
+      } else if (read.tiff) {
+        for (const page of read.tiff.pages) {
+          onProgress({ stage: 'working', unit: 'page', done: ++done, total });
+          await addTiffPage(writer, file, page, tools);
+        }
+      } else {
+        throw new Error('A picture cannot be read.');
       }
-    } else {
-      throw new Error('A picture cannot be read.');
+    } catch (error) {
+      // Damage found only now is named by the file's place, so the page can mark that file and keep the list.
+      if (isDamage(error)) throw new FileDamaged(index + 1);
+      throw error;
     }
   }
   onProgress({ stage: 'writing', percent: 0 });
@@ -525,12 +636,14 @@ export const drawThumbnail: NonNullable<EngineModule['drawThumbnail']> = async (
     return drawn(canvases, size, async () => {}, async (drawing) => {
       for (const piece of piecesOf(page)) {
         const whole = jpegForPdf(jpegPiece(file, page, piece));
-        if (!whole) throw new Error('No thumbnail.');
+        // The frame checked again before the browser decodes it: never a JPEG larger than its place (security S1).
+        const frame = whole ? walkJpeg(whole.bytes) : undefined;
+        if (!whole || frame?.kind !== 'ok' || !baseline(frame.frame) || !frameFits(page, piece, frame.frame)) throw new Error('No thumbnail.');
         const decoded = await decoder.decode(whole.bytes, piece.width, piece.rows, { colours: 'none', orientation: 'none' });
         try {
           const sx = stored.width / page.width;
           const sy = stored.height / page.height;
-          turn(drawing, page.orientation, size, stored, () => drawing.drawImage(decoded.image, piece.x * sx, piece.y * sy, piece.width * sx, piece.rows * sy));
+          turn(drawing, page.orientation, size, () => drawing.drawImage(decoded.image, piece.x * sx, piece.y * sy, piece.width * sx, piece.rows * sy));
         } finally {
           decoded.close();
         }
@@ -544,7 +657,7 @@ export const drawThumbnail: NonNullable<EngineModule['drawThumbnail']> = async (
       const image = (smallContext as Drawing2d).createImageData!(stored.width, stored.height);
       image.data.set(rgba);
       (smallContext as Drawing2d).putImageData!(image, 0, 0);
-      turn(drawing, page.orientation, size, stored, () => drawing.drawImage(small, 0, 0, stored.width, stored.height));
+      turn(drawing, page.orientation, size, () => drawing.drawImage(small, 0, 0, stored.width, stored.height));
     } finally {
       canvases.release(small);
     }
@@ -568,8 +681,8 @@ async function drawn(canvases: CanvasMaker, size: { width: number; height: numbe
 
 type Turnable = Drawing2d & { save?(): void; restore?(): void; setTransform?(a: number, b: number, c: number, d: number, e: number, f: number): void };
 
-/** Draws with the TIFF's turn applied: the stored picture of `stored` size mapped onto the canvas of `size`. */
-function turn(drawing: Drawing2d, orientation: TiffPage['orientation'], size: { width: number; height: number }, stored: { width: number; height: number }, draw: () => void): void {
+/** Draws with the TIFF's turn applied: the stored picture mapped onto the canvas of `size`, as shown. */
+function turn(drawing: Drawing2d, orientation: TiffPage['orientation'], size: { width: number; height: number }, draw: () => void): void {
   const t = drawing as Turnable;
   const w = size.width;
   const h = size.height;
@@ -584,7 +697,6 @@ function turn(drawing: Drawing2d, orientation: TiffPage['orientation'], size: { 
     7: [0, -1, -1, 0, w, h],
     8: [0, -1, 1, 0, 0, h],
   };
-  void stored;
   t.save?.();
   t.setTransform?.(...matrices[orientation]!);
   try {

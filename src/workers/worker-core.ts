@@ -72,6 +72,8 @@ export function failureKind(error: unknown): FailureKind {
   if (error instanceof Error && error.name === 'RepairFailed') return 'too-damaged';
   // A job's files together pass the shared decoding budget (WebP and TIFF to PDF's `OverBudget`). Known by name, as above.
   if (error instanceof Error && error.name === 'OverBudget') return 'over-budget';
+  // Damage inside a file's data found only while converting (WebP and TIFF to PDF's `FileDamaged`). Known by name, as above.
+  if (error instanceof Error && error.name === 'FileDamaged') return 'file-damaged';
   // Not every RangeError: a stack overflow or a bad offset in a damaged file is the engine's failure, not memory.
   if (outOfMemory(error)) return 'memory';
   return 'engine';
@@ -101,6 +103,8 @@ export function ownBuffers(outputs: Uint8Array[]): { outputs: Uint8Array[]; tran
 function declared(engine: EngineModule, outcome: InspectOutcome): boolean {
   if (outcome.kind === 'too-large') return engine.outcomes?.includes('too-large') === true;
   if (outcome.kind === 'unsupported' && outcome.reason === 'browser') return engine.outcomes?.includes('unsupported-browser') === true;
+  // A cost is added up by the page against the shared budget: only from an engine that declares it.
+  if (outcome.kind === 'ready' && outcome.cost !== undefined) return engine.outcomes?.includes('shared-budget') === true;
   return true;
 }
 
@@ -277,16 +281,19 @@ export function createHandler(deps: WorkerDeps) {
         if (droppedThumbnails.has(requestId)) return;
         waitingThumbnails.delete(requestId);
         // An engine that draws its own files' thumbnails (WebP and TIFF to PDF) is asked first, inside its own file;
-        // it hands a JPG or PNG on to the shared drawer.
-        let ownImage: Uint8Array | 'shared' = 'shared';
+        // it hands a JPG or PNG on to the shared drawer. A drawing of its own that asked for what the engine did not
+        // declare gives no thumbnail, never the shared drawer's (stage 2).
+        let ownImage: Uint8Array | 'shared' | null = 'shared';
         if (engine?.drawThumbnail) {
           const drawThumbnail = engine.drawThumbnail;
           const own = gated([...engine.loads.read, ...drawSet(engine)]);
           await closeKept();
           ownImage = await drawThumbnail(await bytesOf(data.file), data.box, own.tools);
-          if (own.refused()) ownImage = 'shared';
+          if (own.refused()) ownImage = null;
         }
-        if (ownImage !== 'shared') {
+        if (ownImage === null) {
+          image = null;
+        } else if (ownImage !== 'shared') {
           image = ownImage;
         } else if (engine && deps.openDocument) {
           const { tools, refused } = gated([...engine.loads.read, ...drawSet(engine)]);
@@ -406,9 +413,12 @@ export function createHandler(deps: WorkerDeps) {
       // worker for it while the set's files are still arriving.
       if (phase === 'read') await settledOrHeld();
       const kind = failureKind(error);
-      // Only the page number goes with a page-too-large failure: its field read alone, never its message or stack.
+      // Only the page number goes with a page-too-large failure, and only the file number with a file-damaged one:
+      // that field read alone, never the error's message or stack.
+      const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
       const page = kind === 'page-too-large' ? (error as { page?: unknown }).page : undefined;
-      deps.post(typeof page === 'number' && Number.isSafeInteger(page) && page >= 1 ? { type: 'failed', requestId, kind, page } : { type: 'failed', requestId, kind });
+      const file = kind === 'file-damaged' ? (error as { file?: unknown }).file : undefined;
+      deps.post(whole(page) ? { type: 'failed', requestId, kind, page } : whole(file) ? { type: 'failed', requestId, kind, file } : { type: 'failed', requestId, kind });
     }
   };
 }

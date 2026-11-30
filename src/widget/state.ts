@@ -12,7 +12,7 @@ import { turnedAll, turnedPage, type Turns } from './turns';
 export type FileStatus = 'reading' | 'ready' | 'needs-password' | 'wrong-password' | 'damaged' | 'unsupported' | 'too-large';
 
 /** Why a file is too large to convert, as its reading found it from headers (WebP and TIFF to PDF). */
-export type TooLarge = { reason: 'page'; width: number; height: number } | { reason: 'work' } | { reason: 'pixels'; pixels: number };
+export type TooLarge = { reason: 'page'; width: number; height: number; limit: 'side' | 'memory' } | { reason: 'work' } | { reason: 'pixels'; pixels: number };
 
 export type FileEntry = {
   id: string;
@@ -58,7 +58,9 @@ export type FailureKind =
   /** The file is too damaged to repair: the repaired file would still fail qpdf's check (Repair PDF's `RepairFailed`). */
   | 'too-damaged'
   /** A job's files together pass the shared decoding budget (WebP and TIFF to PDF's `OverBudget`): only a page out of step with its files sends such a job. */
-  | 'over-budget';
+  | 'over-budget'
+  /** Damage inside a file's data found only while converting (WebP and TIFF to PDF's `FileDamaged`); the page marks that file damaged when it knows which. */
+  | 'file-damaged';
 
 /** What a picture option's chosen picture is: being read, ready, damaged, saved in a way the tool cannot read, or turned away by the page for its type. */
 export type PictureStatus = 'reading' | 'ready' | 'damaged' | 'unsupported' | 'refused';
@@ -96,7 +98,8 @@ export type State = {
   /** Names of the files last turned away for being of the wrong type. */
   refused: string[];
   /** Those of `refused` known as HEIC by their first bytes, for a tool with HEIC words; otherwise empty. */
-  refusedHeic: string[];
+  /** Beside `refused`, file by file: whether that file is a HEIC (for a tool with HEIC words). */
+  refusedHeic: boolean[];
   progress: Progress | null;
   /** How full the progress bar is, 0 to 1. It never goes back during a job. */
   fraction: number;
@@ -143,7 +146,7 @@ export const pageBatch = 500;
 
 export type Action =
   | { type: 'added'; files: { id: string; name: string; size: number }[] }
-  | { type: 'refused'; names: string[]; heic?: string[] }
+  | { type: 'refused'; names: string[]; heic?: boolean[] }
   | { type: 'inspected'; id: string; outcome: InspectOutcome }
   | { type: 'reading-again'; id: string }
   | { type: 'moved'; id: string; to: number }
@@ -152,6 +155,8 @@ export type Action =
   | { type: 'progressed'; progress: Progress }
   | { type: 'finished'; result: ResultInfo }
   | { type: 'failed'; failure: FailureKind; page?: number }
+  /** The job found file number `file` (from 1, in list order) damaged: the list comes back as it was, with that file damaged. */
+  | { type: 'job-file-damaged'; file: number }
   | { type: 'back-to-files' }
   | { type: 'toggled'; page: number }
   | { type: 'shown-more' }
@@ -220,7 +225,7 @@ export function reducer(state: State, action: Action): State {
       return { ...initialState, step: 'listing', files: [...state.files, ...added], refused: [], refusedHeic: [], choices: state.choices, pictures: state.pictures };
     }
     case 'refused':
-      return { ...state, refused: action.names, refusedHeic: (action.heic ?? []).filter((name) => action.names.includes(name)) };
+      return { ...state, refused: action.names, refusedHeic: action.names.map((_, index) => action.heic?.[index] === true) };
     case 'inspected': {
       const outcome = action.outcome;
       const files = state.files.map((file): FileEntry => {
@@ -278,6 +283,14 @@ export function reducer(state: State, action: Action): State {
         failure: action.failure,
         failedPage: action.failure === 'page-too-large' && Number.isSafeInteger(action.page) && action.page! >= 1 ? action.page! : null,
       };
+    case 'job-file-damaged': {
+      if (state.step !== 'working') return state;
+      const at = action.file - 1;
+      // A number that does not name a listed file: the failure sentence instead.
+      if (!Number.isSafeInteger(action.file) || at < 0 || at >= state.files.length) return { ...state, step: 'failed', progress: null, failure: 'file-damaged' };
+      const files = state.files.map((file, index): FileEntry => (index === at ? { ...without(file, ['tooLarge', 'browser', 'cost', 'shared']), status: 'damaged', checking: false } : file));
+      return { ...state, step: 'listing', progress: null, fraction: 0, failure: null, failedPage: null, result: null, files: withBudget(files) };
+    }
     case 'back-to-files':
       return { ...state, step: state.files.length > 0 ? 'listing' : 'empty', progress: null, fraction: 0, failure: null, failedPage: null, result: null };
     case 'toggled': {
@@ -340,7 +353,7 @@ export function reducer(state: State, action: Action): State {
 
 /** A too-large outcome as the state keeps it: its reason and numbers only. */
 function tooLargeOf(outcome: Extract<InspectOutcome, { kind: 'too-large' }>): TooLarge {
-  if (outcome.reason === 'page') return { reason: 'page', width: outcome.width, height: outcome.height };
+  if (outcome.reason === 'page') return { reason: 'page', width: outcome.width, height: outcome.height, limit: outcome.limit };
   if (outcome.reason === 'pixels') return { reason: 'pixels', pixels: outcome.pixels };
   return { reason: 'work' };
 }

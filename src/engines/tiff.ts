@@ -7,9 +7,9 @@
 // Every loop is capped, every offset checked against the file, and every unpacker stops at the size the header gives.
 
 import type { FileCost } from './types';
-import { CcittDamaged, decodeCcitt, type CcittMode } from './ccitt';
+import { CcittDamaged, ccittScratch, decodeCcitt, type CcittMode, type CcittScratch } from './ccitt';
 import { walkJpeg } from './picture';
-import { decodeBudget } from '../widget/budget';
+import { decodeBudget, pixelBudget, workBudget } from '../widget/budget';
 import { isZlib, pushPieces, type InflateClass } from './zlib';
 
 /** The bounds of a TIFF, counted before any work (the spec's "Bounds on TIFF structure" and "size and work"). */
@@ -30,8 +30,10 @@ export const tiffBounds = {
   bandBytes: 4 * 1024 * 1024,
   /** The least a browser decode is charged against the work budget. */
   decodeCharge: 64 * 1024,
-  /** The most pixels the browser may decode for one page (the owner's limit of 30 Nov 2026). */
-  browserPixels: 100_000_000,
+  /** The least any page is charged against the work budget, whatever its size or path, so a job holds at most 32,768 pages. */
+  pageCharge: 64 * 1024,
+  /** The most pixels the browser may decode for one page (the owner's limit of 30 Nov 2026), written once in budget.ts. */
+  browserPixels: pixelBudget,
 } as const;
 
 /** How a page's pixels go into the PDF. */
@@ -80,7 +82,7 @@ export type TiffRead =
   | { kind: 'ok'; pages: TiffPage[]; cost: FileCost; largestPixels: number }
   | { kind: 'damaged' }
   | { kind: 'unsupported' }
-  | { kind: 'too-large'; reason: 'page'; width: number; height: number }
+  | { kind: 'too-large'; reason: 'page'; width: number; height: number; limit: 'side' | 'memory' }
   | { kind: 'too-large'; reason: 'work' }
   | { kind: 'too-large'; reason: 'pixels'; pixels: number };
 
@@ -132,6 +134,12 @@ function walk(bytes: Uint8Array): TiffRead {
   const seen = new Set<number>();
   let entriesSeen = 0;
   let stripsSeen = 0;
+  // Browser decodes the file's redrawn pages need, counted across every directory before any JPEG is looked at.
+  let redraws = 0;
+  // Work counted page by page as directories are read, so a file of very many pages stops at once.
+  let work = 0;
+  let decodes = 0;
+  let largestPixels = 0;
   const pages: TiffPage[] = [];
   const ranges: [number, number][] = [];
   let offset = u32(4);
@@ -183,6 +191,15 @@ function walk(bytes: Uint8Array): TiffRead {
       stripsSeen += page.offsets.length;
       if (stripsSeen > tiffBounds.stripsAndTiles) damaged();
       for (let index = 0; index < page.offsets.length; index++) ranges.push([page.offsets[index]!, page.counts[index]!]);
+      if (page.path === 'jpeg-redraw') {
+        redraws += page.offsets.length;
+        if (redraws > decodeBudget) throw new Refused({ kind: 'too-large', reason: 'work' });
+      }
+      const cost = pageCost(page);
+      work += cost.work;
+      decodes += cost.decodes;
+      if (work > workBudget) throw new Refused({ kind: 'too-large', reason: 'work' });
+      largestPixels = Math.max(largestPixels, page.width * page.height);
       pages.push(page);
     }
     offset = next;
@@ -191,15 +208,8 @@ function walk(bytes: Uint8Array): TiffRead {
   // Strip and tile ranges must not overlap (sorted, then one pass), so together they are never more than the file.
   ranges.sort((a, b) => a[0] - b[0]);
   for (let index = 1; index < ranges.length; index++) if (ranges[index]![0] < ranges[index - 1]![0] + ranges[index - 1]![1]) damaged();
-  let work = 0;
-  let decodes = 0;
-  let largestPixels = 0;
-  for (const page of pages) {
-    largestPixels = Math.max(largestPixels, page.width * page.height);
-    const cost = pageCost(page);
-    work += cost.work;
-    decodes += cost.decodes;
-  }
+  // Only now, with every bound counted, is any JPEG looked at.
+  for (const page of pages) if (page.compression === 7) checkJpegPieces(bytes, page);
   return { kind: 'ok', pages, cost: { work, decodes }, largestPixels };
 }
 
@@ -208,18 +218,21 @@ function storedRowBytes(width: number, samples: number, bits: number): number {
   return Math.ceil((width * samples * bits) / 8);
 }
 
-/** What one page costs against the shared budget: unpacking at job time, a Deflate check at read time, or browser decodes. */
+/**
+ * What one page costs against the shared budget: unpacking at job time, a Deflate check at read time, or browser
+ * decodes; and never less than `pageCharge`, as every page costs the PDF writer something (stage 2, security S2).
+ */
 export function pageCost(page: TiffPage): FileCost {
-  if (page.path === 'jpeg-whole') return { work: 0, decodes: 0 };
+  if (page.path === 'jpeg-whole') return { work: tiffBounds.pageCharge, decodes: 0 };
   if (page.path === 'jpeg-redraw') {
     let work = 0;
     const pieces = piecesOf(page);
     for (const piece of pieces) work += Math.max(piece.width * piece.rows * 4, tiffBounds.decodeCharge);
-    return { work, decodes: pieces.length };
+    return { work: Math.max(work, tiffBounds.pageCharge), decodes: pieces.length };
   }
   const stored = page.counts.length > 0 ? statedTotal(page) : 0;
   const deflate = page.compression === 8 || page.compression === 32946;
-  return { work: stored * (deflate ? 2 : 1), decodes: 0 };
+  return { work: Math.max(stored * (deflate ? 2 : 1), tiffBounds.pageCharge), decodes: 0 };
 }
 
 /** The sum of every strip's or tile's stated unpacked size. */
@@ -350,7 +363,7 @@ function pageOf(
   if (predictorValue === 2 && bits < 8) unsupported();
   if (compression === 7 && (bits !== 8 || planarValue !== 1 || alpha)) unsupported();
   if (planarValue === 2 && bits < 8) unsupported();
-  if (width > tiffBounds.side || height > tiffBounds.side) throw new Refused({ kind: 'too-large', reason: 'page', width, height });
+  if (width > tiffBounds.side || height > tiffBounds.side) throw new Refused({ kind: 'too-large', reason: 'page', width, height, limit: 'side' });
 
   // Strips or tiles.
   const planes = planarValue === 2 ? samples : 1;
@@ -435,20 +448,8 @@ function pageOf(
       if (pieces.length > decodeBudget) throw new Refused({ kind: 'too-large', reason: 'work' });
       for (const piece of pieces) if (piece.width * piece.rows * 4 > tiffBounds.heldBytes) unsupported();
     }
-    // Baseline JPG only (SOF0, SOF1), 8-bit, in every strip or tile: anything else is saved in a way this tool cannot read.
-    for (const piece of pieces) {
-      let joined: Uint8Array;
-      try {
-        joined = jpegPiece(bytes, page, piece);
-      } catch {
-        return damaged();
-      }
-      const frame = walkJpeg(joined);
-      if (frame.kind === 'damaged') damaged();
-      if (frame.kind !== 'ok' || (frame.frame.marker !== 0xc0 && frame.frame.marker !== 0xc1) || frame.frame.precision !== 8) unsupported();
-    }
   } else {
-    if (page.outputBytes > tiffBounds.pageBytes) throw new Refused({ kind: 'too-large', reason: 'page', width, height });
+    if (page.outputBytes > tiffBounds.pageBytes) throw new Refused({ kind: 'too-large', reason: 'page', width, height, limit: 'memory' });
     // What must be held whole: a tile row, or one strip of each plane, at most 64 MiB.
     if (layout.kind === 'tiles') {
       if (layout.tileHeight * storedRowBytes(Math.ceil(width / layout.tileWidth) * layout.tileWidth, page.samples, bits) > tiffBounds.heldBytes) unsupported();
@@ -457,6 +458,36 @@ function pageOf(
     }
   }
   return page;
+}
+
+/**
+ * Checks every strip or tile of a JPEG page: baseline (SOF0, SOF1) and 8-bit, or it is saved in a way this tool cannot
+ * read; its frame the page's size (one whole JPG) or the piece's width and at most its rows, or it is damaged. Each
+ * piece is joined with the tables into one buffer kept for the whole page.
+ */
+function checkJpegPieces(bytes: Uint8Array, page: TiffPage): void {
+  const scratch = joinScratch(page);
+  for (const piece of piecesOf(page)) {
+    let joined: Uint8Array;
+    try {
+      joined = jpegPiece(bytes, page, piece, scratch);
+    } catch {
+      return damaged();
+    }
+    const walked = walkJpeg(joined);
+    if (walked.kind !== 'ok') return walked.kind === 'damaged' ? damaged() : unsupported();
+    if ((walked.frame.marker !== 0xc0 && walked.frame.marker !== 0xc1) || walked.frame.precision !== 8) unsupported();
+    if (!frameFits(page, piece, walked.frame)) damaged();
+  }
+}
+
+/**
+ * Whether a JPEG's frame matches where it goes: one whole JPG the page's size, a strip or tile the piece's width and
+ * at most its rows. Checked when the file is read, and again before any piece is given to the browser's decoder.
+ */
+export function frameFits(page: Pick<TiffPage, 'width' | 'height' | 'path'>, piece: Pick<Piece, 'width' | 'rows'>, frame: { width: number; height: number }): boolean {
+  if (page.path === 'jpeg-whole') return frame.width === page.width && frame.height === page.height;
+  return frame.width === piece.width && frame.height >= 1 && frame.height <= piece.rows;
 }
 
 /** What a page unpacks to at the depth the PDF stores it: 1-bit and palette rows as they are, 2- and 4-bit widened to 8, 16 to 8, alpha apart. */
@@ -492,7 +523,7 @@ export class TiffDamaged extends Error {
 }
 
 /** Unpacks one strip or tile, streaming its bytes to `onData` as they come, never past `limit`. Short data is padded by the caller. */
-function unpack(page: TiffPage, piece: Piece, data: Uint8Array, fflate: { Inflate: InflateClass }, onData: (chunk: Uint8Array) => void): void {
+function unpack(page: TiffPage, piece: Piece, data: Uint8Array, fflate: { Inflate: InflateClass }, onData: (chunk: Uint8Array) => void, scratch?: CcittScratch): void {
   const limit = piece.bytes;
   let given = 0;
   const give = (chunk: Uint8Array) => {
@@ -535,7 +566,7 @@ function unpack(page: TiffPage, piece: Piece, data: Uint8Array, fflate: { Inflat
     case 4: {
       const mode: CcittMode = { kind: page.compression === 2 ? 'mh' : page.compression === 3 ? 't4' : 't6', twoD: page.twoD, reversed: page.reversed };
       try {
-        decodeCcitt(data, piece.width, piece.rows, mode, (row) => give(row));
+        decodeCcitt(data, piece.width, piece.rows, mode, (row) => give(row), scratch);
       } catch (error) {
         if (error instanceof CcittDamaged) throw new TiffDamaged();
         throw error;
@@ -670,6 +701,8 @@ export function unpackPage(bytes: Uint8Array, page: TiffPage, fflate: { Inflate:
   const perPlaneSamples = page.planar ? 1 : page.samples;
   const storedRow = storedRowBytes(page.width, page.samples, page.bits);
   const pieces = piecesOf(page);
+  // CCITT's working arrays, once for the whole page (stage 2, security S3).
+  const scratch = page.compression >= 2 && page.compression <= 4 ? ccittScratch(page.layout.kind === 'tiles' ? page.layout.tileWidth : page.width) : undefined;
   let bandY = 0;
   let band = newBand(0, Math.min(rowsPerBand, page.height));
   let bandRow = 0;
@@ -698,20 +731,27 @@ export function unpackPage(bytes: Uint8Array, page: TiffPage, fflate: { Inflate:
     for (const piece of pieces) {
       let rowsDone = 0;
       const data = bytes.subarray(page.offsets[piece.index]!, page.offsets[piece.index]! + page.counts[piece.index]!);
-      unpack(page, piece, data, fflate, (chunk) => {
-        let at = 0;
-        while (at < chunk.length) {
-          const take = Math.min(chunk.length - at, storedRow - rowFill);
-          row.set(chunk.subarray(at, at + take), rowFill);
-          rowFill += take;
-          at += take;
-          if (rowFill === storedRow) {
-            takeRow(unpredicted(row));
-            rowFill = 0;
-            rowsDone++;
+      unpack(
+        page,
+        piece,
+        data,
+        fflate,
+        (chunk) => {
+          let at = 0;
+          while (at < chunk.length) {
+            const take = Math.min(chunk.length - at, storedRow - rowFill);
+            row.set(chunk.subarray(at, at + take), rowFill);
+            rowFill += take;
+            at += take;
+            if (rowFill === storedRow) {
+              takeRow(unpredicted(row));
+              rowFill = 0;
+              rowsDone++;
+            }
           }
-        }
-      });
+        },
+        scratch,
+      );
       // A short strip: the rest of its rows white (zero for grey 1-bit is black, so the row is filled with what reads white).
       while (rowsDone < piece.rows) {
         row.fill(page.compression >= 2 && page.compression <= 4 ? 0 : whiteByte(page), rowFill);
@@ -739,10 +779,17 @@ export function unpackPage(bytes: Uint8Array, page: TiffPage, fflate: { Inflate:
       const buffer = new Uint8Array(piece.bytes);
       let filled = 0;
       const data = bytes.subarray(page.offsets[piece.index]!, page.offsets[piece.index]! + page.counts[piece.index]!);
-      unpack(page, piece, data, fflate, (chunk) => {
-        buffer.set(chunk, filled);
-        filled += chunk.length;
-      });
+      unpack(
+        page,
+        piece,
+        data,
+        fflate,
+        (chunk) => {
+          buffer.set(chunk, filled);
+          filled += chunk.length;
+        },
+        scratch,
+      );
       const pieceRow = storedRowBytes(piece.width, perPlaneSamples, page.bits);
       if (page.predictor) for (let r = 0; r < piece.rows; r++) undoPredictor(buffer.subarray(r * pieceRow, (r + 1) * pieceRow), perPlaneSamples, page.bits, page.littleEndian);
       held.set(piece, buffer);
@@ -857,12 +904,23 @@ export function deflateFits(bytes: Uint8Array, page: TiffPage, fflate: { Inflate
  * One JPEG strip or tile as a whole JPG: the tables (without their end marker), then the strip's own data after its
  * start marker. Gives the strip as it is when there are no tables.
  */
-export function jpegPiece(bytes: Uint8Array, page: TiffPage, piece: Piece): Uint8Array {
-  const data = bytes.subarray(page.offsets[piece.index]!, page.offsets[piece.index]! + page.counts[piece.index]!);
+export function jpegPiece(bytes: Uint8Array, page: TiffPage, piece: Piece, scratch?: { buffer: Uint8Array }): Uint8Array {
+  const offset = page.offsets[piece.index] ?? 0;
+  const data = bytes.subarray(offset, offset + (page.counts[piece.index] ?? 0));
   if (!page.jpegTables) return data;
-  if (data[0] !== 0xff || data[1] !== 0xd8) throw new TiffDamaged();
-  const joined = new Uint8Array(page.jpegTables.length + data.length - 2);
+  if (data.length < 2 || data[0] !== 0xff || data[1] !== 0xd8) throw new TiffDamaged();
+  const length = page.jpegTables.length + data.length - 2;
+  // Into the page's one buffer when given (read-time checks, which only walk it), otherwise a copy of its own.
+  const joined = scratch && scratch.buffer.length >= length ? scratch.buffer.subarray(0, length) : new Uint8Array(length);
   joined.set(page.jpegTables, 0);
   joined.set(data.subarray(2), page.jpegTables.length);
   return joined;
+}
+
+/** One buffer for a page's read-time checks, as long as its largest piece joined with the tables. */
+function joinScratch(page: TiffPage): { buffer: Uint8Array } | undefined {
+  if (!page.jpegTables) return undefined;
+  let largest = 0;
+  for (const count of page.counts) largest = Math.max(largest, count);
+  return { buffer: new Uint8Array(page.jpegTables.length + largest) };
 }

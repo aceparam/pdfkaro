@@ -44,6 +44,9 @@ export function pageTooLargeSentence(page?: number, action = 'work on'): string 
  */
 export const tooDamagedSentence = 'This file is too damaged to repair. If you have another copy of the file, try that one.';
 
+/** What the page says when the job found a file damaged but the page cannot tell which (never expected: the worker sends its number). */
+export const fileDamagedSentence = 'One of the files is damaged and cannot be read. Remove it and try again.';
+
 /** What the page says when a job's files together pass the shared decoding budget (WebP and TIFF to PDF). */
 export const overBudgetSentence = 'These files would take this tool past what it can convert in one go. Convert fewer files at a time.';
 
@@ -86,6 +89,7 @@ export function failureSentence(
   if (kind === 'page-too-large') return pageTooLargeSentence(page ?? undefined, words.pageTooLargeAction);
   if (kind === 'too-damaged') return tooDamagedSentence;
   if (kind === 'over-budget') return overBudgetSentence;
+  if (kind === 'file-damaged') return fileDamagedSentence;
   // The page should never send a text the engine refuses; if the two disagree, the first shown text's own words, else the shared ones.
   // A hidden text is never sent, so its words never apply (shownOptions decides what is shown, in one place).
   if (kind === 'text-refused') {
@@ -128,19 +132,19 @@ export function workingLine(progress: Progress | null, words: Pick<ToolWidgetWor
 
 /**
  * What the page says about files turned away for being of the wrong type, with the tool's advice said once after them.
- * `heic` names, among `names`, the files known as HEIC by their first bytes: for a tool with HEIC words, they are said
+ * `heic` marks, file by file beside `names` (never by name, as two files can share one), the files known as HEIC by their first bytes: for a tool with HEIC words, they are said
  * first, one sentence each, then the HEIC advice once (for one or several), then the ordinary sentences and advice.
  * A tool without HEIC words says every name the ordinary way, as before.
  */
 export function refusedSentence(
   names: readonly string[],
   words: Pick<ToolWidgetWords, 'acceptsName' | 'refusedAdvice' | 'heicRefusal'>,
-  heic: readonly string[] = [],
+  heic: readonly boolean[] = [],
 ): string {
   if (names.length === 0) return '';
   const heicWords = words.heicRefusal;
-  const heicNames = heicWords ? names.filter((name) => heic.includes(name)) : [];
-  const others = heicWords ? names.filter((name) => !heic.includes(name)) : names;
+  const heicNames = heicWords ? names.filter((_, index) => heic[index] === true) : [];
+  const others = heicWords ? names.filter((_, index) => heic[index] !== true) : names;
   const lines: string[] = [];
   if (heicWords && heicNames.length > 0) {
     lines.push(...heicNames.map((name) => `${name} ${heicWords.sentence}`), heicNames.length === 1 ? heicWords.adviceOne : heicWords.adviceMany);
@@ -153,7 +157,7 @@ export function refusedSentence(
 
 /** Why a file is too large to convert: a page past its bounds, its own work past the budget, the listed files' shared budget, or too many pixels to decode. */
 export type TooLargeReason =
-  | { reason: 'page'; width: number; height: number }
+  | { reason: 'page'; width: number; height: number; limit: 'side' | 'memory' }
   | { reason: 'work' }
   | { reason: 'shared' }
   | { reason: 'pixels'; pixels: number };
@@ -176,16 +180,26 @@ export function tooLargeNotice(
   let heading: string;
   let advice: string;
   if (why.reason === 'page') {
-    heading = `${name} has a page of ${number(why.width)} by ${number(why.height)} pixels, ${own.page}`;
+    heading = `${name} has a page of ${number(why.width)} by ${number(why.height)} pixels. ${why.limit === 'side' ? own.pageSide : own.pageMemory}`;
     advice = own.pageAdvice;
   } else if (why.reason === 'pixels') {
-    heading = `${name} has ${number(Math.floor(why.pixels / 1_000_000))} million pixels. ${own.pixelsLimit}`;
+    heading = `${name} has ${millionsOver(why.pixels)} million pixels. ${own.pixelsLimit}`;
     advice = own.pixelsAdvice;
   } else {
     heading = `${name} ${own.work}`;
     advice = why.reason === 'shared' ? own.workSharedAdvice : own.workAloneAdvice;
   }
   return { heading, advice, row: own.row, announcement: `${heading} ${advice}` };
+}
+
+/**
+ * A refused picture's pixels in millions: rounded down, but below 101 million given to a tenth, rounded up, so a picture
+ * just over the 100 million limit never reads "100 million" (stage 2, code C4).
+ */
+function millionsOver(pixels: number): string {
+  if (pixels >= 101_000_000) return number(Math.floor(pixels / 1_000_000));
+  const tenths = Math.ceil(pixels / 100_000);
+  return tenths % 10 === 0 ? number(tenths / 10) : (tenths / 10).toFixed(1);
 }
 
 /** The heading, advice, row words and announcement for a picture this browser cannot decode in its worker. */

@@ -8,7 +8,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { Deflate, Inflate } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { maxProfileBytes } from '../../src/engines/picture';
-import { deflateBands, inflateLimited, inflatePrefix, inflateReadable, pushPieces, quietInput, zlibDeflate } from '../../src/engines/zlib';
+import { inflateLimited, inflatePrefix, inflateReadable, pushPieces, quietInput, zlibDeflate } from '../../src/engines/zlib';
 import { alignedQuietStream } from './content-helpers';
 
 const fetched: unknown[] = [];
@@ -260,22 +260,5 @@ describe('inflating what can still be read (Repair PDF)', () => {
         if (spent > text.length + 1000) throw new Over();
       }),
     ).toThrow(Over);
-  });
-});
-
-describe('deflateBands (add-heic-webp-tiff-to-pdf)', () => {
-  it('gives what zlibDeflate gives, band by band, and counts the pieces against a limit', async () => {
-    const { Deflate } = await import('fflate');
-    const data = new Uint8Array(300_000).map((_, index) => (index * 7) % 251);
-    const bands = deflateBands(Deflate, 10_000_000);
-    for (let at = 0; at < data.length; at += 70_000) bands.push(data.subarray(at, at + 70_000));
-    const out = bands.finish();
-    expect(out).toEqual(zlibDeflate(data, Deflate));
-    expect(new Uint8Array(inflateSync(out))).toEqual(data);
-    const tight = deflateBands(Deflate, 100);
-    expect(() => {
-      tight.push(new Uint8Array(100_000).map(() => Math.floor(Math.random() * 256)));
-      tight.finish();
-    }).toThrow(/limit/);
   });
 });

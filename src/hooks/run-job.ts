@@ -1,7 +1,8 @@
 // The step of a job from sending it to the worker to reading its outcome, as a
 // plain function, so a Node test with a made-up client can check what it does
-// with a new password. The one plain function in src/hooks/: useToolRun's
-// `start` calls it, then does the dispatches and makes the download's address.
+// with a new password; and `JobTurn`, which job is the page's. The plain code in
+// src/hooks/: useToolRun's `start` calls them, then does the dispatches and makes
+// the download's address.
 
 import type { Progress } from '../engines/types';
 import { finishedAs, type FailureKind } from '../widget/state';
@@ -12,7 +13,7 @@ import type { ZipNaming } from '../workers/messages';
 export type JobOutcome =
   | { kind: 'file'; output: Uint8Array; parts?: number }
   | { kind: 'no-new-file' }
-  | { kind: 'failed'; failure: FailureKind; page?: number }
+  | { kind: 'failed'; failure: FailureKind; page?: number; file?: number }
   | { kind: 'cancelled' };
 
 export type Job = {
@@ -59,7 +60,50 @@ export async function runJob(job: Job): Promise<JobOutcome> {
     return { kind: 'file', output, parts };
   } catch (error) {
     if (error instanceof ToolError && error.kind === 'cancelled') return { kind: 'cancelled' };
-    if (error instanceof ToolError && error.kind !== 'cancelled') return error.page === undefined ? { kind: 'failed', failure: error.kind } : { kind: 'failed', failure: error.kind, page: error.page };
+    if (error instanceof ToolError && error.kind !== 'cancelled') {
+      if (error.page !== undefined) return { kind: 'failed', failure: error.kind, page: error.page };
+      if (error.file !== undefined) return { kind: 'failed', failure: error.kind, file: error.file };
+      return { kind: 'failed', failure: error.kind };
+    }
     return { kind: 'failed', failure: 'engine' };
+  }
+}
+
+/**
+ * Which job is the page's, held outside React state so it changes at once (stage 2, code C3): `begin` at the main
+ * button, `end` on Start again and unmount, `cancel` on Cancel. Once a job has made its file (`produced`), Cancel does
+ * nothing: the file exists and its passwords are already forgotten, so the result is shown (design decision 17).
+ */
+export class JobTurn {
+  private turn = 0;
+  private made = false;
+
+  /** A new job: the one before it is no longer current. */
+  begin(): number {
+    this.turn += 1;
+    this.made = false;
+    return this.turn;
+  }
+
+  /** Job `turn` has made its file; a late word from an older job changes nothing. */
+  produced(turn: number): void {
+    if (turn === this.turn) this.made = true;
+  }
+
+  /** Cancel: ends the current job unless it has made its file. Gives whether it ended it. */
+  cancel(): boolean {
+    if (this.made) return false;
+    this.turn += 1;
+    return true;
+  }
+
+  /** Start again or unmount: no job is current. */
+  end(): void {
+    this.turn += 1;
+    this.made = false;
+  }
+
+  isCurrent(turn: number): boolean {
+    return turn === this.turn;
   }
 }

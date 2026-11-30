@@ -105,21 +105,35 @@ describe('what is refused when the file is read', () => {
 
   it('a page claiming 60,000 by 60,000 pixels, refused in pixels within 0.1 s', () => {
     const start = performance.now();
-    expect(readTiff(fixture('claim-60000-g4.tif'))).toEqual({ kind: 'too-large', reason: 'page', width: 60000, height: 60000 });
+    // 60,000 a side is within 65,535; its 450 MB at one bit is over the memory limit.
+    expect(readTiff(fixture('claim-60000-g4.tif'))).toEqual({ kind: 'too-large', reason: 'page', width: 60000, height: 60000, limit: 'memory' });
     expect(performance.now() - start).toBeLessThan(100);
+  });
+
+  it('a page wider than 65,535 pixels is refused for its side', () => {
+    expect(readTiff(buildTiff([{ entries: plainEntries(70_000, 1, { samples: 1, bits: 1 }), strips: [new Uint8Array(8750)] }]))).toEqual({
+      kind: 'too-large',
+      reason: 'page',
+      width: 70_000,
+      height: 1,
+      limit: 'side',
+    });
   });
 
   it('a colour page over 256 MiB decoded within 65,535 a side', () => {
     const bytes = buildTiff([{ entries: plainEntries(12000, 9000, { samples: 3, compression: 32773 }), strips: [new Uint8Array(4)] }]);
-    expect(readTiff(bytes)).toEqual({ kind: 'too-large', reason: 'page', width: 12000, height: 9000 });
+    expect(readTiff(bytes)).toEqual({ kind: 'too-large', reason: 'page', width: 12000, height: 9000, limit: 'memory' });
   });
 
   it('pages that each fit but together pass 2 GiB of work, by themselves', () => {
     const page = { entries: plainEntries(16384, 16000, { compression: 32773 }), strips: [new Uint8Array(4)] };
     const bytes = buildTiff(Array.from({ length: 9 }, () => ({ ...page, strips: [new Uint8Array(4)] })));
-    const read = readTiff(bytes);
-    expect(read.kind).toBe('ok');
-    if (read.kind === 'ok') expect(read.cost.work).toBeGreaterThan(workBudget);
+    // Refused by the reader itself once its running total passes the budget, before the last pages are looked at.
+    expect(readTiff(bytes)).toEqual({ kind: 'too-large', reason: 'work' });
+    // Eight of them fit (8 × 262,144,000 bytes is under 2 GiB).
+    const eight = readTiff(buildTiff(Array.from({ length: 8 }, () => ({ ...page, strips: [new Uint8Array(4)] }))));
+    expect(eight.kind).toBe('ok');
+    if (eight.kind === 'ok') expect(eight.cost.work).toBeLessThanOrEqual(workBudget);
   });
 
   it('more JPEG strips than one job may decode, before any strip is looked at', () => {
@@ -159,6 +173,59 @@ describe('what is refused when the file is read', () => {
       buildTiff([{ entries: [...plainEntries(read.picture.width, read.picture.height, { samples: 3, compression: 7 }), { tag: 347, type: 7, bytes: tables(size) }], strips: [strip] }]);
     expect(readTiff(page(tiffBounds.jpegTables + 1)).kind).toBe('damaged');
     expect(readTiff(page(tiffBounds.jpegTables)).kind).toBe('ok');
+  });
+
+  it('a JPEG whose frame does not match the page or its strip is damaged when read (security S1)', async () => {
+    const { readPicture } = await import('../../src/engines/picture');
+    const jpeg = new Uint8Array(readFileSync('tests/fixtures/pictures/tall.jpg'));
+    const read = readPicture(jpeg);
+    if (read.kind !== 'ok') throw new Error('fixture');
+    /** The JPG with its frame's size rewritten. */
+    const claiming = (width: number, height: number) => {
+      const out = jpeg.slice();
+      for (let at = 2; at + 9 < out.length; at++) {
+        if (out[at] === 0xff && (out[at + 1] === 0xc0 || out[at + 1] === 0xc1)) {
+          out[at + 5] = height >> 8;
+          out[at + 6] = height & 0xff;
+          out[at + 7] = width >> 8;
+          out[at + 8] = width & 0xff;
+          return out;
+        }
+      }
+      throw new Error('no frame');
+    };
+    const one = (width: number, height: number, strip: Uint8Array) => buildTiff([{ entries: plainEntries(width, height, { samples: 3, compression: 7 }), strips: [strip] }]);
+    // A whole page: the frame must be the page's size.
+    expect(readTiff(one(read.picture.width, read.picture.height, jpeg)).kind).toBe('ok');
+    expect(readTiff(one(64, 64, claiming(20_000, 20_000))).kind).toBe('damaged');
+    expect(readTiff(one(read.picture.width, read.picture.height, claiming(read.picture.width, read.picture.height + 1))).kind).toBe('damaged');
+    // Strips: the frame's width must be the strip's, its height at most the strip's rows.
+    const strips = (frame: Uint8Array, width: number, rows: number) =>
+      buildTiff([
+        {
+          entries: [...plainEntries(width, rows * 2, { samples: 3, compression: 7 }).filter((entry) => entry.tag !== 278), { tag: 278, type: 4, values: [rows] }],
+          strips: [frame, frame.slice()],
+        },
+      ]);
+    const w = read.picture.width;
+    const h = read.picture.height;
+    expect(readTiff(strips(jpeg, w, h)).kind).toBe('ok');
+    expect(readTiff(strips(claiming(20_000, h), w, h)).kind).toBe('damaged');
+    expect(readTiff(strips(claiming(w, h + 1), w, h)).kind).toBe('damaged');
+    expect(readTiff(strips(claiming(w, h - 1), w, h)).kind).toBe('ok');
+  });
+
+  it('counts redraw pieces across every page and refuses past the cap before looking at any JPEG (security S4)', () => {
+    // Two pages of half the cap plus one: neither is over by itself; together they are, and the second page's
+    // pieces are never joined or walked. Their data is not JPEG at all, so a walk would call them damaged.
+    const half = decodeBudget / 2 + 1;
+    const pageOfPieces = () => ({
+      entries: [...plainEntries(16, half, { samples: 3, compression: 7 }).filter((entry) => entry.tag !== 278), { tag: 278, type: 4 as const, values: [1] }],
+      strips: Array.from({ length: half }, () => new Uint8Array(2)),
+    });
+    const start = performance.now();
+    expect(readTiff(buildTiff([pageOfPieces(), pageOfPieces()]))).toEqual({ kind: 'too-large', reason: 'work' });
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 
   it('a progressive JPEG strip is saved in a way this tool cannot read', async () => {
@@ -208,6 +275,19 @@ describe('bounds on structure', () => {
     const reduced = { entries: [...plainEntries(1, 1), { tag: 254, type: 4 as const, values: [1] }], strips: [new Uint8Array(1)] };
     const main = { entries: [...plainEntries(2, 2), { tag: 330, type: 4 as const, values: [8] }], strips: [new Uint8Array(4)] };
     expect(pagesOf(buildTiff([main, reduced]))).toHaveLength(1);
+  });
+
+  it('every page is charged at least 64 KiB, so 20,001 small pages fit and 32,769 do not (security S2)', () => {
+    expect(tiffBounds.pageCharge).toBe(64 * 1024);
+    expect(Math.floor(workBudget / tiffBounds.pageCharge)).toBe(32_768);
+    const small = (count: number) => buildTiff(Array.from({ length: count }, () => ({ entries: plainEntries(1, 1, { samples: 1 }), strips: [new Uint8Array(1)] })));
+    const fits = readTiff(small(20_001));
+    expect(fits.kind).toBe('ok');
+    if (fits.kind === 'ok') expect(fits.cost.work).toBe(20_001 * 64 * 1024);
+    const start = performance.now();
+    expect(readTiff(small(32_769))).toEqual({ kind: 'too-large', reason: 'work' });
+    expect(readTiff(small(32_768)).kind).toBe('ok');
+    expect(performance.now() - start).toBeLessThan(10_000);
   });
 
   it('20,001 pages are read, for the shared notice', () => {

@@ -232,9 +232,12 @@ function webpTiffInputs(): Input[] {
     { label: 'damaged.tif', files: ['webp-tiff/damaged.tif'], job: false },
     { label: 'photo.heic (refused on the page)', files: ['webp-tiff/photo.heic'], job: false },
     { label: 'claim-60000-g4.tif (too large)', files: ['webp-tiff/claim-60000-g4.tif'], job: false },
+    { label: 'claim-268mp.webp (too large in pixels, nothing decoded)', files: ['webp-tiff/claim-268mp.webp'], job: false },
     { label: 'text.pdf (wrong kind)', files: ['text.pdf'], job: false },
     { label: 'lossy.webp', files: ['webp-tiff/lossy.webp'], job: true },
     { label: 'three-pages.tif', files: ['webp-tiff/three-pages.tif'], job: true },
+    { label: 'jpeg-strips.tif (JPEG strips redrawn by the browser)', files: ['webp-tiff/jpeg-strips.tif'], job: true, expect: 'done' },
+    { label: 'small.png (through the shared picture steps)', files: ['pictures/small.png'], job: true, expect: 'done' },
     { label: 'lossy.webp + g4.tif', files: ['webp-tiff/lossy.webp', 'webp-tiff/g4.tif'], job: true },
   ];
 }

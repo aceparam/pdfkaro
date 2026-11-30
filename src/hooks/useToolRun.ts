@@ -26,7 +26,7 @@ function endLingering(): void {
 // run after ToolWidget's own pagehide listener, which unmounts the workspace and so may add a client to `lingering`:
 // listeners run in the order they were added, ToolWidget's at hydration, before this file (loaded at the first pick).
 if (typeof window !== 'undefined') window.addEventListener('pagehide', endLingering);
-import { runJob } from './run-job';
+import { JobTurn, runJob } from './run-job';
 
 export type ToolRunResult = { url: string; name: string };
 
@@ -43,8 +43,8 @@ export type ToolRun = {
    * every file is of the wrong kind, it first waits for the worker's set (`waiting`), and `ended` says the
    * wait was ended by Remove or by the page being cleared, so nothing is to be said.
    */
-  /** `heic` names, among `refused`, the files known as HEIC by their first bytes, for a tool with HEIC words; otherwise empty. */
-  addFiles(files: File[]): Promise<{ added: number; refused: string[]; heic: string[]; leftOut: string[]; ended?: 'removed' | 'cleared' }>;
+  /** `heic` marks, beside `refused` file by file, the files known as HEIC by their first bytes, for a tool with HEIC words. */
+  addFiles(files: File[]): Promise<{ added: number; refused: string[]; heic: boolean[]; leftOut: string[]; ended?: 'removed' | 'cleared' }>;
   /**
    * The files of a pick that took none, while the worker's set loads: shown as "Getting ready" with Remove, so a
    * pick of the wrong kind loads the same files as any other. Null when no such wait is under way.
@@ -292,9 +292,12 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     [getClient, stopThumbnail],
   );
 
-  // Each pick is an attempt with its own token (design decision 17): Start again, Remove and a newer pick end the
-  // running one at its next pause, so it lists nothing more. `pickFiles` holds the running pick's files and
-  // `pickListed` those it has listed, so a newer pick on a several-file tool can carry the rest.
+  // Which job is the page's and whether it has made its file, changed at once by start, Cancel, Start again and unmount.
+  const jobTurn = useRef(new JobTurn());
+  // Each pick is an attempt with its own token (design decision 17): Start again and a newer pick end the running one
+  // at its next pause, so it lists nothing more; removing a file while it lists removes that file only. `pickFiles`
+  // holds the running pick's files and `pickListed` those it has listed, so a newer pick on a several-file tool can
+  // carry the rest.
   const pickToken = useRef(0);
   const pickFiles = useRef<File[]>([]);
   const pickListed = useRef(new Set<File>());
@@ -313,8 +316,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         client.current?.closeDocument();
         keptFile.current = null;
       }
-      // A pick still listing lists nothing more: the list does not grow under the visitor's hand.
-      endPick();
+      // A pick still listing goes on listing the rest (design decision 17): only this file is removed.
       files.current.delete(id);
       passwords.current.delete(id);
       inspectTickets.current.delete(id);
@@ -328,7 +330,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       forgetThumbnails(id);
       dispatch({ type: 'removed', id });
     },
-    [endPick, forgetNewPasswords, forgetThumbnails, stopThumbnail],
+    [forgetNewPasswords, forgetThumbnails, stopThumbnail],
   );
 
   // A pick that took no file waits for the worker's set (decision 9): its files, and how the wait is ended early.
@@ -337,7 +339,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const removeWaiting = useCallback(() => endWait.current?.('removed'), []);
 
   const addFiles = useCallback(
-    async (picked: File[]): Promise<{ added: number; refused: string[]; heic: string[]; leftOut: string[]; ended?: 'removed' | 'cleared' }> => {
+    async (picked: File[]): Promise<{ added: number; refused: string[]; heic: boolean[]; leftOut: string[]; ended?: 'removed' | 'cleared' }> => {
       // A worker an earlier wrong-kind pick left finishing its set is ended now: this pick is the visitor's action.
       endLingering();
       // Every pick loads the tool's pick set first, before the files are looked at, so a pick that takes no file
@@ -351,19 +353,19 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       const all = [...carried, ...picked];
       pickFiles.current = all;
       pickListed.current = new Set();
-      const dropped = { added: 0, refused: [], heic: [], leftOut: [], ended: 'cleared' as const };
+      const dropped = { added: 0, refused: [] as string[], heic: [] as boolean[], leftOut: [] as string[], ended: 'cleared' as const };
       const heads = await readHeads(all, async (file) => new Uint8Array(await file.slice(0, sniffLength).arrayBuffer()), live, browserPace);
       if (!heads) return dropped;
       const looked: File[] = [];
       const refused: string[] = [];
       // Known by its first bytes only where the tool has words for it (WebP and TIFF to PDF); never sent to the worker.
-      const heic: string[] = [];
+      const heic: boolean[] = [];
       all.forEach((file, index) => {
         const head = heads[index]!;
         if (looksAccepted(head, accepts)) looked.push(file);
         else {
           refused.push(file.name);
-          if (words.heicRefusal && isHeic(head)) heic.push(file.name);
+          heic.push(words.heicRefusal !== undefined && isHeic(head));
         }
       });
       const listed = stateRef.current.files.map((entry) => entry.id);
@@ -530,6 +532,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     const listed = stateRef.current.files;
     const inputs = listed.map((entry) => files.current.get(entry.id)).filter((file): file is File => file !== undefined);
     if (inputs.length !== listed.length || inputs.length === 0) return;
+    const turn = jobTurn.current.begin();
     // Every job runs in a fresh worker, which loads the tool's whole job set before the engine sees a file: the
     // reading worker, any thumbnail it draws and the document it keeps open are ended here, at the visitor's press.
     forgetDrawing();
@@ -566,13 +569,17 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       });
       if (outcome.kind === 'cancelled') return;
       if (outcome.kind === 'failed') {
-        dispatch({ type: 'failed', failure: outcome.failure, page: outcome.page });
+        // A file the job found damaged: back to the list as it was, with that file marked, so its notice names it.
+        if (outcome.failure === 'file-damaged' && outcome.file !== undefined) dispatch({ type: 'job-file-damaged', file: outcome.file });
+        else dispatch({ type: 'failed', failure: outcome.failure, page: outcome.page });
         return;
       }
       if (outcome.kind === 'no-new-file') {
         dispatch({ type: 'finished', result: { none: true } });
         return;
       }
+      // The job has made its file: from here Cancel does nothing (design decision 17).
+      jobTurn.current.produced(turn);
       const { output, parts } = outcome;
       const inputSize = inputs.reduce((sum, file) => sum + file.size, 0);
       const zipped = parts !== undefined && parts > 1;
@@ -583,7 +590,8 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       const url = URL.createObjectURL(blob);
       // Copying a large file into the download takes its own task; the result is shown in the next (design decision 17).
       await browserPace.pause();
-      if (stateRef.current.step !== 'working') {
+      // Start again or leaving the page in between: no result, and its address let go.
+      if (!jobTurn.current.isCurrent(turn)) {
         URL.revokeObjectURL(url);
         return;
       }
@@ -628,6 +636,8 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   // before the page is listing again, so it is not read again there (`rereadPicture`). Cancel reads it again
   // here, as "Go back to your file" does, so it never stays "Getting ready" and thumbnails are not held back.
   const cancel = useCallback(() => {
+    // Once the job has made its file, Cancel does nothing and the result is shown (design decision 17).
+    if (!jobTurn.current.cancel()) return;
     const unreadPictures = picturesToReread(stateRef.current);
     client.current?.end();
     dispatch({ type: 'back-to-files' });
@@ -649,6 +659,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   // Forgets everything and ends every worker: "Start again" and leaving the page. On unmount alone (the picker came
   // back after a wrong-kind pick), a retired worker still finishing its set is left to finish (`lingering`).
   const clear = useCallback((how: 'all' | 'unmount' = 'all') => {
+    jobTurn.current.end();
     endPick();
     endWait.current?.('cleared');
     setWaiting(null);

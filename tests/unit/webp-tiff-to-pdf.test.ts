@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
 import { openDocument } from '../../src/engines/thumbnail';
 import { readTiff } from '../../src/engines/tiff';
-import { canvasPixels, drawThumbnail, inspect, outcomes, outputLimit, run, thumbnails } from '../../src/engines/tools/webp-tiff-to-pdf';
+import { canvasPixels, deflateBands, drawThumbnail, inspect, outcomes, outputLimit, run, thumbnails } from '../../src/engines/tools/webp-tiff-to-pdf';
 import type { EngineTools } from '../../src/engines/types';
 import { looksAccepted, sniffLength } from '../../src/widget/accept';
 import { ascii, buildTiff, plainEntries } from './tiff-helpers';
@@ -103,7 +103,7 @@ describe('the module', () => {
     const module = await import('../../src/engines/tools/webp-tiff-to-pdf');
     expect(module.loads).toEqual({ read: ['fflate'], job: ['fflate', 'pdflib'] });
     expect(thumbnails).toBe('picture');
-    expect(outcomes).toEqual(['too-large', 'unsupported-browser']);
+    expect(outcomes).toEqual(['too-large', 'unsupported-browser', 'shared-budget']);
   });
 });
 
@@ -351,6 +351,46 @@ describe('no picture details anywhere in the new file', () => {
   });
 });
 
+describe('damage found while converting (stage 2, code C1)', () => {
+  it('names the file by its place in the job: a TIFF whose LZW data is damaged, after a good picture', async () => {
+    // Its structure passes when read; its LZW codes are not ones a table can hold, found only while unpacking.
+    const broken = buildTiff([{ entries: plainEntries(4, 4, { samples: 1, compression: 5 }), strips: [Uint8Array.of(0xff, 0xff, 0xff, 0xff, 0xff, 0xff)] }]);
+    expect((await inspect(broken, undefined, tools)).kind).toBe('ready');
+    await expect(run([fixture('none.tif'), broken], {}, () => {}, tools)).rejects.toMatchObject({ name: 'FileDamaged', file: 2 });
+  });
+
+  it('names a WebP the browser cannot decode', async () => {
+    const broken = fixture('lossy.webp').slice();
+    for (let index = 40; index < broken.length; index++) broken[index] = 0x55;
+    await expect(run([broken], {}, () => {}, tools)).rejects.toMatchObject({ name: 'FileDamaged', file: 1 });
+  });
+});
+
+describe('the band deflate (decisions 11 and 16)', () => {
+  it('inflates back to exactly the bands pushed, at level 6, its pieces kept apart', async () => {
+    const { Deflate } = await import('fflate');
+    const data = new Uint8Array(3_000_000).map((_, index) => (index * 7) % 251 ^ (index >> 12));
+    const bands = deflateBands(Deflate, 10_000_000);
+    for (let at = 0; at < data.length; at += 700_000) bands.push(data.subarray(at, at + 700_000));
+    const { pieces, size } = bands.finish();
+    expect(pieces.reduce((sum, piece) => sum + piece.length, 0)).toBe(size);
+    expect(pieces.length).toBeGreaterThan(3);
+    const joined = Buffer.concat(pieces);
+    expect([joined[0], joined[1]]).toEqual([0x78, 0x9c]);
+    expect(new Uint8Array(inflateSync(joined))).toEqual(data);
+  });
+
+  it('throws the shared output limit as soon as what it makes passes its limit', async () => {
+    const { Deflate } = await import('fflate');
+    const { OutputLimit } = await import('../../src/engines/tools/webp-tiff-to-pdf');
+    const tight = deflateBands(Deflate, 100);
+    expect(() => {
+      tight.push(new Uint8Array(100_000).map(() => Math.floor(Math.random() * 256)));
+      tight.finish();
+    }).toThrow(OutputLimit);
+  });
+});
+
 describe('the job budget and the output limit', () => {
   it('refuses, before decoding, files that together pass the budget', async () => {
     const big = () => buildTiff([{ entries: plainEntries(16384, 16000, { compression: 32773 }), strips: [new Uint8Array(4)] }]);
@@ -360,11 +400,29 @@ describe('the job budget and the output limit', () => {
 
   it('holds the new file to twice the inputs, 16 MiB and the lossless work counted', () => {
     const file = fixture('none.tif');
-    expect(outputLimit([file])).toBe(2 * file.length + 16 * 1024 * 1024 + Math.ceil(9216 * 1.001));
+    // none.tif unpacks to 9,216 bytes, but every page is charged at least 64 KiB (security S2), and the limit follows the charge.
+    expect(outputLimit([file])).toBe(2 * file.length + 16 * 1024 * 1024 + Math.ceil(64 * 1024 * 1.001));
   });
 });
 
 describe('thumbnails', () => {
+  it('never gives the browser a JPEG larger than its place (security S1): a 64 by 64 TIFF claiming a 20,000 squared frame', async () => {
+    const jpeg = new Uint8Array(readFileSync('tests/fixtures/pictures/tall.jpg'));
+    const out = jpeg.slice();
+    for (let at = 2; at + 9 < out.length; at++) {
+      if (out[at] === 0xff && (out[at + 1] === 0xc0 || out[at + 1] === 0xc1)) {
+        out.set([20_000 >> 8, 20_000 & 0xff, 20_000 >> 8, 20_000 & 0xff], at + 5);
+        break;
+      }
+    }
+    const crafted = buildTiff([{ entries: plainEntries(64, 64, { samples: 3, compression: 7 }), strips: [out] }]);
+    const before = pictureDecoder.calls;
+    expect((await inspect(crafted, undefined, tools)).kind).toBe('damaged');
+    await expect(drawThumbnail(crafted, { width: 104, height: 136 }, tools)).rejects.toThrow();
+    await expect(run([crafted], {}, () => {}, tools)).rejects.toThrow();
+    expect(pictureDecoder.calls).toBe(before);
+  });
+
   it('draws a WebP and a TIFF itself, and hands a JPG or PNG to the shared drawer', async () => {
     const box = { width: 104, height: 136 };
     expect(await drawThumbnail(fixture('lossy.webp'), box, tools)).toBeInstanceOf(Uint8Array);

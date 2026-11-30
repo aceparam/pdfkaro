@@ -1880,6 +1880,16 @@ describe('group hub pages', () => {
 
 
 describe('WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf)', () => {
+  it('is the only tool whose 20,000-page notice names the file, so every other tool keeps its notice as on main (stage 2, architect A3)', () => {
+    expect(tools.filter((tool) => tool.widget?.namesLongFile).map((tool) => tool.id)).toEqual(['webp-tiff-to-pdf']);
+  });
+
+  it('writes the pixel limit in its words from the one limit in budget.ts', async () => {
+    const { pixelBudget } = await import('../../src/widget/budget');
+    const words = tools.find((tool) => tool.id === 'webp-tiff-to-pdf')!.widget!;
+    expect(words.tooLarge!.pixelsLimit).toBe(`This tool can convert pictures of up to ${pixelBudget / 1_000_000} million pixels.`);
+  });
+
   const tool = tools.find((each) => each.id === 'webp-tiff-to-pdf')!;
 
   it('is one tool with two pages under Convert to PDF, taking WebP, TIFF, JPG and PNG, with no HEIC page', () => {
@@ -1925,6 +1935,8 @@ describe('WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf)', () => {
       const words = tools.find((each) => each.id === id)?.widget;
       expect(words?.tooLarge !== undefined, `${id} tooLarge`).toBe(engine.outcomes?.includes('too-large') === true);
       expect(words?.browserCannot !== undefined, `${id} browserCannot`).toBe(engine.outcomes?.includes('unsupported-browser') === true);
+      // The shared budget's words (the work sentence and its advice when others take part of it) come with its outcome.
+      if (engine.outcomes?.includes('shared-budget')) expect(words?.tooLarge?.workSharedAdvice, `${id} workSharedAdvice`).toBeDefined();
     }
   });
 

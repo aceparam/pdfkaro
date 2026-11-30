@@ -246,6 +246,11 @@ export type ToolWidgetWords = {
    */
   listPages?: false | 'when-several';
   /**
+   * The 20,000-page notice names each such file ("scan.tif has more than 20,000 pages") on a tool that lists several
+   * files. Set by WebP and TIFF to PDF alone; every other tool keeps its notice as before (add-heic-webp-tiff-to-pdf, A3).
+   */
+  namesLongFile?: true;
+  /**
    * Words for a HEIC file, known by its first bytes and refused on the page (WebP and TIFF to PDF, the owner's
    * decision of 29 Nov 2026): the words after its name, and the advice said once, for one HEIC or several.
    * Left out, a HEIC gets the tool's ordinary refusal.
@@ -253,14 +258,15 @@ export type ToolWidgetWords = {
   heicRefusal?: { sentence: string; adviceOne: string; adviceMany: string };
   /**
    * Words for a file the engine refuses as too large to convert (`too-large`, WebP and TIFF to PDF). Required exactly
-   * when the engine declares the `'too-large'` outcome (the registry test). `row` is the file's row; `page` follows
-   * "<name> has a page of <W> by <H> pixels, "; `work` follows the name; `pixelsLimit` follows
+   * when the engine declares the `'too-large'` outcome (the registry test). `row` is the file's row; `pageSide` and
+   * `pageMemory` follow "<name> has a page of <W> by <H> pixels." for a page over the side or the memory limit; `work` follows the name; `pixelsLimit` follows
    * "<name> has <N> million pixels.". Each reason has its own advice; the work budget's depends on whether other
    * files take part of it (`workSharedAdvice`) or the file is over it by itself (`workAloneAdvice`).
    */
   tooLarge?: {
     row: string;
-    page: string;
+    pageSide: string;
+    pageMemory: string;
     pageAdvice: string;
     work: string;
     workSharedAdvice: string;
@@ -1278,7 +1284,8 @@ export const tools: Tool[] = [
       damagedAdvice: 'Open it in a photo app, save a copy, and add the copy.',
       tooLarge: {
         row: 'Too large to convert',
-        page: 'more than this tool can convert.',
+        pageSide: 'This tool can convert pages of up to 65,535 pixels across and down.',
+        pageMemory: 'This tool can convert pages that take up to 256 MB of memory.',
         pageAdvice: 'Open it in a scanning app, save a smaller copy, and add the copy.',
         work: 'would take this tool past what it can convert in one go.',
         workSharedAdvice: 'Convert it on its own, or in a second PDF.',
@@ -1289,6 +1296,7 @@ export const tools: Tool[] = [
       browserCannot: { row: 'Cannot be read in this browser', heading: 'cannot be read in this browser.', advice: 'Try another browser, or save it as a PNG or JPG first.' },
       listNote: 'Each picture, and each page of a TIFF, becomes one page, in this order.',
       listPages: 'when-several',
+      namesLongFile: true,
       actionLabel: 'Convert and download',
       writingLabel: 'Writing the PDF',
       doneHeading: 'Your PDF is ready',

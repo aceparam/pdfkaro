@@ -130,3 +130,64 @@ describe('streams made only of filler end in time linear in the data', () => {
     }
   });
 });
+
+describe('changes per row are bounded (stage 2, code C2)', () => {
+  const pack = (bits: string) => {
+    const out = new Uint8Array(Math.ceil(bits.length / 8));
+    for (let i = 0; i < bits.length; i++) if (bits[i] === '1') out[i >> 3]! |= 0x80 >> (i & 7);
+    return out;
+  };
+
+  it('a Group 4 row of vertical-left codes that never moves on is damaged (the reviewers’ stream, width 8)', () => {
+    // Row 1: H W6 B1, then V0. Row 2: VL1, VL2 repeated 50 times, then V0s.
+    const stream = '001' + '1110' + '010' + '1' + ('010' + '000010').repeat(50) + '1'.repeat(20);
+    expect(() => decodeCcitt(pack(stream), 8, 3, { kind: 't6' }, () => {})).toThrow(CcittDamaged);
+  });
+
+  it('a one-dimensional row of zero-length runs is damaged', () => {
+    const white0 = '00110101';
+    const black0 = '0000110111';
+    expect(() => decodeCcitt(pack((white0 + black0).repeat(40)), 8, 2, { kind: 'mh' }, () => {})).toThrow(CcittDamaged);
+  });
+
+  it('a row of the most changes a width allows still decodes', () => {
+    // Width 8, alternating from black: W0, B1, W1, B1, W1, B1, W1, B1, W1 (9 changes, the most for 8 pixels).
+    const W0 = '00110101';
+    const W1 = '000111';
+    const B1 = '010';
+    const stream = W0 + B1 + (W1 + B1).repeat(3) + W1;
+    const rows: Uint8Array[] = [];
+    decodeCcitt(pack(stream), 8, 1, { kind: 'mh' }, (row) => rows.push(row.slice()));
+    expect(rows[0]![0]).toBe(0b10101010);
+  });
+});
+
+describe('CCITT work per strip (stage 2, security S3)', () => {
+  it('allocates its working arrays once per page, not once per strip', async () => {
+    const { unpackPage } = await import('../../src/engines/tiff');
+    const { buildTiff, plainEntries } = await import('./tiff-helpers');
+    const { Inflate } = await import('fflate');
+    // 200 strips of one row each, each an all-white Group 4 row (V0 against the imaginary white row: one '1' bit).
+    const strips = Array.from({ length: 200 }, () => Uint8Array.of(0x80));
+    const width = 1024;
+    const bytes = buildTiff([
+      { entries: [...plainEntries(width, 200, { samples: 1, bits: 1, compression: 4 }).filter((entry) => entry.tag !== 278), { tag: 278, type: 4, values: [1] }], strips },
+    ]);
+    const read = readTiff(bytes);
+    if (read.kind !== 'ok') throw new Error(read.kind);
+    const Real = globalThis.Int32Array;
+    let made = 0;
+    globalThis.Int32Array = class extends Real {
+      constructor(length: number) {
+        super(length);
+        made++;
+      }
+    } as typeof Int32Array;
+    try {
+      unpackPage(bytes, read.pages[0]!, { Inflate }, () => {});
+    } finally {
+      globalThis.Int32Array = Real;
+    }
+    expect(made).toBeLessThanOrEqual(2);
+  });
+});

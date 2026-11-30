@@ -244,7 +244,7 @@ test.describe('size limits', () => {
   test('a fax claiming 60,000 by 60,000 pixels is refused in pixels', async ({ page }) => {
     await open(page);
     await pick(page, [named('scan.tif', 'claim-60000-g4.tif')]);
-    await expect(page.getByRole('heading', { name: 'scan.tif has a page of 60,000 by 60,000 pixels, more than this tool can convert.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'scan.tif has a page of 60,000 by 60,000 pixels. This tool can convert pages that take up to 256 MB of memory.' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Choose another file' })).toBeVisible();
   });
 
@@ -344,9 +344,17 @@ test.describe('nothing is uploaded', () => {
     const lossy = fixture('lossy.webp');
     const broken = Buffer.from(lossy);
     for (let index = 40; index < broken.length; index++) broken[index] = 0x55;
-    await pick(page, [named('qz7broken.webp', broken)]);
+    await pick(page, [named('cover.webp', 'lossy.webp'), named('qz7broken.webp', broken)]);
     await mainButton(page).click();
-    await expect(page.getByText(/did not finish|damaged/).first()).toBeVisible({ timeout: 30000 });
+    // Damage found only while converting: the list comes back as it was, that file marked and named (stage 2, code C1).
+    await expect(page.getByRole('heading', { name: 'qz7broken.webp is damaged and cannot be read.' })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Open it in a photo app, save a copy, and add the copy.', { exact: true })).toBeVisible();
+    await expect(items(page)).toHaveCount(2);
+    await expect(items(page).nth(0)).toContainText('cover.webp');
+    await expect(items(page).nth(1)).toContainText('Damaged and cannot be read');
+    await page.getByRole('button', { name: 'Leave this file out' }).click();
+    await expect(items(page)).toHaveCount(1);
+    await expect(mainButton(page)).toBeVisible();
     for (const line of consoleText) expect(line).not.toContain('qz7broken');
   });
 });

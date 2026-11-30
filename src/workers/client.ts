@@ -28,13 +28,17 @@ export type WorkerLike = {
 export class ToolError extends Error {
   /** The page a `page-too-large` failure names, as the worker sent it; undefined for every other failure. */
   readonly page: number | undefined;
+  /** The file a `file-damaged` failure names (its place in the job, from 1), as the worker sent it; undefined otherwise. */
+  readonly file: number | undefined;
   constructor(
     readonly kind: FailureKind | 'cancelled',
     page?: number,
+    file?: number,
   ) {
     super(kind);
     this.name = 'ToolError';
     this.page = kind === 'page-too-large' ? page : undefined;
+    this.file = kind === 'file-damaged' ? file : undefined;
   }
 }
 
@@ -359,7 +363,7 @@ export class ToolClient {
         return;
       case 'failed':
         this.pending.delete(data.requestId);
-        request.reject(new ToolError(data.kind, data.page));
+        request.reject(new ToolError(data.kind, data.page, data.file));
         // A worker whose engine could not be fetched keeps that failure (the
         // browser remembers a failed module), and one that ran out of memory
         // keeps its memory. Stop using it, so that the next try starts a fresh

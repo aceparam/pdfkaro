@@ -4,7 +4,7 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 
 ## How to turn WebP pictures into a PDF
 
-1. Choose your WebP pictures. You can choose several at once, or drop them anywhere on this page. JPG, PNG and TIFF pictures can go in the same PDF.
+1. Press “Choose pictures” and pick your WebP pictures. You can pick several at once, or drop them anywhere on this page. JPG, PNG and TIFF pictures can go in the same PDF.
 2. Put the pictures in order with “Move up” and “Move down”, or drag them. Each picture becomes one page.
 3. Press “Convert and download”, then Download when the PDF is ready.
 
