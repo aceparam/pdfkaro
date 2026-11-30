@@ -244,4 +244,6 @@ None; a new tool. Rolling back removes the registry entry, the engine and the pa
 
 ## Open Questions
 
+- **If the measured peak passes the ceiling.** If task 3.3 shows the 256 MiB worst case above the 1.19 GB Node ceiling, `maxTextBytes` in `src/widget/text-limits.ts` is lowered until it fits, the sentence's figure follows it, and the new figure is put to the owner under question 10. Also at 3.3: if the tool worker holds no copy of the file once it is handed to PDF.js, decision 8's memory list is corrected.
+
 None that change the specs or tasks. Owner questions 3 and 4 were put to the owner at stage 1 and answered on 30 Nov 2026: (a) for both (question 3 re-asked with the corrected wording, any font that needs a character map PDF.js is not given, embedded or not, with the same answer). The remaining questions (proposal.md) have defaults and wait for the pull request.
