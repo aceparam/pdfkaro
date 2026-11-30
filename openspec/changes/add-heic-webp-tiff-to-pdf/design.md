@@ -320,3 +320,5 @@ What the visitor sees and hears does not change (rows, words, order, focus, anno
 ## Migration plan
 
 None; a new tool. `picture-pages.ts` and the moved `encodeJpeg` come from the preceding no-behaviour-change pull request.
+
+**Also left for later (found while checking 7.3 and 7.4, not from this change):** `tests/e2e/uniform-requests.spec.ts`, "/compress-pdf-to-2mb: the same files after every pick and every job", fails on this machine in 4 of 5 runs on `main` (64ff57f) and 4 of 5 on this change, always on the packed text-only file over 2 MB. Its thumbnail takes about 9–10.5 s to draw in Chromium here, against the worker's 10 s thumbnail limit (`thumbnailLimitMs` in `src/workers/client.ts`); past the limit the row keeps an empty placeholder with no words, and the test waits for a thumbnail that cannot come. It passed in CI and in earlier runs on a faster machine. Not loosened; it needs its own change (a lighter packed file, or the input marked `noThumbnail`, or words for a thumbnail that ran out of time).
