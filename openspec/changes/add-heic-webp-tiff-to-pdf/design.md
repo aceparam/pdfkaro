@@ -60,7 +60,7 @@ The HEIC rows stay as the record for a later change, should the owner revisit th
 | 16,383 × 16,383 lossless, 10 KB | 268 M | 4,096 × 4,096 | 2,085 ms | 2,024 MB |
 | 16,383 × 16,383 lossy, 477 KB | 268 M | 4,096 × 4,096 | 2,384 ms | 2,050 MB |
 
-About 7.5 bytes a pixel. No page crashed on this machine (Playwright's `crash` event was watched). A phone's tab limit is far lower, and running out of memory inside the browser's decoder ends the renderer, not a JavaScript call, so the worker's out-of-memory sentence cannot catch it. That is owner question 2c.
+About 7.5 bytes a pixel. No page crashed on this machine (Playwright's `crash` event was watched). A phone's tab limit is far lower, and running out of memory inside the browser's decoder ends the renderer, not a JavaScript call, so the worker's out-of-memory sentence cannot catch it. The owner chose to refuse above 100 million pixels (CLAUDE.md: Owner decisions, 30 Nov 2026).
 
 **WebP turns:** a lossless 64 × 48 WebP with EXIF Orientation 6, decoded with `imageOrientation: 'from-image'` and with `'none'`, gave 64 × 48 with the red corner top left both times: Chromium does not apply a WebP's EXIF turn.
 
@@ -94,7 +94,7 @@ Before this change, in its own pull request with no change in behaviour (as entr
 
 Outputs byte-identical: Image to PDF on its fixtures; Compress PDF and Compress to a target size on every fixture (trailer `/ID` aside, as entry 29). With one importer, `picture-pages.ts` stays inside `images-to-pdf-*.js`.
 
-**In this change** this tool becomes its second importer, so `picture-pages-*.js` becomes its own built file. Image to PDF's job fetches one more file (`picture-pages`); this change names it, updates Image to PDF's no-upload allowlist and its `uniform-requests` lists, and adds a `check:worker` rule that `picture-pages` is one file, loaded only by these two engines' jobs. `picture.ts` grows by `encodeJpeg` (a few hundred bytes); every tool that fetches `picture-*.js` today keeps the same set of files.
+**In this change** this tool becomes its second importer, so `picture-pages-*.js` becomes its own built file. Both engines import it statically, so it is fetched with the engine, at the pick, not at the main button: Image to PDF's pick fetches one more file (`picture-pages`); this change names it, updates Image to PDF's no-upload allowlist and its `uniform-requests` lists, and adds a `check:worker` rule that `picture-pages` is one file, imported only by these two engines. Which phase each file falls in follows the build and is written from it at stage 2. `picture.ts` grows by `encodeJpeg` (a few hundred bytes); every tool that fetches `picture-*.js` today keeps the same set of files.
 
 ### 3. The registry entry and words
 
@@ -162,13 +162,13 @@ The refusal carries a reason: `useToolRun.ts` sorts refused names into HEIC and 
 
 - `JPEGTables` at most **64 KiB**; each strip or tile is rebuilt as a whole JPG from the tables and its data and checked by `walkJpeg`: **baseline only (SOF0 and SOF1)**, 8-bit, the size the TIFF says.
 - **One whole JPG covering the page** goes in as JPG data, rebuilt by `jpegForPdf` (only the parts needed to draw; COM, APPn and anything else left out, in the tables and the strip), its ICC profile (TIFF tag 34675) through `profileColourOnly`.
-- **Several strips or tiles** are decoded by the browser one at a time (`decodePicture`, colours as stored), each decode charged to the work budget at width × height × 4 bytes and held to 64 MiB, drawn into place on one canvas and saved once at quality 92 (decision 8: canvas rules apply, including 2b scaling and the 2c 100-million-pixel refusal).
+- **Several strips or tiles** are decoded by the browser one at a time (`decodePicture`, colours as stored), each decode charged to the work budget at the larger of width × height × 4 bytes and a fixed 64 KiB (so many tiny tiles cannot slip under it), held to 64 MiB, at most 10,000 such decodes a job, drawn into place on one canvas and saved once at quality 92 (decision 8: canvas rules apply, including 2b scaling and the 100-million-pixel refusal).
 - Marker texts in COM and APP1 inside both the tables and the strip are tested on both paths.
 
 ### 8. Two paths for pixels
 
 - **Our decoder (lossless TIFF):** never scaled; rows deflated band by band; the only bounds are decision 9's. A 600 dpi A4 Group 4 page (4,960 × 7,016) stays 1-bit and exact (test).
-- **The canvas (WebP, redrawn JPEG-in-TIFF):** refused at read time above 100 million pixels (owner question 2c); otherwise decoded with `colorSpaceConversion: 'none'` and drawn onto an `OffscreenCanvas` of at most 16,777,216 pixels, keeping its shape (`imageSmoothingQuality: 'high'` only when scaled; owner question 2b). **Scaling comes before the lossless rule:** a lossless WebP over the cap is scaled, then stored without loss at that size.
+- **The canvas (WebP, redrawn JPEG-in-TIFF):** refused at read time above 100 million pixels (owner, 30 Nov 2026); otherwise decoded with `colorSpaceConversion: 'none'` and drawn onto an `OffscreenCanvas` of at most 16,777,216 pixels, keeping its shape (`imageSmoothingQuality: 'high'` only when scaled; owner question 2b). **Scaling comes before the lossless rule:** a lossless WebP over the cap is scaled, then stored without loss at that size.
   - Lossy: saved with `encodeJpeg` (now in `picture.ts`) at 0.92. **See-through lossy WebP:** the canvas is filled white before drawing, so colours are blended over white, and the alpha (read once with `canvas.pixels` from a second draw on a transparent canvas) becomes a Flate soft mask with `/Matte [1 1 1]`; a reader un-blends the colours, so there are no dark fringes, and over the white page the result is exact.
   - Lossless: `canvas.pixels` gives straight RGBA (rounded by the browser's premultiplying, measured at most 1 in 255 over white); colour and alpha are deflated into two streams.
   - The picture's own profile (WebP `ICCP`, TIFF 34675) is kept through `profileColourOnly` when it fits; otherwise `DeviceRGB`.
@@ -183,8 +183,9 @@ Worked out from headers at read time, before any decoding, like `pixelWorkBudget
 | --- | --- | --- |
 | Width and height of a TIFF page | 1 to 65,535 | refused, naming the limit |
 | Decoded size of a TIFF page (rows × row bytes per plane at the stored depth after widening, plus alpha) | 256 MiB | refused, naming the limit |
-| Canvas-decoded pixels (WebP, redrawn JPEG-in-TIFF) | 100,000,000 | refused (owner question 2c) |
-| Work budget per job (and so per file): every TIFF sample unpacked at read time and at job time, plus 4 bytes a pixel of every canvas decode | 2 GiB | the file that passes it is refused before the main button |
+| Canvas-decoded pixels (WebP, redrawn JPEG-in-TIFF) | 100,000,000 | refused (owner, 30 Nov 2026) |
+| Work budget per job (and so per file): every TIFF sample unpacked at read time and at job time, plus every browser decode charged at the larger of 4 bytes a pixel and a fixed 64 KiB | 2 GiB | the file that passes it is refused before the main button |
+| JPEG strips and tiles decoded by the browser, per job | 10,000 | refused as over the work budget |
 | One strip or tile unpacked | 64 MiB | damaged |
 | Band | 4 MiB, fixed | — |
 | `JPEGTables` | 64 KiB | damaged |
@@ -207,6 +208,19 @@ The work budget is spent by the file's reading first; a second file's reading se
 
 `deflateBands(Deflate, onBand)` wraps `fflate`'s streaming `Deflate` (level 6) so rows are pushed band by band and the zlib stream comes out in pieces counted against the output limit; nothing holds a whole page of rows. Tested for byte-identical output to one-shot `zlibDeflate` on small inputs.
 
+### 11a. Refusal words and rows
+
+The owner's limits (30 Nov 2026) depart from `SPEC.md` "Privacy, limits and security", "There is no fixed size limit": they limit decoded pixels and decoding work against hostile files, not file size. Each refusal is a "Too large" state with words in pixels, a row word, and the existing "Leave this file out" (or "Choose another file" when the file is alone):
+
+| Case | Row | Sentence | Advice |
+| --- | --- | --- | --- |
+| TIFF page over 65,535 a side or over 256 MiB decoded | Too large to convert | "<name> has a page of <W> by <H> pixels, more than this tool can convert." | "Open it in a scanning app, save a smaller copy, and add the copy." |
+| Over the 2 GiB work budget, or the 10,000 browser decodes | Too large to convert | "<name> would take this tool past what it can convert in one go." | "Convert it on its own, or in a second PDF." |
+| WebP or redrawn JPEG-in-TIFF page over 100 million pixels | Too large to convert | "<name> has <N> million pixels. This tool can convert pictures of up to 100 million pixels." | "Open it in a photo app, save a smaller copy, and add the copy." |
+| The browser cannot decode WebP in a worker | Cannot be read in this browser | "<name> cannot be read in this browser." | "Try another browser, or save it as a PNG or JPG first." |
+
+None reads "Saved in a way this tool cannot read". This needs a shared piece, named under the open owner question on shared pieces: `InspectOutcome` gains `{ kind: 'too-large', reason: 'page' | 'work' | 'pixels', width?, height?, pixels? }`, and `unsupported` gains an optional `reason: 'browser'`; the words come from the registry (`tooLarge` and `browserCannot` in this tool's widget words), never from the engine, and a tool without them never gets these outcomes (the worker guard refuses them for it). The status is shown and announced where `damaged` and `unsupported` are, and holds the main button back. Other tools' words and rows are unchanged (tested).
+
 ### 12. Notices and thumbnails
 
 - `inspect` returns `{ kind: 'ready', pages, pixels? }` with `pixels` (largest page) above 50,000,000; the existing notice ("big.webp has 50 million pixels…") is reused.
@@ -216,7 +230,7 @@ The work budget is spent by the file's reading first; a second file's reading se
 
 ### 13. Requests: one set per tool
 
-`loads = { read: ['fflate'], job: ['fflate', 'pdflib'] }`, `thumbnails: 'picture'`. The fetched files are taken from the build and written as an exact list in the no-upload and uniform-requests tests at stage 2: the worker, the workspace chunk, `webp-tiff-to-pdf-*.js`, `picture-*.js`, `zlib-*.js` if split, `fflate`'s file, `picture-thumbnail-*.js`; at the job, pdf-lib's file and `picture-pages-*.js`. Never qpdf, `plain`, `shrink`, PDF.js or WebAssembly (checked by the no-upload test). A HEIC or other wrong-kind pick loads the same set and sends no file.
+`loads = { read: ['fflate'], job: ['fflate', 'pdflib'] }`, `thumbnails: 'picture'`. The fetched files are taken from the build and written as an exact list in the no-upload and uniform-requests tests at stage 2: the worker, the workspace chunk, `webp-tiff-to-pdf-*.js`, `picture-*.js`, `zlib-*.js` if split, `fflate`'s file, `picture-thumbnail-*.js`, `picture-pages-*.js` (statically imported by the engine, so at the pick); at the job, pdf-lib's file. The phase of each file follows the build. Never qpdf, `plain`, `shrink`, PDF.js or WebAssembly (checked by the no-upload test). A HEIC or other wrong-kind pick loads the same set and sends no file.
 
 ### 14. Page budget and late loading
 
@@ -230,9 +244,9 @@ Nothing changes before a pick (about 79 KB, as other tool pages). `webp.ts`, `ti
 
 ## Threats considered
 
-- **Decode bombs in headers:** sizes read first; canvas decodes refused above 100 million pixels (2c) and given no thumbnail above 50 million; WebP canvas and frame must agree, animated canvases at most 16,383 a side; the decoder gets rebuilt bytes only.
+- **Decode bombs in headers:** sizes read first; canvas decodes refused above 100 million pixels (owner, 30 Nov 2026) and given no thumbnail above 50 million; WebP canvas and frame must agree, animated canvases at most 16,383 a side; the decoder gets rebuilt bytes only.
 - **Hostile TIFF structure and data:** every bound in decision 9 is counted before allocation; the linear-time rules in decision 5 hold for every loop; fuzz-style tests with truncated and bit-flipped fixtures and filler-only streams.
-- **The browser's decoders** (WebP, JPEG strips) run in the worker on bytes our code has checked and within the 2c limit; a failure is "damaged"; a crash of the renderer is what 2c guards against and is not claimed to be caught by any sentence.
+- **The browser's decoders** (WebP, JPEG strips) run in the worker on bytes our code has checked and within the 100-million-pixel limit; a failure is "damaged"; a crash of the renderer is what the 100-million-pixel refusal guards against and is not claimed to be caught by any sentence.
 - **Hostile file names:** cleaned by `stem` as now; never logged.
 - **Picture details:** never copied (spec list); tested with marker texts in every listed place.
 - **HEIC files:** refused on the page from their first 1,024 bytes; never sent to the worker or any decoder.

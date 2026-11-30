@@ -226,11 +226,11 @@ A picture SHALL be refused by name, with a way to leave it out or choose another
 #### Scenario: A browser that cannot decode WebP in a worker
 
 - **WHEN** the browser's worker cannot decode even a known-good 1-pixel WebP
-- **THEN** every WebP is refused as "cover.webp cannot be read in this browser." with "Try another browser, or save it as a PNG or JPG first.", and no request is made for the check
+- **THEN** every WebP's row reads "Cannot be read in this browser", the page says "cover.webp cannot be read in this browser." then "Try another browser, or save it as a PNG or JPG first.", "Leave this file out" (or "Choose another file" when it is alone) is offered, and no request is made for the check
 
 ### Requirement: Very large pictures
 
-Sizes SHALL be read from headers before any decoding. A picture or TIFF page of more than 50 million pixels SHALL get no thumbnail and the large-picture notice, and the job SHALL still run. A WebP, or a JPEG-in-TIFF page that must be redrawn, of more than 100 million pixels SHALL be refused when read, with the limit and its size. (SPEC.md: Privacy, limits and security; States every tool handles, "Too large"; owner questions 2a and 2c)
+Sizes SHALL be read from headers before any decoding. A picture or TIFF page of more than 50 million pixels SHALL get no thumbnail and the large-picture notice, and the job SHALL still run. A WebP, or a JPEG-in-TIFF page that must be redrawn, of more than 100 million pixels SHALL be refused when read. (SPEC.md: States every tool handles, "Too large"; departs from Privacy, limits and security, "There is no fixed size limit", by CLAUDE.md: Owner decisions, 30 Nov 2026; owner question 2a)
 
 #### Scenario: A WebP of 50.3 million pixels
 
@@ -240,7 +240,7 @@ Sizes SHALL be read from headers before any decoding. A picture or TIFF page of 
 #### Scenario: A small WebP that claims a huge size
 
 - **WHEN** a 10 KB WebP that claims 16,383 by 16,383 pixels is listed
-- **THEN** nothing is decoded, and the page says "huge.webp has 268 million pixels. This tool can convert pictures of up to 100 million pixels." with "Save a smaller copy and add it."
+- **THEN** nothing is decoded, its row reads "Too large to convert", the page says "huge.webp has 268 million pixels. This tool can convert pictures of up to 100 million pixels." then "Open it in a photo app, save a smaller copy, and add the copy.", and "Leave this file out" (or "Choose another file" when it is alone) is offered
 
 #### Scenario: An animated WebP whose canvas is too large
 
@@ -249,17 +249,22 @@ Sizes SHALL be read from headers before any decoding. A picture or TIFF page of 
 
 ### Requirement: Bounds on TIFF size and work
 
-A TIFF page SHALL be at most 65,535 pixels a side and 256 MiB decoded, computed from its header. A job's decoding work, read-time checks included, SHALL be at most 2 GiB, worked out at read time before decoding. Past any bound the file SHALL be refused, naming the limit. The output SHALL be held to a limit and fail with the output-limit sentence past it. (SPEC.md: Privacy, limits and security; owner question 6)
+A TIFF page SHALL be at most 65,535 pixels a side and 256 MiB decoded, computed from its header. A job's decoding work, read-time checks included, SHALL be at most 2 GiB, worked out at read time before decoding. Past any bound the file SHALL be refused with words in pixels. The output SHALL fail with the output-limit sentence past its limit. (Departs from SPEC.md: Privacy, limits and security, "There is no fixed size limit", by CLAUDE.md: Owner decisions, 30 Nov 2026)
 
 #### Scenario: A fax claiming 60,000 by 60,000 pixels
 
 - **WHEN** a 390 KB Group 4 TIFF claiming 60,000 by 60,000 pixels (450 MB at one bit) is listed
-- **THEN** it is refused within 0.1 s as larger than this tool can convert, with nothing decoded
+- **THEN** within 0.1 s and with nothing decoded, its row reads "Too large to convert", the page says "scan.tif has a page of 60,000 by 60,000 pixels, more than this tool can convert." then "Open it in a scanning app, save a smaller copy, and add the copy.", and "Leave this file out" (or "Choose another file" when it is alone) is offered
+
+#### Scenario: A colour page over 256 MiB decoded
+
+- **WHEN** a TIFF holds an RGB page of 12,000 by 9,000 pixels (309 MiB decoded) within 65,535 a side
+- **THEN** it gets the same row and words, naming that page: "scan.tif has a page of 12,000 by 9,000 pixels, more than this tool can convert."
 
 #### Scenario: Pages that together pass the work budget
 
 - **WHEN** TIFFs whose pages each fit but together need more than 2 GiB of decoding are listed
-- **THEN** the file that passes the budget is refused, naming the limit, before the main button
+- **THEN** before the main button, the file that passes the budget is listed with the row "Too large to convert", the page says "scan.tif would take this tool past what it can convert in one go." then "Convert it on its own, or in a second PDF.", and "Leave this file out" (or "Choose another file" when it is alone) is offered
 
 #### Scenario: A very long TIFF
 
