@@ -13,7 +13,7 @@ import type { ZipNaming } from '../workers/messages';
 export type JobOutcome =
   | { kind: 'file'; output: Uint8Array; parts?: number }
   | { kind: 'no-new-file' }
-  | { kind: 'failed'; failure: FailureKind; page?: number; file?: number }
+  | { kind: 'failed'; failure: FailureKind; page?: number; file?: number; limit?: number }
   | { kind: 'cancelled' };
 
 export type Job = {
@@ -63,6 +63,7 @@ export async function runJob(job: Job): Promise<JobOutcome> {
     if (error instanceof ToolError && error.kind !== 'cancelled') {
       if (error.page !== undefined) return { kind: 'failed', failure: error.kind, page: error.page };
       if (error.file !== undefined) return { kind: 'failed', failure: error.kind, file: error.file };
+      if (error.limit !== undefined) return { kind: 'failed', failure: error.kind, limit: error.limit };
       return { kind: 'failed', failure: error.kind };
     }
     return { kind: 'failed', failure: 'engine' };

@@ -50,8 +50,8 @@ describe('zip naming on a run', () => {
   });
 
   it('accepts the extensions of the closed set, or none, and refuses any other', () => {
-    for (const extension of ['pdf', 'jpg', 'png', undefined]) expect(isToWorker(run({ stem: 'report', partSuffix: 'page', extension })), String(extension)).toBe(true);
-    for (const extension of ['zip', 'JPG', 'jpeg', 'exe', 'jpg/../x', '.jpg', '', 7, null]) {
+    for (const extension of ['pdf', 'jpg', 'png', 'txt', undefined]) expect(isToWorker(run({ stem: 'report', partSuffix: 'page', extension })), String(extension)).toBe(true);
+    for (const extension of ['zip', 'JPG', 'jpeg', 'exe', 'TXT', 'text', 'md', 'jpg/../x', '.jpg', '', 7, null]) {
       expect(isToWorker(run({ stem: 'report', partSuffix: 'page', extension })), JSON.stringify(extension)).toBe(false);
     }
   });
@@ -110,6 +110,21 @@ describe('messages from the worker', () => {
     expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'page-too-large', file: 2 })).toBe(false);
     expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'file-damaged', page: 2 })).toBe(false);
     expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'file-damaged', file: 2, name: 'x' })).toBe(false);
+  });
+
+  it('takes a limit with an output-too-large failure only, as a whole number of bytes from 1 (PDF to text)', () => {
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'output-too-large' })).toBe(true);
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'output-too-large', limit: 256 * 1024 * 1024 })).toBe(true);
+    for (const limit of [0, -1, 1.5, '268435456', Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, null]) {
+      expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'output-too-large', limit }), String(limit)).toBe(false);
+    }
+    // With any other kind a limit is refused, and no other number goes with this kind.
+    for (const kind of ['engine', 'too-many-pictures', 'output-limit', 'page-too-large', 'file-damaged', 'memory']) {
+      expect(isFromWorker({ type: 'failed', requestId: 1, kind, limit: 1024 }), kind).toBe(false);
+    }
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'output-too-large', page: 2 })).toBe(false);
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'output-too-large', file: 2 })).toBe(false);
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'output-too-large', limit: 1024, text: 'x' })).toBe(false);
   });
 
   it('ignores anything else, including a failure that carries a message', () => {

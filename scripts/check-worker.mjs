@@ -394,7 +394,27 @@ for (const id of engineIds) {
   }
 }
 
+// PDF to text (add-pdf-to-text) reads text with PDF.js alone in its job: its engine file holds its own sentence, and
+// neither it nor anything it imports statically holds the qpdf library (only the qpdf wrapper, through inspect, for the
+// read at the pick), pdf-lib or fflate. Its file is found by name; the qpdf library by the script loader it carries.
+const textEngine = files.find((name) => /^pdf-to-text-[A-Za-z0-9_-]{8}\.js$/.test(name));
+const textSentence = 'The text did not take the bytes it was counted at.';
+if (!textEngine) problems.push('PDF to text has no engine file of its own.');
+else {
+  if (!readFileSync(join('src', 'engines', 'tools', 'pdf-to-text.ts'), 'utf8').includes(textSentence)) problems.push(`src/engines/tools/pdf-to-text.ts no longer holds "${textSentence}", so this check would find nothing.`);
+  if (!readFileSync(join(assets, textEngine), 'utf8').includes(textSentence)) problems.push(`${textEngine} does not hold PDF to text's own sentence ("${textSentence}").`);
+  const qpdfLibrary = files.filter((name) => /^qpdf-[A-Za-z0-9_-]{8}\.js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes('document.currentScript'));
+  if (qpdfLibrary.length !== 1) problems.push(`Expected the qpdf library as one file, found ${qpdfLibrary.length}.`);
+  const brought = [...staticClosure(textEngine)].filter((name) => name !== workers[0] && !workerLoads.has(name));
+  for (const name of brought) {
+    const text = readFileSync(join(assets, name), 'utf8');
+    if (qpdfLibrary.includes(name)) problems.push(`${textEngine} imports the qpdf library (${name}); its job reads with PDF.js alone.`);
+    if (fflate.includes(name) || text.includes('[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]')) problems.push(`${textEngine} brings fflate's code (${name}).`);
+    if (pdflib.includes(name) || text.includes(pdflibSentence)) problems.push(`${textEngine} brings pdf-lib's code (${name}).`);
+  }
+}
+
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate.`,
 );

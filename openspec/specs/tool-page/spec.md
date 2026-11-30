@@ -124,7 +124,7 @@ While the engine loads the page SHALL show "Getting ready" next to the file name
 
 ### Requirement: Working state
 
-While a job runs the page SHALL show progress in real units, such as "Page 14 of 120" or "Picture 3 of 40", with a Cancel button. While a single file is read before the work starts, the line SHALL say "Reading the file". Cancel SHALL stop the job. (SPEC.md: States every tool handles)
+While a job runs the page SHALL show progress in real units, such as "Page 14 of 120" or "Picture 3 of 40", with a Cancel button. While a single file is read before the work starts, the line SHALL say "Reading the file". Cancel SHALL stop the job until the job has made its file; once it has, Cancel SHALL do nothing and the result SHALL be shown. (SPEC.md: States every tool handles; add-heic-webp-tiff-to-pdf decision 17)
 
 #### Scenario: A long job runs
 
@@ -138,8 +138,18 @@ While a job runs the page SHALL show progress in real units, such as "Page 14 of
 
 #### Scenario: Cancel is pressed
 
-- **WHEN** the visitor presses Cancel during a job
+- **WHEN** the visitor presses Cancel during a job, before it has made its file
 - **THEN** the job stops, no result is shown, and the visitor can start again with the same file
+
+#### Scenario: Cancel is pressed after the file is made
+
+- **WHEN** the visitor presses Cancel in the moment between the job making its file and the result being shown
+- **THEN** nothing is cancelled and the result is shown, with its download
+
+#### Scenario: Start again or leaving the page in that moment
+
+- **WHEN** the visitor presses Start again, or leaves the page, between the job making its file and the result being shown
+- **THEN** no result is shown and the file's download address is let go
 
 ### Requirement: Password needed state
 

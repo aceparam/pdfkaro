@@ -52,6 +52,8 @@ export function failureKind(error: unknown): FailureKind {
   }
   // An engine's outputs would pass the most it makes at once (PDF to JPG's 1 GB). Known by name, as above.
   if (error instanceof Error && error.name === 'TooManyPictures') return 'too-many-pictures';
+  // An engine's text would pass the most it makes or does at once (text-limits.ts's `OutputTooLarge`). Known by name, as above.
+  if (error instanceof Error && error.name === 'OutputTooLarge') return 'output-too-large';
   // The drawing step's new file, or its update, would pass their size budget (stamp.ts). Known by name, as above.
   if (error instanceof Error && error.name === 'OutputLimit') return 'output-limit';
   // A page could not be placed on its new paper safely (pages.ts's `UnsafePage`, Resize pages). Known by name, as above.
@@ -413,12 +415,21 @@ export function createHandler(deps: WorkerDeps) {
       // worker for it while the set's files are still arriving.
       if (phase === 'read') await settledOrHeld();
       const kind = failureKind(error);
-      // Only the page number goes with a page-too-large failure, and only the file number with a file-damaged one:
-      // that field read alone, never the error's message or stack.
+      // Only the page number goes with a page-too-large failure, only the file number with a file-damaged one, and only
+      // the limit with an output-too-large one: that field read alone, never the error's message or stack.
       const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
       const page = kind === 'page-too-large' ? (error as { page?: unknown }).page : undefined;
       const file = kind === 'file-damaged' ? (error as { file?: unknown }).file : undefined;
-      deps.post(whole(page) ? { type: 'failed', requestId, kind, page } : whole(file) ? { type: 'failed', requestId, kind, file } : { type: 'failed', requestId, kind });
+      const limit = kind === 'output-too-large' ? (error as { limit?: unknown }).limit : undefined;
+      deps.post(
+        whole(page)
+          ? { type: 'failed', requestId, kind, page }
+          : whole(file)
+            ? { type: 'failed', requestId, kind, file }
+            : whole(limit)
+              ? { type: 'failed', requestId, kind, limit }
+              : { type: 'failed', requestId, kind },
+      );
     }
   };
 }

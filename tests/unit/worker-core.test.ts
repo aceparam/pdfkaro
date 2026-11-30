@@ -376,6 +376,33 @@ describe('a file too damaged to repair', () => {
   });
 });
 
+describe('an output past what the tool makes at once (PDF to text)', () => {
+  it('is known by its name (text-limits.ts), and only its limit, a whole number of bytes, goes to the page', async () => {
+    const { OutputTooLarge, maxTextBytes } = await import('../../src/widget/text-limits');
+    expect(failureKind(new OutputTooLarge(maxTextBytes))).toBe('output-too-large');
+    expect(failureKind(new OutputTooLarge())).toBe('output-too-large');
+    expect(failureKind(new Error(new OutputTooLarge(1).message))).toBe('engine');
+    const sized = setup({ run: async () => { throw new OutputTooLarge(maxTextBytes); } });
+    await sized.handle({ type: 'run', requestId: 9, toolId: 'pdf-to-text', files: [blob('a')], passwords: [undefined], options: {} });
+    expect(sized.posted).toEqual([{ message: { type: 'failed', requestId: 9, kind: 'output-too-large', limit: maxTextBytes }, transfer: undefined }]);
+    // The work stop carries no limit.
+    const work = setup({ run: async () => { throw new OutputTooLarge(); } });
+    await work.handle({ type: 'run', requestId: 2, toolId: 'pdf-to-text', files: [blob('a')], passwords: [undefined], options: {} });
+    expect(work.posted).toEqual([{ message: { type: 'failed', requestId: 2, kind: 'output-too-large' }, transfer: undefined }]);
+  });
+
+  it('sends no limit that is not a whole number from 1, and none with any other kind', async () => {
+    for (const limit of [0, 1.5, '1024']) {
+      const { handle, posted } = setup({ run: async () => { throw Object.assign(new Error('x'), { name: 'OutputTooLarge', limit }); } });
+      await handle({ type: 'run', requestId: 3, toolId: 'pdf-to-text', files: [blob('a')], passwords: [undefined], options: {} });
+      expect(posted).toEqual([{ message: { type: 'failed', requestId: 3, kind: 'output-too-large' }, transfer: undefined }]);
+    }
+    const { handle, posted } = setup({ run: async () => { throw Object.assign(new Error('x'), { name: 'TooManyPictures', limit: 1024 }); } });
+    await handle({ type: 'run', requestId: 4, toolId: 'pdf-to-text', files: [blob('a')], passwords: [undefined], options: {} });
+    expect(posted).toEqual([{ message: { type: 'failed', requestId: 4, kind: 'too-many-pictures' }, transfer: undefined }]);
+  });
+});
+
 describe('a page whose drawing is too large', () => {
   it('is known by its name (content.ts), its message taken for nothing, and only its page number goes to the page', async () => {
     const { PageTooLarge } = await import('../../src/engines/content');

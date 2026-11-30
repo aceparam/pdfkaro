@@ -97,6 +97,13 @@ describe('runJob', () => {
     expect(await runJob(job)).toEqual({ kind: 'failed', failure: 'page-too-large', page: 14 });
   });
 
+  it("gives an output-too-large failure's limit in its outcome, and none for the work stop (PDF to text)", async () => {
+    const sized = setUp(async () => Promise.reject(new ToolError('output-too-large', undefined, undefined, 268_435_456)));
+    expect(await runJob(sized.job)).toEqual({ kind: 'failed', failure: 'output-too-large', limit: 268_435_456 });
+    const work = setUp(async () => Promise.reject(new ToolError('output-too-large')));
+    expect(await runJob(work.job)).toEqual({ kind: 'failed', failure: 'output-too-large' });
+  });
+
   it("gives a file-damaged failure's file number in its outcome (stage 2, code C1)", async () => {
     const { job } = setUp(async () => Promise.reject(new ToolError('file-damaged', undefined, 2)));
     expect(await runJob(job)).toEqual({ kind: 'failed', failure: 'file-damaged', file: 2 });

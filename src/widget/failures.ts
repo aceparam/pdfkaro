@@ -50,6 +50,26 @@ export const fileDamagedSentence = 'One of the files is damaged and cannot be re
 /** What the page says when a job's files together pass the shared decoding budget (WebP and TIFF to PDF). */
 export const overBudgetSentence = 'These files would take this tool past what it can convert in one go. Convert fewer files at a time.';
 
+/** The words for an output past what a tool makes at once, for a tool with none of its own (never expected: the registry test requires them). */
+export const outputTooLargeWords = { problem: 'The new file would be too large', advice: 'Try a smaller file.' };
+
+/** A limit in the site's size words, given whole when it is a whole number of MB: 256 MiB is "256 MB", not "256.0 MB". */
+function limitSize(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  return Number.isInteger(mb) && mb >= 1 ? `${number(mb)} MB` : formatSize(bytes);
+}
+
+/**
+ * What the page says when a job's output would pass what the tool makes at once (text-limits.ts's `OutputTooLarge`): one
+ * shared template filled with the tool's own words (`outputTooLarge`), as `pageTooLargeSentence` is. With `limit` (the
+ * size stop, in bytes): "<problem>, more than the 256 MB this tool makes at once. <advice>". Without (the work stop, which
+ * can come well before that size is held): "<problem> at once. <advice>". The limit is the only number in it.
+ */
+export function outputTooLargeSentence(limit: number | undefined, words: { problem: string; advice: string } = outputTooLargeWords): string {
+  const sized = limit !== undefined && Number.isSafeInteger(limit) && limit >= 1;
+  return sized ? `${words.problem}, more than the ${limitSize(limit)} this tool makes at once. ${words.advice}` : `${words.problem} at once. ${words.advice}`;
+}
+
 /** What the page says when the engine refuses a text, for a tool with no words of its own for it. */
 export const textRefusedSentence = 'The text could not be used. Check it and try again.';
 
@@ -68,14 +88,16 @@ export const pictureTooLargeAdvice = 'Choose a smaller picture.';
 /**
  * The one sentence for a failure: what happened, and the one thing to try, in the tool's own words where it has them.
  * `pictures` (the state's) names the chosen picture when the engine finds it too large; the worker's error carries nothing of it.
- * `page` (the state's `failedPage`) is the page a `page-too-large` failure names.
+ * `page` (the state's `failedPage`) is the page a `page-too-large` failure names; `limit` (`failedLimit`) the size an
+ * `output-too-large` failure names, null for the work stop.
  */
 export function failureSentence(
   kind: FailureKind,
-  words: Pick<ToolWidgetWords, 'memoryAdvice' | 'zipLimitAdvice' | 'options' | 'pageTooLargeAction'>,
+  words: Pick<ToolWidgetWords, 'memoryAdvice' | 'zipLimitAdvice' | 'options' | 'pageTooLargeAction' | 'outputTooLarge'>,
   choices: Choices = {},
   pictures: Readonly<Record<string, PictureEntry>> = {},
   page: number | null = null,
+  limit: number | null = null,
 ): string {
   if (kind === 'too-many-files' || kind === 'zip-too-large') {
     return zipLimitSentence(kind === 'too-many-files' ? 'files' : 'bytes', words.zipLimitAdvice ?? 'Try a smaller job.');
@@ -90,6 +112,7 @@ export function failureSentence(
   if (kind === 'too-damaged') return tooDamagedSentence;
   if (kind === 'over-budget') return overBudgetSentence;
   if (kind === 'file-damaged') return fileDamagedSentence;
+  if (kind === 'output-too-large') return outputTooLargeSentence(limit ?? undefined, words.outputTooLarge);
   // The page should never send a text the engine refuses; if the two disagree, the first shown text's own words, else the shared ones.
   // A hidden text is never sent, so its words never apply (shownOptions decides what is shown, in one place).
   if (kind === 'text-refused') {

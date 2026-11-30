@@ -2,10 +2,11 @@
 // data, drawing through @napi-rs/canvas in place of the worker's OffscreenCanvas.
 
 import { describe, expect, it } from 'vitest';
-import { CanvasBudgetError, maxImagePixels, openDocument, pictureSize, renderPage, safeOptions, type PdfjsModule } from '../../src/engines/thumbnail';
+import { CanvasBudgetError, maxImagePixels, openDocument, pictureSize, renderPage, safeOptions, type PdfjsModule, type TextPiece } from '../../src/engines/thumbnail';
 import type { EngineTools } from '../../src/engines/types';
 import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
 import { box, canvasMaker, fixture, look, tools } from './thumbnail-helpers';
+import { chinese, craft, fanOut, lines } from './text-helpers';
 
 // The JPEG 2000 decoder is checked in thumbnail-decoders.test.ts: PDF.js keeps a
 // decoder once loaded, so that test needs a fresh copy of PDF.js.
@@ -271,3 +272,189 @@ describe('drawing a whole page', () => {
   });
 });
 
+
+describe("reading a page's text (PDF to text)", () => {
+  /** Every piece of page `page`, as `text` hands them over, and what it says of refusals. */
+  async function piecesOf(doc: Awaited<ReturnType<typeof openDocument>>, page: number) {
+    const pieces: TextPiece[] = [];
+    const { refused } = await doc.text(page, (chunk) => pieces.push(...chunk));
+    return { pieces, refused };
+  }
+
+  it("streams text.pdf's lines as plain pieces, with line ends, and no refusal", async () => {
+    const doc = await openDocument(fixture('text.pdf'), undefined, tools);
+    const { pieces, refused } = await piecesOf(doc, 1);
+    expect(refused).toBe(false);
+    const text = pieces.map((piece) => piece.str + (piece.eol ? '\n' : '')).join('');
+    expect(text).toContain('Ordinary document, page 1\n');
+    expect(text).toContain('Line 1 of plain text on page 1, so that the page has words to keep.\n');
+    // Nothing of PDF.js's own objects: three plain fields of plain types.
+    for (const piece of pieces) {
+      expect(Object.keys(piece).sort()).toEqual(['eol', 'str', 'x']);
+      expect([typeof piece.str, typeof piece.eol, typeof piece.x]).toEqual(['string', 'boolean', 'number']);
+      expect(Number.isFinite(piece.x)).toBe(true);
+    }
+    await doc.close();
+  });
+
+  it('says a page was read after a refused helper-data request, from the first refusal on (chinese-unembedded.pdf)', async () => {
+    const alone = await openDocument(fixture('chinese-unembedded.pdf'), undefined, tools);
+    const read = await piecesOf(alone, 1);
+    expect(read.refused).toBe(true);
+    expect(read.pieces.map((piece) => piece.str).join('')).toBe('');
+    await alone.close();
+    // English on page 1, the Chinese on page 2, English again on page 3: page 1 is not refused, pages 2 and 3 are.
+    const doc = await openDocument(await craft([lines('English first'), chinese, lines('English after')]), undefined, tools);
+    expect((await piecesOf(doc, 1)).refused).toBe(false);
+    expect((await piecesOf(doc, 2)).refused).toBe(true);
+    const after = await piecesOf(doc, 3);
+    expect(after.refused).toBe(true);
+    expect(after.pieces.map((piece) => piece.str).join('')).toBe('English after');
+    await doc.close();
+  });
+
+  it('leaves drawing, measuring and thumbnails as they were on the same open document', async () => {
+    const doc = await openDocument(fixture('text.pdf'), undefined, tools);
+    await piecesOf(doc, 1);
+    await doc.tidy();
+    expect((await look(await doc.render(1, box))).ink).toBeGreaterThan(0.0005);
+    const drawn = await doc.draw(2, { scale: 1, maxPixels: maxImagePixels, format: 'png' });
+    expect(drawn.width).toBe(595);
+    expect((await doc.measure(1)).kind).toBe('box');
+    expect((await piecesOf(doc, 3)).pieces.length).toBeGreaterThan(0);
+    await doc.close();
+    await doc.tidy();
+    await expect(doc.text(1, () => {})).rejects.toThrow(/closed/);
+  });
+
+  /** A stand-in PDF.js whose one page streams `chunks`, recording what happens to the page and the stream. */
+  function standIn(options: { chunks?: unknown[]; noStream?: true; cleanupFails?: true; hang?: true } = {}) {
+    const seen = { cleanups: 0, cancelled: 0, documentCleanups: 0 };
+    const page = {
+      getViewport: () => ({ width: 100, height: 100 }),
+      render: () => ({ promise: Promise.resolve() }),
+      cleanup: () => {
+        seen.cleanups++;
+        return true;
+      },
+      ...(options.noStream
+        ? {}
+        : {
+            streamTextContent: () => {
+              const chunks = [...(options.chunks ?? [])];
+              return new ReadableStream({
+                pull(controller) {
+                  if (options.hang) return new Promise<void>(() => {});
+                  const next = chunks.shift();
+                  if (next === undefined) controller.close();
+                  else controller.enqueue(next);
+                },
+                cancel() {
+                  seen.cancelled++;
+                },
+              });
+            },
+          }),
+    };
+    const pdfjs: PdfjsModule = {
+      getDocument: () => ({
+        promise: Promise.resolve({
+          numPages: 2,
+          getPage: async () => page,
+          cleanup: async () => {
+            seen.documentCleanups++;
+            if (options.cleanupFails) throw new Error('Cleanup refused');
+          },
+        }),
+        destroy: async () => {},
+      }),
+      AnnotationMode: { ENABLE: 1, ENABLE_STORAGE: 3 },
+    };
+    const given: EngineTools = { ...tools, pdfjs: async () => pdfjs };
+    return { given, seen };
+  }
+
+  it('turns items into pieces, skipping marked content and items without text, and lets the page go after each read', async () => {
+    const { given, seen } = standIn({
+      chunks: [
+        { items: [{ str: 'a', hasEOL: true, transform: [1, 0, 0, 1, 12.5, 700], dir: 'ltr' }, { type: 'beginMarkedContent' }, { str: 7 }] },
+        { items: 'not a list' },
+        { items: [{ str: 'b', transform: [1, 0, 0, 1, Number.NaN, 700], dir: 'rtl' }, { str: 'c' }] },
+      ],
+    });
+    const doc = await openDocument(new Uint8Array([1]), undefined, given);
+    const chunks: TextPiece[][] = [];
+    await doc.text(1, (pieces) => chunks.push(pieces));
+    expect(chunks).toEqual([
+      [{ str: 'a', eol: true, x: 12.5 }],
+      [
+        { str: 'b', eol: false, x: 0 },
+        { str: 'c', eol: false, x: 0 },
+      ],
+    ]);
+    expect(seen.cleanups).toBe(1);
+    await doc.text(2, () => {});
+    expect(seen.cleanups).toBe(2);
+  });
+
+  it('cancels the real PDF.js stream with an Error, so its worker stops and no rejection is left unhandled', async () => {
+    // PDF.js's cancel asserts that its reason is an Error before it marks the stream closed and tells its worker; a
+    // cancel without one left PDF.js making pieces and later closing a stream that was already closed.
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', record);
+    try {
+      const bytes = await fanOut({ text: 'Twelve letters) Tj 0 -12 Td (and five more', levels: 3, width: 32 });
+      const doc = await openDocument(bytes, undefined, tools);
+      let chunks = 0;
+      const stop = new Error('Budget');
+      await expect(
+        doc.text(1, () => {
+          if (++chunks === 50) throw stop;
+        }),
+      ).rejects.toBe(stop);
+      await doc.close();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', record);
+    }
+  });
+
+  it('cancels the stream when the engine stops taking pieces, and the error goes on', async () => {
+    const { given, seen } = standIn({ chunks: [{ items: [{ str: 'a' }] }, { items: [{ str: 'b' }] }] });
+    const doc = await openDocument(new Uint8Array([1]), undefined, given);
+    const stop = new Error('Budget');
+    await expect(doc.text(1, () => { throw stop; })).rejects.toBe(stop);
+    expect(seen.cancelled).toBe(1);
+    expect(seen.cleanups).toBe(1);
+  });
+
+  it('fails with its own sentence when the PDF.js given cannot read text, letting the page go', async () => {
+    const { given, seen } = standIn({ noStream: true });
+    const doc = await openDocument(new Uint8Array([1]), undefined, given);
+    await expect(doc.text(1, () => {})).rejects.toThrow('This PDF.js cannot read text.');
+    expect(seen.cleanups).toBe(1);
+  });
+
+  it("fails at once when PDF.js's own worker stops while a page is read, never left waiting", async () => {
+    const { given, seen } = standIn({ hang: true });
+    let stop: (error: Error) => void = () => {};
+    const stopped = new Promise<never>((_, reject) => (stop = reject));
+    stopped.catch(() => {});
+    const guard = <T,>(work: Promise<T>) => Promise.race([work, stopped]);
+    const doc = await openDocument(new Uint8Array([1]), undefined, { ...given, pdfjsGuard: async () => guard });
+    const reading = doc.text(1, () => {});
+    stop(new Error('PDF.js stopped'));
+    await expect(reading).rejects.toThrow('PDF.js stopped');
+    expect(seen.cleanups).toBe(1);
+  });
+
+  it("tidies through the document's cleanup, swallowing its error", async () => {
+    const { given, seen } = standIn({ cleanupFails: true });
+    const doc = await openDocument(new Uint8Array([1]), undefined, given);
+    await doc.tidy();
+    await doc.tidy();
+    expect(seen.documentCleanups).toBe(2);
+  });
+});

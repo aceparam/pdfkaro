@@ -212,6 +212,21 @@ describe('what the options show', () => {
     expect(reducer(listed, { type: 'job-file-damaged', file: 2 })).toBe(listed);
   });
 
+  it('keeps the limit an output-too-large failure names, and clears it wherever the failure is cleared (PDF to text)', () => {
+    const working = play(add('a'), ready(), { type: 'started' });
+    const failed = reducer(working, { type: 'failed', failure: 'output-too-large', limit: 268_435_456 });
+    expect(failed).toMatchObject({ step: 'failed', failure: 'output-too-large', failedLimit: 268_435_456, failedPage: null });
+    expect(reducer(failed, { type: 'back-to-files' }).failedLimit).toBeNull();
+    expect(reducer(failed, { type: 'started' }).failedLimit).toBeNull();
+    expect(reducer(failed, { type: 'reset' }).failedLimit).toBeNull();
+    expect(reducer(failed, { type: 'removed', id: failed.files[0]!.id }).failedLimit).toBeNull();
+    // The work stop sends none; another kind keeps none; a bad number is not kept.
+    expect(reducer(working, { type: 'failed', failure: 'output-too-large' }).failedLimit).toBeNull();
+    expect(reducer(working, { type: 'failed', failure: 'too-many-pictures', limit: 1024 }).failedLimit).toBeNull();
+    for (const limit of [0, 1.5, Number.NaN, undefined]) expect(reducer(working, { type: 'failed', failure: 'output-too-large', limit }).failedLimit).toBeNull();
+    expect(initialState.failedLimit).toBeNull();
+  });
+
   it('keeps the page a page-too-large failure names, and clears it wherever the failure is cleared', () => {
     const working = play(add('a'), ready(), { type: 'started' });
     const failed = reducer(working, { type: 'failed', failure: 'page-too-large', page: 14 });

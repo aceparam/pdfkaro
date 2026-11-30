@@ -25,7 +25,7 @@ import {
 import { passwordAdvice, ruleAdvice } from '../../src/widget/options';
 import { toggleRules } from '../../src/widget/toggles';
 import { turnRules } from '../../src/widget/turns';
-import { allPages, pageWords, relatedItems } from '../../src/tools/queries';
+import { allPages, hubPages, pageWords, relatedItems } from '../../src/tools/queries';
 
 const sitePageNames = ['about', 'privacy', 'changes', 'known-problems', 'contact', '404', 'index'];
 const pages = allPages(tools);
@@ -505,8 +505,8 @@ describe('Compress PDF', () => {
       // Remove a password (Unlock PDF) gives no new file for a file with nothing to remove.
       // Crop PDF gives no new file when no page is cut; Resize pages when every page is already the chosen size.
       // Grayscale PDF gives no new file when nothing in the file would be turned grey; Repair PDF when it finds no damage.
-      // Flatten PDF when it has nothing to flatten.
-      if (!['unlock-pdf', 'crop-pdf', 'resize-pdf', 'compress-to-target', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf'].includes(each.id)) expect(each.widget?.noSmaller).toBeUndefined();
+      // Flatten PDF when it has nothing to flatten; PDF to text when no text is found.
+      if (!['unlock-pdf', 'crop-pdf', 'resize-pdf', 'compress-to-target', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf', 'pdf-to-text'].includes(each.id)) expect(each.widget?.noSmaller).toBeUndefined();
     }
   });
 });
@@ -1032,6 +1032,12 @@ describe('PDF to JPG and PDF to PNG', () => {
   it('leaves every other tool and page without page words or an output extension, so their outputs stay PDFs', () => {
     for (const each of tools) {
       if (each.id === 'pdf-to-images') continue;
+      // PDF to text gives text: its one extension is the tool's own, not a page's (add-pdf-to-text).
+      if (each.id === 'pdf-to-text') {
+        expect(each.widget?.outputExtension).toBe('txt');
+        for (const page of each.pages) expect(page.words).toBeUndefined();
+        continue;
+      }
       expect(each.widget?.outputExtension).toBeUndefined();
       for (const page of each.pages) {
         // Compress to a target size's pages name only their own main button, and still give PDFs.
@@ -1043,6 +1049,98 @@ describe('PDF to JPG and PDF to PNG', () => {
         expect(pageWords(each, page)).toEqual(each.widget);
       }
     }
+  });
+});
+
+describe('PDF to text (add-pdf-to-text)', () => {
+  const tool = tools.find((each) => each.id === 'pdf-to-text')!;
+
+  it('is one tool with one page under Convert from PDF, taking one PDF, right after PDF to JPG and PDF to PNG, in phase 2', () => {
+    expect(tool).toMatchObject({ group: 'from-pdf', runsIn: 'browser', phase: 2, accepts: ['application/pdf'] });
+    const ids = tools.map((each) => each.id);
+    expect(ids.indexOf('pdf-to-text')).toBe(ids.indexOf('pdf-to-images') + 1);
+    expect(tool.pages).toHaveLength(1);
+    expect(tool.pages[0]).toEqual({
+      slug: 'pdf-to-text',
+      name: 'PDF to text',
+      summary: 'Copy the text of a PDF into a plain text file.',
+      title: 'Convert PDF to text in your browser - PDFkaro',
+      description: 'Copy the text of a PDF into a plain text file. The file stays on your device and is not uploaded.',
+      heading: 'Convert PDF to text',
+      sentence: 'Copy the text of a PDF into a plain text file. Files stay on your device.',
+    });
+    expect(tool.pages[0]!.title.length).toBeLessThan(60);
+    expect(tool.pages[0]!.description.length).toBeLessThan(155);
+  });
+
+  it('has the widget words of the design: one file, one text file, no options', () => {
+    expect(tool.widget).toMatchObject({
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Convert to text and download',
+      writingLabel: 'Writing the text file',
+      doneHeading: 'Your text file is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a PDF file to convert.',
+      outputSuffix: '',
+      outputExtension: 'txt',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and convert the parts.',
+      outputTooLarge: { problem: 'This file has too much text to copy', advice: 'Use Split PDF first, then convert the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      noSmaller: {
+        heading: 'No text was found in this file.',
+        advice: 'A scan or a photo of pages holds pictures of words, not text. Text in Chinese, Japanese or Korean in some files cannot be read by this tool either.',
+      },
+    });
+    expect(tool.widget!.options).toBeUndefined();
+    expect(tool.widget!.resultNotes).toEqual([
+      'The PDF itself was not changed.',
+      'A page that is a scan or a picture has no text to copy, so the file has only the line with its page number.',
+      'Letters in Hindi, Telugu, Arabic and other scripts with joined letters may be missing (each shown as the replacement mark �) or out of order. Check the text before you use it.',
+      'A line “Some text on page 3 may be missing” means this tool may not have read all the text on that page, often Chinese, Japanese or Korean.',
+    ]);
+  });
+
+  it('never says that all of the text was copied', () => {
+    const words = JSON.stringify(tool.widget);
+    expect(words).not.toMatch(/\ball (of )?(the |its )?text (is|was|has been) (copied|read)|\bevery word\b|\bcomplete\b/i);
+  });
+
+  it('shows four related links, to published tools only, never to itself', () => {
+    const items = relatedItems(tools, tool, '/', tool.pages[0]!).map((item) => item.href);
+    expect(items).toEqual(['/pdf-to-jpg', '/pdf-to-png', '/extract-pdf-pages', '/split-pdf']);
+  });
+
+  it('is listed on the Convert from PDF hub after PDF to JPG and PDF to PNG, whose words now name text, still under the limits', () => {
+    const hub = hubPages(groups, tools, '/').find((each) => each.slug === 'convert-from-pdf')!;
+    expect(hub.items.map((item) => item.name)).toEqual(['PDF to JPG', 'PDF to PNG', 'PDF to text']);
+    expect(hub.title).toBe('Convert a PDF to pictures or text - PDFkaro');
+    expect(hub.sentence).toBe('Tools that turn the pages of a PDF into JPG or PNG pictures, or copy out its text.');
+    expect(hub.description).toBe(
+      'Turn the pages of a PDF into JPG or PNG pictures, or copy out its text, in your browser. The file stays on your device and is not uploaded.',
+    );
+    expect(hub.title.length).toBeLessThan(60);
+    expect(hub.description.length).toBeLessThan(155);
+  });
+});
+
+describe('the words for an output past what a tool makes at once', () => {
+  it('are given by every tool whose engine can stop with OutputTooLarge, PDF to text among them', () => {
+    for (const each of tools.filter((tool) => tool.runsIn === 'browser')) {
+      const source = readFileSync(`src/engines/tools/${each.id}.ts`, 'utf8');
+      if (/\bOutputTooLarge\b/.test(source)) {
+        expect(each.widget?.outputTooLarge?.problem, each.id).toMatch(/^[A-Z][^.!]+[^.]$/);
+        expect(each.widget?.outputTooLarge?.advice, each.id).toMatch(/^[A-Z][^!]+\.$/);
+      }
+    }
+    expect(readFileSync('src/engines/tools/pdf-to-text.ts', 'utf8')).toMatch(/\bOutputTooLarge\b/);
   });
 });
 

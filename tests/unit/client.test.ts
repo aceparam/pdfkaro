@@ -83,6 +83,14 @@ describe('the tool client', () => {
     expect(new ToolError('output-limit', 14).page).toBeUndefined();
   });
 
+  it("carries an output-too-large failure's limit in the error, and no limit for any other kind", async () => {
+    const { client, workers } = setup();
+    const job = client.run([file], [undefined], {}, () => {});
+    workers[0]!.reply({ type: 'failed', requestId: workers[0]!.sent[0]!.requestId, kind: 'output-too-large', limit: 1024 });
+    await expect(job).rejects.toMatchObject({ kind: 'output-too-large', limit: 1024 });
+    expect(new ToolError('too-many-pictures', undefined, undefined, 1024).limit).toBeUndefined();
+  });
+
   it('cancels by ending the worker, and starts a fresh one next time', async () => {
     const { client, workers } = setup();
     const job = client.run([file], [undefined], {}, () => {});

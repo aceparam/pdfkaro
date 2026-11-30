@@ -2,6 +2,8 @@
 // of files, and whole, as JPG or PNG pictures (PDF to JPG and PDF to PNG); and
 // measures where a page's content is, for Crop PDF (`measure`). All three draw
 // through one paint step, so the canvas budget and cleanup rules exist once.
+// It also reads a page's text as PDF.js streams it (`text`, PDF to text), handing
+// the engine plain pieces only, never PDF.js's own objects.
 // Shared by every tool, like inspect.ts. It keeps the engine rules: PDF.js, a
 // canvas maker, PDF.js's helper data and the guard against a stopped PDF.js
 // worker all come in through `tools`, so it uses no page and makes no request,
@@ -57,7 +59,13 @@ export type PdfjsModule = {
         userUnit?: number;
         /** The page's annotations, each with its box in the page's units and its flags. Measuring a page needs it. */
         getAnnotations?(options: { intent: string }): Promise<{ subtype?: unknown; rect?: unknown; annotationFlags?: unknown }[]>;
+        /** The page's text, in chunks of items, as PDF.js reads it from the drawing. Reading text needs it; the tests' stand-ins may leave it out. */
+        streamTextContent?(): ReadableStream<{ items?: unknown }>;
       }>;
+      /** Clears PDF.js's document-wide cache of fonts and other shared objects (`tidy`). The tests' stand-ins may leave it out. */
+      cleanup?(): Promise<void>;
+      /** The file's bytes as PDF.js holds them, a copy (`data`). The tests' stand-ins may leave it out. */
+      getData?(): Promise<Uint8Array>;
     }>;
     destroy(): Promise<void>;
   };
@@ -136,6 +144,13 @@ export type DrawOptions = { scale: number; maxPixels: number; format: 'jpg' | 'p
 /** A drawn page: the picture's bytes and its size in pixels. */
 export type Drawn = { bytes: Uint8Array; width: number; height: number };
 
+/**
+ * One piece of a page's text, as PDF.js reads it: its letters, whether a line ends after it, and where it starts across
+ * the page (the first number of its transform, 0 when not finite). PDF.js's own direction is not kept: PDF to text
+ * decides a line's direction from its letters.
+ */
+export type TextPiece = { str: string; eol: boolean; x: number };
+
 /** An open PDF, kept so that several pages can be drawn without reading the file again. */
 export type OpenDocument = {
   pages: number;
@@ -153,6 +168,23 @@ export type OpenDocument = {
    * when it has too many annotations, and when its drawing throws. Needs the canvas maker's `pixels`.
    */
   measure(page: number): Promise<Measured>;
+  /**
+   * Reads page `page` (1-based)'s text as PDF.js streams it, handing each chunk's pieces to `take`, and lets go of the
+   * page after. When `take` throws (the engine's budget), PDF.js's stream is cancelled and the error goes on.
+   * `refused` is true when any helper-data request of this document has been refused by the time the page is read:
+   * from the first refusal on, PDF.js may leave a font's text out on every later page without asking again.
+   */
+  text(page: number, take: (pieces: TextPiece[]) => void): Promise<{ refused: boolean }>;
+  /**
+   * Clears PDF.js's document-wide cache of fonts and other shared objects, which letting go of each page does not.
+   * Call it between pages, never while one is being read or drawn. A failure is swallowed: it is only tidying.
+   */
+  tidy(): Promise<void>;
+  /**
+   * A copy of the file's bytes, as PDF.js holds them: for opening the file again once PDF.js has taken over the bytes it
+   * was given (PDF to text's runs of pages).
+   */
+  data(): Promise<Uint8Array>;
   /** Closes the document and lets go of its copy of the file. Safe to call twice. */
   close(): Promise<void>;
 };
@@ -487,9 +519,56 @@ export async function openDocument(file: Uint8Array, password: string | undefine
     return { kind: 'box', box, shown };
   }
 
+  async function readText(page: number, take: (pieces: TextPiece[]) => void): Promise<{ refused: boolean }> {
+    const pdfPage = await pageOf(page);
+    try {
+      if (!pdfPage.streamTextContent) throw new Error('This PDF.js cannot read text.');
+      // PDF.js's defaults: its own normalising on, no marked content, so every item is a piece of text.
+      const reader = pdfPage.streamTextContent().getReader();
+      try {
+        for (;;) {
+          const { value, done } = await guard(reader.read());
+          if (done) break;
+          const items = value?.items;
+          if (!Array.isArray(items)) continue;
+          const pieces: TextPiece[] = [];
+          for (const item of items as { str?: unknown; hasEOL?: unknown; transform?: unknown }[]) {
+            // Marked-content items, and anything else, have no letters.
+            if (typeof item?.str !== 'string') continue;
+            const transform = item.transform;
+            const x = Array.isArray(transform) && typeof transform[4] === 'number' && Number.isFinite(transform[4]) ? transform[4] : 0;
+            pieces.push({ str: item.str, eol: item.hasEOL === true, x });
+          }
+          if (pieces.length > 0) take(pieces);
+        }
+      } catch (error) {
+        // PDF.js stops making pieces for this page; a cancel that fails or hangs (PDF.js stopped) is not the job's result.
+        // PDF.js's cancel asserts its reason is an Error before it marks the stream closed and tells its worker: without
+        // one, its worker went on and later closed a stream already closed, an unhandled rejection.
+        await guard(reader.cancel(new Error('The text is no longer read.'))).catch(() => {});
+        throw error;
+      }
+    } finally {
+      pdfPage.cleanup();
+    }
+    return { refused: refused > 0 };
+  }
+
   return {
     pages: doc.numPages,
     close,
+    text: readText,
+    async tidy() {
+      if (closed || !doc.cleanup) return;
+      await guard(doc.cleanup()).catch(() => {});
+    },
+    async data() {
+      if (closed) throw new Error('The document is closed.');
+      if (!doc.getData) throw new Error('This PDF.js cannot give the file back.');
+      const bytes = await guard(doc.getData());
+      if (!(bytes instanceof Uint8Array)) throw new Error('This PDF.js cannot give the file back.');
+      return bytes;
+    },
     async render(page, box) {
       const pdfPage = await pageOf(page);
       const natural = pdfPage.getViewport({ scale: 1 });

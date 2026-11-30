@@ -64,7 +64,12 @@ export type FailureKind =
   /** A job's files together pass the shared decoding budget (WebP and TIFF to PDF's `OverBudget`): only a page out of step with its files sends such a job. */
   | 'over-budget'
   /** Damage inside a file's data found only while converting (WebP and TIFF to PDF's `FileDamaged`); the page marks that file damaged when it knows which. */
-  | 'file-damaged';
+  | 'file-damaged'
+  /**
+   * The job's output would pass what the tool makes at once, or its work count would (text-limits.ts's `OutputTooLarge`,
+   * PDF to text); the size limit comes with it as `failedLimit`, the work stop has none.
+   */
+  | 'output-too-large';
 
 /** What a picture option's chosen picture is: being read, ready, damaged, saved in a way the tool cannot read, or turned away by the page for its type. */
 export type PictureStatus = 'reading' | 'ready' | 'damaged' | 'unsupported' | 'refused';
@@ -114,6 +119,11 @@ export type State = {
    * (Grayscale PDF); null with any other failure, and cleared wherever `failure` is.
    */
   failedPage: number | null;
+  /**
+   * The limit an `output-too-large` failure names, in bytes, a whole number from 1, sent by the tool worker with that kind
+   * only (PDF to text); null with any other failure or the work stop, and cleared wherever `failure` is.
+   */
+  failedLimit: number | null;
   /** Pages the visitor marked, in order, for a tool with per-page toggles: Split PDF's cuts. */
   marks: number[];
   /** How many pages of a page list are shown; more are shown in batches. */
@@ -158,7 +168,7 @@ export type Action =
   | { type: 'started' }
   | { type: 'progressed'; progress: Progress }
   | { type: 'finished'; result: ResultInfo }
-  | { type: 'failed'; failure: FailureKind; page?: number }
+  | { type: 'failed'; failure: FailureKind; page?: number; limit?: number }
   /** The job found file number `file` (from 1, in list order) damaged: the list comes back as it was, with that file damaged. */
   | { type: 'job-file-damaged'; file: number }
   | { type: 'back-to-files' }
@@ -184,6 +194,7 @@ export const initialState: State = {
   result: null,
   failure: null,
   failedPage: null,
+  failedLimit: null,
   marks: [],
   shown: pageBatch,
   order: null,
@@ -268,7 +279,7 @@ export function reducer(state: State, action: Action): State {
       return files.length === 0 ? initialState : { ...state, files: withBudget(files) };
     }
     case 'started':
-      return { ...state, step: 'working', progress: null, fraction: 0, result: null, failure: null, failedPage: null, refused: [], refusedHeic: [] };
+      return { ...state, step: 'working', progress: null, fraction: 0, result: null, failure: null, failedPage: null, failedLimit: null, refused: [], refusedHeic: [] };
     case 'progressed':
       if (state.step !== 'working') return state;
       return {
@@ -286,6 +297,8 @@ export function reducer(state: State, action: Action): State {
         progress: null,
         failure: action.failure,
         failedPage: action.failure === 'page-too-large' && Number.isSafeInteger(action.page) && action.page! >= 1 ? action.page! : null,
+        // The same for the limit: only with the kind that names one.
+        failedLimit: action.failure === 'output-too-large' && Number.isSafeInteger(action.limit) && action.limit! >= 1 ? action.limit! : null,
       };
     case 'job-file-damaged': {
       if (state.step !== 'working') return state;
@@ -293,10 +306,10 @@ export function reducer(state: State, action: Action): State {
       // A number that does not name a listed file: the failure sentence instead.
       if (!Number.isSafeInteger(action.file) || at < 0 || at >= state.files.length) return { ...state, step: 'failed', progress: null, failure: 'file-damaged' };
       const files = state.files.map((file, index): FileEntry => (index === at ? { ...without(file, ['tooLarge', 'browser', 'cost', 'shared']), status: 'damaged', checking: false } : file));
-      return { ...state, step: 'listing', progress: null, fraction: 0, failure: null, failedPage: null, result: null, files: withBudget(files) };
+      return { ...state, step: 'listing', progress: null, fraction: 0, failure: null, failedPage: null, failedLimit: null, result: null, files: withBudget(files) };
     }
     case 'back-to-files':
-      return { ...state, step: state.files.length > 0 ? 'listing' : 'empty', progress: null, fraction: 0, failure: null, failedPage: null, result: null };
+      return { ...state, step: state.files.length > 0 ? 'listing' : 'empty', progress: null, fraction: 0, failure: null, failedPage: null, failedLimit: null, result: null };
     case 'toggled': {
       if (state.step !== 'listing' || !Number.isInteger(action.page) || action.page < 1) return state;
       return { ...state, marks: toggledMarks(state.marks, action.page) };
