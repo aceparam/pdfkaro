@@ -186,7 +186,8 @@ test.describe('the page', () => {
       expect(html).toContain(each);
     // The page line is quoted as the file writes it, with no-break spaces, not turned into dashes or code.
     const below = await page.locator('main section').last().innerText();
-    expect(below).toContain('\u201c---\u00a0Page\u00a03\u00a0---\u201d');
+    // Word joiners hold the hyphens and the no-break spaces together, so the line does not wrap inside its quote.
+    expect(below).toContain('\u201c-\u2060-\u2060-\u2060\u00a0Page\u00a03\u00a0-\u2060-\u2060-\u201d');
     expect(below).not.toContain('!');
     expect(below).not.toMatch(/[\u2013\u2014] ?Page/);
     expect(html).not.toContain('<code>');
