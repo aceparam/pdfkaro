@@ -49,14 +49,19 @@ const lateSources = [
   { what: 'the page drawing and its canvas budget (thumbnail.ts)', path: join('src', 'engines', 'thumbnail.ts') },
   { what: 'the drawing step that draws on pages (stamp.ts)', path: join('src', 'engines', 'stamp.ts') },
   { what: 'the page reading and page update steps (pages.ts)', path: join('src', 'engines', 'pages.ts') },
-  { what: 'the picture steps that make pictures smaller (shrink.ts)', path: join('src', 'engines', 'shrink.ts') },
+  // shrink.ts's one sentence moved to picture.ts with encodeJpeg, so qpdf's lossless options it alone holds stand in.
+  { what: 'the picture steps that make pictures smaller (shrink.ts)', path: join('src', 'engines', 'shrink.ts'), markers: ['--recompress-flate', '--remove-unreferenced-resources=yes'] },
   { what: 'the content reader (content.ts)', path: join('src', 'engines', 'content.ts') },
   { what: 'the shared zlib steps (zlib.ts)', path: join('src', 'engines', 'zlib.ts') },
   { what: "Repair PDF's pre-pass (rebuild.ts)", path: join('src', 'engines', 'rebuild.ts') },
 ];
-for (const { what, path } of lateSources) {
+for (const { what, path, markers } of lateSources) {
   const source = readFileSync(path, 'utf8');
   const sentences = [...source.matchAll(/['"`]([A-Z][^'"`\n$]{15,})['"`]/g)].map((match) => match[1]);
+  for (const marker of markers ?? []) {
+    if (!source.includes(marker)) problems.push(`${path} no longer holds "${marker}", so this check would find nothing.`);
+    sentences.push(marker);
+  }
   if (sentences.length === 0) problems.push(`No sentence was found in ${path} to look for in the worker file.`);
   for (const sentence of sentences) {
     if (worker.includes(sentence)) problems.push(`The worker file holds code from ${what} ("${sentence}").`);
@@ -214,11 +219,34 @@ for (const name of readdirSync(enginesDir).filter((each) => /\.ts$/.test(each)))
 }
 if (sharedImports === 0) problems.push('No import was found in any shared engine file, so the rule that none imports an engine found nothing to check.');
 
+// The picture reader never imports the picture steps that make pictures smaller (shrink.ts): every tool that reads
+// pictures would then fetch shrink.ts, plain.ts and qpdf's steps with it. encodeJpeg lives in picture.ts for this.
+const importsOf = (path) => [...readFileSync(path, 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"`]([^'"`\n]+)['"`]/g)].map((match) => match[1]);
+const pictureImports = importsOf(join(enginesDir, 'picture.ts'));
+if (pictureImports.length === 0) problems.push('No import was found in src/engines/picture.ts, so the rule that it never imports shrink.ts found nothing to check.');
+for (const specifier of pictureImports) {
+  if (specifier.startsWith('.') && resolve(enginesDir, specifier).replace(/\.ts$/, '') === join(enginesDir, 'shrink')) {
+    problems.push(`src/engines/picture.ts imports the picture steps that make pictures smaller (${specifier}); the picture reader must never bring shrink.ts with it.`);
+  }
+}
+// The page-building steps for pictures (picture-pages.ts) are imported only by the picture tools' engines.
+const picturePagesImporters = new Set(['images-to-pdf']);
+let picturePagesSeen = 0;
+for (const name of [...readdirSync(enginesDir).filter((each) => /\.ts$/.test(each)).map((each) => join(enginesDir, each)), ...engineIds.map((id) => join(toolsDir, `${id}.ts`))]) {
+  for (const specifier of importsOf(name)) {
+    if (!specifier.startsWith('.') || resolve(dirname(name), specifier).replace(/\.ts$/, '') !== join(enginesDir, 'picture-pages')) continue;
+    picturePagesSeen++;
+    const id = dirname(name) === toolsDir ? name.slice(toolsDir.length + 1, -3) : undefined;
+    if (!id || !picturePagesImporters.has(id)) problems.push(`${name} imports the picture page steps (picture-pages.ts); only ${[...picturePagesImporters].join(', ')} may.`);
+  }
+}
+if (picturePagesSeen === 0) problems.push('No engine imports the picture page steps (picture-pages.ts), so the rule on who may import it found nothing to check.');
+
 // The picture reader and the picture thumbnail load late, from files of their own, never inside the worker file.
-// picture.ts throws no sentences, so its marker names stand in for them.
+// picture.ts's marker names stand in for its code, with the one sentence it holds (encodeJpeg's).
 const sentencesIn = (path) => [...readFileSync(path, 'utf8').matchAll(/['"`]([A-Z][^'"`\n$]{15,})['"`]/g)].map((match) => match[1]);
 for (const [what, pattern, markers] of [
-  ['the picture reader', /^picture-[A-Za-z0-9_-]{8}\.js$/, ['ICC_PROFILE', 'mntr', 'acTL']],
+  ['the picture reader', /^picture-[A-Za-z0-9_-]{8}\.js$/, ['ICC_PROFILE', 'mntr', 'acTL', 'A picture step was given a picture it cannot redo.']],
   ['the picture thumbnail', /^picture-thumbnail-[A-Za-z0-9_-]{8}\.js$/, sentencesIn(join('src', 'engines', 'picture-thumbnail.ts'))],
 ]) {
   const found = files.filter((name) => pattern.test(name));
@@ -326,5 +354,5 @@ for (const id of engineIds) {
 
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts, and only images-to-pdf imports picture-pages.ts.`,
 );
