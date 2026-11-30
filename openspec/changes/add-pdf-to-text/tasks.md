@@ -49,7 +49,7 @@
 ## 9. Checks and review
 
 - [x] 9.1 No `LICENSES.md` line: no dependency or shipped data added (the owner kept the fixed set in 0.1)
-- [ ] 9.2 Run `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run e2e -- --trace off`, `npm audit` and `npm run spec`; all pass, with the real output in the pull request
+- [x] 9.2 Run `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run e2e -- --trace off`, `npm audit` and `npm run spec`; all pass, with the real output in the pull request
 - [ ] 9.3 Add the tool's hand checks to issue #7: the text file opened in Notepad, TextEdit and the Android and iOS files apps; the multilingual file's text read by a reader of each script; a real scan made searchable; a real right-to-left document; browsers and phones; keyboard and screen reader, including how a screen reader reads the result note naming the replacement mark �
 - [ ] 9.4 Run the review panel (see the review-panel skill), stage 2, and resolve its findings. The pull request names the agent's choices (page lines, the "may be missing" line, LF and no byte order mark, the right-to-left rule, presentation forms, U+FFFD marking, the 256 MiB stop and the work limit, the names), the shared pieces riding along (`txt`, `text` and `tidy`, `output-too-large` with `limit`, `text-limits.ts`), the growth of `thumbnail-*.js` on every PDF tool page, repeats owner questions 1 to 11 with their defaults, and does not call the tool done while its hand checks and page text review are open
 
