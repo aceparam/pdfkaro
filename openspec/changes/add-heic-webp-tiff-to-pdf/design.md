@@ -229,7 +229,7 @@ Read times: every file above is read in under 0.2 s in Node, except the at-budge
 
 **Band deflate level** (architect A2), Node, 256 MiB pushed in 4 MiB bands: random data, level 6 10.5 s and level 9 9.5 s (268,492,810 and 268,492,844 bytes); a noisy scan-like page, level 6 33.4 s and level 9 30.7 s (128,800,505 and 128,801,074 bytes); peak memory 138 to 156 MB in every case. The two levels are the same here; level 6 is kept, as this decision first said.
 
-**Built sizes:** `/webp-to-pdf` 80.0 KB and `/tiff-to-pdf` 80.1 KB by gzip (Image to PDF's `/jpg-to-pdf` 79.6 KB and Merge PDF 79.1 KB, against 78.9 and 78.5 KB on `main`: the shared listing step of decision 17); after a pick at most 2,073.0 KB more is fetched (44 files, against 2,058.3 KB and 42 on `main`); `webp-tiff-to-pdf-*.js` 12,718 B by gzip; `picture-pages-*.js` 868 B; `zlib-*.js` byte for byte as on `main`.
+**Built sizes:** `/webp-to-pdf` 80.0 KB and `/tiff-to-pdf` 80.1 KB by gzip (Image to PDF's `/jpg-to-pdf` 79.6 KB and Merge PDF 79.1 KB, against 78.9 and 78.5 KB on `main`: the shared listing step of decision 17); after a pick at most 2,073.0 KB more is fetched (44 files, against 2,058.3 KB and 42 on `main`); `webp-tiff-to-pdf-*.js` 12,724 B by gzip; `picture-pages-*.js` 868 B; `zlib-*.js` byte for byte as on `main`.
 
 **Thumbnails of wide pages:** rows over 32,767 pixels, and every TIFF thumbnail, are scaled in JavaScript by a small band-wise area average (`shrinkTiff` in the engine file, fed by `unpackPage`'s bands), with band heights chosen so each band maps to whole thumbnail rows, and the thumbnail size from the same rule as `fittedSize`; no canvas wider than the thumbnail is made. `resample.ts` is **not** imported: its `scaleDown` needs the whole picture in one buffer, which bands never build, and a third importer without `shrink.ts` would split `resample.ts` out of `shrink-*.js` (where a 24 Nov build has it), adding a file to Compress PDF's and Compress to a target size's requests. A `check:worker` rule keeps `resample.ts` imported only by `shrink.ts` and `compress-to-target.ts`. Thumbnails are not drawn above 50 million pixels (decision 12).
 
@@ -277,7 +277,7 @@ None reads "Saved in a way this tool cannot read". This needs a shared piece, na
 
 ### 14. Page budget and late loading
 
-Nothing changes before a pick: 80.0 and 80.1 KB by gzip, as other tool pages (decision 9). `webp.ts`, `tiff.ts` and `ccitt.ts` are inlined into this tool's engine file, 12,718 B by gzip. No WebAssembly.
+Nothing changes before a pick: 80.0 and 80.1 KB by gzip, as other tool pages (decision 9). `webp.ts`, `tiff.ts` and `ccitt.ts` are inlined into this tool's engine file, 12,724 B by gzip. No WebAssembly.
 
 ### 15. Alternatives considered
 
