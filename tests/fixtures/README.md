@@ -1155,6 +1155,60 @@ Each file was run in Node with the same qpdf the browser uses (`tests/unit/flatt
 | One drawn square listed 5,000 times (30,600 bytes) | turned away | 0.17 s | 0.7 s, 0.07 GB |
 | 120,000 pages sharing one list of one square and 500 links | turned away (set-aside bound) | 15.0 s | |
 
+### PDF to text (`src/engines/tools/pdf-to-text.ts`, with `text` and `tidy` in `src/engines/thumbnail.ts`)
+
+Each file was converted in Node through the real PDF.js 6.5.438 and the same fixed helper data the browser gets, with no character maps (`tests/unit/pdf-to-text.test.ts`). Every file given is checked to be UTF-8 with no byte order mark, no CR, no control character but LF and tab, one LF at the end and a `--- Page N ---` line for every page in order, with progress "Page n of m" for each page. From runs on 30 Nov 2026.
+
+| File | Outcome |
+| --- | --- |
+| `text.pdf`, `restricted.pdf`, `warning.pdf` | A file, word for word: each page's heading and its 30 lines. `restricted.pdf` asks for no password; its no-copying setting is not followed |
+| `password.pdf` | The same text with `open-sesame`; without it, or with a wrong one, the job fails (the page asks first) |
+| `pages-500.pdf` | 500 page lines, each with "Page n of 500"; 16,783 bytes; 0.4 to 0.7 s in Node, 0.8 s in Chromium; no task of the page over 100 ms (`performance.spec.ts`) |
+| `multilingual.pdf` | Chinese (page 4) and the English labels (page 5) word for word, full-width punctuation kept. Hindi and Telugu with U+FFFD where a letter maps only through `/ActualText`. Arabic in plain letters (no presentation form left), each mostly-Arabic line put right to left, with U+FFFD for missing letters and spaces PDF.js adds between shaped pieces. No U+0000 or other control character |
+| `chinese-unembedded.pdf` | No file ("No text was found in this file."): PDF.js asks its data factory for `UniGB-UCS2-H`, which is refused in memory, and reads no text. No request |
+| `scanned.pdf`, `compress-scans.pdf`, `compress-lossless.pdf`, `compress-kinds.pdf`, `compress-jpeg-mismatch.pdf`, `compress-flate-bomb.pdf`, `flatten-cannot-draw.pdf` | No file: no text in the drawing (`flatten-cannot-draw.pdf`'s text is only in its fields) |
+| `compress-password.pdf` | No file with `open-sesame`: a photo only |
+| `compress-json-bomb.pdf` | No file, in under 0.1 s |
+| `compress-bomb-attachment.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf`, `compress-packed.pdf`, `grey-only.pdf`, `images.pdf` | A file of the pages' text; the attachment is never read |
+| `form.pdf` | "Name" and "Agree"; not the field's value "Sample text" |
+| `flatten-kinds.pdf` | Both "SECRET-UNDER the black box" and "SECRET-UNDER the redaction mark" |
+| `tagged.pdf` | "SECRET-PAGE-TWO-TEXT"; none of `SECRET-ALT-TEXT`, `SECRET-ACTUAL-TEXT`, `SECRET-TAGGED-VALUE`, `SECRET-TAGGED-FIELD`, `SECRET-NOTE`, `SECRET-LINK`, `SECRET-DEST-NAME`, `SECRET-THREAD-TITLE` |
+| `rich.pdf` | "Chapter one. Visit example.org" and "Chapter two"; not `note.txt`, its words, the bookmarks or the document title |
+| `mixed.pdf` | Each page's label on its own page, whatever its size or turn |
+| `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` | Read as damaged before the job (qpdf), so the page never runs it. PDF.js alone would repair `damaged-xref.pdf` and give its text; the other two fail (invalid PDF structure) |
+
+Files made in the test:
+
+| File | Outcome |
+| --- | --- |
+| Invisible text (render mode 3) over a JPG, as in a scan made searchable | In the file |
+| White text; text clipped away inside the page | In the file |
+| Text placed outside the crop box | **Left out**: PDF.js skips every letter placed outside the page's shown box (corrected at task 3.2; the plan had said it was included). The text inside the crop box is in the file |
+| Text in a layer that is off | In the file |
+| Text under a redaction mark not yet applied | In the file; the mark's own note and overlay text are not |
+| English pages with a page of Chinese needing a character map not shipped | The English, and "--- Some text on page N may be missing ---" after that page and every later one, also in a document opened afresh for a later run |
+| 120 pages, read in runs of 50 | Three documents opened and closed; the same text as from one document |
+
+Hostile files (`tests/unit/pdf-to-text-hostile.test.ts`; the measurements at the real limits by hand, each in a Node process of its own, `maxRSS` against the 1.19 GB ceiling, and in Chromium through the built page, every browser process sampled over its level before the press):
+
+| File | Outcome |
+| --- | --- |
+| A few KB of forms drawing two lines 32,768 times, budget 512 KiB in the test | `OutputTooLarge` with its limit, PDF.js's stream cancelled, part way through |
+| Forms nested 4 deep, 23 wide, drawing a 1,000-letter piece at one place (1,663 bytes): 279,841 pieces on one line | Stopped at 256 MiB with "This file has too much text to copy, more than the 256 MB this tool makes at once. …": Node 117.8 s at 0.48 GB; Chromium 108.7 s at +0.39 GB. The line stops being reordered at 65,536 pieces |
+| 300 pages each drawing a form of 100 lines of 1,000 letters 10 times (82 KB) | Stopped at 256 MiB: Node 89.1 s at 0.47 GB |
+| The same with 250 pages (69 KB): 250,252,141 bytes of text | A file, with the final exact copy: Node 84.3 s at 0.67 GB; Chromium 68.4 s at +0.50 GB, the download's Blob included |
+| Endless pieces of spaces, or of empty lines, from a stand-in PDF.js (PDF.js 6.5.438 itself drops whitespace-only pieces and lines) | Stopped by the work count with "This file has too much text to copy at once. …"; at the real 1 GiB, 20.5 s |
+| A letter and a gap without end, read by the real PDF.js | Stopped by the work count (small in the test) |
+| 4,000 pages, each with its own font dictionary sharing one embedded font | 10.4 s at 0.29 GB with `tidy()` every 50 pages; 0.49 GB without it (runs of 2,000 in both) |
+| A Type 3 font whose one glyph is 200,000 drawing steps, 2,000 letters | 0.6 s at 0.20 GB: text reading does not run glyph drawings |
+| Forms fanning out 6 deep, 8 wide (262,144 draws of 3 letters, 2 KB) | A file of 786,448 bytes in 20.3 s at 0.32 GB (PDF.js about 80 µs a form) |
+| A stand-in PDF.js worker that stops while text is read | The job fails at once, not left on "Page 1 of 3" |
+| A stand-in PDF.js without `streamTextContent` | Fails with "This PDF.js cannot read text." |
+
+**The work limit.** The largest work counts of ordinary files: `text.pdf` 7,943; `pages-500.pdf` 56,283; the 100 MB file 150; the 120,000-page file 10,088,894 (its page lines: it has no text); Grayscale's 124 MB dense vector file (5 pages, 9.2 MB of text) 30,134,937, the highest. `maxTextWork` stays at 1 GiB, about 35 times that, and above the work an ordinary dense file reaches at the 256 MiB output limit (272 million in the 300-page file), so the output limit, which names its size, stops such a file first.
+
+**Large files by hand.** `make-large.mjs`'s 110 MB file: 71 bytes of text, 0.37 s at 0.40 GB in Node (one more copy of the file is kept for document runs). Grayscale's 124 MB vector file: 21.4 s at 0.73 GB. The 106 MB scans file: no text, 0.4 s at 0.39 GB. The 120,000-page file from `make-many-pages.mjs`, in runs of 2,000 pages with `tidy()` every 50: no file (its pages share one drawing with no text), 2,076 s at 1.08 GB, with a second such run beside it on a 4-core machine (0.98 GB in 2,002 s without `tidy()`). Before the runs (one document, `tidy()` every 50 pages) it passed 1.38 GB by page 70,000 and was stopped: PDF.js keeps every page it has read until the document is closed.
+
 ### Content reader (`src/engines/content.ts`, no tool yet)
 
 Each file was put through the real plain copy (`plainCopy`, the encrypted ones with `open-sesame`), then every page's content streams and every form XObject were read raw with `readRawStreams`, decoded with `decodeContent` and read with `editContent` and the test-only editor (`tests/unit/content.test.ts`, "every fixture through the reader"; a page's streams as `not-last` and `last`, forms `alone`, a shared stream once at its strictest place), with a budget that records. The test asserts each file's counts below, and fails for a fixture with none, so a new fixture must be given them. No run made a request, passed the 64 MiB cap or threw. From a run on 24 Nov 2026.

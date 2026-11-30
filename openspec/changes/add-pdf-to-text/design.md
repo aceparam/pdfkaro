@@ -239,6 +239,22 @@ Recorded for a later change; the owner chose (a) for both on 30 Nov 2026, so nei
 - **"No text" is known only after the main button** → as for the other `noSmaller` tools.
 - **PDF.js's text of a damaged-at-read file** is never used, as the page refuses it first; Repair PDF is linked.
 
+## As built (30 Nov 2026)
+
+What the build changed or found against the decisions above. Every measurement is in the fixtures README, "PDF to text".
+
+1. **Text outside the crop box is left out** (decision 9 corrected): PDF.js skips letters placed outside the page's shown box. The page text, the Privacy draft and the spec say so; a crafted-file test records it.
+2. **Cancelling PDF.js's text stream needs an Error** (decision 3): PDF.js's `cancel` asserts its reason is an `Error` before it marks the stream closed and tells its worker. `text` first cancelled with no reason, so the worker went on making pieces and later closed a stream already closed, an unhandled rejection; a real budget stop never reached PDF.js. Fixed with a failing test first.
+3. **Presentation forms can grow far more than four letters** (decision 5): U+FDFA becomes 18 letters, 33 bytes of UTF-8. The pre-copy check counts each form's real growth (`leastBytes`), not a byte a unit, so a piece cannot grow past the budget before it is counted.
+4. **Runs of 2,000 pages** (decision 4, task 2.3): see "Runs of 2,000 pages" above. Measured again: the 120,000-page file (no text, so no file) took 2,076 s at a 1.08 GB Node peak, beside a second run on a 4-core machine; under the 1.19 GB ceiling, close to it. Owner question: about half an hour for 120,000 pages.
+5. **The open line's records are 12 bytes a piece** as decision 8 states; the sort order is made only when a line is put in order, and counted then.
+6. **`pageCost`** is charged to the work count with the page line's bytes, since the output budget counts only real capacity.
+7. **Whitespace bombs through PDF.js:** PDF.js 6.5.438 drops whitespace-only pieces and lines and gives a space only between letters, so the endless-spaces and empty-line cases are tested through a stand-in PDF.js on the real `text` path; the nearest real case (a letter and a gap) is stopped by the work count through the real PDF.js.
+8. **`maxTextWork` stays 1 GiB**, about 35 times the largest ordinary count measured (the dense 124 MB vector file, 30.1 million).
+9. **Peak memory** at the real 256 MiB: Node 0.48 GB (stopped) and 0.67 GB (a 250 MB file given, with the exact copy); Chromium +0.39 GB and +0.50 GB. All under the 1.19 GB ceiling, so `maxTextBytes` stays 256 MiB (Open Questions). The tool worker keeps one more copy of the file than decision 8 listed, for document runs.
+10. **Built sizes:** `pdf-to-text-*.js` 2,593 B by gzip; `thumbnail-*.js` 2,906 → 3,184 B (+278 B, fetched after every pick on every PDF tool page); `/pdf-to-text` 79.7 KB; most fetched after a pick 2,073.1 → 2,076.2 KB (45 files).
+11. **The page text** quotes the page line as code: the Markdown renderer turned `--- Page 3 ---` into dashes.
+
 ## Migration Plan
 
 None; a new tool. Rolling back removes the registry entry, the engine and the page text; `txt` in the extension list, `output-too-large`, `text-limits.ts` and `tidy()` are unused by other tools.
