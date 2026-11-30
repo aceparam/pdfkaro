@@ -63,8 +63,11 @@ export type FromWorker =
   | { type: 'progress'; requestId: number; progress: Progress }
   /** `parts` says how many files the one output, a zip, holds. */
   | { type: 'done'; requestId: number; outputs: Uint8Array[]; parts?: number }
-  /** `page` only with kind `'page-too-large'`: the page whose drawing is too large, a whole number from 1, and nothing else from the file. */
-  | { type: 'failed'; requestId: number; kind: FailureKind; page?: number }
+  /**
+   * `page` only with kind `'page-too-large'`: the page whose drawing is too large, a whole number from 1, and nothing
+   * else from the file. `file` only with kind `'file-damaged'`: the damaged file's place in the job, from 1.
+   */
+  | { type: 'failed'; requestId: number; kind: FailureKind; page?: number; file?: number }
   /** A thumbnail: PNG bytes, or null when the page could not be drawn. Never a failure of the tool. */
   | { type: 'thumbnail'; requestId: number; image: Uint8Array | null }
   /**
@@ -148,18 +151,40 @@ export function isToWorker(value: unknown): value is ToWorker {
 
 const isWhole = (value: unknown, least: number) => Number.isInteger(value) && (value as number) >= least;
 
-/** An outcome of reading a file, of a known kind, with whole numbers where it carries any. */
+/** A file's own decoding cost (WebP and TIFF to PDF): exactly its work bytes and its browser decodes, whole numbers from 0. */
+const isCost = (value: unknown) => isRecord(value) && hasOnly(value, ['work', 'decodes']) && Number.isSafeInteger(value.work) && (value.work as number) >= 0 && isWhole(value.decodes, 0);
+
+/**
+ * An outcome of reading a file, of a known kind, in its exact shape, with whole numbers where it carries any. The
+ * too-large outcome and the browser reason carry nothing of the file but these numbers, so nothing else is let through.
+ */
 function isOutcome(value: unknown): boolean {
   if (!isRecord(value)) return false;
   switch (value.kind) {
     case 'ready':
       // A tool with no reader of its own is ready with 0 pages.
-      return isWhole(value.pages, 0) && (value.pixels === undefined || isWhole(value.pixels, 1));
+      return (
+        hasOnly(value, ['kind', 'pages', 'pixels', 'cost']) &&
+        isWhole(value.pages, 0) &&
+        (value.pixels === undefined || isWhole(value.pixels, 1)) &&
+        (value.cost === undefined || isCost(value.cost))
+      );
     case 'needs-password':
     case 'wrong-password':
     case 'damaged':
+      return hasOnly(value, ['kind']);
     case 'unsupported':
-      return true;
+      return hasOnly(value, ['kind', 'reason']) && (value.reason === undefined || value.reason === 'browser');
+    case 'too-large':
+      if (value.reason === 'page') {
+        if (!isWhole(value.width, 1) || !isWhole(value.height, 1)) return false;
+        // The page's own memory goes with the memory limit only, as a whole number from 1.
+        if (value.limit === 'side') return hasOnly(value, ['kind', 'reason', 'width', 'height', 'limit']);
+        return value.limit === 'memory' && hasOnly(value, ['kind', 'reason', 'width', 'height', 'limit', 'bytes']) && isWhole(value.bytes, 1);
+      }
+      if (value.reason === 'work') return hasOnly(value, ['kind', 'reason']);
+      if (value.reason === 'pixels') return hasOnly(value, ['kind', 'reason', 'pixels']) && Number.isSafeInteger(value.pixels) && (value.pixels as number) >= 1;
+      return false;
     default:
       return false;
   }
@@ -188,6 +213,8 @@ const failureKinds: FailureKind[] = [
   'password-refused',
   'page-too-large',
   'too-damaged',
+  'over-budget',
+  'file-damaged',
 ];
 
 /** True when a message the page received has the shape of a `FromWorker` message. */
@@ -207,10 +234,12 @@ export function isFromWorker(value: unknown): value is FromWorker {
         (value.parts === undefined || (Number.isInteger(value.parts) && (value.parts as number) > 1))
       );
     case 'failed':
-      if (!failureKinds.includes(value.kind as FailureKind) || !hasOnly(value, ['type', 'requestId', 'kind', 'page'])) return false;
-      // A page number goes with a page-too-large failure only, as a whole number from 1.
-      if (value.page === undefined) return true;
-      return value.kind === 'page-too-large' && Number.isSafeInteger(value.page) && (value.page as number) >= 1;
+      if (!failureKinds.includes(value.kind as FailureKind) || !hasOnly(value, ['type', 'requestId', 'kind', 'page', 'file'])) return false;
+      // A page number goes with a page-too-large failure only, and a file number with a file-damaged failure only,
+      // each as a whole number from 1.
+      if (value.page !== undefined && !(value.kind === 'page-too-large' && Number.isSafeInteger(value.page) && (value.page as number) >= 1)) return false;
+      if (value.file !== undefined && !(value.kind === 'file-damaged' && Number.isSafeInteger(value.file) && (value.file as number) >= 1)) return false;
+      return true;
     case 'thumbnail':
       return value.image === null || value.image instanceof Uint8Array;
     case 'prepared':

@@ -61,6 +61,13 @@ import { draftSentence, footerPage, siteName } from '../site';
     Pictures from PDF to JPG and PDF to PNG hold only the drawn page, with what was typed in its form fields as the page shows it, and no title, author or date. Image to PDF copies no details of your
     pictures, such as the camera, date or place, into the PDF.
   </p>
+  {/* Draft words for the owner (add-heic-webp-tiff-to-pdf, task 6.3): tied to webp.ts, tiff.ts and webp-tiff-to-pdf.ts, and to tests/unit/webp-tiff-to-pdf.test.ts (details, profiles, pages, alpha) and tests/e2e/webp-tiff-to-pdf.spec.ts (a HEIC not sent, the same files fetched). */}
+  <p>
+    WebP and TIFF to PDF copies no details of your pictures either: no camera, date, place, author or software, and no other notes a WebP or TIFF holds. Of a picture’s colour profile it keeps only
+    the colour data. Of a TIFF it takes only the main pages: smaller copies of a page and other pictures stored inside the file are left out. Of a moving WebP it takes only the first picture. Where
+    a TIFF or a PNG stores see-through parts without blending them into the colours, the colours under those parts stay in the new file, as Image to PDF keeps them for a PNG. A HEIC photo is read only
+    as far as its first 1,024 bytes, to know what it is, and is not sent to the tool’s worker. Which programs those pages fetch does not depend on the picture.
+  </p>
 
   <h2>How long the page holds your file</h2>
   <p>
@@ -161,6 +168,11 @@ import { draftSentence, footerPage, siteName } from '../site';
     On the Flatten PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file was damaged, waiting for its password or too large to check when you
     chose it, and whether a job’s file had anything to flatten. It does not depend on how many form fields or comments your file has. Starting a job tells GitHub that your file was not turned away.
     Nothing of your file is sent.
+  </p>
+  {/* Draft words for the owner (add-heic-webp-tiff-to-pdf, stage 2 round 2, proposal question 11): starting a job, and damage found during it (FileDamaged, found in the worker; tests/e2e/webp-tiff-to-pdf.spec.ts watches the network through it). */}
+  <p>
+    On the WebP to PDF and TIFF to PDF pages, starting a job can tell GitHub that the pictures you chose were not turned away when you chose them. It says nothing about which files were left
+    out, or about your pictures’ contents, names or sizes. If a picture turns out to be damaged during the job, that is found in your browser, and nothing is sent about it.
   </p>
   {/* Draft words for the owner (add-compress-to-target, design decision 11): whether a job's programs are fetched on those pages depends on the file's size. */}
   <p>

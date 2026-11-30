@@ -38,6 +38,9 @@ function typeSlugs(): string[] {
 // Remove these once the next export carries both.
 const ownerAdded = ['image-to-pdf'];
 const ownerDropped = ['image2pdf'];
+// Left out for now, not dropped: /heic-to-pdf stays in the catalogue type but is not published (the owner's decision of
+// 29 Nov 2026, add-heic-webp-tiff-to-pdf). A published one fails the registry test.
+const ownerLeftOut = ['heic-to-pdf'];
 
 describe('catalogue', () => {
   it('reads the catalogue out of SPEC.md', () => {
@@ -57,6 +60,15 @@ describe('catalogue', () => {
     for (const slug of ownerAdded) expect(specSlugs()).not.toContain(slug);
     for (const slug of ownerDropped) expect(specSlugs()).toContain(slug);
     for (const slug of ownerDropped) expect(typeSlugs()).not.toContain(slug);
+  });
+
+  it('keeps a slug the owner left out for now in the type, unpublished', async () => {
+    const { tools } = await import('../../src/tools/registry');
+    const published = tools.flatMap((tool) => tool.pages.map((page) => page.slug as string));
+    for (const slug of ownerLeftOut) {
+      expect(typeSlugs()).toContain(slug);
+      expect(published).not.toContain(slug);
+    }
   });
 
   it('names no slug twice', () => {

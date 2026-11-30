@@ -1,10 +1,11 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { acceptAttribute } from '../../widget/accept';
 import styles from './FilePicker.module.css';
 
 type Props = {
   /** The button's words: "Choose PDF files". */
   label: string;
-  /** File types to offer in the chooser, such as "application/pdf". */
+  /** File types to offer in the chooser, such as "application/pdf"; WebP and TIFF add their extensions (`acceptAttribute`). */
   accepts: string[];
   multiple: boolean;
   onFiles(files: File[]): void;
@@ -32,6 +33,34 @@ export function FilePicker({ label, accepts, multiple, onFiles, look = 'main', i
     if (picked.length > 0) onFiles(picked);
   };
 
+  // A pick from the input is handed on in a task of its own (add-heic-webp-tiff-to-pdf, design decision 17): the
+  // browser's own work for a large pick (about 150 ms for 200 files on a slowed CPU) runs in the task that fires
+  // `change`, so nothing of ours is added to it. The files are copied and the input emptied at once; leaving the
+  // page or removing the picker before that task runs drops the pick.
+  const pending = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const takeLater = (input: HTMLInputElement) => {
+    const picked = Array.from(input.files ?? []);
+    input.value = '';
+    if (picked.length === 0) return;
+    const timer = setTimeout(() => {
+      pending.current.delete(timer);
+      onFiles(picked);
+    }, 0);
+    pending.current.add(timer);
+  };
+  useEffect(() => {
+    const waiting = pending.current;
+    const drop = () => {
+      for (const timer of waiting) clearTimeout(timer);
+      waiting.clear();
+    };
+    window.addEventListener('pagehide', drop);
+    return () => {
+      window.removeEventListener('pagehide', drop);
+      drop();
+    };
+  }, []);
+
   // Files chosen before the script loaded are already in the input.
   useEffect(() => {
     if (ref.current && (ref.current.files?.length ?? 0) > 0) take(ref.current);
@@ -48,10 +77,10 @@ export function FilePicker({ label, accepts, multiple, onFiles, look = 'main', i
         id={id}
         className={styles.input}
         type="file"
-        accept={accepts.join(',')}
+        accept={acceptAttribute(accepts)}
         multiple={multiple}
         aria-describedby={described || undefined}
-        onChange={(event) => take(event.currentTarget)}
+        onChange={(event) => takeLater(event.currentTarget)}
       />
       {label}
     </label>

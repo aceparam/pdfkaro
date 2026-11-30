@@ -1,3 +1,10 @@
+/* The listing block lays out as if its children were the workspace's own; hidden while a job runs. */
+.listing {
+  display: contents;
+}
+.listing[hidden] {
+  display: none;
+}
 .summary {
   margin: 0 0 0.625rem;
   color: var(--muted);

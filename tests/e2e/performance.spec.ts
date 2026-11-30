@@ -294,3 +294,152 @@ test('Flatten PDF: flattening a 500-page file of 50 fields a page blocks the pag
   const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks);
   expect(long.filter((duration) => duration > 100)).toEqual([]);
 });
+
+/** A folder in the system's temporary folder, made once. Files are written to disk so Playwright does not decode buffers inside the page. */
+async function webpTiffFolder(): Promise<string> {
+  const { mkdirSync } = await import('node:fs');
+  const folder = join(tmpdir(), 'pdfkaro-webp-tiff-many');
+  mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
+/** Long tasks with their start, recorded from now on; a capture-phase `change` listener sets a performance mark at each pick's handler. */
+async function watchLongTasks(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const long: { start: number; duration: number }[] = [];
+    (window as unknown as { longTasks: typeof long }).longTasks = long;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) long.push({ start: entry.startTime, duration: entry.duration });
+    }).observe({ type: 'longtask', buffered: false });
+    window.addEventListener('change', () => performance.mark('pick-change'), true);
+  });
+}
+
+/** Opens a picture page with the CPU slowed four times and long tasks watched. */
+async function openSlowed(page: Page, path: string) {
+  await page.goto(path);
+  await page.waitForLoadState('networkidle');
+  await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await watchLongTasks(page);
+  return cdp;
+}
+
+/** Converts what is listed and waits for the result. */
+async function convert(page: Page) {
+  await expect(cells(page).filter({ hasText: 'Getting ready' })).toHaveCount(0, { timeout: 300000 });
+  await page.getByRole('button', { name: 'Convert and download' }).click();
+  await expect(page.getByRole('heading', { name: 'Your PDF is ready' })).toBeFocused({ timeout: 500000 });
+  await page.waitForTimeout(500);
+}
+
+type Task = { start: number; duration: number };
+/** Records the worst long task a test saw, for the report (no assertion of its own). */
+const noteWorst = (durations: number[]) => test.info().annotations.push({ type: 'worst long task (ms)', description: String(Math.max(0, ...durations.map(Math.round))) });
+/** Records every long task with its start, and the picks' change marks, so a failure can be placed against them. */
+const noteTasks = (tasks: Task[], marks: number[] = []) =>
+  test.info().annotations.push({ type: 'long tasks (start+duration ms) and change marks', description: JSON.stringify({ tasks: tasks.map((task) => [Math.round(task.start), Math.round(task.duration)]), marks: marks.map(Math.round) }) });
+const marksOf = (page: Page) => page.evaluate(() => performance.getEntriesByName('pick-change').map((entry) => entry.startTime));
+
+/**
+ * The page's own long tasks under the owner's rule (30 Nov 2026, "Our code only"): each task counts from the later of
+ * its start and the latest pick's change mark before its end; tasks ending before the first mark are not counted. The
+ * part of a task before a mark is the browser's own handling of that pick, recorded apart and not counted.
+ */
+function ownTasks(tasks: Task[], marks: number[]): number[] {
+  const sorted = [...marks].sort((a, b) => a - b);
+  return tasks.flatMap((task) => {
+    const end = task.start + task.duration;
+    const mark = sorted.filter((each) => each <= end).pop();
+    return mark === undefined ? [] : [Math.round(end - Math.max(task.start, mark))];
+  });
+}
+
+/** The browser's task holding each change mark, whole: recorded, not asserted. */
+const pickTasks = (tasks: Task[], marks: number[]) => marks.map((mark) => Math.round(tasks.find((task) => task.start <= mark && task.start + task.duration >= mark)?.duration ?? 0));
+const tasksOf = (page: Page) => page.evaluate(() => (window as unknown as { longTasks: Task[] }).longTasks);
+
+/** 200 pictures for a page: the four WebP and TIFF kinds in turn, or one JPG. */
+async function twoHundred(kind: 'webp-tiff' | 'jpg'): Promise<string[]> {
+  const folder = await webpTiffFolder();
+  const kinds = kind === 'jpg' ? ['../pictures/tall.jpg'] : ['lossy.webp', 'lossless.webp', 'g4.tif', 'lzw.tif'];
+  return Array.from({ length: 200 }, (_, index) => {
+    const source = kinds[index % kinds.length]!;
+    const path = join(folder, `${kind}-${String(index).padStart(3, '0')}.${source.split('.').pop()}`);
+    if (!existsSync(path)) writeFileSync(path, readFileSync(join(here, '../fixtures/webp-tiff', source)));
+    return path;
+  });
+}
+
+test('WebP and TIFF to PDF: listing and converting a 20,001-page TIFF blocks a CPU slowed four times for no more than 100 ms', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
+  test.setTimeout(600_000);
+  const { buildTiff, plainEntries } = await import('../unit/tiff-helpers');
+  const long = join(await webpTiffFolder(), 'pages-20001.tif');
+  if (!existsSync(long)) writeFileSync(long, buildTiff(Array.from({ length: 20_001 }, () => ({ entries: plainEntries(2, 2), strips: [new Uint8Array(4)] }))));
+  const cdp = await openSlowed(page, '/tiff-to-pdf');
+  await page.locator('input[type=file]').first().setInputFiles([long]);
+  await expect(cells(page)).toHaveCount(1, { timeout: 300000 });
+  await expect(page.getByRole('heading', { name: 'pages-20001.tif has more than 20,000 pages' })).toBeVisible({ timeout: 300000 });
+  await convert(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  const tasks = await tasksOf(page);
+  const durations = tasks.map((task) => task.duration);
+  noteWorst(durations);
+  noteTasks(tasks, await marksOf(page));
+  expect(durations.filter((duration) => duration > 100)).toEqual([]);
+});
+
+// The shared listing step (design decision 17), on this tool's page and on Image to PDF's, which shares it.
+//
+// Measured in Chromium at CPU ×4, a bare <input type=file multiple> on a page with no code of ours makes a long task
+// of 141 to 158 ms for 200 files given at once (59 to 80 ms for 100, none for 50), starting about 143 ms before
+// `change` fires. That task is the browser's own handling of the pick, not the tool's: by the owner's decision of
+// 30 Nov 2026 ("Our code only") it is recorded and not counted, so both checks count from each pick's `change`
+// handler onward (`ownTasks`).
+for (const [path, kind] of [
+  ['/tiff-to-pdf', 'webp-tiff'],
+  ['/jpg-to-pdf', 'jpg'],
+] as const) {
+  test(`${path}: 200 pictures as two picks of 100 block a CPU slowed four times for no more than 100 ms from each change handler on`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
+    test.setTimeout(600_000);
+    const files = await twoHundred(kind);
+    const cdp = await openSlowed(page, path);
+    await page.locator('input[type=file]').first().setInputFiles(files.slice(0, 100));
+    await expect(cells(page)).toHaveCount(100, { timeout: 300000 });
+    await expect(cells(page).filter({ hasText: 'Getting ready' })).toHaveCount(0, { timeout: 300000 });
+    await page.locator('input[type=file]').last().setInputFiles(files.slice(100));
+    await expect(cells(page)).toHaveCount(200, { timeout: 300000 });
+    await convert(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const tasks = await tasksOf(page);
+    const marks = await marksOf(page);
+    expect(marks).toHaveLength(2);
+    const own = ownTasks(tasks, marks);
+    noteWorst(own);
+    noteTasks(tasks, marks);
+    test.info().annotations.push({ type: "browser's pick tasks (ms, not asserted)", description: pickTasks(tasks, marks).join(', ') });
+    expect(own.filter((duration) => duration > 100)).toEqual([]);
+  });
+
+  test(`${path}: 200 pictures in one pick block a CPU slowed four times for no more than 100 ms from the change handler on`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
+    test.setTimeout(600_000);
+    const files = await twoHundred(kind);
+    const cdp = await openSlowed(page, path);
+    await page.locator('input[type=file]').first().setInputFiles(files);
+    await expect(cells(page)).toHaveCount(200, { timeout: 300000 });
+    await convert(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const tasks = await tasksOf(page);
+    const marks = await marksOf(page);
+    expect(marks).toHaveLength(1);
+    const own = ownTasks(tasks, marks);
+    noteWorst(own);
+    noteTasks(tasks, marks);
+    test.info().annotations.push({ type: "browser's pick tasks (ms, not asserted)", description: pickTasks(tasks, marks).join(', ') });
+    expect(own.filter((duration) => duration > 100)).toEqual([]);
+  });
+}

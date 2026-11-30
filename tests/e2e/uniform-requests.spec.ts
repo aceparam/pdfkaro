@@ -221,7 +221,26 @@ const inputs: Record<string, Input[]> = {
   '/jpg-to-pdf': imageInputs(),
   '/png-to-pdf': imageInputs(),
   '/image-to-pdf': imageInputs(),
+  // A WebP, a TIFF, a damaged TIFF, a HEIC, a page too large and a text file: the same files after every pick
+  // (add-heic-webp-tiff-to-pdf). A HEIC is refused on the page and never sent to the worker.
+  '/webp-to-pdf': webpTiffInputs(),
+  '/tiff-to-pdf': webpTiffInputs(),
 };
+
+function webpTiffInputs(): Input[] {
+  return [
+    { label: 'damaged.tif', files: ['webp-tiff/damaged.tif'], job: false },
+    { label: 'photo.heic (refused on the page)', files: ['webp-tiff/photo.heic'], job: false },
+    { label: 'claim-60000-g4.tif (too large)', files: ['webp-tiff/claim-60000-g4.tif'], job: false },
+    { label: 'claim-268mp.webp (too large in pixels, nothing decoded)', files: ['webp-tiff/claim-268mp.webp'], job: false },
+    { label: 'text.pdf (wrong kind)', files: ['text.pdf'], job: false },
+    { label: 'lossy.webp', files: ['webp-tiff/lossy.webp'], job: true },
+    { label: 'three-pages.tif', files: ['webp-tiff/three-pages.tif'], job: true },
+    { label: 'jpeg-strips.tif (JPEG strips redrawn by the browser)', files: ['webp-tiff/jpeg-strips.tif'], job: true, expect: 'done' },
+    { label: 'small.png (through the shared picture steps)', files: ['pictures/small.png'], job: true, expect: 'done' },
+    { label: 'lossy.webp + g4.tif', files: ['webp-tiff/lossy.webp', 'webp-tiff/g4.tif'], job: true },
+  ];
+}
 
 function imageInputs(): Input[] {
   return [
@@ -284,7 +303,17 @@ async function getReady(page: Page, slug: string, input: Input): Promise<void> {
 let pickCount = 0;
 function asPicked(name: string): { name: string; mimeType: string; buffer: Buffer } {
   const base = basename(name);
-  const type = base.endsWith('.png') ? 'image/png' : base.endsWith('.jpg') ? 'image/jpeg' : 'application/pdf';
+  const type = base.endsWith('.png')
+    ? 'image/png'
+    : base.endsWith('.jpg')
+      ? 'image/jpeg'
+      : base.endsWith('.webp')
+        ? 'image/webp'
+        : base.endsWith('.tif')
+          ? 'image/tiff'
+          : base.endsWith('.heic')
+            ? 'image/heic'
+            : 'application/pdf';
   pickCount += 1;
   return { name: `qz7pick${pickCount}x${base}`, mimeType: type, buffer: readFileSync(fixture(name)) };
 }
@@ -293,9 +322,9 @@ function asPicked(name: string): { name: string; mimeType: string; buffer: Buffe
 const pickShown = (page: Page) =>
   page
     .locator('astro-island img')
-    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool/))
+    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool|Too large to convert|Cannot be read in this browser/))
     .or(page.getByLabel(/^Password for /))
-    .or(page.getByRole('status').filter({ hasText: /is not a/ }))
+    .or(page.getByRole('status').filter({ hasText: /is not a|is a HEIC photo/ }))
     .or(page.locator('p:not([role=status])', { hasText: /is already .+ or smaller, so there is nothing to do here/ }))
     .first();
 

@@ -414,7 +414,7 @@ test.describe('nothing is uploaded', () => {
     await headersRead(seen);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = paths(seen);
-    for (const wanted of [/\/images-to-pdf-/, /\/picture-[A-Za-z0-9_-]{8}\.js$/, /\/picture-thumbnail-/, /\/pdflib-/]) expect(fetched.some((path) => wanted.test(path)), String(wanted)).toBe(true);
+    for (const wanted of [/\/images-to-pdf-/, /\/picture-[A-Za-z0-9_-]{8}\.js$/, /\/picture-thumbnail-/, /\/picture-pages-/, /\/pdflib-/]) expect(fetched.some((path) => wanted.test(path)), String(wanted)).toBe(true);
     for (const other of [/\/repair-pdf-/, /\/qpdf-/, /\.wasm$/, /\/pdf-[A-Za-z0-9_-]{8}\.js$/, /\/pdf\.worker/, /\/pdfjs-data-/, /\/thumbnail-/, /\/inspect-/, /\/plain-/, /\/merge-pdf-/, /\/split-pdf-/, /\/extract-pdf-pages-/, /\/delete-pdf-pages-/, /\/rearrange-pdf-pages-/, /\/rotate-pdf-/, /\/grayscale-pdf-/, /\/flatten-pdf-/]) {
       expect(fetched.some((path) => other.test(path)), String(other)).toBe(false);
     }

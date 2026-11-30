@@ -2,8 +2,9 @@
 // /jpg-to-pdf, /png-to-pdf and /image-to-pdf (the owner's decision of 13 Nov 2026).
 //
 // pdf-lib is imported for its types only: every value comes from
-// `tools.pdflib()`, so this file stays small and reading a picture before the
-// job fetches only this file and picture.ts. How each picture becomes a page
+// `tools.pdflib()`, so this file stays small. Reading a picture before the job
+// fetches this file with picture.ts, the zlib steps (zlib.ts) and fflate, and
+// picture-pages.ts, which this engine imports. How each picture becomes a page
 // (`place`, `addPicturePage`) is in picture-pages.ts, shared with other
 // picture tools; no document information or XMP is written.
 

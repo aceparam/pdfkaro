@@ -97,6 +97,11 @@ describe('runJob', () => {
     expect(await runJob(job)).toEqual({ kind: 'failed', failure: 'page-too-large', page: 14 });
   });
 
+  it("gives a file-damaged failure's file number in its outcome (stage 2, code C1)", async () => {
+    const { job } = setUp(async () => Promise.reject(new ToolError('file-damaged', undefined, 2)));
+    expect(await runJob(job)).toEqual({ kind: 'failed', failure: 'file-damaged', file: 2 });
+  });
+
   it('a run that throws something else is the engine failure, and keeps the new password and the input password', async () => {
     const { holder, inputPasswords, order, job } = setUp(async () => Promise.reject(new Error('broken')));
     expect(await runJob(job)).toEqual({ kind: 'failed', failure: 'engine' });
@@ -111,5 +116,45 @@ describe('runJob', () => {
     expect(holder.current).toEqual({ newPassword: { first: typed, again: typed } });
     expect(inputPasswords.get('f1')).toBe('open-sesame');
     expect(order).toEqual([]);
+  });
+});
+
+describe('JobTurn: which job is the page’s, and whether it has made its file (stage 2, code C3)', () => {
+  it('a job is current until the next starts, Start again or unmount ends it, checked at once with no state read', async () => {
+    const { JobTurn } = await import('../../src/hooks/run-job');
+    const turns = new JobTurn();
+    const first = turns.begin();
+    expect(turns.isCurrent(first)).toBe(true);
+    const second = turns.begin();
+    expect(turns.isCurrent(first)).toBe(false);
+    expect(turns.isCurrent(second)).toBe(true);
+    turns.end();
+    expect(turns.isCurrent(second)).toBe(false);
+  });
+
+  it('Cancel ends a job that has not made its file, and does nothing once it has', async () => {
+    const { JobTurn } = await import('../../src/hooks/run-job');
+    const turns = new JobTurn();
+    const running = turns.begin();
+    expect(turns.cancel()).toBe(true);
+    expect(turns.isCurrent(running)).toBe(false);
+    const made = turns.begin();
+    turns.produced(made);
+    // The file exists and the passwords are already forgotten: Cancel is ignored and the result is shown.
+    expect(turns.cancel()).toBe(false);
+    expect(turns.isCurrent(made)).toBe(true);
+    // Start again still ends it.
+    turns.end();
+    expect(turns.isCurrent(made)).toBe(false);
+  });
+
+  it('a late "produced" from an older job changes nothing', async () => {
+    const { JobTurn } = await import('../../src/hooks/run-job');
+    const turns = new JobTurn();
+    const old = turns.begin();
+    const now = turns.begin();
+    turns.produced(old);
+    expect(turns.cancel()).toBe(true);
+    expect(turns.isCurrent(now)).toBe(false);
   });
 });

@@ -194,6 +194,24 @@ describe('what the options show', () => {
     expect(play(add('a'), ready()).choices).toEqual({});
   });
 
+  it('marks the file a job found damaged and goes back to the list as it was (stage 2, code C1)', () => {
+    const listed = play(add('a', 'b', 'c'), ready('a'), ready('b'), ready('c'));
+    const working = reducer(listed, { type: 'started' });
+    const back = reducer(working, { type: 'job-file-damaged', file: 2 });
+    expect(back.step).toBe('listing');
+    expect(back.files.map((file) => [file.id, file.status])).toEqual([
+      ['a', 'ready'],
+      ['b', 'damaged'],
+      ['c', 'ready'],
+    ]);
+    expect(back.failure).toBeNull();
+    // A number outside the list changes nothing but the step: the failure sentence is shown instead.
+    expect(reducer(working, { type: 'job-file-damaged', file: 9 })).toMatchObject({ step: 'failed', failure: 'file-damaged' });
+    expect(reducer(working, { type: 'job-file-damaged', file: 0 })).toMatchObject({ step: 'failed', failure: 'file-damaged' });
+    // Only while working.
+    expect(reducer(listed, { type: 'job-file-damaged', file: 2 })).toBe(listed);
+  });
+
   it('keeps the page a page-too-large failure names, and clears it wherever the failure is cleared', () => {
     const working = play(add('a'), ready(), { type: 'started' });
     const failed = reducer(working, { type: 'failed', failure: 'page-too-large', page: 14 });

@@ -7,6 +7,9 @@
 // Image to PDF's pages use too. A pure module with no library: fflate's
 // streaming inflater comes in as an argument.
 //
+// It also holds `encodeJpeg`, which saves a decoded picture as a JPG for the
+// compress tools and WebP and TIFF to PDF, so none of them needs shrink.ts for it.
+//
 // Every read is bounds-checked and every loop capped. Anything that does not
 // add up is `damaged`; a JPG coded in a way many PDF readers cannot draw is
 // `unsupported`.

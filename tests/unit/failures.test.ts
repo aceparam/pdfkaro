@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawingRefusedSentence, failureSentence, pageTooLargeSentence, passwordRefusedSentence, pictureRefusedSentence, pictureTooLargeAdvice, repairLinkLabel, repairSentence, textRefusedSentence, tooDamagedSentence, pixelsAdvice, pixelsHeading, refusedSentence, unreadableNotice, workingLine } from '../../src/widget/failures';
+import { drawingRefusedSentence, failureSentence, pageTooLargeSentence, passwordRefusedSentence, pictureRefusedSentence, pictureTooLargeAdvice, repairLinkLabel, repairSentence, textRefusedSentence, tooDamagedSentence, pixelsAdvice, pixelsHeading, refusedSentence, tooLargeNotice, browserNotice, unreadableNotice, workingLine } from '../../src/widget/failures';
 import { gridItems, shownItems } from '../../src/widget/items';
 import { fitsInOneZip, zipLimitSentence, zipMaxFiles } from '../../src/widget/zip-limits';
 import { initialState, reducer } from '../../src/widget/state';
@@ -348,5 +348,117 @@ describe('a file too damaged to repair (Repair PDF)', () => {
     expect(tooDamagedSentence).toBe('This file is too damaged to repair. If you have another copy of the file, try that one.');
     expect(failureSentence('too-damaged', {})).toBe(tooDamagedSentence);
     expect(failureSentence('too-damaged', { memoryAdvice: 'Try on a computer.' })).toBe(tooDamagedSentence);
+  });
+});
+
+describe('WebP and TIFF to PDF refusal words (add-heic-webp-tiff-to-pdf)', () => {
+  const heicRefusal = {
+    sentence: 'is a HEIC photo, which this tool cannot read.',
+    adviceOne: 'Open it in a photo app, save a copy as a JPG, and add the copy.',
+    adviceMany: 'Open them in a photo app, save copies as JPGs, and add the copies.',
+  };
+  const words = { acceptsName: 'a WebP, TIFF, JPG or PNG picture', refusedAdvice: 'To add a picture of another kind, save it as a JPG or PNG first.', heicRefusal };
+
+  it('says one sentence per HEIC, then the HEIC advice once, then the ordinary sentences and advice', () => {
+    expect(refusedSentence(['IMG_0042.HEIC'], words, [true])).toBe(
+      'IMG_0042.HEIC is a HEIC photo, which this tool cannot read. Open it in a photo app, save a copy as a JPG, and add the copy.',
+    );
+    expect(refusedSentence(['a.heic', 'notes.tif', 'b.heic'], words, [true, false, true])).toBe(
+      'a.heic is a HEIC photo, which this tool cannot read. b.heic is a HEIC photo, which this tool cannot read. ' +
+        'Open them in a photo app, save copies as JPGs, and add the copies. ' +
+        'notes.tif is not a WebP, TIFF, JPG or PNG picture, so it was not added. To add a picture of another kind, save it as a JPG or PNG first.',
+    );
+  });
+
+  it('gives a HEIC the ordinary refusal on a tool without HEIC words, word for word as before', () => {
+    const plain = { acceptsName: 'a JPG or PNG picture', refusedAdvice: 'To add a picture of another kind, save it as a JPG or PNG first.' };
+    // Matched by file, not by name: two files of one name, a HEIC and a text file, each said its own way (stage 2).
+    expect(refusedSentence(['photo.tif', 'photo.tif'], words, [true, false])).toBe(
+      'photo.tif is a HEIC photo, which this tool cannot read. Open it in a photo app, save a copy as a JPG, and add the copy. ' +
+        'photo.tif is not a WebP, TIFF, JPG or PNG picture, so it was not added. To add a picture of another kind, save it as a JPG or PNG first.',
+    );
+    expect(refusedSentence(['IMG_0042.HEIC'], plain, [true])).toBe(refusedSentence(['IMG_0042.HEIC'], plain));
+    expect(refusedSentence(['IMG_0042.HEIC'], plain)).toBe(
+      'IMG_0042.HEIC is not a JPG or PNG picture, so it was not added. To add a picture of another kind, save it as a JPG or PNG first.',
+    );
+  });
+});
+
+describe('too-large and browser notices (add-heic-webp-tiff-to-pdf)', () => {
+  const words = {
+    tooLarge: {
+      row: 'Too large to convert',
+      pageSide: 'This tool can convert pages of up to 65,535 pixels across and down.',
+      pageMemory: 'This tool can convert pages that take up to 256 MB.',
+      pageAdvice: 'Open it in a scanning app, save a smaller copy, and add the copy.',
+      work: 'would take this tool past what it can convert in one go.',
+      workSharedAdvice: 'Convert it on its own, or in a second PDF.',
+      workAloneAdvice: 'Open it in a scanning app, save it as several smaller files, and add those.',
+      pixelsLimit: 'This tool can convert pictures of up to 100 million pixels.',
+      pixelsAdvice: 'Open it in a photo app, save a smaller copy, and add the copy.',
+    },
+    browserCannot: { row: 'Cannot be read in this browser', heading: 'cannot be read in this browser.', advice: 'Try another browser, or save it as a PNG or JPG first.' },
+  };
+
+  it('names a page that is too large in pixels, and the limit it passed (stage 2, ux U1)', () => {
+    expect(tooLargeNotice('scan.tif', { reason: 'page', width: 70000, height: 1, limit: 'side' }, words)).toEqual({
+      heading: 'scan.tif has a page of 70,000 by 1 pixels. This tool can convert pages of up to 65,535 pixels across and down.',
+      advice: 'Open it in a scanning app, save a smaller copy, and add the copy.',
+      row: 'Too large to convert',
+      announcement:
+        'scan.tif has a page of 70,000 by 1 pixels. This tool can convert pages of up to 65,535 pixels across and down. Open it in a scanning app, save a smaller copy, and add the copy.',
+    });
+    // The page's own memory in the site's size words (format.ts: 1,024-based MB), beside the limit (stage 2 round 2).
+    expect(tooLargeNotice('scan.tif', { reason: 'page', width: 60000, height: 60000, limit: 'memory', bytes: 450_000_000 }, words).heading).toBe(
+      'scan.tif has a page of 60,000 by 60,000 pixels, which would take about 429.2 MB of memory. This tool can convert pages that take up to 256 MB.',
+    );
+    expect(tooLargeNotice('scan.tif', { reason: 'page', width: 12000, height: 9000, limit: 'memory', bytes: 324_000_000 }, words).heading).toBe(
+      'scan.tif has a page of 12,000 by 9,000 pixels, which would take about 309.0 MB of memory. This tool can convert pages that take up to 256 MB.',
+    );
+  });
+
+  it('chooses the work-budget advice by case', () => {
+    expect(tooLargeNotice('scan.tif', { reason: 'work' }, words).advice).toBe('Open it in a scanning app, save it as several smaller files, and add those.');
+    expect(tooLargeNotice('scan.tif', { reason: 'shared' }, words)).toMatchObject({
+      heading: 'scan.tif would take this tool past what it can convert in one go.',
+      advice: 'Convert it on its own, or in a second PDF.',
+    });
+  });
+
+  it('never reads "100 million" for a picture just over the limit (stage 2, code C4)', () => {
+    expect(tooLargeNotice('edge.webp', { reason: 'pixels', pixels: 100_000_001 }, words).heading).toBe(
+      'edge.webp has 100.1 million pixels. This tool can convert pictures of up to 100 million pixels.',
+    );
+    expect(tooLargeNotice('edge.webp', { reason: 'pixels', pixels: 100_950_000 }, words).heading).toMatch(/^edge\.webp has 101 million pixels\./);
+    expect(tooLargeNotice('edge.webp', { reason: 'pixels', pixels: 100_400_000 }, words).heading).toMatch(/^edge\.webp has 100\.4 million pixels\./);
+    expect(tooLargeNotice('edge.webp', { reason: 'pixels', pixels: 101_000_000 }, words).heading).toMatch(/^edge\.webp has 101 million pixels\./);
+  });
+
+  it('names a picture over 100 million pixels, rounded down', () => {
+    expect(tooLargeNotice('huge.webp', { reason: 'pixels', pixels: 268_402_689 }, words)).toMatchObject({
+      heading: 'huge.webp has 268 million pixels. This tool can convert pictures of up to 100 million pixels.',
+      advice: 'Open it in a photo app, save a smaller copy, and add the copy.',
+    });
+  });
+
+  it('says a browser cannot read a picture, with its own row words', () => {
+    expect(browserNotice('cover.webp', words)).toEqual({
+      heading: 'cover.webp cannot be read in this browser.',
+      advice: 'Try another browser, or save it as a PNG or JPG first.',
+      row: 'Cannot be read in this browser',
+      announcement: 'cover.webp cannot be read in this browser. Try another browser, or save it as a PNG or JPG first.',
+    });
+  });
+});
+
+describe('damage found while converting, when the page cannot tell which file (stage 2 round 2)', () => {
+  it('says what to do with what the visitor can see', () => {
+    expect(failureSentence('file-damaged', {})).toBe('One of the files is damaged and cannot be read. Go back to your files and try them one at a time.');
+  });
+});
+
+describe('the shared budget failure (add-heic-webp-tiff-to-pdf)', () => {
+  it('says the files together are too much, and what to try', () => {
+    expect(failureSentence('over-budget', {})).toBe('These files would take this tool past what it can convert in one go. Convert fewer files at a time.');
   });
 });

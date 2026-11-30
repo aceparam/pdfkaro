@@ -241,8 +241,45 @@ export type ToolWidgetWords = {
   /**
    * `false` leaves the page count out of each row and the summary, for a tool
    * whose every file is one page and whose list note says so (Image to PDF).
+   * `'when-several'` shows a row's page count only for a file of more than one page ("3 pages, 1.2 MB"; a
+   * single picture "300 KB"), and keeps the total in the summary (WebP and TIFF to PDF).
    */
-  listPages?: false;
+  listPages?: false | 'when-several';
+  /**
+   * The 20,000-page notice names each such file ("scan.tif has more than 20,000 pages") on a tool that lists several
+   * files. Set by WebP and TIFF to PDF alone; every other tool keeps its notice as before (add-heic-webp-tiff-to-pdf, A3).
+   */
+  namesLongFile?: true;
+  /**
+   * Words for a HEIC file, known by its first bytes and refused on the page (WebP and TIFF to PDF, the owner's
+   * decision of 29 Nov 2026): the words after its name, and the advice said once, for one HEIC or several.
+   * Left out, a HEIC gets the tool's ordinary refusal.
+   */
+  heicRefusal?: { sentence: string; adviceOne: string; adviceMany: string };
+  /**
+   * Words for a file the engine refuses as too large to convert (`too-large`, WebP and TIFF to PDF). Required exactly
+   * when the engine declares the `'too-large'` outcome (the registry test). `row` is the file's row; `pageSide` and
+   * `pageMemory` follow "<name> has a page of <W> by <H> pixels." and "<name> has a page of <W> by <H> pixels, which would take
+   * about <size> of memory." for a page over the side or the memory limit; `work` follows the name; `pixelsLimit` follows
+   * "<name> has <N> million pixels.". Each reason has its own advice; the work budget's depends on whether other
+   * files take part of it (`workSharedAdvice`) or the file is over it by itself (`workAloneAdvice`).
+   */
+  tooLarge?: {
+    row: string;
+    pageSide: string;
+    pageMemory: string;
+    pageAdvice: string;
+    work: string;
+    workSharedAdvice: string;
+    workAloneAdvice: string;
+    pixelsLimit: string;
+    pixelsAdvice: string;
+  };
+  /**
+   * Words for a picture this browser cannot decode in its worker (`unsupported` with reason `browser`, WebP and TIFF to
+   * PDF). Required exactly when the engine declares the `'unsupported-browser'` outcome (the registry test).
+   */
+  browserCannot?: { row: string; heading: string; advice: string };
   /** The main button, named after the result: "Merge and download". */
   actionLabel: string;
   /** While the result is written: "Writing the merged file". */
@@ -376,8 +413,9 @@ export const groups: Group[] = [
     name: 'Convert to PDF',
     slug: 'convert-to-pdf',
     title: 'Convert pictures to PDF - PDFkaro',
-    description: 'Turn JPG and PNG pictures into one PDF, in your browser. The pictures stay on your device and are not uploaded.',
-    sentence: 'Tools that turn JPG and PNG pictures into a PDF.',
+    // WebP and TIFF added with WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf), drafts for the owner.
+    description: 'Turn JPG, PNG, WebP and TIFF pictures into one PDF, in your browser. The pictures stay on your device and are not uploaded.',
+    sentence: 'Tools that turn JPG, PNG, WebP and TIFF pictures into a PDF.',
     claimsDevice: true,
   },
   {
@@ -1199,6 +1237,82 @@ export const tools: Tool[] = [
         'Form fields and comments that have their own drawing are now part of the page, as they look when printed. The words written in those comments, other than what is drawn on the page, are not kept. Comments with no drawing of their own keep their words. Text under a drawn mark, such as a black box, and the hidden part of a long field value can still be found and copied. Redaction marks not yet applied are kept as marks, and nothing under them is removed.',
         "Links, attached files, bookmarks and the document's details are kept. In a file with accessibility tags, a screen reader may not read the drawn field values. A digital signature is removed; only its look is kept. The new file has no password and no restrictions, even if the file you chose had them.",
       ],
+    },
+  },
+  {
+    // The catalogue's "HEIC, WebP, TIFF to PDF", built as WebP and TIFF to PDF: HEIC is left out for now and
+    // /heic-to-pdf is not published (the owner's decision of 29 Nov 2026). Its pages also take JPG and PNG. The limits
+    // on decoded pixels and work (the owner's decision of 30 Nov 2026) are written in src/engines/tiff.ts and
+    // src/widget/budget.ts. Wording below is a draft for the owner to review.
+    id: 'webp-tiff-to-pdf',
+    group: 'to-pdf',
+    runsIn: 'browser',
+    phase: 2,
+    accepts: ['image/webp', 'image/tiff', 'image/jpeg', 'image/png'],
+    related: ['jpg-to-pdf', 'merge-pdf', 'compress-pdf', 'pdf-to-jpg', 'rotate-pdf'],
+    pages: [
+      {
+        slug: 'webp-to-pdf',
+        name: 'WebP to PDF',
+        summary: 'Turn WebP pictures into one PDF.',
+        title: 'Convert WebP to PDF in your browser - PDFkaro',
+        description: 'Turn WebP pictures into one PDF, in the order you choose. The pictures stay on your device and are not uploaded.',
+        heading: 'Convert WebP to PDF',
+        sentence: 'Turn one or more WebP pictures into one PDF. Files stay on your device.',
+      },
+      {
+        slug: 'tiff-to-pdf',
+        name: 'TIFF to PDF',
+        summary: 'Turn TIFF scans and faxes into one PDF.',
+        title: 'Convert TIFF to PDF in your browser - PDFkaro',
+        description: 'Turn TIFF scans and faxes into one PDF, every page included. The files stay on your device and are not uploaded.',
+        heading: 'Convert TIFF to PDF',
+        sentence: 'Turn TIFF scans and faxes into one PDF, every page included. Files stay on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose pictures',
+      addLabel: 'Add more pictures',
+      dropHint: 'You can also drop pictures anywhere on this page, or paste them.',
+      acceptsName: 'a WebP, TIFF, JPG or PNG picture',
+      refusedAdvice: 'To add a picture of another kind, save it as a JPG or PNG first.',
+      heicRefusal: {
+        sentence: 'is a HEIC photo, which this tool cannot read.',
+        adviceOne: 'Open it in a photo app, save a copy as a JPG, and add the copy.',
+        adviceMany: 'Open them in a photo app, save copies as JPGs, and add the copies.',
+      },
+      unsupportedAdvice: 'Open it in a photo or scanning app, save a copy as a PNG or JPG, and add the copy.',
+      damagedAdvice: 'Open it in a photo app, save a copy, and add the copy.',
+      tooLarge: {
+        row: 'Too large to convert',
+        pageSide: 'This tool can convert pages of up to 65,535 pixels across and down.',
+        pageMemory: 'This tool can convert pages that take up to 256 MB.',
+        pageAdvice: 'Open it in a scanning app, save a smaller copy, and add the copy.',
+        work: 'would take this tool past what it can convert in one go.',
+        workSharedAdvice: 'Convert it on its own, or in a second PDF.',
+        workAloneAdvice: 'Open it in a scanning app, save it as several smaller files, and add those.',
+        pixelsLimit: 'This tool can convert pictures of up to 100 million pixels.',
+        pixelsAdvice: 'Open it in a photo app, save a smaller copy, and add the copy.',
+      },
+      browserCannot: { row: 'Cannot be read in this browser', heading: 'cannot be read in this browser.', advice: 'Try another browser, or save it as a PNG or JPG first.' },
+      listNote: 'Each picture, and each page of a TIFF, becomes one page, in this order.',
+      listPages: 'when-several',
+      namesLongFile: true,
+      actionLabel: 'Convert and download',
+      writingLabel: 'Writing the PDF',
+      doneHeading: 'Your PDF is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a picture to convert.',
+      // The extension changes, so no word is added: scan.tif gives scan.pdf.
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: true,
+      resultPages: 'sum',
+      memoryAdvice: 'Try fewer pictures, or smaller ones.',
+      items: 'files',
+      itemControls: true,
+      outputs: 'one',
+      resultNotes: ['The pictures’ details, such as the camera, the date and the place, are not copied into the PDF.'],
     },
   },
   {

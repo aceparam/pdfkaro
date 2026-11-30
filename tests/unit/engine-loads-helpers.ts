@@ -16,6 +16,9 @@ const fixtureDir = join(__dirname, '../fixtures');
 const pictureDir = join(fixtureDir, 'pictures');
 export const pdfFixtures = readdirSync(fixtureDir).filter((name) => name.endsWith('.pdf')).sort();
 const pictureFixtures = readdirSync(pictureDir).filter((name) => /\.(jpe?g|png|tif)$/.test(name)).sort();
+// WebP and TIFF to PDF also gets every file in webp-tiff/ (HEIC included, though its page never sends one).
+const webpTiffDir = join(fixtureDir, 'webp-tiff');
+const webpTiffFixtures = readdirSync(webpTiffDir).sort();
 const read = (dir: string, name: string) => new Uint8Array(readFileSync(join(dir, name)));
 const password = 'open-sesame';
 const withPassword = new Set(['password.pdf', 'compress-password.pdf']);
@@ -72,6 +75,7 @@ export const options: Record<string, (pages: number) => Record<string, unknown>>
   'protect-pdf': () => ({ newPassword: 'a new one' }),
   'unlock-pdf': () => ({}),
   'images-to-pdf': () => ({}),
+  'webp-tiff-to-pdf': () => ({}),
 };
 
 export type Row = { engine: string; step: string; input: string; asked: string[]; outcome: string };
@@ -96,7 +100,11 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
   const engine = (await import(`../../src/engines/tools/${id}.ts`)) as EngineModule;
   const problems: string[] = [];
   const pictureTool = engine.thumbnails === 'picture';
-  const inputs = pictureTool ? [...pictureFixtures.map((name) => ({ dir: pictureDir, name })), ...pdfFixtures.map((name) => ({ dir: fixtureDir, name }))] : pdfFixtures.map((name) => ({ dir: fixtureDir, name }));
+  const inputs = [
+    ...(id === 'webp-tiff-to-pdf' ? webpTiffFixtures.map((name) => ({ dir: webpTiffDir, name })) : []),
+    ...(pictureTool ? pictureFixtures.map((name) => ({ dir: pictureDir, name })) : []),
+    ...pdfFixtures.map((name) => ({ dir: fixtureDir, name })),
+  ];
   for (const { dir, name } of inputs) {
     const bytes = read(dir, name);
     const given = withPassword.has(name) ? password : undefined;
