@@ -442,8 +442,8 @@ test.describe('nothing is uploaded', () => {
       route.fulfill({ response, body: `console.log('qz7-planted-in-pdfjs-worker');\n${await response.text()}` });
     });
     const consoleText: string[] = [];
+    // The same listener the no-upload test above uses: the page's console events.
     page.on('console', (message) => consoleText.push(message.text()));
-    context.on('console', (message) => consoleText.push(message.text()));
     await open(page);
     await pickReady(page, 'text.pdf');
     await expect.poll(() => consoleText.some((line) => line.includes('qz7-planted-in-pdfjs-worker')), { timeout: 20000 }).toBe(true);
