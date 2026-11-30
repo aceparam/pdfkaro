@@ -11,7 +11,7 @@ The tool SHALL be served at `/pdf-to-text` from one registry entry in "Convert f
 #### Scenario: The page is opened
 
 - **WHEN** a visitor opens `/pdf-to-text`
-- **THEN** the title tag is "Convert PDF to text in your browser - PDFkaro", the heading "Convert PDF to text", the sentence "Copy the text of a PDF into a plain text file. Files stay on your device.", and the main button, once a file is listed, "Convert to text and download"
+- **THEN** the title tag is "Convert PDF to text in your browser - PDFkaro", the meta description "Copy the text of a PDF into a plain text file. The file stays on your device and is not uploaded.", the heading "Convert PDF to text", the sentence "Copy the text of a PDF into a plain text file. Files stay on your device.", and the main button, once a file is listed, "Convert to text and download"
 
 #### Scenario: The home page lists it
 
@@ -25,7 +25,7 @@ The text below the tool SHALL be 250 to 500 words, marked as a draft for the own
 #### Scenario: The page text is read
 
 - **WHEN** the text below the tool is read
-- **THEN** it says, in plain words: that a scan has no text to copy; that columns and tables come out in the order the file stores them; that hidden text, white text, text under a black box and text outside the shown part of a page are copied out too; that form fields and comments are not included; that letters in Hindi, Telugu, Arabic and other scripts with joined letters may come out missing or out of order; that Chinese, Japanese or Korean text in some files cannot be read; that only text one is allowed to copy should be copied; and that the file is not uploaded
+- **THEN** it says, in plain words: that a scan has no text to copy; that columns and tables come out in the order the file stores them; that hidden text, white text, text under a black box, text under redaction marks not yet applied, text in hidden layers and text outside the shown part of a page are copied out too; that form fields and comments are not included; that letters in Hindi, Telugu, Arabic and other scripts with joined letters may come out missing or out of order; that Chinese, Japanese or Korean text in some files cannot be read; that the tool copies text even from a file set to forbid copying, and only text one is allowed to copy should be copied; and that the file is not uploaded
 - **AND** it has no exclamation mark and no banned word
 
 ### Requirement: Choosing one file
@@ -92,7 +92,7 @@ The result SHALL be one text file named after the PDF (`report.txt`), in UTF-8 w
 #### Scenario: The result notes
 
 - **WHEN** the result is shown
-- **THEN** its notes say that the PDF was not changed, that a page which is a scan or a picture has no text to copy, and that letters in scripts with joined letters may be missing (shown as �) or out of order, so the text should be checked before use
+- **THEN** its notes say that the PDF was not changed, that a page which is a scan or a picture has no text to copy, that letters in scripts with joined letters may be missing (each shown as the replacement mark �) or out of order, so the text should be checked before use, and what a "Some text on page N may be missing" line means
 
 ### Requirement: How the text file is laid out
 
@@ -110,16 +110,21 @@ Each page SHALL start with a line `--- Page N ---`, with an empty line before it
 
 ### Requirement: Letters the tool cannot name are marked
 
-A letter PDF.js gives as U+0000, and every other control character except a tab and the line ends the tool writes, SHALL be written as U+FFFD, so a missing letter shows in the text instead of vanishing. Text with an unpaired surrogate SHALL be written with U+FFFD in its place. (SPEC.md: What we are building, rule 4, Honest about limits)
+A letter PDF.js gives as U+0000, and every other control character (C0, DEL and C1) except a tab and the line ends the tool writes, SHALL be written as U+FFFD, so a missing letter shows in the text instead of vanishing. Text with an unpaired surrogate SHALL be written with U+FFFD in its place. (SPEC.md: What we are building, rule 4, Honest about limits)
 
 #### Scenario: Hindi shaped by its program
 
 - **WHEN** `multilingual.pdf` is converted
 - **THEN** page 1 holds Hindi text in which each letter PDF.js could not name is U+FFFD, and the file holds no U+0000 and no other control character but LF and tab
 
+#### Scenario: DEL and C1 characters
+
+- **WHEN** a piece holds U+007F or U+0085
+- **THEN** each is written as U+FFFD
+
 ### Requirement: Which text is included
 
-The file SHALL hold all the text PDF.js reads in each page's drawing: text drawn invisibly, white text, text covered by a shape, and text outside the shown part of the page included. Text held only in form fields, comments or other annotations SHALL not be included. (SPEC.md: Tool catalogue; What we are building, rule 4)
+The file SHALL hold all the text PDF.js reads in each page's drawing: text drawn invisibly, white text, text covered by a shape, text under redaction marks not yet applied, text in hidden layers and text outside the shown part of the page included. Text held only in form fields, comments or other annotations SHALL not be included. (SPEC.md: Tool catalogue; What we are building, rule 4)
 
 #### Scenario: Text under a black box
 
@@ -158,6 +163,11 @@ The page SHALL say, in the text below the tool, in the result notes and in the n
 
 - **WHEN** the page text, the result notes and the no-text advice are read
 - **THEN** each of those cases is named in at least one of them, and none says that all of a file's text was copied
+
+#### Scenario: A page whose character map is not shipped, in a file with other text
+
+- **WHEN** a file with English on page 1 and Chinese needing a character map that is not shipped on page 2 is converted
+- **THEN** the English is in the file, and page 2's text is followed by the line `--- Some text on page 2 may be missing ---`, as is every later page's, and no request leaves the page for a character map
 
 ### Requirement: Progress and cancel
 
@@ -212,17 +222,32 @@ When reading fails, the engine cannot be fetched, memory runs out or PDF.js's wo
 
 ### Requirement: Memory is bounded against hostile files
 
-The text SHALL be read page by page as PDF.js gives it, and every piece SHALL count against one budget as it arrives: its characters, plus a fixed cost for each piece held until its line ends. Past 256 MiB the job SHALL stop with its own sentence naming the limit and one thing to try, and the tab SHALL keep working. Nothing of a finished page SHALL be held but its text. (SPEC.md: Privacy, limits and security; Definition of done, Each tool)
+The text SHALL be written as PDF.js gives it, and the job SHALL count the bytes it really holds, after expanding and marking, and a work count of every piece that is never given back. Past 256 MiB held, or past the work limit, the job SHALL stop with its own sentence naming the limit and one thing to try, and the tab SHALL keep working. A held line SHALL be capped, and PDF.js's document cache SHALL be cleared every 50 pages. (SPEC.md: Privacy, limits and security; Definition of done, Each tool)
 
 #### Scenario: A small file that holds a huge amount of text
 
 - **WHEN** a small file draws the same text a very large number of times
-- **THEN** the job stops once the text passes the limit, saying "The text would be more than 256 MB, the most this tool makes at once. Use Split PDF first, then convert the parts.", and the tab keeps working
+- **THEN** the job stops once the text passes the limit, saying "This file has too much text to copy, more than the 256 MB this tool makes at once. Use Split PDF first, then convert the parts.", and the tab keeps working
 
 #### Scenario: One line of a great many pieces
 
 - **WHEN** a page draws millions of pieces of text on one line
-- **THEN** the pieces count against the budget before the line ends, and the job stops at the limit instead of holding them all
+- **THEN** the pieces count against the budget before the line ends, the line stops being reordered past 65,536 pieces or 1 MiB, and the job stops at the limit instead of holding them all
+
+#### Scenario: Forms that grow when made plain
+
+- **WHEN** a line is made of a great many U+FDF2 pieces
+- **THEN** each counts by the bytes it is written as, after it grows, and the job stops at the limit
+
+#### Scenario: Spaces and empty lines without end
+
+- **WHEN** a small file gives a great many pieces of only spaces, or empty lines
+- **THEN** the work count stops the job with the same sentence, though tidying would leave little to write
+
+#### Scenario: Many pages sharing one font
+
+- **WHEN** thousands of pages each have their own font dictionary pointing at one embedded font
+- **THEN** PDF.js's document cache is cleared every 50 pages and the job's memory stays flat
 
 ### Requirement: Large files
 
@@ -240,11 +265,12 @@ No request that leaves the page SHALL carry the file's contents, its name, its p
 #### Scenario: The no-upload test
 
 - **WHEN** the no-upload test converts `rich.pdf` under a telling name, `tagged.pdf`, and `password.pdf` with its password, and downloads each result
-- **THEN** every request is to the site's own files on an exact list taken from the build (with qpdf at the pick, PDF.js, its worker and data and the engine, and no `fflate` and no pdf-lib), and no request, header, console line or page title holds the file name, its stem, the password, `rich.pdf`'s bookmark titles or attachment name, `tagged.pdf`'s `SECRET-` markers, a line of the file's text, or a font name from a fixture
+- **THEN** each downloaded text file holds its known line (`Visit example.org` from `rich.pdf`, `SECRET-PAGE-TWO-TEXT` from `tagged.pdf`, a line of `password.pdf`), every request is to the site's own files on an exact list taken from the build (with qpdf at the pick, PDF.js, its worker and data and the engine, and no `fflate` and no pdf-lib), and no request, header, console line, page title or address holds the file name, its stem, the password, those lines, `rich.pdf`'s bookmark titles or attachment name, `tagged.pdf`'s other `SECRET-` markers, or a font name from a fixture
+- **AND** none of those lines is in the page's HTML at the result or after "Start again"
 
 #### Scenario: The same requests for every file
 
-- **WHEN** the uniform-requests test picks `text.pdf`, `damaged-xref.pdf`, `password.pdf`, `not-a-pdf.pdf` and `multilingual.pdf` on `/pdf-to-text`, and runs jobs that give a file and that give no file (`scanned.pdf`)
+- **WHEN** the uniform-requests test picks `text.pdf`, `damaged-xref.pdf`, `password.pdf`, `not-a-pdf.pdf` and `multilingual.pdf` on `/pdf-to-text`, and runs jobs that give a file and that give no file (`scanned.pdf`, `chinese-unembedded.pdf`)
 - **THEN** the same site files are requested after each pick, and after each main button
 
 ### Requirement: Keyboard and screen reader use

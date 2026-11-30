@@ -19,14 +19,14 @@ See proposal.md for why. What the code already gives:
 
 **Goals:**
 - the text of every page, in the order the file stores it, in one UTF-8 file that opens on any system;
-- a missing letter visible, never silently dropped;
+- a missing letter visible, never silently dropped: a letter PDF.js cannot name is marked, and a page from which PDF.js may have left text out (a refused character map) says so in its page line;
 - no file, with a sentence, when there is no text;
-- memory bounded by a budget counted as the text arrives;
+- memory bounded by a budget counted in real bytes as the text arrives, and work bounded by a count that is never given back;
 - the same requests for every file.
 
 **Non-Goals:**
 - rebuilding reading order from layout (columns, tables);
-- reading `/ActualText`, or shipping character maps (owner questions 3 and 4; what each would take is under Decision 14);
+- reading `/ActualText`, or shipping character maps (both left out by the owner's decisions of 30 Nov 2026, questions 3 and 4; what each would take is recorded under Decision 14);
 - OCR; form field values and comments; page choice; other output formats.
 
 ## Decisions
@@ -37,18 +37,19 @@ See proposal.md for why. What the code already gives:
 
 - slug `pdf-to-text`, name "PDF to text", summary "Copy the text of a PDF into a plain text file.";
 - title "Convert PDF to text in your browser - PDFkaro" (45 characters);
-- description "Copy the text of a PDF into a plain text file you can open anywhere. The file stays on your device and is not uploaded." (119 characters);
+- description "Copy the text of a PDF into a plain text file. The file stays on your device and is not uploaded." (97 characters);
 - heading "Convert PDF to text"; sentence "Copy the text of a PDF into a plain text file. Files stay on your device."
 
 `related`: `pdf-to-jpg`, `pdf-to-png`, `extract-pdf-pages`, `split-pdf`, `ocr-pdf`, `pdf-to-word`. Four are published; the two that are not are left out by `relatedItems` until they are, so the page shows four.
 
-**Widget words:** `pickerLabel` "Choose a PDF file", `addLabel` "Choose another file", `dropHint` "You can also drop a file anywhere on this page, or paste it.", `acceptsName` "a PDF", `actionLabel` "Convert to text and download", `writingLabel` "Writing the text file", `doneHeading` "Your text file is ready", `failedHeading` "The conversion did not finish.", `tooFewFiles` "Choose a PDF file to convert.", `outputSuffix` '' (the extension changes: `report.pdf` gives `report.txt`), `outputExtension` 'txt', `minFiles` 1, `multiple` false, `resultPages` 'none', `memoryAdvice` "Try on a computer, or split the file first and convert the parts.", `items` 'files', `itemControls` false, `outputs` 'one'.
+**Widget words:** `pickerLabel` "Choose a PDF file", `addLabel` "Choose another file", `dropHint` "You can also drop a file anywhere on this page, or paste it.", `acceptsName` "a PDF", `actionLabel` "Convert to text and download", `writingLabel` "Writing the text file", `doneHeading` "Your text file is ready", `failedHeading` "The conversion did not finish.", `tooFewFiles` "Choose a PDF file to convert.", `outputSuffix` '' (the extension changes: `report.pdf` gives `report.txt`), `outputExtension` 'txt', `minFiles` 1, `multiple` false, `resultPages` 'none', `memoryAdvice` "Try on a computer, or split the file first and convert the parts.", `outputTooLarge` { problem "This file has too much text to copy", advice "Use Split PDF first, then convert the parts." } (decision 8), `items` 'files', `itemControls` false, `outputs` 'one'.
 
 - `noSmaller`: heading "No text was found in this file."; advice "A scan or a photo of pages holds pictures of words, not text. Text in Chinese, Japanese or Korean in some files cannot be read by this tool either."
 - `resultNotes`:
   - "The PDF itself was not changed."
   - "A page that is a scan or a picture has no text to copy, so only its page line is in the file."
-  - "Letters in Hindi, Telugu, Arabic and other scripts with joined letters may be missing (shown as �) or out of order. Check the text before you use it."
+  - "Letters in Hindi, Telugu, Arabic and other scripts with joined letters may be missing (each shown as the replacement mark �) or out of order. Check the text before you use it."
+  - "A line "Some text on page 3 may be missing" means that page has text this tool cannot read, often Chinese, Japanese or Korean." (decision 6; the number in the note is an example, the note is fixed)
 
 **Hub words** for "Convert from PDF" (drafts, under the registry test's limits): title "Convert a PDF to pictures or text - PDFkaro" (43); description "Turn the pages of a PDF into JPG or PNG pictures, or copy out its text, in your browser. The file stays on your device and is not uploaded." (139); sentence "Tools that turn the pages of a PDF into JPG or PNG pictures, or copy out its text." `claimsDevice` stays true; the tool runs in the browser.
 
@@ -63,7 +64,8 @@ Alternatives: putting text under PDF to JPG's entry as a third page (refused: a 
 The open document gains:
 
 ```
-text(page, take: (pieces: TextPiece[]) => void): Promise<void>
+text(page, take: (pieces: TextPiece[]) => void): Promise<{ refused: boolean }>
+tidy(): Promise<void>
 TextPiece = { str: string; eol: boolean; x: number; rtl: boolean }
 ```
 
@@ -71,6 +73,8 @@ TextPiece = { str: string; eol: boolean; x: number; rtl: boolean }
 - Each chunk's items become `TextPiece`s: `str` (a string, else skipped), `eol` from `hasEOL`, `x` from `transform[4]` (finite, else 0), `rtl` from `dir === 'rtl'`. Marked-content items have no `str` and are skipped. Nothing else of PDF.js's objects leaves `thumbnail.ts`.
 - If `take` throws (the engine's budget), the reader is cancelled (`reader.cancel()`, raced and its error swallowed), so PDF.js stops making pieces, and the error goes on.
 - In a `finally`, `pdfPage.cleanup()`.
+- **What it returns:** `{ refused }`, true when the document's count of refused helper-data requests (`refused`, which already exists for `measure`) is above zero once the page has been read: from the first refused request on, every later page counts as refused too, as `measure` treats them, because PDF.js keeps a font whose character map was refused and leaves its text out on later pages without asking again. A boolean only; no PDF.js object, file name or request name leaves `thumbnail.ts`. The engine marks those pages (decision 6).
+- **`tidy()`** calls the document's `PDFDocumentProxy.cleanup()`, raced by the guard, its error swallowed. PDF.js keeps a document-wide cache of fonts and other shared objects that `pdfPage.cleanup()` does not clear: a crafted file whose pages each have their own font dictionary pointing at one embedded font grew it by about 155 KB a page (4,000 pages, +600 MB, stage 1 security review), while `cleanup()` every 50 pages kept the worker flat at 234 MB. The engine calls `tidy()` between pages, never while a page is read, every `tidyEvery` = 50 pages; `cleanup()` refuses while a page is being drawn, which never happens in this tool. PDF to JPG and PNG and Crop draw through the same open document and likely have the same exposure; left for a follow-up (Left for later).
 - `PdfjsModule`'s page type gains `streamTextContent?()`, optional so the tests' stand-ins need not have it; `text` throws "This PDF.js cannot read text." when it is missing.
 - No canvas is made; the canvas maker is still asked for by `openDocument`, which is harmless (it is `'always'`, fetching nothing).
 - Why here, not in the engine: the safe options, the data factory and the guard exist once, and engines never touch PDF.js's objects. Why streaming, not `getTextContent()`: the budget can stop a page part way, before PDF.js has handed over every piece.
@@ -88,25 +92,34 @@ run([file], { passwords }, onProgress, tools):
     for page 1..doc.pages:
       onProgress({ stage: 'working', unit: 'page', done: page, total: doc.pages })
       out.startPage(page)
-      await doc.text(page, (pieces) => out.add(pieces))
-      out.endPage()
-    return out.hasText ? [out.bytes()] : []
+      { refused } = await doc.text(page, (pieces) => out.add(pieces))
+      out.endPage(refused)
+      if page % tidyEvery === 0 and page < doc.pages: await doc.tidy()
+    return out.hasText ? [out.finish()] : []
   finally:
     await doc.close().catch(() => {})
 ```
 
 `TextFile` and the steps below are plain exported functions and a small class in the engine's file, unit-tested without PDF.js. If a later tool (PDF to Markdown) needs them, they move to a shared file in that tool's change.
 
-### 5. Lines
+### 5. Lines, written as the pieces arrive
 
-- **A line** is the pieces up to and including one with `eol`; the pieces left at a page's end are its last line.
-- **Joining:** a line's pieces' `str` joined with nothing between them (PDF.js already gives the spaces it finds).
-- **Right to left:** a line counts as right to left when its letters of strong right-to-left scripts (Hebrew, Arabic, Syriac, Thaana, NKo and their presentation forms, U+0590–U+08FF, U+FB1D–U+FDFF, U+FE70–U+FEFF) outnumber its letters of strong left-to-right scripts (every other letter: `\p{L}` not in those ranges). Its pieces are then joined from the largest `x` to the smallest; ties keep their order. PDF.js has already put each piece's own letters in reading order. This mends the common case (a line of Arabic or Hebrew, with numbers or a Latin word inside); a line mixing both directions in equal measure keeps PDF.js's order. It is a heuristic, named in the page text ("may be out of order").
-- **Arabic presentation forms:** runs in U+FB50–U+FDFF and U+FE70–U+FEFF are normalised with NFKC, giving plain Arabic letters (and lam-alef as two letters). Not wider: NFKC on the whole text would turn Chinese full-width punctuation ("，", measured on `multilingual.pdf`) into ASCII.
-- **Marking:** U+0000 and every other C0 and C1 control character except tab, and U+FFFE and U+FFFF, become U+FFFD; unpaired surrogates become U+FFFD (`toWellFormed`, then `TextEncoder` writes nothing else). LF and CR found inside a piece become line ends of their own, so the file holds no CR.
-- **Tidying:** spaces and tabs at the end of each line are removed; empty lines at a page's start and end are removed; inside a page, no more than one empty line follows another.
+The engine holds no strings and no arrays of pieces. Each piece is made ready and written to the output at once; only a few numbers per piece of the open line are kept.
 
-Alternative considered for order: sorting each line's pieces by `x` always (refused: it reorders vertical text, overlapping pieces and superscripts in left-to-right lines, where PDF.js's order is already right).
+- **Each piece on arrival**, in this order:
+  1. **Arabic presentation forms:** runs in U+FB50–U+FDFF and U+FE70–U+FEFF are normalised with NFKC, giving plain Arabic letters (lam-alef as two letters). Not wider: NFKC on the whole text would turn Chinese full-width punctuation ("，", measured on `multilingual.pdf`) into ASCII. Some of these forms grow a lot (U+FDF2–FDF9 and U+FDFC become up to four letters, 8 bytes of UTF-8 from one counted unit), which is why the budget counts the real bytes after this step (decision 8).
+  2. **Line ends inside a piece:** CR LF, CR and LF split the piece; each split ends a line, so the file holds no CR.
+  3. **Marking:** every `\p{Cc}` character but tab (C0, DEL and C1, U+0000 included), and U+FFFE and U+FFFF, become U+FFFD; unpaired surrogates become U+FFFD (`toWellFormed`).
+  4. **Counting:** its letters of strong right-to-left scripts (Hebrew, Arabic, Syriac, Thaana, NKo and their presentation forms, U+0590–U+08FF, U+FB1D–U+FDFF, U+FE70–U+FEFF) and of strong left-to-right scripts (every other `\p{L}`) are added to the open line's two counts.
+  5. **Writing:** the piece is encoded with `TextEncoder.encodeInto` straight into the output buffer (decision 8) after the open line's bytes, and the open line records the piece's start in the buffer and its `x` in two growable typed arrays (a `Uint32Array` and a `Float64Array`, their capacity counted).
+- **A line** is the pieces up to and including one with `eol`; the pieces left at a page's end are its last line. Pieces are joined with nothing between them (PDF.js already gives the spaces it finds).
+- **When a line ends:**
+  - **Right to left:** when its right-to-left letters outnumber its left-to-right ones, its pieces are put in order from the largest `x` to the smallest (ties keep their order) by sorting the recorded starts and copying the line's bytes through one scratch buffer the size of the line (at most the held-line cap, counted), back into the same place. PDF.js has already put each piece's own letters in reading order. This mends the common case (a line of Arabic or Hebrew, with numbers or a Latin word inside); a line mixing both directions in equal measure keeps PDF.js's order. It is a heuristic, named in the page text ("may be out of order").
+  - **Tidying:** spaces and tabs at the line's end are removed by moving the write position back; a line that is then empty is kept only if the line before it was not empty and it is not at the page's start; an empty line at the page's end is removed when the page ends. Inside a page, no more than one empty line follows another.
+  - The line's records are cleared (the typed arrays keep their capacity).
+- **The held-line cap:** an open line keeps records for at most 65,536 pieces or 1 MiB of its bytes. Past either, the line stops recording: what it has is left in PDF.js's order, the rest of the line is written straight on, and the line is never reordered. This bounds the sort and the scratch buffer. A real line of text never comes near it; a crafted line of millions of pieces does (task 3.3).
+
+Alternative considered for order: sorting each line's pieces by `x` always (refused: it reorders vertical text, overlapping pieces and superscripts in left-to-right lines, where PDF.js's order is already right). Alternative for holding: keeping each line's pieces as strings until it ends (refused at stage 1: a held piece costs about 82 bytes and a line array about 198, far above the old 32-byte charge, so the budget did not bound memory).
 
 ### 6. The file's layout
 
@@ -122,24 +135,32 @@ Alternative considered for order: sorting each line's pieces by `x` always (refu
 
 UTF-8, no byte order mark, LF, ending with one LF. The page line is written for every page, also a page with no text, so a visitor can match text to pages (owner question 1). It is English digits and hyphens, whatever the file's language.
 
+**A page that may have lost text.** When `text` returns `refused` (decision 3), the page's text is followed by a line `--- Some text on page 3 may be missing ---` (an empty line before it when the page has text). It goes at the end, not in the page line, because the page line is written before the page is read; from the first refusal on every later page gets it, as PDF.js may leave out the same font's text there without asking again. So a file of English with a Chinese passage in a font whose character map is not shipped keeps its English and says where text may be missing, instead of dropping the Chinese silently. A file whose only text is in such fonts still gives no file and the no-text advice (decision 7); the marking line does not count as text.
+
 ### 7. No text found
 
-`hasText` is true once any line holds a character that is not white space (`\S` after marking, so U+FFFD counts: a page of unnamed letters is text, marked). With none, the engine gives no file and the page shows the `noSmaller` words. Found only after the main button, as for the other tools with `noSmaller` (owner question 9). Reading text at read time would mean PDF.js reading the whole file before the main button, every time; refused.
+`hasText` is true once any line holds a character that is not white space (`\S` after marking, so U+FFFD counts: a page of unnamed letters is text, marked). Page lines and the "may be missing" line (decision 6) do not count. With none, the engine gives no file and the page shows the `noSmaller` words. Found only after the main button, as for the other tools with `noSmaller` (owner question 9). Reading text at read time would mean PDF.js reading the whole file before the main button, every time; refused.
 
-### 8. The budget
+### 8. The budget, the work count and memory
 
-- `maxTextBytes` = 256 MiB, written once beside the engine.
-- Every piece counts as it arrives: `3 × str.length + 32` bytes (UTF-8 at most three bytes per UTF-16 unit; 32 for the piece held until its line ends). When a line ends, its pieces are joined, encoded with `TextEncoder` into the page's buffer and the line's pieces are let go; the count of a finished line is then its encoded length.
-- Past the budget `add` throws `TooMuchText` (a named error the worker sorts as `too-much-text`), `text` cancels PDF.js's stream, and the page says: "The text would be more than 256 MB, the most this tool makes at once. Use Split PDF first, then convert the parts." The sentence is built from `maxTextBytes`, so "256 MB" is written once.
-- **Memory:** a finished page is held only as UTF-8 bytes. At the end the pages are copied into one buffer, so the peak is about twice the text, at most about 512 MiB, plus PDF.js's own copy of the file. A long ordinary file is far below it: `pages-500.pdf` gives under 20 KB.
-- Why 256 MiB: a dense page of text is about 3 to 5 KB, so 256 MiB is over 50,000 dense pages, more than the 120,000-page test file holds; and twice it stays under the memory ceilings earlier tools were measured against (1.19 GB in Node). An owner question (10).
-- **Failure kind:** `too-much-text` joins `FailureKind`, `isFromWorker`'s guard and `failures.ts`, like `too-many-pictures`.
+- **Written once:** `maxTextBytes` = 256 MiB and `maxTextWork` (below) in `src/widget/text-limits.ts`, a plain file of numbers read by the engine and the tests, as `zip-limits.ts` is for zips.
+- **The output budget** counts what the engine really holds, never an estimate: the output buffer's capacity, the open line's typed arrays' capacity and the scratch buffer when one is made. The output buffer grows by doubling, never past `maxTextBytes`; a growth that would pass it stops the job. Every piece is counted after decision 5's steps, by its real UTF-8 length, so NFKC growth and U+FFFD marking (3 bytes for a 1-byte control) are counted as written. Each page is charged its page line and a fixed `pageCost` (64 bytes) when it starts.
+- **The work count** is never given back: each piece adds its UTF-8 length plus `pieceWork` (16), however much of it tidying later removes. Past `maxTextWork` the job stops. This stops files that make PDF.js hand over endless spaces or empty lines, which the output budget alone would never see (stage 1 security review). `maxTextWork` starts at 1 GiB of these units and is set in task 3.3 from the largest ordinary files measured (`pages-500.pdf`, the 120,000-page file, the 100 MB file, a dense real text file) with at least four times their highest count as margin; the time a whitespace bomb takes to reach it is recorded.
+- **Stopping:** past either limit, `add` throws `OutputTooLarge` (a named error), `text` cancels PDF.js's stream, and the worker sends the failure kind `output-too-large` with `limit` (`maxTextBytes`, a whole number of bytes, the only number sent; allowed on the `failed` message for that kind only, as `page` is for `page-too-large`). The page builds the sentence from the tool's `outputTooLarge` words and the limit: "This file has too much text to copy, more than the 256 MB this tool makes at once. Use Split PDF first, then convert the parts." The work stop uses the same sentence; such a file does hold too much text (spaces are text), even though little of it would be written.
+- **Failure kind:** `output-too-large` joins `FailureKind`, `isFromWorker`'s guard and `failures.ts`, with a neutral template, `outputTooLargeSentence(limit, words)`: "<problem>, more than the <size> this tool makes at once. <advice>". With no words (never expected; the registry test requires them from every tool whose engine can raise it) it reads "The new file would be too large, more than the <size> this tool makes at once. Try a smaller file." `too-many-pictures` and `output-limit` are left as they are.
+- **Finishing:** at the end, when the buffer's capacity is larger than what is written, the written part is copied once into an exactly sized buffer and the growable one is let go, so the worker hands it over with `ownBuffers` (a transfer, no further copy).
+- **Peak memory, stated plainly:**
+  - tool worker: the output buffer, at most 256 MiB, and twice that for a moment, either while it grows (at most 128 + 256 MiB) or during the final exact copy (at most 256 + 256 MiB); the open line's records (at most 65,536 × 12 bytes) and scratch (at most 1 MiB); its own copy of the file; and PDF.js's main-thread objects;
+  - PDF.js's worker: its own copy of the file, its parsed objects and font cache (kept flat by `tidy()`, decision 3), and the pieces it has made but not yet handed over;
+  - the page: the file it holds while listed, the transferred text (up to 256 MiB) and the download's `Blob` made from it (up to 256 MiB more).
+  So the worst case across the page and both workers is about 1 GiB of text copies plus three copies of the file plus PDF.js's own memory, for a file that reaches the limit. Task 3.3 measures it at the real 256 MiB, for one huge line and for many pages, in Node (tool worker and PDF.js) and in Chromium (both workers and the page), and records the peaks against the ceilings earlier tools were measured against (1.19 GB in Node). An ordinary file is far below it: `pages-500.pdf` gives under 20 KB.
+- **Why 256 MiB:** a dense page of text is about 3 to 5 KB, so 256 MiB is over 50,000 dense pages, more than the 120,000-page test file holds. It is a limit on what one job makes, not on the file picked, read as within "There is no fixed size limit", as PDF to JPG's 1 GB stop is. An owner question (10).
 
 ### 9. Which text, and what PDF.js does with it
 
-- All text in the page's drawing, as PDF.js reads it: text drawn invisibly (render mode 3, as in a scan made searchable), white text, text under shapes, text clipped away or outside the crop box, and text in layers that are switched off. Tasks 3.2 measures each with a crafted file and records it in the fixtures README; the page text says it.
+- All text in the page's drawing, as PDF.js reads it: text drawn invisibly (render mode 3, as in a scan made searchable), white text, text under shapes, text clipped away or outside the crop box (so the text an earlier Crop PDF cut off comes out here), text under redaction marks not yet applied, and text in layers that are switched off (hidden). Task 3.2 measures each with a crafted file and records it in the fixtures README; the page text says it.
 - Annotations are not read: no `getAnnotations`, so field values, comments, link addresses and attachments stay out.
-- The copy restriction in a file's permissions is not applied, as no tool applies restrictions; the page text asks visitors to copy only what they are allowed to (owner question 8).
+- The copy restriction in a file's permissions is not applied, as no tool applies restrictions. The page text says so plainly ("This tool copies the text even from a file that is set to forbid copying.") and then asks visitors to copy only what they are allowed to (owner question 8).
 - **Passwords:** read at pick time by `inspectPdf` (qpdf), which asks for one; PDF.js opens the file with the same one in the job, as PDF to JPG does. A wrong password fails the job with the engine sentence, which cannot happen through the page.
 - **Damage:** a file qpdf cannot read is damaged at the pick and never reaches the job, with the Repair PDF link, as every PDF tool. PDF.js alone would read `damaged-xref.pdf`; the page never sends it.
 
@@ -150,13 +171,25 @@ UTF-8, no byte order mark, LF, ending with one LF. The page line is written for 
 - the end-to-end test checks the download's type and bytes;
 - by hand (issue #7): the file opened in Notepad (Windows), TextEdit (macOS), and the files apps of Android and iOS, and the multilingual file's text read by a reader of each script.
 
-"Leaves alone what it was not asked to change": the PDF is only read. "Correct result for every file": every fixture is run and its text recorded; for the multilingual file the result is correct for Chinese and English and marked as incomplete for the other three scripts, with the notes saying why (owner question 4).
+"Leaves alone what it was not asked to change": the PDF is only read. "Correct result for every file": every fixture is run and its text recorded; for the multilingual file the result is correct for Chinese and English and marked as incomplete for the other three scripts, with the notes saying why (the owner's decision on question 4 counts this as the clear message).
 
 ### 11. The page text, `src/content/tools/pdf-to-text.md`
 
-250 to 500 words, a draft: how to (choose, convert, download, open the file); questions: "Why is my file empty?" (scans; OCR is a separate job); "Why are some letters missing or in the wrong order?" (scripts with joined letters, right-to-left lines); "Why is the text of my columns mixed up?"; "Will it copy text I cannot see?" (yes: invisible, white, covered, cropped; a black box does not remove text); "Does it copy form fields and comments?" (no); "Chinese, Japanese or Korean text is missing" (some files cannot be read); "Can I convert only some pages?" (Extract pages first); "Is my file uploaded?" (no; the page forgets it); and a sentence to copy only text one is allowed to.
+250 to 500 words, a draft: how to (choose, convert, download, open the file); questions:
+- "Why was no text found?" (a scan or photo of pages holds pictures of words, not text; OCR is a separate job);
+- "Why is some text missing or out of order?" (one answer for three cases: letters in scripts with joined letters, such as Hindi, Telugu and Arabic, may be missing, each shown as the replacement mark �; right-to-left lines and columns or tables come out in the order the file stores them; Chinese, Japanese or Korean text in some files cannot be read, and a line under such a page says so);
+- "Will it copy text I cannot see?" (yes: invisible, white or covered text, text outside the shown part of the page, text under redaction marks not yet applied, and text in hidden layers). The black-box warning is its own sentence: "A black box drawn over text does not remove it, and neither does a redaction mark that has not been applied: this tool copies that text out.";
+- "Does it copy form fields and comments?" (no);
+- "Can I convert only some pages?" (Extract pages first);
+- "Is my file uploaded?" (no; the page forgets it).
+Then, plainly: "This tool copies the text even from a file that is set to forbid copying. Copy only text you are allowed to." Once OCR PDF is published, the "no text" answer and advice should point to it (Left for later).
 
-The Privacy draft gains one sentence under browser tools: the text file is made in the page and its workers and is never sent; text under a black box in a PDF is copied out like any other.
+**The Privacy draft** gains a short paragraph under browser tools, each sentence tied to code and a test as the draft's other sentences are (`add-privacy-draft` decision 4):
+- PDF to text makes the text file in the page and its workers; the file and its text are never sent.
+- The text file holds all the text in the pages' drawing, including text that is invisible, white, covered, under redaction marks not yet applied, outside the shown part of the page (so text an earlier crop hid comes out here), and in hidden layers.
+- It holds no form field values, comments, title, author, bookmarks or attachments; only a line for each page (and a line where text may be missing) is added.
+- A file's setting that forbids copying text is not followed.
+The existing sentence "To read a PDF and draw its pages, the tool's worker starts a second worker…" becomes "To read a PDF, draw its pages or read its text, …". `tests/unit/privacy-page.test.ts` gains guards: the paragraph is there while `pdf-to-text` is published, names each of the hidden kinds above, and says the copying setting is not followed.
 
 ### 12. Late loading, requests and page weight
 
@@ -169,22 +202,29 @@ The Privacy draft gains one sentence under browser tools: the text file is made 
 ### 13. Threats
 
 - **Hostile PDFs.** qpdf reads them at the pick; PDF.js reads them in the job with the safe options in its own nested worker, which ends with the tool worker after every job. PDF.js parses fonts and embedded character maps to name letters, as it does to draw thumbnails.
-- **Text bombs.** A tiny file can draw the same text millions of times (a form drawn over and over). The budget counts every piece as it arrives and stops at 256 MiB, cancelling PDF.js's stream; a line of millions of pieces counts before it ends. Task 3.3 measures the time and memory to that stop on a crafted file.
+- **Text bombs.** A tiny file can draw the same text millions of times (a form drawn over and over). The output budget counts every piece in real bytes as it is written and stops at 256 MiB, cancelling PDF.js's stream; a line of millions of pieces is written as it arrives and stops recording at the held-line cap (decision 5). Presentation forms that grow under NFKC (U+FDF2–FDF9, U+FDFC) are counted after growing.
+- **Whitespace and empty-line bombs.** Pieces that tidying removes still add to the work count, which is never given back (decision 8).
+- **Font-cache growth.** A file whose every page has its own font dictionary pointing at one embedded font grows PDF.js's document cache; `tidy()` every 50 pages keeps it flat (decision 3).
+- **Heavy fonts and fan-out.** A heavy Type 3 font and a form drawn by many forms on one page are run in task 3.3 with their time recorded; PDF.js's own cost there is the same as for thumbnails.
+- Task 3.3 measures time and peak memory to each stop on crafted files.
 - **Drawing bombs with no text** (huge content streams, decode bombs): PDF.js still parses the drawing, as for thumbnails and PDF to JPG; its worker may run out of memory, which the guard turns into a failure, and Cancel ends the worker. Not new to this tool.
-- **The text in the result.** The text is never put into the page: only its size is shown, and the download is a `blob:` address of type text/plain. Control characters are marked, so a terminal that prints the file is not sent escape sequences.
+- **The text in the result.** The text is never put into the page: only its size is shown, and the download is a `blob:` address of type text/plain. Control characters (`\p{Cc}` but tab, DEL included) are marked, so a terminal that prints the file is not sent escape sequences.
 - **Hostile file names.** Cleaned by `stem`, as every tool.
 - **The console.** `verbosity: 0`; errors leave the worker only as a failure kind, never with a message holding text.
 - **Passwords.** In memory only, as for PDF to JPG; forgotten when the job ends with a file or no file (`forgetInputPasswords`).
 
-### 14. What the two owner alternatives would take (questions 3 and 4)
+### 14. What the two owner alternatives would have taken (questions 3 and 4)
+
+Recorded for a later change; the owner chose (a) for both on 30 Nov 2026, so neither is built here.
 
 - **Character maps for this page (3b).** PDF.js's 168 `.bcmap` files bundled as one script, `src/workers/pdfjs-cmaps.ts` (as `pdfjs-data.ts` is), a new `LibraryName` `'pdfjsCmaps'` in this engine's job set only, a `tools` key read by the data factory for `cMapUrl` requests when given, and a `LICENSES.md` line (Adobe's BSD-style licence, in `pdfjs-dist`). About 0.86 MB by gzip on every job of this tool, never on another page; thumbnails keep the fixed set. Requests stay chosen by the tool. Measured: `chinese-unembedded.pdf` then reads exactly.
 - **`/ActualText` (4b).** For each page, our content reader (`content.ts`) would list the marked-content spans in the order PDF.js runs them (the page's streams, then forms where they are drawn), each with its `/ActualText` if any, and PDF.js would be asked for its marked-content markers; when the counts agree, the pieces inside a span with `/ActualText` are replaced by its text; when they do not, the page keeps PDF.js's text. It reads streams and named property lists through qpdf in the job (a qpdf instance and a raw-stream budget), so it is a change of its own with its own security review.
 
 ## Risks / Trade-offs
 
-- **Scripts with joined letters come out incomplete** on files that need `/ActualText` → marked with U+FFFD, a fixed result note and the page text; owner question 4.
-- **Chinese, Japanese or Korean through named character maps gives no text** → the no-text advice and page text say so; owner question 3.
+- **Scripts with joined letters come out incomplete** on files that need `/ActualText` → marked with U+FFFD, a fixed result note and the page text; the owner's decision on question 4.
+- **Chinese, Japanese or Korean in a font that needs a character map PDF.js is not given (embedded or not) gives no text** → a file with only such text gives no file with the no-text advice; a file with other text too keeps it and marks each page from the first refused map on (decision 6); the page text says so; the owner's decision on question 3.
+- **The "may be missing" line can mark pages that lost nothing**, since every page after the first refusal is marked → chosen over missing a page that did lose text.
 - **The right-to-left rule is a heuristic** → only lines mostly right to left are reordered; the unit tests cover Arabic, Arabic with digits and a Latin word, and mixed lines; the page says text may be out of order.
 - **Columns and tables come out in the file's order** → said on the page; reading-order rebuilding is not in scope.
 - **Hidden text is copied out**, including under black boxes → said on the page, which is also a useful warning; owner question 6.
@@ -194,8 +234,14 @@ The Privacy draft gains one sentence under browser tools: the text file is made 
 
 ## Migration Plan
 
-None; a new tool. Rolling back removes the registry entry, the engine and the page text; `txt` in the extension list and `too-much-text` are unused by other tools.
+None; a new tool. Rolling back removes the registry entry, the engine and the page text; `txt` in the extension list, `output-too-large`, `text-limits.ts` and `tidy()` are unused by other tools.
+
+## Left for later
+
+- **PDF to JPG and PNG and Crop PDF** draw many pages through the same open document and likely meet the same font-cache growth (decision 3); a follow-up change should measure them and call `tidy()` there too.
+- **OCR PDF:** once it is published, the no-text advice and the "Why was no text found?" answer should point to it.
+- **`/ActualText` and character maps:** decision 14, if the owner later wants them.
 
 ## Open Questions
 
-None that change the specs or tasks under the defaults. Owner questions 3 and 4, if answered the other way, change the build and are to be put to the owner at stage 1 (proposal.md).
+None that change the specs or tasks. Owner questions 3 and 4 were put to the owner at stage 1 and answered on 30 Nov 2026: (a) for both (question 3 re-asked with the corrected wording, any font that needs a character map PDF.js is not given, embedded or not, with the same answer). The remaining questions (proposal.md) have defaults and wait for the pull request.
