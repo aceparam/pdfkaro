@@ -276,6 +276,15 @@ A TIFF page SHALL be at most 65,535 pixels a side and 256 MiB decoded, computed 
 - **WHEN** a TIFF of 20,001 pages that fits the budget is listed
 - **THEN** the notice "scan.tif has more than 20,000 pages" is shown and the main button works
 
+### Requirement: The work budget is given back when a file is removed
+
+When a file is removed or left out, the work budget SHALL be worked out again over the files still listed, in list order, and every file refused only because other files took part of the budget SHALL be read again against what is left. A file over the budget by itself SHALL stay refused. (SPEC.md: Tool page anatomy, 4; CLAUDE.md: Owner decisions, 30 Nov 2026)
+
+#### Scenario: Another file is removed
+
+- **WHEN** `scan.tif` was refused because other listed files took part of the work budget, and the visitor removes one of them, or leaves it out, so that `scan.tif` now fits
+- **THEN** `scan.tif` is read again, its row shows its pages and size, its refusal is gone, the main button works, and the change is announced; a file over the budget by itself stays refused
+
 ### Requirement: Bounds on TIFF structure
 
 A TIFF SHALL be read within fixed bounds counted before any work: at most 100,000 directories, 1,000 entries per directory and 2,000,000 in all, 1,000,000 strips or tiles, tile counts matching the picture, every offset inside the file, and strip and tile ranges that do not overlap. A file past a bound SHALL be refused as damaged. (SPEC.md: Privacy, limits and security)
