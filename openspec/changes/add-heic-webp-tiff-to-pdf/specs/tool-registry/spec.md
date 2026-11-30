@@ -31,7 +31,12 @@ A tool's `accepts` in the registry SHALL list media types only, and every one SH
 #### Scenario: The TIFF picker
 
 - **WHEN** `/tiff-to-pdf` is built
-- **THEN** its picker's `accept` attribute is `image/webp,image/tiff,image/jpeg,image/png,.webp,.tif,.tiff,.jpg,.jpeg,.png`, checked in the built HTML
+- **THEN** its picker's `accept` attribute is `image/webp,image/tiff,image/jpeg,image/png,.webp,.tif,.tiff`, checked in the built HTML
+
+#### Scenario: Other pages' pickers
+
+- **WHEN** every other tool page is built after this change
+- **THEN** its picker's `accept` attribute is exactly what it was before, including Sign PDF's picture field
 
 #### Scenario: A renamed file
 
@@ -40,7 +45,7 @@ A tool's `accepts` in the registry SHALL list media types only, and every one SH
 
 ### Requirement: A tool's own words for a recognised file it refuses
 
-A tool MAY carry, in its registry words, a sentence and advice for HEIC files; shared code SHALL use them only when present and SHALL NOT check a tool's id. Without them a HEIC SHALL get the tool's ordinary refusal. (SPEC.md: Rules for the code, 1; CLAUDE.md: Owner decisions, 29 Nov 2026)
+A tool MAY carry, in its registry words, a sentence and advice for HEIC files, and words for too-large and browser refusals exactly when its engine declares those outcomes; shared code SHALL use them only when present and SHALL NOT check a tool's id. Without them a HEIC SHALL get the tool's ordinary refusal. (SPEC.md: Rules for the code, 1; CLAUDE.md: Owner decisions, 29 Nov 2026)
 
 #### Scenario: Other tools' words
 

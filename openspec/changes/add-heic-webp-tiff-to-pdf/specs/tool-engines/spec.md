@@ -31,7 +31,12 @@ An engine whose thumbnails are pictures MAY offer an optional hook that draws a 
 #### Scenario: The build is checked
 
 - **WHEN** `check:worker` runs
-- **THEN** it fails on a dynamic `import()` in engine or thumbnail code whose target is not a fixed library of the table in `libraries.ts`
+- **THEN** it fails on any dynamic `import()` in engine or thumbnail code, on any `import()` in `tool.worker.ts` other than the listed ones (fflate, qpdf and its WebAssembly, PDF.js's data, pdf-lib, `pdfjs-dist`, the engine table by tool id, and the two thumbnail drawers), and on any file under `src/workers/` importing from `src/tools/`
+
+#### Scenario: An outcome the engine did not declare
+
+- **WHEN** an engine that does not declare `too-large` gives that outcome
+- **THEN** the worker refuses it as an engine failure, and the registry test fails a tool whose words and declared outcomes do not match
 
 ### Requirement: A picture's size is read before it is decoded
 
