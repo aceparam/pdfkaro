@@ -229,6 +229,11 @@ The text SHALL be written as PDF.js gives it, and the job SHALL count the bytes 
 - **WHEN** a small file draws the same text a very large number of times
 - **THEN** the job stops once the text passes the limit, saying "This file has too much text to copy, more than the 256 MB this tool makes at once. Use Split PDF first, then convert the parts.", and the tab keeps working
 
+#### Scenario: A file that hands over endless spaces
+
+- **WHEN** a file makes PDF.js hand over more pieces than the work limit, most of them spaces or empty lines
+- **THEN** the job stops saying "This file has too much text to copy at once. Use Split PDF first, then convert the parts.", with no size named, and the tab keeps working
+
 #### Scenario: One line of a great many pieces
 
 - **WHEN** a page draws millions of pieces of text on one line
