@@ -2,13 +2,17 @@
 // shows: names, sizes, counts and statuses. It never holds a file's bytes or a
 // password; those stay in memory inside useToolRun.
 
-import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types';
-import { progressFraction } from './format';
+import type { FileCost, InspectOutcome, PictureOutcome, Progress } from '../engines/types';
+import { overSharedBudget } from './budget';
+import { number, progressFraction } from './format';
 import type { Drawing } from './option-values';
 import { toggledMarks } from './toggles';
 import { turnedAll, turnedPage, type Turns } from './turns';
 
-export type FileStatus = 'reading' | 'ready' | 'needs-password' | 'wrong-password' | 'damaged' | 'unsupported';
+export type FileStatus = 'reading' | 'ready' | 'needs-password' | 'wrong-password' | 'damaged' | 'unsupported' | 'too-large';
+
+/** Why a file is too large to convert, as its reading found it from headers (WebP and TIFF to PDF). */
+export type TooLarge = { reason: 'page'; width: number; height: number } | { reason: 'work' } | { reason: 'pixels'; pixels: number };
 
 export type FileEntry = {
   id: string;
@@ -20,6 +24,17 @@ export type FileEntry = {
   pixels?: number;
   /** A typed password is being tried. The file keeps its status meanwhile, so it stays the problem on screen. */
   checking?: boolean;
+  /** For a file too large to convert: why, as its reading found it (status `too-large`). */
+  tooLarge?: TooLarge;
+  /** For an unreadable file: this browser cannot decode it, though it is not damaged (status `unsupported`). */
+  browser?: true;
+  /** A ready file's own decoding cost, added up over the listed files against the shared budget (src/widget/budget.ts). */
+  cost?: FileCost;
+  /**
+   * A ready file over the shared budget only because files before it take part of it: worked out again from the
+   * costs on every add, remove and move, never read again. It holds the main button and is shown as a problem.
+   */
+  shared?: true;
 };
 
 export type Step = 'empty' | 'listing' | 'working' | 'done' | 'failed';
@@ -41,7 +56,9 @@ export type FailureKind =
   /** A page's drawing instructions decode past the content reader's cap (content.ts's `PageTooLarge`, Grayscale PDF). */
   | 'page-too-large'
   /** The file is too damaged to repair: the repaired file would still fail qpdf's check (Repair PDF's `RepairFailed`). */
-  | 'too-damaged';
+  | 'too-damaged'
+  /** A job's files together pass the shared decoding budget (WebP and TIFF to PDF's `OverBudget`): only a page out of step with its files sends such a job. */
+  | 'over-budget';
 
 /** What a picture option's chosen picture is: being read, ready, damaged, saved in a way the tool cannot read, or turned away by the page for its type. */
 export type PictureStatus = 'reading' | 'ready' | 'damaged' | 'unsupported' | 'refused';
@@ -78,6 +95,8 @@ export type State = {
   files: FileEntry[];
   /** Names of the files last turned away for being of the wrong type. */
   refused: string[];
+  /** Those of `refused` known as HEIC by their first bytes, for a tool with HEIC words; otherwise empty. */
+  refusedHeic: string[];
   progress: Progress | null;
   /** How full the progress bar is, 0 to 1. It never goes back during a job. */
   fraction: number;
@@ -124,7 +143,7 @@ export const pageBatch = 500;
 
 export type Action =
   | { type: 'added'; files: { id: string; name: string; size: number }[] }
-  | { type: 'refused'; names: string[] }
+  | { type: 'refused'; names: string[]; heic?: string[] }
   | { type: 'inspected'; id: string; outcome: InspectOutcome }
   | { type: 'reading-again'; id: string }
   | { type: 'moved'; id: string; to: number }
@@ -150,6 +169,7 @@ export const initialState: State = {
   step: 'empty',
   files: [],
   refused: [],
+  refusedHeic: [],
   progress: null,
   fraction: 0,
   result: null,
@@ -169,7 +189,27 @@ const statusFor: Record<InspectOutcome['kind'], FileStatus> = {
   'wrong-password': 'wrong-password',
   damaged: 'damaged',
   unsupported: 'unsupported',
+  'too-large': 'too-large',
 };
+
+/** A file entry without the given keys. */
+function without(file: FileEntry, keys: readonly (keyof FileEntry)[]): FileEntry {
+  const copy = { ...file };
+  for (const key of keys) delete copy[key];
+  return copy;
+}
+
+/** The files with each ready file's shared-budget mark worked out again from their costs, in list order. */
+function withBudget(files: FileEntry[]): FileEntry[] {
+  if (!files.some((file) => file.cost)) return files;
+  const over = overSharedBudget(files);
+  return files.map((file) => {
+    const marked = over.has(file.id);
+    if (marked === (file.shared === true)) return file;
+    if (marked) return { ...file, shared: true as const };
+    return without(file, ['shared']);
+  });
+}
 
 export function reducer(state: State, action: Action): State {
   switch (action.type) {
@@ -177,25 +217,27 @@ export function reducer(state: State, action: Action): State {
       if (action.files.length === 0) return state;
       const added = action.files.map((file): FileEntry => ({ ...file, status: 'reading' }));
       // A new file starts its page marks, order and turns afresh, but keeps what the options show and the pictures chosen.
-      return { ...initialState, step: 'listing', files: [...state.files, ...added], refused: [], choices: state.choices, pictures: state.pictures };
+      return { ...initialState, step: 'listing', files: [...state.files, ...added], refused: [], refusedHeic: [], choices: state.choices, pictures: state.pictures };
     }
     case 'refused':
-      return { ...state, refused: action.names };
-    case 'inspected':
-      return {
-        ...state,
-        files: state.files.map((file) =>
-          file.id === action.id
-            ? {
-                ...file,
-                status: statusFor[action.outcome.kind],
-                checking: false,
-                pages: action.outcome.kind === 'ready' ? action.outcome.pages : file.pages,
-                pixels: action.outcome.kind === 'ready' ? action.outcome.pixels : undefined,
-              }
-            : file,
-        ),
-      };
+      return { ...state, refused: action.names, refusedHeic: (action.heic ?? []).filter((name) => action.names.includes(name)) };
+    case 'inspected': {
+      const outcome = action.outcome;
+      const files = state.files.map((file): FileEntry => {
+        if (file.id !== action.id) return file;
+        return {
+          ...without(file, ['tooLarge', 'browser', 'cost', 'shared']),
+          status: statusFor[outcome.kind],
+          checking: false,
+          pages: outcome.kind === 'ready' ? outcome.pages : file.pages,
+          pixels: outcome.kind === 'ready' ? outcome.pixels : undefined,
+          ...(outcome.kind === 'ready' && outcome.cost ? { cost: outcome.cost } : {}),
+          ...(outcome.kind === 'too-large' ? { tooLarge: tooLargeOf(outcome) } : {}),
+          ...(outcome.kind === 'unsupported' && outcome.reason === 'browser' ? { browser: true as const } : {}),
+        };
+      });
+      return { ...state, files: withBudget(files) };
+    }
     case 'reading-again':
       return {
         ...state,
@@ -209,14 +251,15 @@ export function reducer(state: State, action: Action): State {
       const files = [...state.files];
       const [moving] = files.splice(from, 1);
       files.splice(to, 0, moving!);
-      return { ...state, files };
+      return { ...state, files: withBudget(files) };
     }
     case 'removed': {
       const files = state.files.filter((file) => file.id !== action.id);
-      return files.length === 0 ? initialState : { ...state, files };
+      // A removed file gives its share of the budget back: the marks are worked out again, with no new reading.
+      return files.length === 0 ? initialState : { ...state, files: withBudget(files) };
     }
     case 'started':
-      return { ...state, step: 'working', progress: null, fraction: 0, result: null, failure: null, failedPage: null, refused: [] };
+      return { ...state, step: 'working', progress: null, fraction: 0, result: null, failure: null, failedPage: null, refused: [], refusedHeic: [] };
     case 'progressed':
       if (state.step !== 'working') return state;
       return {
@@ -295,6 +338,13 @@ export function reducer(state: State, action: Action): State {
   }
 }
 
+/** A too-large outcome as the state keeps it: its reason and numbers only. */
+function tooLargeOf(outcome: Extract<InspectOutcome, { kind: 'too-large' }>): TooLarge {
+  if (outcome.reason === 'page') return { reason: 'page', width: outcome.width, height: outcome.height };
+  if (outcome.reason === 'pixels') return { reason: 'pixels', pixels: outcome.pixels };
+  return { reason: 'work' };
+}
+
 /** Whether a value is an array of arrays of numbers: the shape of a drawing, not yet checked against a rule. */
 function looksLikeDrawing(value: unknown): value is Drawing {
   return Array.isArray(value) && value.every((line) => Array.isArray(line) && line.every((point) => typeof point === 'number'));
@@ -303,13 +353,19 @@ function looksLikeDrawing(value: unknown): value is Drawing {
 /** The first file in list order that needs the visitor, or none. Problems are shown one at a time. */
 export function currentProblem(state: State): FileEntry | undefined {
   return state.files.find(
-    (file) => file.status === 'needs-password' || file.status === 'wrong-password' || file.status === 'damaged' || file.status === 'unsupported',
+    (file) =>
+      file.status === 'needs-password' ||
+      file.status === 'wrong-password' ||
+      file.status === 'damaged' ||
+      file.status === 'unsupported' ||
+      file.status === 'too-large' ||
+      file.shared === true,
   );
 }
 
-/** Whether a problem is a file that cannot be read at all, which is left out or replaced: damaged or unsupported. */
+/** Whether a problem is a file that cannot be used as it is, which is left out or replaced: damaged, unsupported, too large, or over the shared budget. */
 export function isUnreadable(file: FileEntry | undefined): boolean {
-  return file?.status === 'damaged' || file?.status === 'unsupported';
+  return file?.status === 'damaged' || file?.status === 'unsupported' || file?.status === 'too-large' || file?.shared === true;
 }
 
 /** The listed files that have been read and are so large the page warns about them, in list order. */
@@ -323,7 +379,7 @@ export function canRun(state: State, minFiles: number, ready = true): boolean {
     ready &&
     state.step === 'listing' &&
     state.files.length >= minFiles &&
-    state.files.every((file) => file.status === 'ready')
+    state.files.every((file) => file.status === 'ready' && file.shared !== true)
   );
 }
 
@@ -351,6 +407,16 @@ export const manyPages = 20_000;
 /** Whether a tool that lists pages has a file of more than `manyPages` pages. */
 export function isManyPages(state: Pick<State, 'files'>): boolean {
   return state.files.some((file) => file.status === 'ready' && (file.pages ?? 0) > manyPages);
+}
+
+/** The listed, ready files of more than `manyPages` pages, in list order, for a tool that lists several files. */
+export function manyPagesFiles(state: Pick<State, 'files'>): FileEntry[] {
+  return state.files.filter((file) => file.status === 'ready' && (file.pages ?? 0) > manyPages);
+}
+
+/** The heading of the notice naming such a file: "scan.tif has more than 20,000 pages". One-file tools keep "This file has …". */
+export function manyPagesHeading(name: string): string {
+  return `${name} has more than ${number(manyPages)} pages`;
 }
 
 /** Above this, the page warns that the job may be slow or run out of memory on a phone. */

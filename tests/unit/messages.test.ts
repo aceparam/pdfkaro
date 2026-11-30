@@ -142,6 +142,48 @@ describe('what reading a file found', () => {
   });
 });
 
+describe('the too-large outcome, the browser reason and a file\'s cost, in their exact shapes only (add-heic-webp-tiff-to-pdf)', () => {
+  const inspected = (outcome: unknown) => ({ type: 'inspected', requestId: 1, outcome });
+
+  it('accepts each in its exact shape', () => {
+    for (const outcome of [
+      { kind: 'too-large', reason: 'page', width: 60000, height: 60000 },
+      { kind: 'too-large', reason: 'work' },
+      { kind: 'too-large', reason: 'pixels', pixels: 268_402_689 },
+      { kind: 'unsupported', reason: 'browser' },
+      { kind: 'ready', pages: 3, cost: { work: 0, decodes: 0 } },
+      { kind: 'ready', pages: 1, pixels: 60_000_000, cost: { work: 2 ** 31, decodes: 10_000 } },
+    ]) {
+      expect(isFromWorker(inspected(outcome)), JSON.stringify(outcome)).toBe(true);
+    }
+  });
+
+  it('refuses any other shape: other reasons, missing or extra keys, numbers that are not whole', () => {
+    for (const outcome of [
+      { kind: 'too-large' },
+      { kind: 'too-large', reason: 'shared' },
+      { kind: 'too-large', reason: 'odd' },
+      { kind: 'too-large', reason: 'page', width: 60000 },
+      { kind: 'too-large', reason: 'page', width: 0, height: 5 },
+      { kind: 'too-large', reason: 'page', width: 1.5, height: 5 },
+      { kind: 'too-large', reason: 'page', width: 5, height: 5, name: 'scan.tif' },
+      { kind: 'too-large', reason: 'work', pixels: 5 },
+      { kind: 'too-large', reason: 'pixels' },
+      { kind: 'too-large', reason: 'pixels', pixels: -1 },
+      { kind: 'unsupported', reason: 'other' },
+      { kind: 'unsupported', reason: 'browser', name: 'x' },
+      { kind: 'damaged', reason: 'browser' },
+      { kind: 'ready', pages: 1, cost: { work: 1 } },
+      { kind: 'ready', pages: 1, cost: { work: -1, decodes: 0 } },
+      { kind: 'ready', pages: 1, cost: { work: 1, decodes: 0, name: 'x' } },
+      { kind: 'ready', pages: 1, cost: { work: 0.5, decodes: 0 } },
+      { kind: 'ready', pages: 1, name: 'scan.tif' },
+    ]) {
+      expect(isFromWorker(inspected(outcome)), JSON.stringify(outcome)).toBe(false);
+    }
+  });
+});
+
 describe('pictures chosen for an option', () => {
   const picture = new Blob(['\x89PNG']);
   const run = (pictures: unknown) => ({ type: 'run', requestId: 2, toolId: 'test-picture', files: [file], passwords: [undefined], options: {}, pictures });

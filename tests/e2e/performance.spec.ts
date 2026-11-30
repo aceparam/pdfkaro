@@ -294,3 +294,60 @@ test('Flatten PDF: flattening a 500-page file of 50 fields a page blocks the pag
   const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks);
   expect(long.filter((duration) => duration > 100)).toEqual([]);
 });
+
+/** Lists the given files on the TIFF page and converts them with the CPU slowed four times; gives the long tasks over 100 ms. */
+async function webpTiffLongTasks(page: Page, files: string[], listed: number, notice?: string): Promise<number[]> {
+  await page.goto('/tiff-to-pdf');
+  await page.waitForLoadState('networkidle');
+  await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.evaluate(() => {
+    const long: number[] = [];
+    (window as unknown as { longTasks: number[] }).longTasks = long;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) long.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+  });
+  await page.locator('input[type=file]').first().setInputFiles(files);
+  await expect(cells(page)).toHaveCount(listed, { timeout: 300000 });
+  await expect(cells(page).filter({ hasText: 'Getting ready' })).toHaveCount(0, { timeout: 300000 });
+  if (notice) await expect(page.getByRole('heading', { name: notice })).toBeVisible();
+  await page.getByRole('button', { name: 'Convert and download' }).click();
+  await expect(page.getByRole('heading', { name: 'Your PDF is ready' })).toBeFocused({ timeout: 500000 });
+  await page.waitForTimeout(500);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  const tasks = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks);
+  return tasks.filter((duration) => duration > 100);
+}
+
+/** A folder in the system's temporary folder, made once. Files are written to disk so Playwright does not decode buffers inside the page. */
+async function webpTiffFolder(): Promise<string> {
+  const { mkdirSync } = await import('node:fs');
+  const folder = join(tmpdir(), 'pdfkaro-webp-tiff-many');
+  mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
+test('WebP and TIFF to PDF: listing and converting a 20,001-page TIFF blocks a CPU slowed four times for no more than 100 ms', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
+  test.setTimeout(600_000);
+  const { buildTiff, plainEntries } = await import('../unit/tiff-helpers');
+  const long = join(await webpTiffFolder(), 'pages-20001.tif');
+  if (!existsSync(long)) writeFileSync(long, buildTiff(Array.from({ length: 20_001 }, () => ({ entries: plainEntries(2, 2), strips: [new Uint8Array(4)] }))));
+  expect(await webpTiffLongTasks(page, [long], 1, 'pages-20001.tif has more than 20,000 pages')).toEqual([]);
+});
+
+test('WebP and TIFF to PDF: listing and converting 200 pictures blocks a CPU slowed four times for no more than 100 ms', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
+  test.setTimeout(600_000);
+  const folder = await webpTiffFolder();
+  const kinds = ['lossy.webp', 'lossless.webp', 'g4.tif', 'lzw.tif'];
+  const paths = Array.from({ length: 200 }, (_, index) => {
+    const kind = kinds[index % kinds.length]!;
+    const path = join(folder, `picture-${String(index).padStart(3, '0')}.${kind.split('.')[1]}`);
+    if (!existsSync(path)) writeFileSync(path, readFileSync(join(here, '../fixtures/webp-tiff', kind)));
+    return path;
+  });
+  expect(await webpTiffLongTasks(page, paths, 200)).toEqual([]);
+});

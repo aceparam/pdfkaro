@@ -86,9 +86,11 @@ const tools = {
   // `colours: 'none'` (Compress PDF), its colours are left as they are and it is scaled with care; the
   // engine has already removed any camera turn and colour profile from it.
   decodePicture: async () => ({
-    async decode(bytes: Uint8Array, width: number, height: number, options?: { colours?: 'none' }) {
+    // With `orientation: 'none'` (WebP and TIFF to PDF), no turn is applied: a WebP's EXIF turn is never applied, in
+    // any browser, so the thumbnail and the page agree everywhere.
+    async decode(bytes: Uint8Array, width: number, height: number, options?: { colours?: 'none'; orientation?: 'none' }) {
       const bitmap = await createImageBitmap(new Blob([bytes as BlobPart]), {
-        imageOrientation: 'from-image',
+        imageOrientation: options?.orientation === 'none' ? 'none' : 'from-image',
         resizeWidth: width,
         resizeHeight: height,
         ...(options?.colours === 'none' ? { colorSpaceConversion: 'none', resizeQuality: 'high' } : { resizeQuality: 'medium' }),

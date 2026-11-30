@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { Progress } from '../engines/types';
 import type { ToolWidgetWords } from '../tools/registry';
-import { chooseFiles, looksAccepted, sniffLength } from '../widget/accept';
+import { chooseFiles, isHeic, looksAccepted, sniffLength } from '../widget/accept';
 import { outputName, outputType, stem } from '../widget/format';
 import { initialState, reducer, totals, type State } from '../widget/state';
 import { shownItems } from '../widget/items';
@@ -42,7 +42,8 @@ export type ToolRun = {
    * every file is of the wrong kind, it first waits for the worker's set (`waiting`), and `ended` says the
    * wait was ended by Remove or by the page being cleared, so nothing is to be said.
    */
-  addFiles(files: File[]): Promise<{ added: number; refused: string[]; leftOut: string[]; ended?: 'removed' | 'cleared' }>;
+  /** `heic` names, among `refused`, the files known as HEIC by their first bytes, for a tool with HEIC words; otherwise empty. */
+  addFiles(files: File[]): Promise<{ added: number; refused: string[]; heic: string[]; leftOut: string[]; ended?: 'removed' | 'cleared' }>;
   /**
    * The files of a pick that took none, while the worker's set loads: shown as "Getting ready" with Remove, so a
    * pick of the wrong kind loads the same files as any other. Null when no such wait is under way.
@@ -321,7 +322,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const removeWaiting = useCallback(() => endWait.current?.('removed'), []);
 
   const addFiles = useCallback(
-    async (picked: File[]): Promise<{ added: number; refused: string[]; leftOut: string[]; ended?: 'removed' | 'cleared' }> => {
+    async (picked: File[]): Promise<{ added: number; refused: string[]; heic: string[]; leftOut: string[]; ended?: 'removed' | 'cleared' }> => {
       // A worker an earlier wrong-kind pick left finishing its set is ended now: this pick is the visitor's action.
       endLingering();
       // Every pick loads the tool's pick set first, before the files are looked at, so a pick that takes no file
@@ -329,10 +330,15 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       const preparing = getClient().prepare(settleHoldMs);
       const looked: File[] = [];
       const refused: string[] = [];
+      // Known by its first bytes only where the tool has words for it (WebP and TIFF to PDF); never sent to the worker.
+      const heic: string[] = [];
       for (const file of picked) {
         const head = new Uint8Array(await file.slice(0, sniffLength).arrayBuffer());
         if (looksAccepted(head, accepts)) looked.push(file);
-        else refused.push(file.name);
+        else {
+          refused.push(file.name);
+          if (words.heicRefusal && isHeic(head)) heic.push(file.name);
+        }
       }
       const listed = stateRef.current.files.map((entry) => entry.id);
       if (looked.length === 0 && listed.length === 0 && refused.length > 0) {
@@ -353,7 +359,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
           setWaiting(null);
           client.current?.retire();
         }
-        return { added: 0, refused: ended ? [] : refused, leftOut: [], ...(ended ? { ended } : {}) };
+        return { added: 0, refused: ended ? [] : refused, heic: ended ? [] : heic, leftOut: [], ...(ended ? { ended } : {}) };
       }
       const { take, leftOut, replace } = chooseFiles(looked, listed, words.multiple);
       const accepted = take.map((file) => {
@@ -364,11 +370,11 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       if (accepted.length > 0) dispatch({ type: 'added', files: accepted });
       // The file it replaces goes after the new one is listed, so the list is never empty in between.
       for (const id of replace) removeFile(id);
-      if (refused.length > 0) dispatch({ type: 'refused', names: refused });
+      if (refused.length > 0) dispatch({ type: 'refused', names: refused, heic });
       for (const { id } of accepted) await inspect(id);
-      return { added: accepted.length, refused, leftOut: leftOut.map((file) => file.name) };
+      return { added: accepted.length, refused, heic, leftOut: leftOut.map((file) => file.name) };
     },
-    [accepts, getClient, inspect, removeFile, words.multiple],
+    [accepts, getClient, inspect, removeFile, words.multiple, words.heicRefusal],
   );
 
   const submitPassword = useCallback(

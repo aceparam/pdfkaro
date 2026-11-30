@@ -205,6 +205,16 @@ test.describe('real jobs run under the policy, with no violation', () => {
     await expect(page.getByRole('heading', { name: 'Your signed file is ready' })).toBeVisible({ timeout: 60000 });
   });
 
+  test('WebP and TIFF to PDF (the browser decoding a WebP in the worker, and a canvas JPG)', async ({ page }) => {
+    const workers = startedWorkers(page);
+    await open(page, '/webp-to-pdf');
+    await page.locator('input[type=file]').first().setInputFiles([fixture('webp-tiff/alpha-lossy.webp'), fixture('webp-tiff/jpeg-strips.tif')]);
+    await expect(page.locator('astro-island ol img')).toHaveCount(2, { timeout: 30000 });
+    await page.getByRole('button', { name: 'Convert and download' }).click();
+    await expect(page.getByRole('heading', { name: 'Your PDF is ready' })).toBeVisible({ timeout: 60000 });
+    expect(workers.every((url) => url.startsWith('blob:'))).toBe(true);
+  });
+
   test('Split PDF (the zip)', async ({ page }) => {
     await open(page, '/split-pdf');
     await page.locator('input[type=file]').first().setInputFiles(fixture('text.pdf'));

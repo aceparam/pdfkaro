@@ -24,7 +24,49 @@ const checks: Record<string, (bytes: Uint8Array) => boolean> = {
   'application/pdf': (bytes) => contains(bytes, pdfMark, sniffLength),
   'image/jpeg': (bytes) => startsWith(bytes, [0xff, 0xd8, 0xff]),
   'image/png': (bytes) => startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  // "RIFF", four size bytes, then "WEBP".
+  'image/webp': (bytes) => startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50,
+  // "II*\0" (little-endian) or "MM\0*" (big-endian). BigTIFF ("II+\0") is not taken here.
+  'image/tiff': (bytes) => startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a]),
 };
+
+/** Whether the site has a first-bytes check for a media type: every type a tool accepts must have one (the registry test). */
+export function hasFirstBytesCheck(type: string): boolean {
+  return Object.hasOwn(checks, type);
+}
+
+/**
+ * The extensions the picker adds for types some systems do not know, so their file dialogs still offer the file.
+ * Only WebP and TIFF: the picker is shared (Sign PDF's picture field too), so JPG, PNG and PDF get none and every
+ * other page's `accept` attribute is unchanged. Used only for that attribute; files are still taken by first bytes.
+ */
+const pickerExtensions: Readonly<Record<string, readonly string[]>> = {
+  'image/webp': ['.webp'],
+  'image/tiff': ['.tif', '.tiff'],
+};
+
+/** The picker's `accept` attribute: the tool's types, then the extensions for those that need them. */
+export function acceptAttribute(accepts: readonly string[]): string {
+  const extensions = accepts.flatMap((type) => (Object.hasOwn(pickerExtensions, type) ? pickerExtensions[type]! : []));
+  return [...accepts, ...extensions].join(',');
+}
+
+const heifBrands = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1']);
+
+/**
+ * Whether a file is a HEIC (HEIF) picture, by its first bytes: "ftyp" at byte 4, then a major or compatible brand of
+ * a HEIF still or sequence within the first 32 bytes. An AVIF (brand "avif" alone) is not one. Used only to refuse a
+ * HEIC with a tool's own words; no HEIC is ever decoded (the owner's decision of 29 Nov 2026).
+ */
+export function isHeic(bytes: Uint8Array): boolean {
+  if (bytes.length < 12 || !(bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70)) return false;
+  const brandAt = (at: number) => String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
+  if (heifBrands.has(brandAt(8))) return true;
+  const boxSize = ((bytes[0]! << 24) | (bytes[1]! << 16) | (bytes[2]! << 8) | bytes[3]!) >>> 0;
+  const end = Math.min(bytes.length, 32, boxSize);
+  for (let at = 16; at + 4 <= end; at += 4) if (heifBrands.has(brandAt(at))) return true;
+  return false;
+}
 
 /**
  * True when the first bytes of a file match one of the types the tool accepts.

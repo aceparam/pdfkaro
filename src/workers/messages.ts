@@ -148,18 +148,35 @@ export function isToWorker(value: unknown): value is ToWorker {
 
 const isWhole = (value: unknown, least: number) => Number.isInteger(value) && (value as number) >= least;
 
-/** An outcome of reading a file, of a known kind, with whole numbers where it carries any. */
+/** A file's own decoding cost (WebP and TIFF to PDF): exactly its work bytes and its browser decodes, whole numbers from 0. */
+const isCost = (value: unknown) => isRecord(value) && hasOnly(value, ['work', 'decodes']) && Number.isSafeInteger(value.work) && (value.work as number) >= 0 && isWhole(value.decodes, 0);
+
+/**
+ * An outcome of reading a file, of a known kind, in its exact shape, with whole numbers where it carries any. The
+ * too-large outcome and the browser reason carry nothing of the file but these numbers, so nothing else is let through.
+ */
 function isOutcome(value: unknown): boolean {
   if (!isRecord(value)) return false;
   switch (value.kind) {
     case 'ready':
       // A tool with no reader of its own is ready with 0 pages.
-      return isWhole(value.pages, 0) && (value.pixels === undefined || isWhole(value.pixels, 1));
+      return (
+        hasOnly(value, ['kind', 'pages', 'pixels', 'cost']) &&
+        isWhole(value.pages, 0) &&
+        (value.pixels === undefined || isWhole(value.pixels, 1)) &&
+        (value.cost === undefined || isCost(value.cost))
+      );
     case 'needs-password':
     case 'wrong-password':
     case 'damaged':
+      return hasOnly(value, ['kind']);
     case 'unsupported':
-      return true;
+      return hasOnly(value, ['kind', 'reason']) && (value.reason === undefined || value.reason === 'browser');
+    case 'too-large':
+      if (value.reason === 'page') return hasOnly(value, ['kind', 'reason', 'width', 'height']) && isWhole(value.width, 1) && isWhole(value.height, 1);
+      if (value.reason === 'work') return hasOnly(value, ['kind', 'reason']);
+      if (value.reason === 'pixels') return hasOnly(value, ['kind', 'reason', 'pixels']) && Number.isSafeInteger(value.pixels) && (value.pixels as number) >= 1;
+      return false;
     default:
       return false;
   }
@@ -188,6 +205,7 @@ const failureKinds: FailureKind[] = [
   'password-refused',
   'page-too-large',
   'too-damaged',
+  'over-budget',
 ];
 
 /** True when a message the page received has the shape of a `FromWorker` message. */

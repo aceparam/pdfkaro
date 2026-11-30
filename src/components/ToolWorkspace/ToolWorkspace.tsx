@@ -5,7 +5,7 @@ import { createToolWorker } from '../../hooks/tool-worker';
 import { useFileDrop } from '../../hooks/useFileDrop';
 import { useToolRun } from '../../hooks/useToolRun';
 import { fileCount, formatSize, number, pageCount, progressLine, resultDetail, showMoreLabel, shownAnnouncement } from '../../widget/format';
-import { failureSentence, pixelsAdvice, pixelsHeading, refusedSentence, repairLinkLabel, unreadableNotice, workingLine } from '../../widget/failures';
+import { browserNotice, failureSentence, pixelsAdvice, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, workingLine } from '../../widget/failures';
 import { gridItems, pageOf } from '../../widget/items';
 import {
   chosenPicture,
@@ -34,7 +34,7 @@ import { drawingRule, pictureRule, type Drawing } from '../../widget/option-valu
 import { orderSummary } from '../../widget/order';
 import { allAnnouncement, turnAnnouncement, turnCaption, turnChunk, turnedAll, turnedPage, turnOf, turnRules, turnsVersion, type Turns } from '../../widget/turns';
 import { toggledMarks, toggleRules } from '../../widget/toggles';
-import { allReady, canRun, currentProblem, hugeFiles, isLarge, isManyPages, isNoNewFile, isUnreadable, manyPages, pageBatch, totals, type FileEntry } from '../../widget/state';
+import { allReady, canRun, currentProblem, hugeFiles, isLarge, isManyPages, isNoNewFile, isUnreadable, manyPages, manyPagesFiles, manyPagesHeading, pageBatch, totals, type FileEntry } from '../../widget/state';
 import { heldFile, heldSentence, overAdviceFor, overHeading, overResult, pageTarget, underHeading } from '../../widget/target';
 import { ChoiceGroup } from '../ChoiceGroup/ChoiceGroup';
 import { DrawingPad } from '../DrawingPad/DrawingPad';
@@ -69,26 +69,36 @@ type Props = {
 const drawFirst = 30;
 const drawStep = 100;
 
+/** The row words a tool gives its own refusals: too large, and a browser that cannot read a file (WebP and TIFF to PDF). */
+type RowWords = { unsupportedHeading?: string; tooLarge?: string; browserCannot?: string };
+
 /**
  * What a file's row says beside its name. `listPages: false` leaves the page count out, for a tool whose every file is
- * one page. A file held as already under the page's target (`held`) shows its size, never that it needs a password.
+ * one page; `'when-several'` shows it only for a file of more than one page. A file held as already under the page's
+ * target (`held`) shows its size, never that it needs a password.
  */
-function detailFor(file: FileEntry, listPages = true, held = false, unsupportedHeading?: string): string {
+function detailFor(file: FileEntry, listPages: boolean | 'when-several' = true, held = false, own: RowWords = {}): string {
   if (file.checking) return 'Trying the password';
   if (held && file.status !== 'ready') return formatSize(file.size);
+  // Over the shared budget only because of other files: the tool's own row words for a file too large to convert.
+  if (file.shared) return own.tooLarge ?? 'Saved in a way this tool cannot read';
   switch (file.status) {
     case 'reading':
       return 'Getting ready';
     case 'ready':
+      if (listPages === 'when-several') return (file.pages ?? 0) > 1 ? `${pageCount(file.pages!)}, ${formatSize(file.size)}` : formatSize(file.size);
       return listPages ? `${pageCount(file.pages ?? 0)}, ${formatSize(file.size)}` : formatSize(file.size);
+    case 'too-large':
+      return own.tooLarge ?? 'Saved in a way this tool cannot read';
     case 'needs-password':
     case 'wrong-password':
       return 'Needs a password';
     case 'damaged':
       return 'Damaged and cannot be read';
     case 'unsupported':
+      if (file.browser && own.browserCannot) return own.browserCannot;
       // A tool that reads such a file but will not work on it says its own words (Flatten PDF): its heading's, as a row.
-      return unsupportedHeading ? rowWords(unsupportedHeading) : 'Saved in a way this tool cannot read';
+      return own.unsupportedHeading ? rowWords(own.unsupportedHeading) : 'Saved in a way this tool cannot read';
   }
 }
 
@@ -117,6 +127,11 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   );
 
   const run = useToolRun({ toolId, accepts, words, preset, createWorker: createToolWorker, onProgress: announceProgress });
+  const listPagesSetting: boolean | 'when-several' = words.listPages === 'when-several' ? 'when-several' : words.listPages !== false;
+  const rowOwn: RowWords = useMemo(
+    () => ({ unsupportedHeading: words.unsupportedHeading, tooLarge: words.tooLarge?.row, browserCannot: words.browserCannot?.row }),
+    [words.unsupportedHeading, words.tooLarge, words.browserCannot],
+  );
   const { state, result, thumbnails } = run;
   // The size a page sets the result to fit (Compress to a target size), and the one file when it is already at or
   // under it: held from the pick, with no password asked, its sentence tied to the main button.
@@ -138,7 +153,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
 
   // The first files: add them once, then move focus to the summary.
   const refusedText = useCallback(
-    (names: string[]) => refusedSentence(names, words),
+    (names: string[], heic: readonly string[] = []) => refusedSentence(names, words, heic),
     [words],
   );
   // A tool that takes one file keeps the first of several dropped or pasted, and says so.
@@ -153,13 +168,13 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
 
   const add = useCallback(
     (files: File[]) => {
-      void run.addFiles(files).then(({ added, refused, leftOut, ended }) => {
+      void run.addFiles(files).then(({ added, refused, heic, leftOut, ended }) => {
         // A wrong-kind wait ended by Remove goes back to the picker as removing the last file does; one ended by the
         // page being cleared says nothing.
         if (ended === 'removed') onEmpty();
         if (ended) return;
         setLeftOut(leftOut);
-        const said = [refused.length > 0 ? refusedText(refused) : '', leftOutText(leftOut)].filter(Boolean).join(' ');
+        const said = [refused.length > 0 ? refusedText(refused, heic) : '', leftOutText(leftOut)].filter(Boolean).join(' ');
         if (!said) return;
         // Nothing was added and nothing was listed before: back to the picker, which says why.
         if (added === 0 && !hadFiles.current) onEmpty(said);
@@ -205,10 +220,19 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // Problems, one at a time in list order. A file whose password is being tried
   // stays the problem until the answer comes back.
   const problem = held ? undefined : currentProblem(state);
-  const problemKey = problem ? `${problem.id}:${problem.status}${problem.checking ? ':checking' : ''}` : '';
+  const problemKey = problem ? `${problem.id}:${problem.status}${problem.shared ? ':shared' : ''}${problem.checking ? ':checking' : ''}` : '';
   // A file that cannot be read: its heading and the tool's advice, worked out once per render.
-  const unreadableWords =
-    problem && (problem.status === 'damaged' || problem.status === 'unsupported') ? unreadableNotice(problem.name, problem.status, words, repairHref !== undefined) : undefined;
+  const unreadableWords: { heading: string; advice?: string; repair?: string; announcement: string } | undefined = !problem
+    ? undefined
+    : problem.shared
+      ? tooLargeNotice(problem.name, { reason: 'shared' }, words)
+      : problem.status === 'too-large' && problem.tooLarge
+        ? tooLargeNotice(problem.name, problem.tooLarge, words)
+        : problem.status === 'unsupported' && problem.browser
+          ? browserNotice(problem.name, words)
+          : problem.status === 'damaged' || problem.status === 'unsupported'
+            ? unreadableNotice(problem.name, problem.status, words, repairHref !== undefined)
+            : undefined;
   const unreadableSaid = unreadableWords?.announcement;
   const previousProblem = useRef('');
   useEffect(() => {
@@ -218,6 +242,12 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     // A password was right: the field goes away, so focus moves on to what comes next.
     const [beforeId, beforeStatus] = before.split(':');
     const opened = beforeStatus?.endsWith('password') === true && state.files.some((file) => file.id === beforeId && file.status === 'ready');
+    // A file over the shared budget that fits again after another left: say it is listed as ready.
+    const back = before.endsWith(':shared') ? state.files.find((file) => file.id === beforeId && file.status === 'ready' && !file.shared) : undefined;
+    if (back && problem?.id !== back.id) {
+      setAnnouncement(`${back.name}, ${detailFor(back, listPagesSetting, false, rowOwn)}.`);
+      if (!problem) return;
+    }
     if (!problem) {
       // The problem has gone, so its words leave the status line too.
       if (before) setAnnouncementText('');
@@ -226,7 +256,6 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     }
     if (problem.status === 'wrong-password') {
       passwordRef.current?.focus();
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- the field may already have focus, so focus alone would say nothing
       setAnnouncement(`That password did not open ${problem.name}.`);
       return;
     }
@@ -243,7 +272,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     }
     // The heading and the advice are said together.
     if (unreadableSaid) setAnnouncement(unreadableSaid);
-  }, [problem, problemKey, state.files, setAnnouncement, unreadableSaid]);
+  }, [problem, problemKey, state.files, setAnnouncement, unreadableSaid, listPagesSetting, rowOwn]);
 
   // A tool with options: once a new set of files has been read, focus moves to the first option (a choice's
   // chosen radio button, or a text's field), if it is still where the widget put it or on the page body. The status line still
@@ -382,7 +411,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const count = totals(state);
   const askingPassword = problem?.status === 'needs-password' || problem?.status === 'wrong-password';
   const unreadable = isUnreadable(problem);
-  const listPages = words.listPages !== false;
+  const listPages = listPagesSetting;
   // Very large pictures, each with a notice tied to the main button (Image to PDF).
   const huge = hugeFiles(state);
   const hugeId = (file: FileEntry) => `${toolId}-pixels-${file.id}`;
@@ -393,9 +422,9 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     const byId = new Map(state.files.map((file) => [file.id, file]));
     return entries.map((entry) => {
       const file = byId.get(entry.fileId);
-      return { id: entry.id, title: entry.title, detail: pages || !file ? '' : detailFor(file, listPages, held?.id === file.id, words.unsupportedHeading), thumbnail: thumbnails[entry.id] };
+      return { id: entry.id, title: entry.title, detail: pages || !file ? '' : detailFor(file, listPages, held?.id === file.id, rowOwn), thumbnail: thumbnails[entry.id] };
     });
-  }, [entries, state.files, thumbnails, pages, listPages, held, words.unsupportedHeading]);
+  }, [entries, state.files, thumbnails, pages, listPages, held, rowOwn]);
   // A tool that lists pages has one file, shown on its own line above them.
   const onlyFile = pages ? state.files[0] : undefined;
   // A tool that takes one file and lists it as a row (Compress PDF): the row says it all, so no summary line above it.
@@ -693,7 +722,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
             <div className={styles.fileLine}>
               <p ref={summaryRef} tabIndex={-1} className={styles.fileName}>
                 <span className={styles.name}>{onlyFile.name}</span>
-                <span className="muted">, {detailFor(onlyFile, true, false, words.unsupportedHeading)}</span>
+                <span className="muted">, {detailFor(onlyFile, true, false, rowOwn)}</span>
               </p>
               <button
                 type="button"
@@ -714,7 +743,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
 
           {state.refused.length > 0 && (
             <p className={styles.refused}>
-              {refusedText(state.refused)}
+              {refusedText(state.refused, state.refusedHeic)}
             </p>
           )}
           {leftOut.length > 0 && <p className={styles.refused}>{leftOutText(leftOut)}</p>}
@@ -900,6 +929,14 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
               <p>The job may take a long time. You can still go ahead.</p>
             </Notice>
           ) : null}
+          {/* A tool that lists several files names each such file (WebP and TIFF to PDF). */}
+          {!pages && words.multiple
+            ? manyPagesFiles(state).map((file) => (
+                <Notice key={`many-${file.id}`} heading={manyPagesHeading(file.name)}>
+                  <p>The job may take a long time. You can still go ahead.</p>
+                </Notice>
+              ))
+            : null}
 
           {huge.map((file) => (
             <div key={file.id} id={hugeId(file)}>

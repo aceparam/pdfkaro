@@ -173,7 +173,9 @@ describe('catalogue order', () => {
     // Image to PDF is one tool with three pages (the owner's decision of 13 Nov 2026). Its first page,
     // /jpg-to-pdf, sits under "Convert to PDF", but the owner's tool is Image to PDF, which the
     // export lists at /image2pdf, right after Rotate PDF; so it is counted there.
-    const placeOf = (tool: (typeof tools)[number]) => (tool.id === 'images-to-pdf' ? 'image2pdf' : tool.pages[0]!.slug);
+    // WebP and TIFF to PDF is the catalogue's "HEIC, WebP, TIFF to PDF" row, read by its first address, /heic-to-pdf,
+    // which is left out for now by the owner's decision of 29 Nov 2026 (add-heic-webp-tiff-to-pdf).
+    const placeOf = (tool: (typeof tools)[number]) => (tool.id === 'images-to-pdf' ? 'image2pdf' : tool.id === 'webp-tiff-to-pdf' ? 'heic-to-pdf' : tool.pages[0]!.slug);
     const positions = tools.map((tool) => order.indexOf(placeOf(tool)));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
@@ -306,7 +308,8 @@ describe('Images to PDF', () => {
 
   it('leaves the other tools without the new words, so they are unchanged', () => {
     for (const each of tools) {
-      if (each.id === 'images-to-pdf') continue;
+      // WebP and TIFF to PDF has Image to PDF's words, and its own (add-heic-webp-tiff-to-pdf, tested below).
+      if (each.id === 'images-to-pdf' || each.id === 'webp-tiff-to-pdf') continue;
       expect(each.widget?.refusedAdvice).toBeUndefined();
       expect(each.widget?.listPages).toBeUndefined();
       // Remove a password (Unlock PDF) also names a file it cannot read: one protected with a certificate. Repair PDF
@@ -961,8 +964,10 @@ describe('PDF to JPG and PDF to PNG', () => {
   it('is one tool with two pages under Convert from PDF, taking one PDF, after Flatten PDF, each page setting its format', () => {
     expect(tool).toMatchObject({ group: 'from-pdf', runsIn: 'browser', phase: 1, accepts: ['application/pdf'] });
     const ids = tools.map((each) => each.id);
-    // The first entry of the next group, after the last of "Make smaller and fix" (Flatten PDF, add-flatten-pdf).
-    expect(ids.indexOf('pdf-to-images')).toBe(ids.indexOf('flatten-pdf') + 1);
+    // The first entry of the next group, after WebP and TIFF to PDF, the catalogue's last browser row of "Convert to
+    // PDF" built so far (add-heic-webp-tiff-to-pdf), which follows Flatten PDF.
+    expect(ids.indexOf('pdf-to-images')).toBe(ids.indexOf('webp-tiff-to-pdf') + 1);
+    expect(ids.indexOf('webp-tiff-to-pdf')).toBe(ids.indexOf('flatten-pdf') + 1);
     expect(tool.pages.map(({ slug, name, preset }) => ({ slug, name, preset }))).toEqual([
       { slug: 'pdf-to-jpg', name: 'PDF to JPG', preset: { format: 'jpg' } },
       { slug: 'pdf-to-png', name: 'PDF to PNG', preset: { format: 'png' } },
@@ -1870,5 +1875,67 @@ describe('group hub pages', () => {
     expect(groupProblems(groups, [...tools, server])).toContain(
       'Organise pages: its words claim the device, but test-server-tool does not run in the browser',
     );
+  });
+});
+
+
+describe('WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf)', () => {
+  const tool = tools.find((each) => each.id === 'webp-tiff-to-pdf')!;
+
+  it('is one tool with two pages under Convert to PDF, taking WebP, TIFF, JPG and PNG, with no HEIC page', () => {
+    expect(tool).toMatchObject({ group: 'to-pdf', runsIn: 'browser', phase: 2, accepts: ['image/webp', 'image/tiff', 'image/jpeg', 'image/png'] });
+    expect(tool.pages.map((page) => page.slug)).toEqual(['webp-to-pdf', 'tiff-to-pdf']);
+    expect(tool.pages.map((page) => page.name)).toEqual(['WebP to PDF', 'TIFF to PDF']);
+    expect(tools.flatMap((each) => each.pages.map((page) => page.slug))).not.toContain('heic-to-pdf');
+    for (const page of tool.pages) expect(page.accepts).toBeUndefined();
+  });
+
+  it('gives each page its words, titles under 60 characters and descriptions under 155', () => {
+    expect(tool.pages.map(({ title, heading, sentence, summary }) => ({ title, heading, sentence, summary }))).toEqual([
+      { title: 'Convert WebP to PDF in your browser - PDFkaro', heading: 'Convert WebP to PDF', sentence: 'Turn one or more WebP pictures into one PDF. Files stay on your device.', summary: 'Turn WebP pictures into one PDF.' },
+      {
+        title: 'Convert TIFF to PDF in your browser - PDFkaro',
+        heading: 'Convert TIFF to PDF',
+        sentence: 'Turn TIFF scans and faxes into one PDF, every page included. Files stay on your device.',
+        summary: 'Turn TIFF scans and faxes into one PDF.',
+      },
+    ]);
+    for (const page of tool.pages) {
+      expect(page.title.length).toBeLessThan(60);
+      expect(page.description.length).toBeLessThan(155);
+      expect(page.description).toMatch(/stay on your device and are not uploaded/);
+    }
+  });
+
+  it('carries the HEIC, too-large and browser words, and lists page counts only for files of several pages', () => {
+    const words = tool.widget!;
+    expect(words.listPages).toBe('when-several');
+    expect(words.listNote).toBe('Each picture, and each page of a TIFF, becomes one page, in this order.');
+    expect(words.unsupportedAdvice).toBe('Open it in a photo or scanning app, save a copy as a PNG or JPG, and add the copy.');
+    expect(words.heicRefusal?.sentence).toBe('is a HEIC photo, which this tool cannot read.');
+    expect(words.tooLarge?.row).toBe('Too large to convert');
+    expect(words.browserCannot?.row).toBe('Cannot be read in this browser');
+  });
+
+  it('has words for too-large and browser outcomes exactly when an engine declares them', async () => {
+    const { readdirSync } = await import('node:fs');
+    for (const name of readdirSync('src/engines/tools').filter((each) => each.endsWith('.ts'))) {
+      const id = name.slice(0, -3);
+      const engine = (await import(`../../src/engines/tools/${name}`)) as { outcomes?: readonly string[] };
+      const words = tools.find((each) => each.id === id)?.widget;
+      expect(words?.tooLarge !== undefined, `${id} tooLarge`).toBe(engine.outcomes?.includes('too-large') === true);
+      expect(words?.browserCannot !== undefined, `${id} browserCannot`).toBe(engine.outcomes?.includes('unsupported-browser') === true);
+    }
+  });
+
+  it('has a first-bytes check for every type any tool accepts', async () => {
+    const { hasFirstBytesCheck } = await import('../../src/widget/accept');
+    for (const each of tools) for (const type of [...each.accepts, ...each.pages.flatMap((page) => page.accepts ?? [])]) expect(hasFirstBytesCheck(type), `${each.id} ${type}`).toBe(true);
+  });
+
+  it('updates the Convert to PDF hub words', () => {
+    const hub = groups.find((group) => group.id === 'to-pdf')!;
+    expect(hub.sentence).toBe('Tools that turn JPG, PNG, WebP and TIFF pictures into a PDF.');
+    expect(hub.description.length).toBeLessThan(155);
   });
 });

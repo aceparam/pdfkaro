@@ -79,7 +79,7 @@ So about 30 MiB/s for noise and 170 MiB/s for blank pages; memory is the band pl
 
 ### 1. A new tool, `webp-tiff-to-pdf`
 
-Group `to-pdf`, phase 2, right after `images-to-pdf` in the registry, a new tool by the owner's decision of 29 Nov 2026 (CLAUDE.md: Owner decisions, 29 Nov 2026).
+Group `to-pdf`, phase 2, after Flatten PDF in the registry (the registry lists phase 2 tools in catalogue order after phase 1; within the "Convert to PDF" group it comes right after Image to PDF), a new tool by the owner's decision of 29 Nov 2026 (CLAUDE.md: Owner decisions, 29 Nov 2026).
 
 **The id and name** (the agent's choice, named in the proposal): `webp-tiff-to-pdf`, and "WebP and TIFF to PDF" wherever one name for the tool is needed; each page keeps its own name. It names what is built and nothing the tool turns away. The id is internal, so a later change that adds HEIC can rename or keep it at small cost. **Departure from the catalogue row**, recorded: the row is "HEIC, WebP, TIFF to PDF" with `/heic-to-pdf`; HEIC is left out by the owner, `catalogue.ts` keeps the slug unpublished, and the catalogue test names it as left out by the owner (a published one fails).
 
@@ -138,7 +138,7 @@ Our own code, no new dependency (decision 15).
 - **Strip and tile ranges:** every offset plus count inside the file; at most 1,000,000 in all; sorted by offset and checked in one pass (n log n): ranges that overlap are damaged (so they also sum to no more than the file length).
 - `Orientation` 1 to 8 (anything else 1), applied through `orientedMatrix`, as for JPGs.
 
-**Unpacking, in bands.** A page is unpacked strip by strip (tile row by tile row) into a band of a **fixed 4 MiB**, each band handed on before the next is made; no strip or tile unpacks past its stated size or past **64 MiB**. Deflate goes through `inflateLimited` (zlib.ts) with that limit; LZW and PackBits by small loops stopping at the stated size; CCITT by `ccitt.ts`, one row at a time. A short strip is padded with white, as libtiff does.
+**Unpacking, in bands.** A page is unpacked strip by strip (tile row by tile row) into a band of a **fixed 4 MiB**, each band handed on before the next is made; no strip or tile unpacks past its stated size or past **64 MiB**. Deflate goes through fflate's `Inflate` with `pushPieces` (zlib.ts), counted against the stated size (at read time by `deflateFits`, within one 1 KiB piece of input and 1 KB past it); LZW and PackBits by small loops stopping at the stated size; CCITT by `ccitt.ts`, one row at a time. A short strip is padded with white, as libtiff does.
 
 **Linear-time rules,** each with a test:
 - **CCITT:** the reference positions b1 and b2 are searched forward only from the last position; every mode either advances a0 or consumes input bits; an a1 at or before a0 (other than the start of a row) is damage; run lengths are checked against the width; fill bits and EOL/RTC codes consume input; the row count stops at the stated rows.
@@ -195,16 +195,16 @@ Worked out from headers at read time, before any decoding, like `pixelWorkBudget
 **Where the shared work budget lives** (architect, stage 1 round 2). The engine keeps no state between files:
 
 - `inspect` returns each file's **own cost**: `{ work, decodes }` (work bytes: every sample it would unpack at read and job time plus its read-time checks, browser decodes charged as above; and its browser decode count). A file whose own cost alone passes 2 GiB or 10,000 decodes, or whose page passes the page bounds, is refused by the engine as `too-large` (`reason: 'work'` or `'page'`): the "by itself" case.
-- A pure function in `src/widget/budget.ts`, `budgetStatus(files, limits)`, adds up the costs of the listed, ready files **in list order** on every add, remove, "Leave this file out" and reorder. The first file whose running total passes either limit, and every later file that does not fit what is left, are marked over the shared budget (the "with others" case, decision 11a); the others are ready. It holds the main button while any listed file is over. It is called by the widget's reducer, never by the engine.
+- A pure function in `src/widget/budget.ts`, `overSharedBudget(files)` (with `workBudget`, `decodeBudget` and `fitsBudget`), adds up the costs of the listed, ready files **in list order** on every add, remove, "Leave this file out" and reorder. The first file whose running total passes either limit, and every later file that does not fit what is left, are marked over the shared budget (the "with others" case, decision 11a); the others are ready. It holds the main button while any listed file is over. It is called by the widget's reducer, never by the engine.
 - **Removing a file gives its share back:** the function is simply run again over the files still listed, so a file marked over the shared budget becomes ready again when it now fits, with no new reading, no new request and no state in the engine (this replaces the earlier "read again"). A file refused by itself is never changed by this.
 - **The job checks the total again** in the worker: the engine sums the costs of the files it is given (from their headers, as `inspect` did) and fails before decoding, with the shared-budget words, if the total passes either limit (only a page out of step could send such a job).
-- Unit tests in Node for `budgetStatus` (add, remove, leave out, reorder, by-itself files untouched, the main button held) and for the job's own check.
+- Unit tests in Node for `overSharedBudget` and the reducer (add, remove, leave out, reorder, by-itself files untouched, the main button held) and for the job's own check.
 
 Above 20,000 pages a TIFF gets the 20,000-page notice (decision 12).
 
 **Peak memory at the largest allowed page** (256 MiB decoded, incompressible): measured 377 MB in Node for the band deflate alone; with the output copied by pdf-lib's save (256 MiB more) and the input, about 0.7 to 0.9 GB; to be measured in Chromium at build (task 9.3) against the 1.19 GB ceiling used by earlier tools. Blank pages cost far less (1 GiB of zeros: 94 MB).
 
-**Thumbnails of wide pages:** rows over 32,767 pixels, and every TIFF thumbnail, are scaled in JavaScript by a small band-wise area average in `tiff.ts` (`thumbnailRows`), with band heights chosen so each band maps to whole thumbnail rows, and the thumbnail size from the same rule as `fittedSize`; no canvas wider than the thumbnail is made. `resample.ts` is **not** imported: its `scaleDown` needs the whole picture in one buffer, which bands never build, and a third importer without `shrink.ts` would split `resample.ts` out of `shrink-*.js` (where a 24 Nov build has it), adding a file to Compress PDF's and Compress to a target size's requests. A `check:worker` rule keeps `resample.ts` imported only by `shrink.ts` and `compress-to-target.ts`. Thumbnails are not drawn above 50 million pixels (decision 12).
+**Thumbnails of wide pages:** rows over 32,767 pixels, and every TIFF thumbnail, are scaled in JavaScript by a small band-wise area average (`shrinkTiff` in the engine file, fed by `unpackPage`'s bands), with band heights chosen so each band maps to whole thumbnail rows, and the thumbnail size from the same rule as `fittedSize`; no canvas wider than the thumbnail is made. `resample.ts` is **not** imported: its `scaleDown` needs the whole picture in one buffer, which bands never build, and a third importer without `shrink.ts` would split `resample.ts` out of `shrink-*.js` (where a 24 Nov build has it), adding a file to Compress PDF's and Compress to a target size's requests. A `check:worker` rule keeps `resample.ts` imported only by `shrink.ts` and `compress-to-target.ts`. Thumbnails are not drawn above 50 million pixels (decision 12).
 
 **The timing test** is stated against the budget: every fixture is read in under 0.1 s when a header bound refuses it (the 60,000² Group 4 claim is refused by the 256 MiB page bound before decoding), and a file at the budget finishes in under 2 s plus 1 s per 100 MiB of budgeted work in Node.
 
@@ -252,6 +252,19 @@ Nothing changes before a pick (about 79 KB, as other tool pages). `webp.ts`, `ti
 - **TIFF strips straight into PDF filters:** PDF's run-length code 128 ends data where PackBits means nothing; each Group 4 strip restarts its reference line so strips cannot be joined; multi-strip pages become many images some readers draw with hairline gaps; thumbnails would still need a decoder. Rejected.
 - **`utif2`**: no release since May 2023, inflates without a limit. **`tiff`**: lacks CCITT, PackBits and JPEG. Our CCITT decoder is tested against PDF.js (already shipped) as the reference.
 - **Scaling lossless TIFF pages to the canvas cap:** would throw away scan resolution with no memory need, since our decoder never builds RGBA. Rejected.
+
+### 16. As built: departures recorded during the build
+
+Each was found while building and is small; none changes what the visitor sees beyond what the decisions above say.
+
+- **Registry position:** after Flatten PDF, not right after `images-to-pdf` (decision 1); the catalogue test counts phase 2 tools in catalogue order. The home page and the hub still list it right after Image to PDF, its group's order.
+- **Held data:** chunky strips are unpacked and handed on band by band with no 64 MiB hold; planar strip groups and tile rows, which must be held to interleave or join, are held to 64 MiB (`heldBytes`). A single strip still never unpacks past its stated size.
+- **CCITT:** after a vertical-left code the b1 search may step back one changing element (as T.4 and PDF.js do); an a1 before a0 is damage, an a1 equal to a0 is allowed. Each step still advances a0 or consumes bits.
+- **The WebP worker check** decodes the 1 × 1 probe before each WebP read, not once per worker (workers are fresh per pick and per job, so the cost is one tiny decode a file).
+- **A new failure kind, `over-budget`,** for the job's own check of the shared budget (decision 9's last bullet), with the sentence "These files would take this tool past what it can convert in one go. Convert fewer files at a time."; the page never sends such a job.
+- **Thumbnails** are scaled by `shrinkTiff` in the engine file rather than a `thumbnailRows` in `tiff.ts` (decision 12); no full-size buffer is built and `resample.ts` is still not imported.
+- **The timing rule at the budget** is measured in Chromium and Node at task 9.3 rather than held by a unit test, which would take minutes; header refusals keep their 0.1 s unit test.
+- **Fixtures built in tests:** the crafted cases in task 4.1 (loops, overlaps, bombs, size claims, detail tags, sub-pictures, BigTIFF, old JPEG, LZMA, a 64 KiB-plus `JPEGTables`, truncated and mismatched WebPs) are built byte by byte in `tests/unit/tiff-helpers.ts` and `webp-helpers.ts`; an AVIF is checked in `accept.test.ts` by its first bytes.
 
 ## Threats considered
 

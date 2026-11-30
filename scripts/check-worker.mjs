@@ -222,25 +222,67 @@ if (sharedImports === 0) problems.push('No import was found in any shared engine
 // The picture reader never imports the picture steps that make pictures smaller (shrink.ts): every tool that reads
 // pictures would then fetch shrink.ts, plain.ts and qpdf's steps with it. encodeJpeg lives in picture.ts for this.
 const importsOf = (path) => [...readFileSync(path, 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"`]([^'"`\n]+)['"`]/g)].map((match) => match[1]);
+// A relative specifier as the module it names: with or without `.ts` or `.js`, or a folder's `index`.
+const targetOf = (from, specifier) => resolve(dirname(from), specifier).replace(/\.(ts|js|mjs)$/, '').replace(new RegExp(`\\${sep}index$`), '');
+const sources = (dir) => readdirSync(dir).filter((each) => /\.(ts|tsx|mjs|js)$/.test(each)).map((each) => join(dir, each));
+const engineSources = [...sources(enginesDir), ...engineIds.map((id) => join(toolsDir, `${id}.ts`))];
 const pictureImports = importsOf(join(enginesDir, 'picture.ts'));
 if (pictureImports.length === 0) problems.push('No import was found in src/engines/picture.ts, so the rule that it never imports shrink.ts found nothing to check.');
 for (const specifier of pictureImports) {
-  if (specifier.startsWith('.') && resolve(enginesDir, specifier).replace(/\.ts$/, '') === join(enginesDir, 'shrink')) {
+  if (specifier.startsWith('.') && targetOf(join(enginesDir, 'picture.ts'), specifier) === join(enginesDir, 'shrink')) {
     problems.push(`src/engines/picture.ts imports the picture steps that make pictures smaller (${specifier}); the picture reader must never bring shrink.ts with it.`);
   }
 }
-// The page-building steps for pictures (picture-pages.ts) are imported only by the picture tools' engines.
-const picturePagesImporters = new Set(['images-to-pdf']);
-let picturePagesSeen = 0;
-for (const name of [...readdirSync(enginesDir).filter((each) => /\.ts$/.test(each)).map((each) => join(enginesDir, each)), ...engineIds.map((id) => join(toolsDir, `${id}.ts`))]) {
+/** Every engine source that imports `module` (a path under src/engines/, without extension), by file. */
+const importersOf = (module) => engineSources.filter((name) => importsOf(name).some((specifier) => specifier.startsWith('.') && targetOf(name, specifier) === module));
+const toolOf = (name) => (dirname(name) === toolsDir ? name.slice(toolsDir.length + 1, -3) : undefined);
+// The page-building steps for pictures (picture-pages.ts) are imported only by the two picture tools' engines, and with
+// two importers they are a file of their own, which the worker file never holds.
+const picturePagesImporters = new Set(['images-to-pdf', 'webp-tiff-to-pdf']);
+const picturePagesUsers = importersOf(join(enginesDir, 'picture-pages'));
+if (picturePagesUsers.length === 0) problems.push('No engine imports the picture page steps (picture-pages.ts), so the rule on who may import it found nothing to check.');
+for (const name of picturePagesUsers) {
+  if (!picturePagesImporters.has(toolOf(name))) problems.push(`${name} imports the picture page steps (picture-pages.ts); only ${[...picturePagesImporters].join(', ')} may.`);
+}
+const picturePagesFiles = files.filter((name) => /^picture-pages-[A-Za-z0-9_-]{8}\.js$/.test(name));
+const picturePagesMarker = 'A picture is not the size its header says.';
+if (picturePagesFiles.length !== 1) problems.push(`Expected the picture page steps (picture-pages.ts) as one file of their own, found ${picturePagesFiles.length}.`);
+else if (!readFileSync(join(assets, picturePagesFiles[0]), 'utf8').includes(picturePagesMarker)) problems.push(`${picturePagesFiles[0]} does not hold "${picturePagesMarker}", so this check would find nothing.`);
+if (worker.includes(picturePagesMarker)) problems.push('The worker file holds the picture page steps (picture-pages.ts).');
+// The resampling (resample.ts) stays imported by Compress PDF's picture steps and Compress to a target size alone, so it
+// stays inside shrink's file and no other tool's job fetches one more file for it.
+const resampleImporters = new Set([join(enginesDir, 'shrink.ts'), join(toolsDir, 'compress-to-target.ts')]);
+for (const name of importersOf(join(enginesDir, 'resample'))) {
+  if (!resampleImporters.has(name)) problems.push(`${name} imports the resampling (resample.ts); only shrink.ts and compress-to-target.ts may, so it is never split into a file of its own.`);
+}
+// No dynamic import() in engine or thumbnail code: no code is fetched by a choice made from a file. The worker's own
+// import() calls are the fixed ones below, and its engines come from the table by tool id.
+for (const name of engineSources) {
+  if (/\bimport\s*\(/.test(readFileSync(name, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))) problems.push(`${name} calls import(); engine and thumbnail code fetches nothing.`);
+}
+const workerSourceAllowed = new Set(['fflate', '../engines/qpdf', '@neslinesli93/qpdf-wasm', './pdfjs-data', './pdflib', 'pdfjs-dist', '../engines/thumbnail', '../engines/picture-thumbnail']);
+const workerSource = readFileSync(join('src', 'workers', 'tool.worker.ts'), 'utf8');
+for (const [, specifier] of workerSource.matchAll(/\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g)) {
+  if (!workerSourceAllowed.has(specifier)) problems.push(`src/workers/tool.worker.ts calls import('${specifier}'), which is not one of its fixed libraries.`);
+}
+if (/\bimport\s*\(\s*[^'"`\s]/.test(workerSource.replace(/\/\/.*$/gm, ''))) problems.push('src/workers/tool.worker.ts calls import() with a computed name.');
+// No worker file imports the registry (src/tools/): the worker knows a tool by its engine, never by its words.
+for (const name of sources(join('src', 'workers'))) {
   for (const specifier of importsOf(name)) {
-    if (!specifier.startsWith('.') || resolve(dirname(name), specifier).replace(/\.ts$/, '') !== join(enginesDir, 'picture-pages')) continue;
-    picturePagesSeen++;
-    const id = dirname(name) === toolsDir ? name.slice(toolsDir.length + 1, -3) : undefined;
-    if (!id || !picturePagesImporters.has(id)) problems.push(`${name} imports the picture page steps (picture-pages.ts); only ${[...picturePagesImporters].join(', ')} may.`);
+    if (specifier.startsWith('.') && targetOf(name, specifier).startsWith(resolve('src', 'tools'))) problems.push(`${name} imports from src/tools/ (${specifier}); a worker file never reads the registry.`);
   }
 }
-if (picturePagesSeen === 0) problems.push('No engine imports the picture page steps (picture-pages.ts), so the rule on who may import it found nothing to check.');
+// WebP and TIFF to PDF's readers (webp.ts, tiff.ts, ccitt.ts) sit inside its engine's file, never in the worker file.
+const webpTiffFile = files.find((name) => /^webp-tiff-to-pdf-[A-Za-z0-9_-]{8}\.js$/.test(name));
+const webpTiffEngine = webpTiffFile ? readFileSync(join(assets, webpTiffFile), 'utf8') : '';
+for (const [what, marker] of [
+  ['the TIFF reader (tiff.ts)', 'The TIFF data is damaged.'],
+  ['the fax decoder (ccitt.ts)', 'The fax data is damaged.'],
+  ['the WebP reader (webp.ts)', 'ALPH'],
+]) {
+  if (!webpTiffEngine.includes(marker)) problems.push(`WebP and TIFF to PDF's engine file does not hold ${what} ("${marker}").`);
+  if (worker.includes(marker)) problems.push(`The worker file holds ${what} ("${marker}").`);
+}
 
 // The picture reader and the picture thumbnail load late, from files of their own, never inside the worker file.
 // picture.ts's marker names stand in for its code, with the one sentence it holds (encodeJpeg's).
@@ -354,5 +396,5 @@ for (const id of engineIds) {
 
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts, and only images-to-pdf imports picture-pages.ts.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine.`,
 );

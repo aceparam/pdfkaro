@@ -1,10 +1,11 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { acceptAttribute } from '../../widget/accept';
 import styles from './FilePicker.module.css';
 
 type Props = {
   /** The button's words: "Choose PDF files". */
   label: string;
-  /** File types to offer in the chooser, such as "application/pdf". */
+  /** File types to offer in the chooser, such as "application/pdf"; WebP and TIFF add their extensions (`acceptAttribute`). */
   accepts: string[];
   multiple: boolean;
   onFiles(files: File[]): void;
@@ -48,7 +49,7 @@ export function FilePicker({ label, accepts, multiple, onFiles, look = 'main', i
         id={id}
         className={styles.input}
         type="file"
-        accept={accepts.join(',')}
+        accept={acceptAttribute(accepts)}
         multiple={multiple}
         aria-describedby={described || undefined}
         onChange={(event) => take(event.currentTarget)}

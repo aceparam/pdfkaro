@@ -42,13 +42,35 @@ export type Engine<Options = Record<string, never>> = (
 
 /** What reading one file before a job tells the page. */
 export type InspectOutcome =
-  /** `pixels` is given only for a picture so large that the page warns about it (Image to PDF). */
-  | { kind: 'ready'; pages: number; pixels?: number }
+  /**
+   * `pixels` is given only for a picture so large that the page warns about it (Image to PDF). `cost` is the file's
+   * own decoding cost, which the page adds up over the listed files against the tool's shared budget (WebP and TIFF
+   * to PDF, src/widget/budget.ts).
+   */
+  | { kind: 'ready'; pages: number; pixels?: number; cost?: FileCost }
   | { kind: 'needs-password' }
   | { kind: 'wrong-password' }
   | { kind: 'damaged' }
-  /** Not damaged, but saved in a way the tool cannot read, such as a JPG with arithmetic coding. */
-  | { kind: 'unsupported' };
+  /**
+   * Not damaged, but saved in a way the tool cannot read, such as a JPG with arithmetic coding. With `reason:
+   * 'browser'`, readable but not decodable by this browser's worker; only an engine that declares
+   * `'unsupported-browser'` in `outcomes` may give it.
+   */
+  | { kind: 'unsupported'; reason?: 'browser' }
+  /** Too large to convert, found from headers before any decoding; only an engine that declares `'too-large'` may give it. */
+  | TooLargeOutcome;
+
+/** A page past the tool's bounds, the file's own work past the budget, or a picture with too many pixels for the browser to decode. */
+export type TooLargeOutcome =
+  | { kind: 'too-large'; reason: 'page'; width: number; height: number }
+  | { kind: 'too-large'; reason: 'work' }
+  | { kind: 'too-large'; reason: 'pixels'; pixels: number };
+
+/** A file's own decoding cost: the bytes of work its reading and its job will do, and how many pictures the browser decodes for it. */
+export type FileCost = { work: number; decodes: number };
+
+/** An outcome an engine must declare before it may give it (`outcomes` on the engine module). */
+export type DeclaredOutcome = 'too-large' | 'unsupported-browser';
 
 /** Reads one file before a job, so the page can show its page count or a problem. */
 export type Inspector = (file: Uint8Array, password: string | undefined, tools: EngineTools) => Promise<InspectOutcome>;
@@ -91,4 +113,16 @@ export type EngineModule = {
    * the worker answers `damaged` for a tool without one, so nothing unread is ever called ready.
    */
   inspectPicture?: (key: string, bytes: Uint8Array, tools: EngineTools) => Promise<PictureOutcome>;
+  /**
+   * The reading outcomes this engine may give beyond the shared ones. The worker refuses an undeclared one as the
+   * engine's failure, so it never needs the registry; the registry test requires the matching words (`tooLarge`,
+   * `browserCannot`) exactly when an outcome is declared.
+   */
+  outcomes?: readonly DeclaredOutcome[];
+  /**
+   * Draws a thumbnail of a file this engine knows itself, through `tools` (WebP and TIFF to PDF); `'shared'` hands
+   * the file to the shared drawer of the engine's `thumbnails` kind (a JPG or PNG). No code is fetched by it: it runs
+   * inside the engine's own file.
+   */
+  drawThumbnail?: (file: Uint8Array, box: { width: number; height: number }, tools: EngineTools) => Promise<Uint8Array | 'shared'>;
 };

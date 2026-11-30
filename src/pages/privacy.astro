@@ -61,6 +61,13 @@ import { draftSentence, footerPage, siteName } from '../site';
     Pictures from PDF to JPG and PDF to PNG hold only the drawn page, with what was typed in its form fields as the page shows it, and no title, author or date. Image to PDF copies no details of your
     pictures, such as the camera, date or place, into the PDF.
   </p>
+  {/* Draft words for the owner (add-heic-webp-tiff-to-pdf, task 6.3): tied to webp.ts, tiff.ts and webp-tiff-to-pdf.ts, and to tests/unit/webp-tiff-to-pdf.test.ts (details, profiles, pages, alpha) and tests/e2e/webp-tiff-to-pdf.spec.ts (a HEIC not sent, the same files fetched). */}
+  <p>
+    WebP and TIFF to PDF copies no details of your pictures either: no camera, date, place, author or software, and no other notes a WebP or TIFF holds. Of a picture’s colour profile it keeps only
+    the colour data. Of a TIFF it takes only the main pages: smaller copies of a page and other pictures stored inside the file are left out. Of a moving WebP it takes only the first picture. Where
+    a TIFF or a PNG stores see-through parts without blending them into the colours, the colours under those parts stay in the new file, as Image to PDF keeps them for a PNG. A HEIC photo is read only
+    as far as its first 1,024 bytes, to know what it is, and is not sent to the tool’s worker. Which programs those pages fetch does not depend on the picture.
+  </p>
 
   <h2>How long the page holds your file</h2>
   <p>

@@ -1,7 +1,7 @@
 // What the tool worker does with each message, kept apart from the worker's
 // own globals so that it can be tested in Node with a made-up engine.
 
-import type { EngineModule, EngineTools, LibraryName } from '../engines/types';
+import type { EngineModule, EngineTools, InspectOutcome, LibraryName } from '../engines/types';
 import type { FailureKind } from '../widget/state';
 import { partName } from '../widget/format';
 import { outOfMemory } from '../widget/memory';
@@ -70,6 +70,8 @@ export function failureKind(error: unknown): FailureKind {
   if (error instanceof Error && error.name === 'PageTooLarge') return 'page-too-large';
   // A repaired file would still fail qpdf's check (Repair PDF's `RepairFailed`). Known by name, as above.
   if (error instanceof Error && error.name === 'RepairFailed') return 'too-damaged';
+  // A job's files together pass the shared decoding budget (WebP and TIFF to PDF's `OverBudget`). Known by name, as above.
+  if (error instanceof Error && error.name === 'OverBudget') return 'over-budget';
   // Not every RangeError: a stack overflow or a bad offset in a damaged file is the engine's failure, not memory.
   if (outOfMemory(error)) return 'memory';
   return 'engine';
@@ -93,6 +95,13 @@ export function ownBuffers(outputs: Uint8Array[]): { outputs: Uint8Array[]; tran
     return copy;
   });
   return { outputs: owned, transfer: owned.map((output) => output.buffer as ArrayBuffer) };
+}
+
+/** Whether an engine may give this reading outcome: the shared ones always, `too-large` and the browser reason only when declared. */
+function declared(engine: EngineModule, outcome: InspectOutcome): boolean {
+  if (outcome.kind === 'too-large') return engine.outcomes?.includes('too-large') === true;
+  if (outcome.kind === 'unsupported' && outcome.reason === 'browser') return engine.outcomes?.includes('unsupported-browser') === true;
+  return true;
 }
 
 async function bytesOf(blob: Blob): Promise<Uint8Array> {
@@ -267,7 +276,19 @@ export function createHandler(deps: WorkerDeps) {
         await settled;
         if (droppedThumbnails.has(requestId)) return;
         waitingThumbnails.delete(requestId);
-        if (engine && deps.openDocument) {
+        // An engine that draws its own files' thumbnails (WebP and TIFF to PDF) is asked first, inside its own file;
+        // it hands a JPG or PNG on to the shared drawer.
+        let ownImage: Uint8Array | 'shared' = 'shared';
+        if (engine?.drawThumbnail) {
+          const drawThumbnail = engine.drawThumbnail;
+          const own = gated([...engine.loads.read, ...drawSet(engine)]);
+          await closeKept();
+          ownImage = await drawThumbnail(await bytesOf(data.file), data.box, own.tools);
+          if (own.refused()) ownImage = 'shared';
+        }
+        if (ownImage !== 'shared') {
+          image = ownImage;
+        } else if (engine && deps.openDocument) {
           const { tools, refused } = gated([...engine.loads.read, ...drawSet(engine)]);
           if (kept?.key !== data.documentKey) {
             // The engine's `thumbnails` says how its files are drawn. The page asks for one thumbnail at a time, so no
@@ -330,6 +351,8 @@ export function createHandler(deps: WorkerDeps) {
         }
         const inspect = engine.inspect;
         const outcome = await guarded(async () => inspect(await bytesOf(data.file), data.password, tools));
+        // An outcome beyond the shared ones only from an engine that declared it, so the page always has words for it.
+        if (!declared(engine, outcome)) throw new Error('The engine gave an outcome it did not declare.');
         deps.post({ type: 'inspected', requestId, outcome });
         return;
       }

@@ -888,3 +888,57 @@ describe('libraries refused in a read', () => {
     expect(posted.at(-1)?.type).toBe('done');
   });
 });
+
+describe('declared outcomes and engine-drawn thumbnails (add-heic-webp-tiff-to-pdf)', () => {
+  const tooLarge = { kind: 'too-large' as const, reason: 'work' as const };
+  const browser = { kind: 'unsupported' as const, reason: 'browser' as const };
+
+  it('passes on an outcome the engine declared', async () => {
+    const { handle, replies } = setup({ run: async () => [], outcomes: ['too-large', 'unsupported-browser'], inspect: async (file) => (file.length === 1 ? tooLarge : browser) });
+    await handle({ type: 'inspect', requestId: 1, toolId: 'webp-tiff-to-pdf', file: blob('a') });
+    await handle({ type: 'inspect', requestId: 2, toolId: 'webp-tiff-to-pdf', file: blob('ab') });
+    expect(replies().map(({ message }) => message)).toEqual([
+      { type: 'inspected', requestId: 1, outcome: tooLarge },
+      { type: 'inspected', requestId: 2, outcome: browser },
+    ]);
+  });
+
+  it('refuses an outcome the engine did not declare, as the engine failure', async () => {
+    for (const [outcome, outcomes] of [
+      [tooLarge, undefined],
+      [tooLarge, ['unsupported-browser']],
+      [browser, ['too-large']],
+    ] as const) {
+      const { handle, replies } = setup({ run: async () => [], ...(outcomes ? { outcomes } : {}), inspect: async () => outcome });
+      await handle({ type: 'inspect', requestId: 3, toolId: 'merge-pdf', file: blob('a') });
+      expect(replies().map(({ message }) => message), JSON.stringify(outcome)).toEqual([{ type: 'failed', requestId: 3, kind: 'engine' }]);
+    }
+  });
+
+  it('asks an engine that draws its own thumbnails first, and the shared drawer only when it hands the file on', async () => {
+    const opened: string[] = [];
+    const posted: FromWorker[] = [];
+    const engine: EngineModule = {
+      loads: none,
+      run: async () => [],
+      thumbnails: 'picture',
+      drawThumbnail: async (file) => (new TextDecoder().decode(file) === 'own' ? new Uint8Array([7]) : 'shared'),
+    };
+    const handle = createHandler({
+      loadEngine: async () => engine,
+      libraries: { pictureThumbnail: async () => ({}) },
+      tools: {},
+      post: (message) => posted.push(message),
+      openDocument: async (file) => {
+        opened.push(new TextDecoder().decode(file));
+        return { render: async () => new Uint8Array([9]), close: async () => {} };
+      },
+    });
+    const box = { width: 104, height: 136 };
+    await handle({ type: 'thumbnail', requestId: 5, toolId: 'webp-tiff-to-pdf', file: blob('own'), page: 1, box, documentKey: 'f1' });
+    await handle({ type: 'thumbnail', requestId: 6, toolId: 'webp-tiff-to-pdf', file: blob('jpg'), page: 1, box, documentKey: 'f2' });
+    const images = posted.filter((message) => message.type === 'thumbnail').map((message) => (message.type === 'thumbnail' ? [...(message.image ?? [])] : null));
+    expect(images).toEqual([[7], [9]]);
+    expect(opened).toEqual(['jpg']);
+  });
+});

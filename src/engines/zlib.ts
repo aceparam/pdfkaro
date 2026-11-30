@@ -171,6 +171,76 @@ export function zlibDeflate(data: Uint8Array, Deflate: DeflateClass): Uint8Array
   return out;
 }
 
+/** Thrown when what a band deflate makes passes its limit. */
+export class DeflateLimit extends Error {
+  constructor() {
+    super('The deflated data would pass its limit.');
+    this.name = 'OutputLimit';
+  }
+}
+
+/**
+ * Deflates rows pushed band by band into one zlib stream, as /FlateDecode reads, byte for byte what `zlibDeflate`
+ * gives for the same bytes in one piece. Nothing holds a whole page of rows: each band is deflated and let go. What
+ * it makes is counted against `limit` as it comes, and passing it throws (named as the shared output limit).
+ */
+export function deflateBands(Deflate: DeflateClass, limit: number): { push(band: Uint8Array): void; finish(): Uint8Array; made(): number } {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  let a = 1;
+  let b = 0;
+  // zlibDeflate pushes 1 MiB pieces and marks the last; bands are gathered into the same pieces in one fixed buffer,
+  // the full piece held back until more comes, so the last one can be marked.
+  const piece = 1024 * 1024;
+  let buffer = new Uint8Array(piece);
+  let filled = 0;
+  const deflater = new Deflate({ level: 9 }, (chunk) => {
+    size += chunk.length;
+    if (size + 6 > limit) throw new DeflateLimit();
+    parts.push(chunk);
+  });
+  return {
+    push(band) {
+      for (let at = 0; at < band.length; ) {
+        const end = Math.min(band.length, at + 5552);
+        for (; at < end; at++) {
+          a += band[at]!;
+          b += a;
+        }
+        a %= 65521;
+        b %= 65521;
+      }
+      for (let at = 0; at < band.length; ) {
+        if (filled === piece) {
+          deflater.push(buffer, false);
+          buffer = new Uint8Array(piece);
+          filled = 0;
+        }
+        const take = Math.min(band.length - at, piece - filled);
+        buffer.set(band.subarray(at, at + take), filled);
+        filled += take;
+        at += take;
+      }
+    },
+    finish() {
+      deflater.push(buffer.subarray(0, filled), true);
+      filled = 0;
+      const out = new Uint8Array(2 + size + 4);
+      out[0] = 0x78;
+      out[1] = 0xda;
+      let at = 2;
+      for (const part of parts) {
+        out.set(part, at);
+        at += part.length;
+      }
+      new DataView(out.buffer).setUint32(at, ((b << 16) | a) >>> 0);
+      parts.length = 0;
+      return out;
+    },
+    made: () => size,
+  };
+}
+
 /** Whether data starts with a zlib header for deflate with no preset dictionary. */
 export const isZlib = (data: Uint8Array) => data.length >= 2 && (data[0]! & 0x0f) === 8 && (data[0]! >> 4) <= 7 && ((data[0]! << 8) | data[1]!) % 31 === 0 && (data[1]! & 0x20) === 0;
 

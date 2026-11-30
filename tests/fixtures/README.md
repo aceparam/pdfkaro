@@ -124,6 +124,41 @@ b.save('scan-g4.tif', 'TIFF', compression='group4')
 
 **Missing:** a file with a JBIG2 image, as no JBIG2 encoder runs on the build machine. PDF.js's JBIG2 decoder is in the same fixed helper data as the JPEG 2000 one, which `images.pdf` tests.
 
+## The WebP, TIFF and HEIC pictures, in `webp-tiff/`
+
+For WebP and TIFF to PDF. `make-webp-tiff.py` makes them (Pillow 12.3 with libwebp 1.6 and libtiff 4.7, pillow-heif 1.9, ImageMagick 6.9); its header says how to run it. Most are drawn from one 64 by 48 picture: white, with red, green, blue and black corners. Pictures whose structure is crafted on purpose (loops, overlaps, bombs, detail tags with `SECRET-` markers, reduced-size copies and sub-pictures, a 64 KiB-plus `JPEGTables`, BigTIFF, old JPEG, LZMA, pages that pass the 2 GiB budget) are built byte by byte in the unit tests (`tests/unit/tiff-helpers.ts`, `webp-helpers.ts`).
+
+| File | What it is |
+| --- | --- |
+| `lossy.webp`, `lossless.webp` | The corners picture, lossy at quality 80 and lossless |
+| `alpha-lossy.webp` | Lossy with a soft round see-through edge |
+| `alpha-lossless.webp` | 256 by 4, lossless, one colour with alpha 0 to 255 across, kept exact |
+| `animated.webp` | Two frames; the second has a yellow square |
+| `p3.webp`, `p3.tif` | With the Display P3 profile `pictures/p3.icc` |
+| `turn-6.webp` | Lossless, with EXIF Orientation 6 |
+| `claim-268mp.webp` | 16,383 by 16,383, lossless and one grey, about 10 KB |
+| `big-50mp.webp` | 8,192 by 6,144, lossy and one grey |
+| `big-lossless.webp` | 8,192 by 6,144, lossless, black left half and white right half |
+| `small-300x200.webp` | 300 by 200, lossy |
+| `none.tif`, `packbits.tif`, `lzw.tif`, `deflate.tif` | The corners picture in each coding |
+| `lzw-predictor.tif`, `deflate-predictor.tif` | With predictor 2 |
+| `jpeg-one-strip.tif`, `jpeg-strips.tif` | JPEG-in-TIFF (compression 7, `JPEGTables`), one whole strip, and 64 by 256 in 16 strips |
+| `g4.tif`, `g4-strips.tif`, `g3-1d.tif`, `g3-2d.tif`, `mh.tif`, `bilevel-none.tif` | A 400 by 300 1-bit page of black blocks like text: Group 4 in one and in several strips, Group 3 1D and 2D, modified Huffman, uncompressed |
+| `g4-fill-lsb.tif`, `g4-white-is-zero.tif`, `bilevel-white-is-zero.tif` | FillOrder 2, and WhiteIsZero |
+| `g4-a4-600dpi.tif` | An A4 page at 600 dpi, 4,960 by 7,016, Group 4 |
+| `grey2.tif`, `grey4.tif`, `grey8.tif`, `grey16.tif`, `rgb16.tif` | 2, 4, 8 and 16-bit grey, 16-bit RGB |
+| `palette.tif`, `cmyk.tif` | Palette and CMYK |
+| `rgba-unassociated.tif`, `rgba-associated.tif` | The soft edge as unassociated and associated alpha |
+| `planar.tif`, `tiled.tif` | Planar configuration 2, and 16 by 16 tiles |
+| `turn-1.tif` to `turn-8.tif` | Orientation 1 to 8 |
+| `three-pages.tif` | Three pages: the corners, the second frame and a grey copy |
+| `float.tif`, `cielab.tif` | Floating point samples and CIELab |
+| `claim-60000-g4.tif` | A 60,000 by 60,000 white Group 4 page, a few KB |
+| `damaged.tif` | The header and end of `none.tif`, so its first directory lies past the end |
+| `photo.heic` | A small HEIC made by libheif; refused by the page, never decoded |
+
+**Not committed:** a 20,001-page TIFF and two TIFFs adding up to more than 100 MB. The end-to-end test writes them.
+
 ## The multilingual files
 
 `multilingual.pdf` holds the text in Hindi, Telugu, Arabic and Chinese that `SPEC.md` lists. Its words are in `multilingual-text.json`, plain sentences about the file itself, not yet checked by a reader of each script (issue #7). `make-multilingual.mjs` makes it, and needs the npm registry:
@@ -405,6 +440,33 @@ Each picture was converted in Node with the same pdf-lib the browser gets (`test
 | Every PDF in the test set | Damaged if read; on the page each is turned away by its first bytes before that ("… is not a JPG or PNG picture") |
 
 `multilingual.pdf` and `chinese-unembedded.pdf`, as every PDF, are not pictures: read as damaged, and turned away on the page by their first bytes.
+
+### WebP and TIFF to PDF (`src/engines/tools/webp-tiff-to-pdf.ts`, with `tiff.ts`, `ccitt.ts` and `webp.ts`)
+
+Each file in `webp-tiff/` was read and converted in Node (`tests/unit/webp-tiff-to-pdf.test.ts`), with the browser's WebP decoder and canvas stood in by `@napi-rs/canvas`. Every result passes `qpdf --check`, has one page per picture or TIFF page, and no `/Info`, `/Metadata` or marker text.
+
+| File | Outcome |
+| --- | --- |
+| Every TIFF in a lossless coding | Ready; each page one Flate picture, unscaled, its pixels equal to the source's (the 1-bit pages 1-bit, the 600 dpi A4 page 4,960 by 7,016 and exact; Group 3, Group 4 and modified Huffman match PDF.js's own CCITT decoder pixel for pixel; palette exact; 16-bit stored as 8-bit) |
+| `turn-1.tif` to `turn-8.tif` | Each corner where a photo viewer shows it |
+| `jpeg-one-strip.tif` | Its JPG goes in as it is (`/DCTDecode`, `/ColorTransform 0`) |
+| `jpeg-strips.tif` | Redrawn once by the browser into one JPG, 64 by 256 |
+| `three-pages.tif` | Three pages |
+| `p3.tif`, `p3.webp` | `/ICCBased` holding only the profile's colour tags |
+| `rgba-*.tif`, `alpha-lossless.webp` | RGB and a soft mask; over white within 1 of the source |
+| `alpha-lossy.webp` | A JPG over white with a soft mask carrying `/Matte [1 1 1]`, no dark fringe |
+| `lossy.webp`, `small-300x200.webp` | A JPG at quality 0.92 |
+| `lossless.webp` | Flate RGB, exact |
+| `animated.webp` | Its first frame only |
+| `turn-6.webp` | Not turned (as Chromium shows it) |
+| `big-50mp.webp` | Ready with the 50-million-pixel notice; scaled to at most 16,777,216 pixels, same shape |
+| `big-lossless.webp` | Ready with the notice; stored losslessly at the scaled size, its halves kept |
+| `claim-268mp.webp` | Too large (pixels, 268 million), nothing decoded |
+| `claim-60000-g4.tif` | Too large (page), nothing decoded |
+| `float.tif`, `cielab.tif` | Unsupported |
+| `damaged.tif` | Damaged |
+| `photo.heic` | Turned away on the page by its first bytes, with the HEIC sentence; never sent to the worker |
+| Every PDF in the test set | Turned away on the page by its first bytes |
 
 ### A picture chosen for an option (`pictureOutcome` in `src/engines/picture.ts`)
 
