@@ -317,6 +317,13 @@ export type ToolWidgetWords = {
    */
   pageTooLargeAction?: string;
   /**
+   * The words for a job whose output would pass what the tool makes at once (`OutputTooLarge`, `output-too-large`;
+   * `outputTooLargeSentence` in src/widget/failures.ts): "<problem>, more than the 256 MB this tool makes at once. <advice>",
+   * or "<problem> at once. <advice>" when the work count stopped it. Every tool whose engine can stop with
+   * `OutputTooLarge` gives them (the registry test); left out, neutral words.
+   */
+  outputTooLarge?: { problem: string; advice: string };
+  /**
    * A toggle on each page, for a tool that lists pages. `kind` says what the
    * toggles mean, which decides the option sent to the engine, which pages have
    * none and the line that says what the main button will give. `label` is its
@@ -422,9 +429,10 @@ export const groups: Group[] = [
     id: 'from-pdf',
     name: 'Convert from PDF',
     slug: 'convert-from-pdf',
-    title: 'Convert a PDF to pictures - PDFkaro',
-    description: 'Turn each page of a PDF into a JPG or PNG picture, in your browser. The file stays on your device and is not uploaded.',
-    sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures.',
+    // Text added with PDF to text (add-pdf-to-text), drafts for the owner.
+    title: 'Convert a PDF to pictures or text - PDFkaro',
+    description: 'Turn the pages of a PDF into JPG or PNG pictures, or copy out its text, in your browser. The file stays on your device and is not uploaded.',
+    sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures, or copy out its text.',
     claimsDevice: true,
   },
   {
@@ -1380,6 +1388,60 @@ export const tools: Tool[] = [
       outputs: 'several',
       partSuffix: 'page',
       resultNotes: [],
+    },
+  },
+  {
+    // The first Phase 2 row of "Convert from PDF" (add-pdf-to-text): the text of every page, read by PDF.js, as one
+    // plain UTF-8 file. OCR PDF and PDF to Word are linked once they are published.
+    id: 'pdf-to-text',
+    group: 'from-pdf',
+    runsIn: 'browser',
+    phase: 2,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-jpg', 'pdf-to-png', 'extract-pdf-pages', 'split-pdf', 'ocr-pdf', 'pdf-to-word'],
+    pages: [
+      {
+        slug: 'pdf-to-text',
+        name: 'PDF to text',
+        summary: 'Copy the text of a PDF into a plain text file.',
+        title: 'Convert PDF to text in your browser - PDFkaro',
+        description: 'Copy the text of a PDF into a plain text file. The file stays on your device and is not uploaded.',
+        heading: 'Convert PDF to text',
+        sentence: 'Copy the text of a PDF into a plain text file. Files stay on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Convert to text and download',
+      writingLabel: 'Writing the text file',
+      doneHeading: 'Your text file is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a PDF file to convert.',
+      // The extension changes, so no word is added: report.pdf gives report.txt.
+      outputSuffix: '',
+      outputExtension: 'txt',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and convert the parts.',
+      // The engine's OutputTooLarge (src/widget/text-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
+      outputTooLarge: { problem: 'This file has too much text to copy', advice: 'Use Split PDF first, then convert the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      noSmaller: {
+        heading: 'No text was found in this file.',
+        advice: 'A scan or a photo of pages holds pictures of words, not text. Text in Chinese, Japanese or Korean in some files cannot be read by this tool either.',
+      },
+      resultNotes: [
+        'The PDF itself was not changed.',
+        'A page that is a scan or a picture has no text to copy, so only its page line is in the file.',
+        'Letters in Hindi, Telugu, Arabic and other scripts with joined letters may be missing (each shown as the replacement mark �) or out of order. Check the text before you use it.',
+        'A line “Some text on page 3 may be missing” means this tool may not have read all the text on that page, often Chinese, Japanese or Korean.',
+      ],
     },
   },
   {

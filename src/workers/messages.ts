@@ -65,9 +65,10 @@ export type FromWorker =
   | { type: 'done'; requestId: number; outputs: Uint8Array[]; parts?: number }
   /**
    * `page` only with kind `'page-too-large'`: the page whose drawing is too large, a whole number from 1, and nothing
-   * else from the file. `file` only with kind `'file-damaged'`: the damaged file's place in the job, from 1.
+   * else from the file. `file` only with kind `'file-damaged'`: the damaged file's place in the job, from 1. `limit`
+   * only with kind `'output-too-large'`: the size the output stopped at, a whole number of bytes, nothing from the file.
    */
-  | { type: 'failed'; requestId: number; kind: FailureKind; page?: number; file?: number }
+  | { type: 'failed'; requestId: number; kind: FailureKind; page?: number; file?: number; limit?: number }
   /** A thumbnail: PNG bytes, or null when the page could not be drawn. Never a failure of the tool. */
   | { type: 'thumbnail'; requestId: number; image: Uint8Array | null }
   /**
@@ -215,6 +216,7 @@ const failureKinds: FailureKind[] = [
   'too-damaged',
   'over-budget',
   'file-damaged',
+  'output-too-large',
 ];
 
 /** True when a message the page received has the shape of a `FromWorker` message. */
@@ -234,11 +236,13 @@ export function isFromWorker(value: unknown): value is FromWorker {
         (value.parts === undefined || (Number.isInteger(value.parts) && (value.parts as number) > 1))
       );
     case 'failed':
-      if (!failureKinds.includes(value.kind as FailureKind) || !hasOnly(value, ['type', 'requestId', 'kind', 'page', 'file'])) return false;
+      if (!failureKinds.includes(value.kind as FailureKind) || !hasOnly(value, ['type', 'requestId', 'kind', 'page', 'file', 'limit'])) return false;
       // A page number goes with a page-too-large failure only, and a file number with a file-damaged failure only,
       // each as a whole number from 1.
       if (value.page !== undefined && !(value.kind === 'page-too-large' && Number.isSafeInteger(value.page) && (value.page as number) >= 1)) return false;
       if (value.file !== undefined && !(value.kind === 'file-damaged' && Number.isSafeInteger(value.file) && (value.file as number) >= 1)) return false;
+      // A limit goes with an output-too-large failure only, as a whole number of bytes from 1.
+      if (value.limit !== undefined && !(value.kind === 'output-too-large' && Number.isSafeInteger(value.limit) && (value.limit as number) >= 1)) return false;
       return true;
     case 'thumbnail':
       return value.image === null || value.image instanceof Uint8Array;

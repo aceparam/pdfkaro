@@ -160,4 +160,13 @@ describe('the type of a download', () => {
     expect(outputType('png')).toBe('image/png');
     expect(outputType('zip')).toBe('application/zip');
   });
+
+  it('types a text output as UTF-8 plain text, and names it from the input with no word added (PDF to text)', () => {
+    expect(outputType('txt')).toBe('text/plain;charset=utf-8');
+    expect(outputName('report.pdf', '', 'txt')).toBe('report.txt');
+    expect(outputName('a:b*c?.pdf', '', 'txt')).toBe('abc.txt');
+    // Every other extension keeps its name and type.
+    expect(outputName('report.pdf', 'merged')).toBe('report-merged.pdf');
+    expect(outputName('report.pdf', '', 'jpg')).toBe('report.jpg');
+  });
 });

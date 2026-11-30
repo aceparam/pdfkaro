@@ -109,7 +109,7 @@ export function outputName(input: string, suffix: string, extension = 'pdf'): st
 }
 
 /** The extensions a tool's outputs may have, alone or inside a zip: one closed list, read by the registry, the worker's checks and the download's type. */
-export const outputExtensions = ['pdf', 'jpg', 'png'] as const;
+export const outputExtensions = ['pdf', 'jpg', 'png', 'txt'] as const;
 export type OutputExtension = (typeof outputExtensions)[number];
 
 /** The type a download is given, from its extension. */
@@ -119,6 +119,9 @@ export function outputType(extension: OutputExtension | 'zip'): string {
       return 'image/jpeg';
     case 'png':
       return 'image/png';
+    // PDF to text: UTF-8 with no byte order mark, so the type names the encoding.
+    case 'txt':
+      return 'text/plain;charset=utf-8';
     case 'zip':
       return 'application/zip';
     case 'pdf':

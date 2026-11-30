@@ -571,7 +571,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       if (outcome.kind === 'failed') {
         // A file the job found damaged: back to the list as it was, with that file marked, so its notice names it.
         if (outcome.failure === 'file-damaged' && outcome.file !== undefined) dispatch({ type: 'job-file-damaged', file: outcome.file });
-        else dispatch({ type: 'failed', failure: outcome.failure, page: outcome.page });
+        else dispatch({ type: 'failed', failure: outcome.failure, page: outcome.page, limit: outcome.limit });
         return;
       }
       if (outcome.kind === 'no-new-file') {

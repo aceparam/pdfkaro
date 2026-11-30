@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { drawingRefusedSentence, failureSentence, pageTooLargeSentence, passwordRefusedSentence, pictureRefusedSentence, pictureTooLargeAdvice, repairLinkLabel, repairSentence, textRefusedSentence, tooDamagedSentence, pixelsAdvice, pixelsHeading, refusedSentence, tooLargeNotice, browserNotice, unreadableNotice, workingLine } from '../../src/widget/failures';
+import { drawingRefusedSentence, failureSentence, outputTooLargeSentence, pageTooLargeSentence, passwordRefusedSentence, pictureRefusedSentence, pictureTooLargeAdvice, repairLinkLabel, repairSentence, textRefusedSentence, tooDamagedSentence, pixelsAdvice, pixelsHeading, refusedSentence, tooLargeNotice, browserNotice, unreadableNotice, workingLine } from '../../src/widget/failures';
 import { gridItems, shownItems } from '../../src/widget/items';
 import { fitsInOneZip, zipLimitSentence, zipMaxFiles } from '../../src/widget/zip-limits';
+import { maxTextBytes } from '../../src/widget/text-limits';
 import { initialState, reducer } from '../../src/widget/state';
 import type { ToolOption } from '../../src/tools/registry';
 
@@ -38,6 +39,38 @@ describe('the sentence for a new file far larger than expected', () => {
     const sentence = 'The new file would be far larger than expected, so it was not made. The file may be damaged. Try another copy of it.';
     expect(failureSentence('output-limit', {})).toBe(sentence);
     expect(failureSentence('output-limit', { memoryAdvice: 'Try on a computer, or split the file first and number the parts.' })).toBe(sentence);
+  });
+});
+
+describe('the sentence for an output past what a tool makes at once (PDF to text)', () => {
+  const words = { outputTooLarge: { problem: 'This file has too much text to copy', advice: 'Use Split PDF first, then convert the parts.' } };
+
+  it('names the size stop in whole MB with the tool’s words, and the work stop with no size', () => {
+    expect(failureSentence('output-too-large', words, {}, {}, null, 256 * 1024 * 1024)).toBe(
+      'This file has too much text to copy, more than the 256 MB this tool makes at once. Use Split PDF first, then convert the parts.',
+    );
+    expect(failureSentence('output-too-large', words)).toBe('This file has too much text to copy at once. Use Split PDF first, then convert the parts.');
+    expect(outputTooLargeSentence(maxTextBytes, words.outputTooLarge)).toMatch(/the 256 MB this tool/);
+  });
+
+  it('has neutral words for a tool with none of its own (never expected: the registry test requires them)', () => {
+    expect(outputTooLargeSentence(256 * 1024 * 1024)).toBe('The new file would be too large, more than the 256 MB this tool makes at once. Try a smaller file.');
+    expect(outputTooLargeSentence(undefined)).toBe('The new file would be too large at once. Try a smaller file.');
+    // A limit that is not a whole number of MB is said in the site's size words; a bad one names no size.
+    expect(outputTooLargeSentence(1500)).toMatch(/more than the 1 KB this tool/);
+    expect(outputTooLargeSentence(0)).toBe('The new file would be too large at once. Try a smaller file.');
+  });
+
+  it('leaves the other kinds’ sentences as they were, whatever limit is passed', () => {
+    expect(failureSentence('too-many-pictures', words, {}, {}, null, 1024)).toBe(
+      'The pictures would add up to more than 1 GB, the most this tool makes at once. Use Extract pages or Split PDF first, then convert the parts.',
+    );
+    expect(failureSentence('output-limit', words, {}, {}, null, 1024)).toBe(
+      'The new file would be far larger than expected, so it was not made. The file may be damaged. Try another copy of it.',
+    );
+    expect(failureSentence('page-too-large', { ...words, pageTooLargeAction: 'convert' }, {}, {}, 14, 1024)).toBe(
+      'Page 14 has too much drawing on it to convert here. Delete that page, or split the file, and convert the rest.',
+    );
   });
 });
 
