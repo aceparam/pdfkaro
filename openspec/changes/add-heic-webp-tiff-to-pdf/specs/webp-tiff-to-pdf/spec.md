@@ -264,7 +264,12 @@ A TIFF page SHALL be at most 65,535 pixels a side and 256 MiB decoded, computed 
 #### Scenario: Pages that together pass the work budget
 
 - **WHEN** TIFFs whose pages each fit but together need more than 2 GiB of decoding are listed
-- **THEN** before the main button, the file that passes the budget is listed with the row "Too large to convert", the page says "scan.tif would take this tool past what it can convert in one go." then "Convert it on its own, or in a second PDF.", and "Leave this file out" (or "Choose another file" when it is alone) is offered
+- **THEN** before the main button, the file that passes the budget is listed with the row "Too large to convert", the page says "scan.tif would take this tool past what it can convert in one go." then "Convert it on its own, or in a second PDF.", and "Leave this file out" is offered
+
+#### Scenario: One file over the work budget by itself
+
+- **WHEN** a TIFF whose pages each fit but together need more than 2 GiB of decoding, or more than 10,000 browser decodes, is listed, alone or with other files
+- **THEN** its row reads "Too large to convert", the page says "scan.tif would take this tool past what it can convert in one go." then "Open it in a scanning app, save it as several smaller files, and add those.", and "Leave this file out" (or "Choose another file" when it is alone) is offered
 
 #### Scenario: A very long TIFF
 

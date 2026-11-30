@@ -215,7 +215,8 @@ The owner's limits (30 Nov 2026) depart from `SPEC.md` "Privacy, limits and secu
 | Case | Row | Sentence | Advice |
 | --- | --- | --- | --- |
 | TIFF page over 65,535 a side or over 256 MiB decoded | Too large to convert | "<name> has a page of <W> by <H> pixels, more than this tool can convert." | "Open it in a scanning app, save a smaller copy, and add the copy." |
-| Over the 2 GiB work budget, or the 10,000 browser decodes | Too large to convert | "<name> would take this tool past what it can convert in one go." | "Convert it on its own, or in a second PDF." |
+| Over the 2 GiB work budget, or the 10,000 browser decodes, because other listed files take part of it | Too large to convert | "<name> would take this tool past what it can convert in one go." | "Convert it on its own, or in a second PDF." |
+| Over the work budget or the decode cap by itself (it would be over with no other file listed) | Too large to convert | "<name> would take this tool past what it can convert in one go." | "Open it in a scanning app, save it as several smaller files, and add those." |
 | WebP or redrawn JPEG-in-TIFF page over 100 million pixels | Too large to convert | "<name> has <N> million pixels. This tool can convert pictures of up to 100 million pixels." | "Open it in a photo app, save a smaller copy, and add the copy." |
 | The browser cannot decode WebP in a worker | Cannot be read in this browser | "<name> cannot be read in this browser." | "Try another browser, or save it as a PNG or JPG first." |
 
