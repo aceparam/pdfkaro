@@ -231,6 +231,41 @@ describe('the Privacy page', () => {
     });
   });
 
+  describe('PDF to text guard', () => {
+    // add-pdf-to-text, design decision 11, with the crop-box correction measured at its task 3.2.
+    const tool = registryTools.find((each) => each.id === 'pdf-to-text');
+
+    it('names PDF to text as the registry does, while it is published', () => {
+      expect(tool?.pages[0]?.name).toBe('PDF to text');
+    });
+
+    it('says the text file is made on the device and not sent, which hidden text it holds and what it leaves out', () => {
+      const paragraph = section('What happens to your file').paragraphs.find((each) => each.startsWith('PDF to text'));
+      expect(paragraph).toBeDefined();
+      for (const words of [
+        'makes its text file in the page and its workers',
+        'The file and its text are not sent anywhere',
+        'invisible',
+        'white',
+        'covered',
+        'under redaction marks not yet applied',
+        'in hidden layers',
+        'Text placed outside the part of a page that shows, such as text an earlier crop hid, is left out',
+        'It holds no form field values, comments, title, author, bookmarks or attached files',
+        'A file’s setting that forbids copying text is not followed',
+      ])
+        expect(paragraph).toContain(words);
+      // As the tool page says.
+      const toolText = readFileSync(new URL('../../src/content/tools/pdf-to-text.md', import.meta.url), 'utf8');
+      for (const words of ['this tool copies that text out', 'such as text an earlier crop hid, is left out', 'This tool copies the text even from a file that is set to forbid copying. Copy only text you are allowed to.'])
+        expect(toolText).toContain(words);
+    });
+
+    it('says the second worker also reads text', () => {
+      expect(section('What happens to your file').text).toContain('To read a PDF, draw its pages or read its text, the tool’s worker starts a second worker');
+    });
+  });
+
   describe('target size guard', () => {
     // add-compress-to-target, design decision 11: a file at or under a target page's size starts no job, so whether a
     // job's programs are fetched there depends on the file's size, and the page says so in both places.

@@ -29,8 +29,8 @@
 ## 5. Page and page text
 
 - [ ] 5.1 Check `/pdf-to-text` renders its heading, sentence, title, description and, once a file is listed, its main button; the home page and the "Convert from PDF" hub list it after PDF to PNG; `npm run check:seo` and `check:csp` pass
-- [ ] 5.2 Write `src/content/tools/pdf-to-text.md` as design decision 11 lists (the questions "Why was no text found?", "Why is some text missing or out of order?", "Will it copy text I cannot see?" with the black-box sentence on its own, form fields, some pages, upload; the plain no-copying sentence), 250 to 500 words, marked as a draft; check it and the widget words against "Banned patterns" and "How the words should read"
-- [ ] 5.3 Add the Privacy draft paragraph of design decision 11 (made in the page and its workers, never sent; the hidden kinds of text it holds, and that text outside the shown part of a page, such as Crop's cut-off text, is left out; what it does not hold; the no-copying setting not followed) and change "To read a PDF and draw its pages" to "To read a PDF, draw its pages or read its text"; `tests/unit/privacy-page.test.ts` gains guards for each and passes; the page stays `noindex`
+- [x] 5.2 Write `src/content/tools/pdf-to-text.md` as design decision 11 lists (the questions "Why was no text found?", "Why is some text missing or out of order?", "Will it copy text I cannot see?" with the black-box sentence on its own, form fields, some pages, upload; the plain no-copying sentence), 250 to 500 words, marked as a draft; check it and the widget words against "Banned patterns" and "How the words should read"
+- [x] 5.3 Add the Privacy draft paragraph of design decision 11 (made in the page and its workers, never sent; the hidden kinds of text it holds, and that text outside the shown part of a page, such as Crop's cut-off text, is left out; what it does not hold; the no-copying setting not followed) and change "To read a PDF and draw its pages" to "To read a PDF, draw its pages or read its text"; `tests/unit/privacy-page.test.ts` gains guards for each and passes; the page stays `noindex`
 
 ## 6. End-to-end test
 
