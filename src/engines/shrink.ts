@@ -9,7 +9,7 @@
 // decoder, the canvas and fflate come from `tools`.
 
 import { outlineDepthLimit } from './outline';
-import { jpegForPdf, walkJpeg } from './picture';
+import { cannotRedo, encodeJpeg, jpegForPdf, walkJpeg, type Decoded, type DecodedJpeg } from './picture';
 import { isDict, isRef, type Dict, type ObjectEntry, type StreamReplacement } from './qpdf-json';
 import { fittedSize, scaleDown, unpredict } from './resample';
 import type { JpegCanvasMaker } from './thumbnail';
@@ -202,11 +202,8 @@ export function newDictionary(old: Dict, size: { width: number; height: number }
 // ---------------------------------------------------------------------------
 // The tools pictures need, from the worker or a test.
 
-/** A decoded picture. `close` lets go of its pixels. */
-export type Decoded = { image: unknown; close(): void };
 /** The browser's image decoder, at `width` by `height`, with colours left as they are. */
 export type PictureDecoder = { decode(bytes: Uint8Array, width: number, height: number, options?: { colours?: 'none' }): Promise<Decoded> };
-type DrawingContext = { drawImage(image: unknown, x: number, y: number, width: number, height: number): void; imageSmoothingQuality?: string };
 
 /** A tool from the worker or a test, by name; throws when it was not given. */
 export async function need<T>(tools: EngineTools, name: string): Promise<T> {
@@ -215,11 +212,9 @@ export async function need<T>(tools: EngineTools, name: string): Promise<T> {
   return (await make()) as T;
 }
 
-/** The sentence thrown when a picture step is asked to do what it cannot. */
-const cannotRedo = 'A picture step was given a picture it cannot redo.';
-
-/** A JPG decoded at `width` by `height`, ready to be encoded once or more. Its caller closes `picture`. */
-export type DecodedJpeg = { picture: Decoded; width: number; height: number };
+// `Decoded`, `DecodedJpeg`, `encodeJpeg` and the `cannotRedo` sentence live in picture.ts, so a tool that saves a
+// decoded picture as a JPG need not fetch this file; they are re-exported here for the compress tools.
+export { cannotRedo, encodeJpeg, type Decoded, type DecodedJpeg } from './picture';
 
 /**
  * A JPG picture decoded at `size`, or undefined to leave it. Its own frame must
@@ -242,39 +237,6 @@ export async function decodeJpeg(
   if (!cleaned) return undefined;
   const picture = await decoder.decode(cleaned.bytes, size.width, size.height, { colours: 'none' });
   return { picture, width: size.width, height: size.height };
-}
-
-/**
- * A decoded JPG drawn at `size` and saved at `quality`, as JPG data ready to
- * go in with its number of colours, or undefined when what the encoder wrote
- * is not one 8-bit grey or RGB frame of exactly that size. The drawing is
- * smoothed at high quality only when `size` differs from the decoded size.
- * The decoded picture is not closed here.
- */
-export async function encodeJpeg(
-  decoded: DecodedJpeg,
-  size: { width: number; height: number },
-  quality: number,
-  canvases: JpegCanvasMaker,
-): Promise<{ bytes: Uint8Array; components: 1 | 3 } | undefined> {
-  if (!isWhole(size.width, 1) || !isWhole(size.height, 1)) throw new Error(cannotRedo);
-  let encoded: Uint8Array;
-  const { canvas, context } = canvases.create(size.width, size.height);
-  try {
-    const drawing = context as DrawingContext;
-    if (size.width !== decoded.width || size.height !== decoded.height) drawing.imageSmoothingQuality = 'high';
-    drawing.drawImage(decoded.picture.image, 0, 0, size.width, size.height);
-    encoded = await canvases.jpeg(canvas, quality);
-  } finally {
-    canvases.release(canvas);
-  }
-  // What the encoder wrote, without any profile or details it added, checked before it goes in.
-  const written = jpegForPdf(encoded);
-  const frame = written ? walkJpeg(written.bytes) : undefined;
-  if (!written || frame?.kind !== 'ok' || frame.frame.width !== size.width || frame.frame.height !== size.height) return undefined;
-  const components = frame.frame.components;
-  if (components !== 1 && components !== 3) return undefined;
-  return { bytes: written.bytes, components };
 }
 
 /**
