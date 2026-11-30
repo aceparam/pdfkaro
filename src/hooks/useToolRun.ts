@@ -580,8 +580,15 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       const named = zipped ? 'zip' : extension;
       const blob = new Blob([output as BlobPart], { type: outputType(named) });
       const name = outputName(inputs[0]!.name, words.outputSuffix, named);
-      resultUrl.current = URL.createObjectURL(blob);
-      setResult({ url: resultUrl.current, name });
+      const url = URL.createObjectURL(blob);
+      // Copying a large file into the download takes its own task; the result is shown in the next (design decision 17).
+      await browserPace.pause();
+      if (stateRef.current.step !== 'working') {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      resultUrl.current = url;
+      setResult({ url, name });
       dispatch({
         type: 'finished',
         result: {

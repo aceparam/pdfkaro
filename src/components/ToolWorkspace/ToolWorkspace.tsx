@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Progress } from '../../engines/types';
 import type { DrawingOption, ToolWidgetWords } from '../../tools/registry';
 import { createToolWorker } from '../../hooks/tool-worker';
@@ -106,6 +106,17 @@ function detailFor(file: FileEntry, listPages: boolean | 'when-several' = true, 
 const rowWords = (heading: string) => `${heading.charAt(0).toUpperCase()}${heading.slice(1).replace(/\.$/, '')}`;
 
 /** Everything after the first pick: the list, problems, progress, the result. */
+/**
+ * Its children as they were while `held`: React does not render them again. While a job runs the list is hidden, not
+ * unmounted (design decision 17), and is held, so its rows are not rendered again on each step of progress.
+ */
+const KeptAsWas = memo(
+  function KeptAsWas({ children }: { held: boolean; children: ReactNode }) {
+    return <>{children}</>;
+  },
+  (_, next) => next.held,
+);
+
 export default function ToolWorkspace({ toolId, accepts, words, preset, repairHref, firstFiles, onEmpty }: Props) {
   const [announcement, setAnnouncementText] = useState('Getting ready');
   // The same words twice in a row would not change the page, so a screen
@@ -652,6 +663,22 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     );
   }
 
+  const grid = items.length > 0 ? (
+        <PageGrid
+          items={gridItemsDrawn}
+          controls={words.itemControls}
+          layout={pages ? 'grid' : 'rows'}
+          onMove={onMove}
+          total={pageMoves ? filePages : undefined}
+          turns={turns}
+          onRemove={removeFile}
+          onMoved={(title, place, of) => setAnnouncement(`${title} moved to place ${number(place)} of ${number(of)}.`)}
+          onVisible={run.showThumbnail}
+          toggle={toggle}
+          focusId={focusId}
+          onFocused={() => setFocusId(null)}
+        />
+  ) : null;
   return (
     <div>
       <p role="status" className="visually-hidden">
@@ -716,8 +743,10 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         </div>
       ) : null}
 
-      {state.step === 'listing' ? (
-        <>
+      {/* Kept mounted and hidden while a job runs (design decision 17): unmounting many drawn rows in the main
+          button's task blocked the page; a hidden block is cheap to unmount on the next step, or shown again on Cancel. */}
+      {state.step === 'listing' || state.step === 'working' ? (
+        <div className={styles.listing} hidden={state.step === 'working'}>
           {onlyFile ? (
             <div className={styles.fileLine}>
               <p ref={summaryRef} tabIndex={-1} className={styles.fileName}>
@@ -776,22 +805,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
             </a>
           ) : null}
 
-          {items.length > 0 ? (
-            <PageGrid
-              items={gridItemsDrawn}
-              controls={words.itemControls}
-              layout={pages ? 'grid' : 'rows'}
-              onMove={onMove}
-              total={pageMoves ? filePages : undefined}
-              turns={turns}
-              onRemove={removeFile}
-              onMoved={(title, place, of) => setAnnouncement(`${title} moved to place ${number(place)} of ${number(of)}.`)}
-              onVisible={run.showThumbnail}
-              toggle={toggle}
-              focusId={focusId}
-              onFocused={() => setFocusId(null)}
-            />
-          ) : null}
+          <KeptAsWas held={state.step === 'working'}>{grid}</KeptAsWas>
 
           {moreToShow ? (
             <div className={styles.more}>
@@ -975,7 +989,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
               ) : null}
             </div>
           ) : null}
-        </>
+        </div>
       ) : null}
     </div>
   );

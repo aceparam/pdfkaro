@@ -337,6 +337,27 @@ async function convert(page: Page) {
 type Task = { start: number; duration: number };
 /** Records the worst long task a test saw, for the report (no assertion of its own). */
 const noteWorst = (durations: number[]) => test.info().annotations.push({ type: 'worst long task (ms)', description: String(Math.max(0, ...durations.map(Math.round))) });
+/** Records every long task with its start, and the picks' change marks, so a failure can be placed against them. */
+const noteTasks = (tasks: Task[], marks: number[] = []) =>
+  test.info().annotations.push({ type: 'long tasks (start+duration ms) and change marks', description: JSON.stringify({ tasks: tasks.map((task) => [Math.round(task.start), Math.round(task.duration)]), marks: marks.map(Math.round) }) });
+const marksOf = (page: Page) => page.evaluate(() => performance.getEntriesByName('pick-change').map((entry) => entry.startTime));
+
+/**
+ * The page's own long tasks under the owner's rule (30 Nov 2026, "Our code only"): each task counts from the later of
+ * its start and the latest pick's change mark before its end; tasks ending before the first mark are not counted. The
+ * part of a task before a mark is the browser's own handling of that pick, recorded apart and not counted.
+ */
+function ownTasks(tasks: Task[], marks: number[]): number[] {
+  const sorted = [...marks].sort((a, b) => a - b);
+  return tasks.flatMap((task) => {
+    const end = task.start + task.duration;
+    const mark = sorted.filter((each) => each <= end).pop();
+    return mark === undefined ? [] : [Math.round(end - Math.max(task.start, mark))];
+  });
+}
+
+/** The browser's task holding each change mark, whole: recorded, not asserted. */
+const pickTasks = (tasks: Task[], marks: number[]) => marks.map((mark) => Math.round(tasks.find((task) => task.start <= mark && task.start + task.duration >= mark)?.duration ?? 0));
 const tasksOf = (page: Page) => page.evaluate(() => (window as unknown as { longTasks: Task[] }).longTasks);
 
 /** 200 pictures for a page: the four WebP and TIFF kinds in turn, or one JPG. */
@@ -363,8 +384,10 @@ test('WebP and TIFF to PDF: listing and converting a 20,001-page TIFF blocks a C
   await expect(page.getByRole('heading', { name: 'pages-20001.tif has more than 20,000 pages' })).toBeVisible({ timeout: 300000 });
   await convert(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  const durations = (await tasksOf(page)).map((task) => task.duration);
+  const tasks = await tasksOf(page);
+  const durations = tasks.map((task) => task.duration);
   noteWorst(durations);
+  noteTasks(tasks, await marksOf(page));
   expect(durations.filter((duration) => duration > 100)).toEqual([]);
 });
 
@@ -372,13 +395,14 @@ test('WebP and TIFF to PDF: listing and converting a 20,001-page TIFF blocks a C
 //
 // Measured in Chromium at CPU ×4, a bare <input type=file multiple> on a page with no code of ours makes a long task
 // of 141 to 158 ms for 200 files given at once (59 to 80 ms for 100, none for 50), starting about 143 ms before
-// `change` fires. That task is the browser's own handling of the pick, not the tool's, so (b) counts from the
-// `change` handler onward; nothing here asserts on it.
+// `change` fires. That task is the browser's own handling of the pick, not the tool's: by the owner's decision of
+// 30 Nov 2026 ("Our code only") it is recorded and not counted, so both checks count from each pick's `change`
+// handler onward (`ownTasks`).
 for (const [path, kind] of [
   ['/tiff-to-pdf', 'webp-tiff'],
   ['/jpg-to-pdf', 'jpg'],
 ] as const) {
-  test(`${path}: 200 pictures as two picks of 100 block a CPU slowed four times for no more than 100 ms, the browser's own work included`, async ({ page, browserName }) => {
+  test(`${path}: 200 pictures as two picks of 100 block a CPU slowed four times for no more than 100 ms from each change handler on`, async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
     test.setTimeout(600_000);
     const files = await twoHundred(kind);
@@ -390,9 +414,14 @@ for (const [path, kind] of [
     await expect(cells(page)).toHaveCount(200, { timeout: 300000 });
     await convert(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-    const durations = (await tasksOf(page)).map((task) => Math.round(task.duration));
-    noteWorst(durations);
-    expect(durations.filter((duration) => duration > 100)).toEqual([]);
+    const tasks = await tasksOf(page);
+    const marks = await marksOf(page);
+    expect(marks).toHaveLength(2);
+    const own = ownTasks(tasks, marks);
+    noteWorst(own);
+    noteTasks(tasks, marks);
+    test.info().annotations.push({ type: "browser's pick tasks (ms, not asserted)", description: pickTasks(tasks, marks).join(', ') });
+    expect(own.filter((duration) => duration > 100)).toEqual([]);
   });
 
   test(`${path}: 200 pictures in one pick block a CPU slowed four times for no more than 100 ms from the change handler on`, async ({ page, browserName }) => {
@@ -404,13 +433,13 @@ for (const [path, kind] of [
     await expect(cells(page)).toHaveCount(200, { timeout: 300000 });
     await convert(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-    const mark = await page.evaluate(() => performance.getEntriesByName('pick-change')[0]!.startTime);
-    // Each long task counts from the later of its start and the change handler's mark.
-    const fromHandler = (await tasksOf(page)).map((task) => Math.round(task.start + task.duration - Math.max(task.start, mark))).filter((duration) => duration > 0);
-    noteWorst(fromHandler);
-    // Recorded only: the whole of the task holding the change event, the browser's own work included.
-    const holding = (await tasksOf(page)).filter((task) => task.start <= mark && task.start + task.duration >= mark).map((task) => Math.round(task.duration));
-    test.info().annotations.push({ type: 'task holding change (ms, not asserted)', description: String(holding[0] ?? 0) });
-    expect(fromHandler.filter((duration) => duration > 100)).toEqual([]);
+    const tasks = await tasksOf(page);
+    const marks = await marksOf(page);
+    expect(marks).toHaveLength(1);
+    const own = ownTasks(tasks, marks);
+    noteWorst(own);
+    noteTasks(tasks, marks);
+    test.info().annotations.push({ type: "browser's pick tasks (ms, not asserted)", description: pickTasks(tasks, marks).join(', ') });
+    expect(own.filter((duration) => duration > 100)).toEqual([]);
   });
 }
