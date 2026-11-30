@@ -19,6 +19,13 @@ export const maxTextWork = 1024 * 1024 * 1024;
 /** The work each piece adds besides its bytes. */
 export const pieceWork = 16;
 
+/**
+ * The work each chunk of pieces adds, however few pieces it holds: PDF.js hands over one chunk for each form it draws,
+ * so forms fanning out to single letters are counted at what they cost PDF.js (stage 2: 9 deep and 8 wide would take
+ * about 80 minutes to reach the limit at 17 a piece).
+ */
+export const chunkWork = 256;
+
 /** The bytes each page is charged when it starts, besides its page line. */
 export const pageCost = 64;
 

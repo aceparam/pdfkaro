@@ -1102,7 +1102,7 @@ describe('PDF to text (add-pdf-to-text)', () => {
     expect(tool.widget!.options).toBeUndefined();
     expect(tool.widget!.resultNotes).toEqual([
       'The PDF itself was not changed.',
-      'A page that is a scan or a picture has no text to copy, so only its page line is in the file.',
+      'A page that is a scan or a picture has no text to copy, so the file has only the line with its page number.',
       'Letters in Hindi, Telugu, Arabic and other scripts with joined letters may be missing (each shown as the replacement mark �) or out of order. Check the text before you use it.',
       'A line “Some text on page 3 may be missing” means this tool may not have read all the text on that page, often Chinese, Japanese or Korean.',
     ]);

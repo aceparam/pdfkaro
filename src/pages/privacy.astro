@@ -64,7 +64,8 @@ import { draftSentence, footerPage, siteName } from '../site';
   {/* Draft words for the owner (add-pdf-to-text, design decision 11): tied to pdf-to-text.ts and thumbnail.ts's text, and to tests/unit/pdf-to-text.test.ts (the fixtures and crafted files) and tests/e2e/pdf-to-text.spec.ts (nothing sent). */}
   <p>
     PDF to text makes its text file in the page and its workers. The file and its text are not sent anywhere. The text file holds the text in the pages’ drawing, including text that is invisible,
-    white, covered, under redaction marks not yet applied, and in hidden layers. Text placed outside the part of a page that shows, such as text an earlier crop hid, is left out. It holds no form
+    white, covered, under redaction marks not yet applied, and in hidden layers. Text placed outside the part of a page that shows, such as text an earlier crop hid, is usually left out, but accent and vowel marks, and
+    letters at or across the edge, can still come out: a crop does not remove text. It holds no form
     field values, comments, title, author, bookmarks or attached files; it adds only a line for each page, and a line where some text may be missing. A file’s setting that forbids copying text is
     not followed.
   </p>

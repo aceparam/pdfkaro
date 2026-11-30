@@ -4,19 +4,19 @@
 // fixtures README.
 
 import { describe, expect, it } from 'vitest';
-import type { PdfjsModule, TextPiece } from '../../src/engines/thumbnail';
+import type { PdfjsModule } from '../../src/engines/thumbnail';
 import { makeRun, TextFile } from '../../src/engines/tools/pdf-to-text';
 import type { EngineTools } from '../../src/engines/types';
 import { failureKind } from '../../src/workers/worker-core';
-import { heldLinePieces, maxTextWork, OutputTooLarge, pieceWork } from '../../src/widget/text-limits';
+import { chunkWork, heldLinePieces, maxTextWork, OutputTooLarge, pieceWork } from '../../src/widget/text-limits';
 import { chinese, convert, craft, decode, fanOut, lines } from './text-helpers';
 import { tools } from './thumbnail-helpers';
 
-type Seen = { streams: number; cancelled: number; pageCleanups: number; documentCleanups: number; pieces: number; opened: number; destroyed: number };
+type Seen = { streams: number; cancelled: number; pageCleanups: number; documentCleanups: number; pieces: number; opened: number; destroyed: number; dataAsked: number; given: unknown[] };
 
 /** The real PDF.js, wrapped to count text streams started and cancelled, pages let go and document cleanups. */
-function watched(): { given: EngineTools; seen: Seen } {
-  const seen: Seen = { streams: 0, cancelled: 0, pageCleanups: 0, documentCleanups: 0, pieces: 0, opened: 0, destroyed: 0 };
+function watched(wanted: { pagesAfterReopen?: number } = {}): { given: EngineTools; seen: Seen } {
+  const seen: Seen = { streams: 0, cancelled: 0, pageCleanups: 0, documentCleanups: 0, pieces: 0, opened: 0, destroyed: 0, dataAsked: 0, given: [] };
   const given: EngineTools = {
     ...tools,
     pdfjs: async () => {
@@ -24,15 +24,21 @@ function watched(): { given: EngineTools; seen: Seen } {
       return {
         ...real,
         getDocument(options: Record<string, unknown>) {
+          seen.given.push(options.data);
           const task = real.getDocument(options);
           seen.opened++;
+          const reopened = seen.opened > 1;
           return {
             destroy: () => {
               seen.destroyed++;
               return task.destroy();
             },
             promise: task.promise.then((doc) => ({
-              numPages: doc.numPages,
+              numPages: reopened && wanted.pagesAfterReopen !== undefined ? wanted.pagesAfterReopen : doc.numPages,
+              getData: async () => {
+                seen.dataAsked++;
+                return doc.getData!();
+              },
               cleanup: async () => {
                 seen.documentCleanups++;
                 await doc.cleanup?.();
@@ -102,12 +108,30 @@ describe('text bombs', () => {
     const error = await makeRun({ maxBytes: 256 * 1024 })([bytes], {}, () => {}, given).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(OutputTooLarge);
     expect(seen.cancelled).toBe(1);
-    // The same line given whole, past the cap: written straight on, in PDF.js's order, with records at the cap.
+    // The same shape given whole, a right-to-left line of 100,000 pieces: past the cap it is written straight on and
+    // never put in order, so its first piece stays first; and what is held stays at the buffer and the capped records.
     const out = new TextFile();
     out.startPage(1);
-    const chunk: TextPiece[] = Array.from({ length: 1000 }, (_, index) => ({ str: '\u0628', eol: false, x: index, rtl: true }));
-    for (let index = 0; index < 100; index++) out.add(chunk);
-    expect(out.counted).toBeLessThanOrEqual(64 * 1024 * 4 + heldLinePieces * 12 + 1024 * 1024);
+    for (let chunk = 0; chunk < 100; chunk++) {
+      out.add(Array.from({ length: 1000 }, (_, index) => ({ str: chunk === 0 && index === 0 ? '\u0627' : '\u0628', eol: false, x: chunk * 1000 + index })));
+    }
+    out.add([{ str: '', eol: true, x: 0 }]);
+    out.endPage(false);
+    expect(out.counted).toBeLessThanOrEqual(1024 * 1024 + heldLinePieces * 12);
+    const line = decode(out.finish()).split('\n')[1]!;
+    expect(line.length).toBe(100_000);
+    expect(line.startsWith('\u0627')).toBe(true);
+  }, 60_000);
+
+  it('stops forms fanning out to single letters by the work count, one fixed cost a chunk (stage 2)', async () => {
+    // Forms 4 deep and 12 wide, each leaf one letter: 20,736 chunks of one piece. Each chunk costs chunkWork, so a work
+    // limit of 1 MiB stops it after about 3,800 chunks; without the chunk cost it would take about 60,000.
+    const bytes = await fanOut({ text: 'a', levels: 4, width: 12 });
+    const { given, seen } = watched();
+    const error = await makeRun({ maxWork: 1024 * 1024 })([bytes], {}, () => {}, given).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(OutputTooLarge);
+    expect((error as OutputTooLarge).limit).toBeUndefined();
+    expect(seen.pieces).toBeLessThan(1024 * 1024 / chunkWork + 200);
   }, 60_000);
 });
 
@@ -214,6 +238,35 @@ describe('runs of pages (task 2.3)', () => {
     expect(error).toBeInstanceOf(OutputTooLarge);
     expect(seen.opened).toBeGreaterThan(1);
     expect(seen.destroyed).toBe(seen.opened);
+  }, 60_000);
+
+  it('gives a file of no more pages than a run to PDF.js as it is, with no copy, and asks a longer one back once (stage 2)', async () => {
+    const short = await craft(Array.from({ length: 5 }, (_, index) => lines(`Page ${index + 1}`)));
+    const one = watched();
+    await makeRun({}, 50, 5)([short], {}, () => {}, one.given);
+    expect(one.seen.given).toEqual([short]);
+    expect(one.seen.dataAsked).toBe(0);
+    const long = await craft(Array.from({ length: 12 }, (_, index) => lines(`Page ${index + 1}`)));
+    const runs = watched();
+    await makeRun({}, 50, 5)([long], {}, () => {}, runs.given);
+    expect(runs.seen.given[0]).toBe(long);
+    expect(runs.seen.given.slice(1).every((bytes) => bytes !== long)).toBe(true);
+    expect(runs.seen.dataAsked).toBe(1);
+    expect(runs.seen.opened).toBe(3);
+  }, 60_000);
+
+  it('fails when a reopened document does not have the same page count, as Crop PDF checks (stage 2)', async () => {
+    const bytes = await craft(Array.from({ length: 12 }, (_, index) => lines(`Page ${index + 1}`)));
+    const { given } = watched({ pagesAfterReopen: 11 });
+    await expect(makeRun({}, 50, 5)([bytes], {}, () => {}, given)).rejects.toThrow('The pages could not be read.');
+  }, 60_000);
+
+  it('does not tidy on a page that ends a run, as the close lets go of everything (stage 2)', async () => {
+    const bytes = await craft(Array.from({ length: 12 }, (_, index) => lines(`Page ${index + 1}`)));
+    const { given, seen } = watched();
+    // Tidy every 2 pages, runs of 4: pages 2, 6 and 10 tidy; 4 and 8 end runs; 12 is the last page.
+    await makeRun({}, 2, 4)([bytes], {}, () => {}, given);
+    expect(seen.documentCleanups).toBe(3);
   }, 60_000);
 
   it('runs 2,000 pages a document by default', async () => {

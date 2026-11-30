@@ -290,8 +290,8 @@ describe("reading a page's text (PDF to text)", () => {
     expect(text).toContain('Line 1 of plain text on page 1, so that the page has words to keep.\n');
     // Nothing of PDF.js's own objects: four plain fields of plain types.
     for (const piece of pieces) {
-      expect(Object.keys(piece).sort()).toEqual(['eol', 'rtl', 'str', 'x']);
-      expect([typeof piece.str, typeof piece.eol, typeof piece.x, typeof piece.rtl]).toEqual(['string', 'boolean', 'number', 'boolean']);
+      expect(Object.keys(piece).sort()).toEqual(['eol', 'str', 'x']);
+      expect([typeof piece.str, typeof piece.eol, typeof piece.x]).toEqual(['string', 'boolean', 'number']);
       expect(Number.isFinite(piece.x)).toBe(true);
     }
     await doc.close();
@@ -386,10 +386,10 @@ describe("reading a page's text (PDF to text)", () => {
     const chunks: TextPiece[][] = [];
     await doc.text(1, (pieces) => chunks.push(pieces));
     expect(chunks).toEqual([
-      [{ str: 'a', eol: true, x: 12.5, rtl: false }],
+      [{ str: 'a', eol: true, x: 12.5 }],
       [
-        { str: 'b', eol: false, x: 0, rtl: true },
-        { str: 'c', eol: false, x: 0, rtl: false },
+        { str: 'b', eol: false, x: 0 },
+        { str: 'c', eol: false, x: 0 },
       ],
     ]);
     expect(seen.cleanups).toBe(1);

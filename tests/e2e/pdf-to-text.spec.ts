@@ -3,9 +3,10 @@
 // and the promise that nothing about a file, its text or its password leaves the device (add-pdf-to-text).
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, type FileChooser, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
@@ -32,7 +33,7 @@ const words = {
 };
 const notes = [
   'The PDF itself was not changed.',
-  'A page that is a scan or a picture has no text to copy, so only its page line is in the file.',
+  'A page that is a scan or a picture has no text to copy, so the file has only the line with its page number.',
   'Letters in Hindi, Telugu, Arabic and other scripts with joined letters may be missing (each shown as the replacement mark \u{fffd}) or out of order. Check the text before you use it.',
   'A line “Some text on page 3 may be missing” means this tool may not have read all the text on that page, often Chinese, Japanese or Korean.',
 ];
@@ -52,7 +53,8 @@ async function open(page: Page) {
 
 type Given = string | { name: string; mimeType: string; buffer: Buffer };
 async function pick(page: Page, file: Given) {
-  await picker(page).setInputFiles(typeof file === 'string' ? fixture(file) : file);
+  // A fixture's name, or an absolute path to a file made outside the repo.
+  await picker(page).setInputFiles(typeof file === 'string' ? (isAbsolute(file) ? file : fixture(file)) : file);
 }
 /** Picks a file and waits until it has been read. */
 async function pickReady(page: Page, file: Given) {
@@ -89,6 +91,42 @@ async function convertAndDownload(page: Page) {
   await link.click();
   const done = await download;
   return { name: done.suggestedFilename(), bytes: new Uint8Array(readFileSync((await done.path())!)), type };
+}
+
+/**
+ * A one-page file whose text PDF.js takes about two minutes to read: forms nested 4 deep and 23 wide drawing one
+ * 1,000-letter piece, written once outside the repo. Its job would stop at the 256 MB limit; the test cancels it first.
+ */
+function slowFile(): string {
+  const path = join(tmpdir(), 'pdfkaro-e2e-slow-text.pdf');
+  if (existsSync(path)) return path;
+  const objects: Buffer[] = [];
+  const add = (body: string | Buffer) => objects.push(Buffer.isBuffer(body) ? body : Buffer.from(body));
+  const stream = (dict: string, data: string) => {
+    const packed = deflateSync(Buffer.from(data));
+    return Buffer.concat([Buffer.from(`<< ${dict} /Filter /FlateDecode /Length ${packed.length} >>\nstream\n`), packed, Buffer.from('\nendstream')]);
+  };
+  add('<< /Type /Catalog /Pages 2 0 R >>');
+  add('<< /Type /Pages /Count 1 /Kids [9 0 R] >>');
+  add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  const letters = Array.from({ length: 1000 }, (_, index) => String.fromCharCode(97 + (index % 26))).join('');
+  add(stream('/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >>', `BT /F1 0.4 Tf 20 700 Td (${letters}) Tj ET`));
+  for (let level = 0; level < 4; level++) add(stream(`/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /XObject << /B ${4 + level} 0 R >> >>`, Array.from({ length: 23 }, () => '/B Do').join(' ')));
+  add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /T 8 0 R >> >> /Contents 10 0 R >>`);
+  add(stream('', '/T Do'));
+  const parts = [Buffer.from('%PDF-1.7\n')];
+  let offset = parts[0]!.length;
+  const offsets: number[] = [];
+  objects.forEach((body, index) => {
+    offsets.push(offset);
+    const part = Buffer.concat([Buffer.from(`${index + 1} 0 obj\n`), body, Buffer.from('\nendobj\n')]);
+    parts.push(part);
+    offset += part.length;
+  });
+  const table = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.map((each) => `${String(each).padStart(10, '0')} 00000 n \n`).join('');
+  parts.push(Buffer.from(`${table}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`));
+  writeFileSync(path, Buffer.concat(parts));
+  return path;
 }
 
 const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -146,11 +184,12 @@ test.describe('the page', () => {
       'This tool copies the text even from a file that is set to forbid copying. Copy only text you are allowed to.',
     ])
       expect(html).toContain(each);
-    // The page line is quoted as the file writes it, not turned into dashes.
-    expect(html).toContain('<code>--- Page 3 ---</code>');
+    // The page line is quoted as the file writes it, with no-break spaces, not turned into dashes or code.
     const below = await page.locator('main section').last().innerText();
+    expect(below).toContain('\u201c---\u00a0Page\u00a03\u00a0---\u201d');
     expect(below).not.toContain('!');
-    expect(below).not.toMatch(/\u2014 Page/);
+    expect(below).not.toMatch(/[\u2013\u2014] ?Page/);
+    expect(html).not.toContain('<code>');
     expect(readFileSync(join(here, '../../src/content/tools/pdf-to-text.md'), 'utf8')).toMatch(/^---\nstatus: Draft\. Waiting for the owner to review/);
     // Four related tools, published ones only, never itself.
     for (const href of ['/pdf-to-jpg', '/pdf-to-png', '/extract-pdf-pages', '/split-pdf']) expect(html).toContain(`href="${href}"`);
@@ -238,14 +277,18 @@ test.describe('converting', () => {
     await expect(rows(page)).toHaveCount(0);
   });
 
-  test('Cancel during the 500 pages stops the work and lists the file again', async ({ page }) => {
+  test('Cancel during a job of about two minutes stops the work and lists the file again', async ({ page }) => {
     await open(page);
-    await pickReady(page, 'pages-500.pdf');
+    await pickReady(page, slowFile());
     await mainButton(page).click();
-    await expect(page.locator('p[class*=progressLine]')).toHaveText(/^Page \d+ of 500$/, { timeout: 30000 });
+    // The one page takes PDF.js about two minutes to read, so Cancel is pressed while it is surely still working.
+    await expect(page.locator('p[class*=progressLine]')).toHaveText('Page 1 of 1', { timeout: 30000 });
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(mainButton(page)).toBeFocused();
-    await expect(rows(page)).toContainText('pages-500.pdf');
+    await expect(rows(page)).toContainText('pdfkaro-e2e-slow-text.pdf');
+    await expect(resultHeading(page)).toHaveCount(0);
+    // The worker was ended: nothing finishes later.
+    await page.waitForTimeout(2000);
     await expect(resultHeading(page)).toHaveCount(0);
   });
 
@@ -354,14 +397,13 @@ test.describe('problems with the file', () => {
 const filesAfterPick = () => toolFiles('pdf-to-text').all;
 const fetchedPaths = (seen: Seen[]) => [...new Set(seen.filter((request) => !request.url.startsWith('blob:')).map((request) => new URL(request.url).pathname))];
 
-async function watchedRun(page: Page, given: Given, consoleText: string[], typed?: string) {
+async function watchedRun(page: Page, given: Given, typed?: string) {
   await pick(page, given);
   if (typed) {
     await page.getByLabel(/^Password for /).fill(typed);
     await page.keyboard.press('Enter');
   }
   await expect(rows(page).filter({ hasText: /Getting ready|Trying the password/ })).toHaveCount(0, { timeout: 30000 });
-  void consoleText;
 }
 
 /** Converts, downloads, and gives the text file read back, without fetching anything from the page. */
@@ -400,17 +442,17 @@ test.describe('nothing is uploaded', () => {
     page.on('console', (message) => consoleText.push(message.text()));
     await open(page);
     const seen = watch(context, page);
-    await watchedRun(page, { name: 'qz7rich.pdf', mimeType: 'application/pdf', buffer: readFileSync(fixture('rich.pdf')) }, consoleText);
+    await watchedRun(page, { name: 'qz7rich.pdf', mimeType: 'application/pdf', buffer: readFileSync(fixture('rich.pdf')) });
     const rich = await downloadText(page);
     expect(rich.name).toBe('qz7rich.txt');
     expect(rich.text).toContain(textLines[0]);
     for (const line of textLines) expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain(line);
     await page.getByRole('button', { name: 'Start again' }).click();
-    await watchedRun(page, 'tagged.pdf', consoleText);
+    await watchedRun(page, 'tagged.pdf');
     const tagged = await downloadText(page);
     expect(tagged.text).toContain(textLines[1]);
     await page.getByRole('button', { name: 'Start again' }).click();
-    await watchedRun(page, { name: 'qz7report.pdf', mimeType: 'application/pdf', buffer: readFileSync(fixture('password.pdf')) }, consoleText, password);
+    await watchedRun(page, { name: 'qz7report.pdf', mimeType: 'application/pdf', buffer: readFileSync(fixture('password.pdf')) }, password);
     const report = await downloadText(page);
     expect(report.name).toBe('qz7report.txt');
     expect(report.text).toContain(textLines[2]);

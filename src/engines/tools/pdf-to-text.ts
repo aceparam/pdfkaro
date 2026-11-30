@@ -24,7 +24,7 @@
 import { inspectPdf } from '../inspect';
 import { openDocument, type TextPiece } from '../thumbnail';
 import type { Engine, EngineModule, Inspector } from '../types';
-import { documentRunPages, heldLineBytes, heldLinePieces, maxTextBytes, maxTextWork, OutputTooLarge, pageCost, pieceWork, tidyEvery } from '../../widget/text-limits';
+import { chunkWork, documentRunPages, heldLineBytes, heldLinePieces, maxTextBytes, maxTextWork, OutputTooLarge, pageCost, pieceWork, tidyEvery } from '../../widget/text-limits';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
 export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['pdfjs'] };
@@ -73,16 +73,18 @@ export function leastBytes(text: string): number {
   return bytes;
 }
 
-// Every control character but tab and the line ends, which are split first (C0, DEL, C1), U+FFFE and U+FFFF, and
+// Every control character but tab and the line ends, which are split first (C0, DEL, C1), U+FFFE and U+FFFF, the
+// direction controls U+202A-U+202E and U+2066-U+2069, the line and paragraph separators U+2028 and U+2029, and
 // unpaired surrogates.
 // eslint-disable-next-line no-control-regex -- marking control characters is the point
-const toMark = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const toMark = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u2028-\u202E\u2066-\u2069\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 // eslint-disable-next-line no-control-regex -- as above
-const hasToMark = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFFE\uFFFF\uD800-\uDFFF]/;
+const hasToMark = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u2028-\u202E\u2066-\u2069\uFFFE\uFFFF\uD800-\uDFFF]/;
 
 /**
  * The text with every letter PDF.js could not name (U+0000), every other control character but tab, LF and CR (which
- * the engine splits into lines before this), and every unpaired surrogate as U+FFFD.
+ * the engine splits into lines before this), the direction controls and the line and paragraph separators (so a file
+ * cannot reorder or split what an editor shows), and every unpaired surrogate as U+FFFD.
  */
 export function markUnnamed(text: string): string {
   return hasToMark.test(text) ? text.replace(toMark, '\uFFFD') : text;
@@ -238,8 +240,9 @@ export class TextFile {
     this.ltrLetters = 0;
   }
 
-  /** Adds one chunk of a page's pieces, each made ready and written at once. */
+  /** Adds one chunk of a page's pieces, each made ready and written at once. Every chunk costs `chunkWork`, however small. */
   add(pieces: readonly TextPiece[]): void {
+    this.spend(chunkWork);
     for (const piece of pieces) this.addPiece(piece);
   }
 
@@ -393,19 +396,26 @@ export function makeRun(limits: Partial<TextLimits> = {}, every = tidyEvery, run
     if (!file || files.length !== 1) throw new Error('This tool takes one file.');
     const password = passwordOf(options);
     // qpdf has read the file before the job and asked for any password; PDF.js opens it with the same one. PDF.js takes
-    // over the bytes it is given, so each run of pages gets a copy and the file is kept for the next run.
-    let doc = await openDocument(file.slice(), password, tools);
+    // over the bytes it is given, so the first run gets the file itself, with no copy.
+    let doc = await openDocument(file, password, tools);
     try {
       const out = new TextFile(limits);
       const pages = doc.pages;
+      // A file of more pages than a run is asked back from PDF.js once, for the later runs: each gets a copy, the last one
+      // the bytes themselves.
+      let bytes = pages > runPages ? await doc.data() : undefined;
       // From the first refused helper-data request on, every later page may have lost text (decision 6). A document
       // opened afresh has counted none, so the engine carries it from run to run.
       let refusedOnce = false;
       for (let page = 1; page <= pages; page++) {
-        if (page > 1 && (page - 1) % runPages === 0) {
+        if (page > 1 && (page - 1) % runPages === 0 && bytes) {
           // PDF.js keeps every page it has read until the document is closed: a fresh document for the next run.
           await doc.close();
-          doc = await openDocument(file.slice(), password, tools);
+          const last = page + runPages > pages;
+          doc = await openDocument(last ? bytes : bytes.slice(), password, tools);
+          if (last) bytes = undefined;
+          // The same file must give the same pages, as Crop PDF checks.
+          if (doc.pages !== pages) throw new Error('The pages could not be read.');
         }
         onProgress({ stage: 'working', unit: 'page', done: page, total: pages });
         out.startPage(page);
@@ -413,7 +423,8 @@ export function makeRun(limits: Partial<TextLimits> = {}, every = tidyEvery, run
         refusedOnce ||= refused;
         out.endPage(refusedOnce);
         // PDF.js's document-wide cache grows with fonts shared through many font dictionaries: cleared between pages.
-        if (page % every === 0 && page < pages) await doc.tidy();
+        // Not on a page that ends a run: the close that follows lets go of everything.
+        if (page % every === 0 && page < pages && page % runPages !== 0) await doc.tidy();
       }
       // No character that is not white space on any page: no file, and the page says no text was found.
       return out.hasText ? [out.finish()] : [];

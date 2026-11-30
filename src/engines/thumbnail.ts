@@ -64,6 +64,8 @@ export type PdfjsModule = {
       }>;
       /** Clears PDF.js's document-wide cache of fonts and other shared objects (`tidy`). The tests' stand-ins may leave it out. */
       cleanup?(): Promise<void>;
+      /** The file's bytes as PDF.js holds them, a copy (`data`). The tests' stand-ins may leave it out. */
+      getData?(): Promise<Uint8Array>;
     }>;
     destroy(): Promise<void>;
   };
@@ -143,10 +145,11 @@ export type DrawOptions = { scale: number; maxPixels: number; format: 'jpg' | 'p
 export type Drawn = { bytes: Uint8Array; width: number; height: number };
 
 /**
- * One piece of a page's text, as PDF.js reads it: its letters, whether a line ends after it, where it starts across the
- * page (the first number of its transform, 0 when not finite), and whether PDF.js reads it as right to left.
+ * One piece of a page's text, as PDF.js reads it: its letters, whether a line ends after it, and where it starts across
+ * the page (the first number of its transform, 0 when not finite). PDF.js's own direction is not kept: PDF to text
+ * decides a line's direction from its letters.
  */
-export type TextPiece = { str: string; eol: boolean; x: number; rtl: boolean };
+export type TextPiece = { str: string; eol: boolean; x: number };
 
 /** An open PDF, kept so that several pages can be drawn without reading the file again. */
 export type OpenDocument = {
@@ -177,6 +180,11 @@ export type OpenDocument = {
    * Call it between pages, never while one is being read or drawn. A failure is swallowed: it is only tidying.
    */
   tidy(): Promise<void>;
+  /**
+   * A copy of the file's bytes, as PDF.js holds them: for opening the file again once PDF.js has taken over the bytes it
+   * was given (PDF to text's runs of pages).
+   */
+  data(): Promise<Uint8Array>;
   /** Closes the document and lets go of its copy of the file. Safe to call twice. */
   close(): Promise<void>;
 };
@@ -524,12 +532,12 @@ export async function openDocument(file: Uint8Array, password: string | undefine
           const items = value?.items;
           if (!Array.isArray(items)) continue;
           const pieces: TextPiece[] = [];
-          for (const item of items as { str?: unknown; hasEOL?: unknown; transform?: unknown; dir?: unknown }[]) {
+          for (const item of items as { str?: unknown; hasEOL?: unknown; transform?: unknown }[]) {
             // Marked-content items, and anything else, have no letters.
             if (typeof item?.str !== 'string') continue;
             const transform = item.transform;
             const x = Array.isArray(transform) && typeof transform[4] === 'number' && Number.isFinite(transform[4]) ? transform[4] : 0;
-            pieces.push({ str: item.str, eol: item.hasEOL === true, x, rtl: item.dir === 'rtl' });
+            pieces.push({ str: item.str, eol: item.hasEOL === true, x });
           }
           if (pieces.length > 0) take(pieces);
         }
@@ -553,6 +561,13 @@ export async function openDocument(file: Uint8Array, password: string | undefine
     async tidy() {
       if (closed || !doc.cleanup) return;
       await guard(doc.cleanup()).catch(() => {});
+    },
+    async data() {
+      if (closed) throw new Error('The document is closed.');
+      if (!doc.getData) throw new Error('This PDF.js cannot give the file back.');
+      const bytes = await guard(doc.getData());
+      if (!(bytes instanceof Uint8Array)) throw new Error('This PDF.js cannot give the file back.');
+      return bytes;
     },
     async render(page, box) {
       const pdfPage = await pageOf(page);

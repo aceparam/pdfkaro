@@ -1183,7 +1183,10 @@ Files made in the test:
 | --- | --- |
 | Invisible text (render mode 3) over a JPG, as in a scan made searchable | In the file |
 | White text; text clipped away inside the page | In the file |
-| Text placed outside the crop box | **Left out**: PDF.js skips every letter placed outside the page's shown box (corrected at task 3.2; the plan had said it was included). The text inside the crop box is in the file |
+| Text placed outside the crop box | **Mostly left out**: PDF.js skips most letters placed outside the page's shown box (corrected at task 3.2; the plan had said it was included). The text inside the crop box is in the file |
+| Devanagari letters with vowel signs and virama outside the crop box (a font whose ToUnicode maps to क, े and ्) | The letters are left out, but every vowel sign and virama comes out: combining marks skip PDF.js's place check (stage 2 privacy review). So a crop does not remove text; the page says so |
+| A file with a `/Title`, an `/Author` and an XMP creator | None of the three in the text |
+| Direction controls (U+202A–U+202E, U+2066–U+2069) and line or paragraph separators (U+2028, U+2029) in a piece | Each written as U+FFFD |
 | Text in a layer that is off | In the file |
 | Text under a redaction mark not yet applied | In the file; the mark's own note and overlay text are not |
 | English pages with a page of Chinese needing a character map not shipped | The English, and "--- Some text on page N may be missing ---" after that page and every later one, also in a document opened afresh for a later run |
@@ -1200,14 +1203,15 @@ Hostile files (`tests/unit/pdf-to-text-hostile.test.ts`; the measurements at the
 | Endless pieces of spaces, or of empty lines, from a stand-in PDF.js (PDF.js 6.5.438 itself drops whitespace-only pieces and lines) | Stopped by the work count with "This file has too much text to copy at once. …"; at the real 1 GiB, 20.5 s |
 | A letter and a gap without end, read by the real PDF.js | Stopped by the work count (small in the test) |
 | 4,000 pages, each with its own font dictionary sharing one embedded font | 10.4 s at 0.29 GB with `tidy()` every 50 pages; 0.49 GB without it (runs of 2,000 in both) |
+| Forms fanning out 9 deep, 8 wide, each leaf one letter (2.6 KB; 134 million draws) | Stopped by the work count (one fixed cost a chunk) in 299 s at 0.32 GB; about 80 minutes before the chunk cost |
 | A Type 3 font whose one glyph is 200,000 drawing steps, 2,000 letters | 0.6 s at 0.20 GB: text reading does not run glyph drawings |
 | Forms fanning out 6 deep, 8 wide (262,144 draws of 3 letters, 2 KB) | A file of 786,448 bytes in 20.3 s at 0.32 GB (PDF.js about 80 µs a form) |
 | A stand-in PDF.js worker that stops while text is read | The job fails at once, not left on "Page 1 of 3" |
 | A stand-in PDF.js without `streamTextContent` | Fails with "This PDF.js cannot read text." |
 
-**The work limit.** The largest work counts of ordinary files: `text.pdf` 7,943; `pages-500.pdf` 56,283; the 100 MB file 150; the 120,000-page file 10,088,894 (its page lines: it has no text); Grayscale's 124 MB dense vector file (5 pages, 9.2 MB of text) 30,134,937, the highest. `maxTextWork` stays at 1 GiB, about 35 times that, and above the work an ordinary dense file reaches at the 256 MiB output limit (272 million in the 300-page file), so the output limit, which names its size, stops such a file first.
+**The work limit.** The largest work counts of ordinary files: `text.pdf` 7,943; `pages-500.pdf` 56,283; the 100 MB file 150; the 120,000-page file 10,088,894 (its page lines: it has no text); Grayscale's 124 MB dense vector file (5 pages, 9.2 MB of text) 64,622,745 with the chunk cost (30,134,937 before it), the highest. `maxTextWork` stays at 1 GiB, about 16 times that, and above the work an ordinary dense file reaches at the 256 MiB output limit (272 million in the 300-page file), so the output limit, which names its size, stops such a file first.
 
-**Large files by hand.** `make-large.mjs`'s 110 MB file: 71 bytes of text, 0.37 s at 0.40 GB in Node (one more copy of the file is kept for document runs). Grayscale's 124 MB vector file: 21.4 s at 0.73 GB. The 106 MB scans file: no text, 0.4 s at 0.39 GB. The 120,000-page file from `make-many-pages.mjs`, in runs of 2,000 pages with `tidy()` every 50: no file (its pages share one drawing with no text), 2,076 s at 1.08 GB, with a second such run beside it on a 4-core machine (0.98 GB in 2,002 s without `tidy()`). Before the runs (one document, `tidy()` every 50 pages) it passed 1.38 GB by page 70,000 and was stopped: PDF.js keeps every page it has read until the document is closed.
+**Large files by hand.** `make-large.mjs`'s 110 MB file: 71 bytes of text, 0.37 s at 0.40 GB in Node (no copy of a file of 2,000 pages or fewer is made). Grayscale's 124 MB vector file: 21.4 s at 0.73 GB. The 106 MB scans file: no text, 0.4 s at 0.39 GB. The 120,000-page file from `make-many-pages.mjs`, in runs of 2,000 pages with `tidy()` every 50: no file (its pages share one drawing with no text), 2,076 s at 1.08 GB, with a second such run beside it on a 4-core machine (0.98 GB in 2,002 s without `tidy()`). After stage 2 (no copy of the file; the bytes asked back from PDF.js for later runs), RSS at the run boundaries from page 2,000 to 12,000: 0.56, 0.54, 0.73, 0.55, 0.65 and 0.84 GB, peak 0.96 GB (stopped at page 12,000). Before the runs (one document, `tidy()` every 50 pages) it passed 1.38 GB by page 70,000 and was stopped: PDF.js keeps every page it has read until the document is closed.
 
 ### Content reader (`src/engines/content.ts`, no tool yet)
 

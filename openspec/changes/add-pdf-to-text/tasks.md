@@ -53,6 +53,18 @@
 - [ ] 9.3 Add the tool's hand checks to issue #7: the text file opened in Notepad, TextEdit and the Android and iOS files apps; the multilingual file's text read by a reader of each script; a real scan made searchable; a real right-to-left document; browsers and phones; keyboard and screen reader, including how a screen reader reads the result note naming the replacement mark �
 - [ ] 9.4 Run the review panel (see the review-panel skill), stage 2, and resolve its findings. The pull request names the agent's choices (page lines, the "may be missing" line, LF and no byte order mark, the right-to-left rule, presentation forms, U+FFFD marking, the 256 MiB stop and the work limit, the names), the shared pieces riding along (`txt`, `text` and `tidy`, `output-too-large` with `limit`, `text-limits.ts`), the growth of `thumbnail-*.js` on every PDF tool page, repeats owner questions 1 to 11 with their defaults, and does not call the tool done while its hand checks and page text review are open
 
+## 10. Stage 2 round 1
+
+- [ ] 10.1 The page line in the page text in curly quotes with no-break spaces, no code; screenshots retaken
+- [ ] 10.2 Text outside the crop box "usually left out", naming marks and edge letters, in the page text, the Privacy draft, its guard and the spec; a unit test recording the marks that come out, and a row in the fixtures README
+- [ ] 10.3 `chunkWork` charged per chunk; fan-out forms 9 deep, 8 wide stopped by the work count and timed; the dense file's work count measured again
+- [ ] 10.4 Direction controls and the line and paragraph separators marked as U+FFFD, with a test
+- [ ] 10.5 Runs: the page count checked after each reopen; no copy of a file of 2,000 pages or fewer (the bytes asked back from PDF.js for longer files); no `tidy()` just before a close; RSS at run boundaries recorded
+- [ ] 10.6 `TextPiece.rtl` dropped; `watchedRun`'s unused parameter dropped; the hostile line-cap test tightened; the end-to-end Cancel test made independent of timing
+- [ ] 10.7 A crafted file's `/Author` and XMP creator, and `flatten-kinds.pdf`'s `SECRET-HIGHLIGHT-COMMENT`, `SECRET-DRAWN-NOTE` and `SECRET-AUTHOR`, checked absent from the text
+- [ ] 10.8 The scan result note reworded; the long answer split in two
+- [ ] 10.9 Full checks again
+
 ## Workflow follow-up
 
 - After the pull request is merged: archive the change (`/opsx:archive`), add the entry to "Where the project stands" in CLAUDE.md, and move the answered owner questions to "Owner decisions" and the open ones to "Questions waiting for the owner".

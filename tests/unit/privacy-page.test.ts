@@ -250,14 +250,16 @@ describe('the Privacy page', () => {
         'covered',
         'under redaction marks not yet applied',
         'in hidden layers',
-        'Text placed outside the part of a page that shows, such as text an earlier crop hid, is left out',
+        'Text placed outside the part of a page that shows, such as text an earlier crop hid, is usually left out, but accent and vowel marks, and letters at or across the edge, can still come out: a crop does not remove text',
         'It holds no form field values, comments, title, author, bookmarks or attached files',
         'A file’s setting that forbids copying text is not followed',
       ])
         expect(paragraph).toContain(words);
       // As the tool page says.
       const toolText = readFileSync(new URL('../../src/content/tools/pdf-to-text.md', import.meta.url), 'utf8');
-      for (const words of ['this tool copies that text out', 'such as text an earlier crop hid, is left out', 'This tool copies the text even from a file that is set to forbid copying. Copy only text you are allowed to.'])
+      // Never that a crop hides text outright (stage 2 privacy: combining marks and edge letters still come out).
+      expect(paragraph).not.toMatch(/crop hid, is left out/);
+      for (const words of ['this tool copies that text out', 'such as text an earlier crop hid, is usually left out', 'a crop does not remove text, so do not rely on it to hide text', 'This tool copies the text even from a file that is set to forbid copying. Copy only text you are allowed to.'])
         expect(toolText).toContain(words);
     });
 

@@ -10,7 +10,7 @@ import { createQpdf } from '../../src/engines/qpdf';
 import type { TextPiece } from '../../src/engines/thumbnail';
 import type { EngineTools } from '../../src/engines/types';
 import { leastBytes, markUnnamed, plainArabic, TextFile, type TextLimits } from '../../src/engines/tools/pdf-to-text';
-import { maxTextBytes, OutputTooLarge, pieceWork } from '../../src/widget/text-limits';
+import { chunkWork, maxTextBytes, OutputTooLarge, pieceWork } from '../../src/widget/text-limits';
 import { PDFName, PDFString } from '@cantoo/pdf-lib';
 import { inspect, run } from '../../src/engines/tools/pdf-to-text';
 import { fixture, tools } from './thumbnail-helpers';
@@ -22,7 +22,7 @@ const qpdfTools: EngineTools = {
   qpdf: () => createQpdf(async () => require('@neslinesli93/qpdf-wasm'), require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm')),
 };
 
-const piece = (str: string, eol = false, x = 0): TextPiece => ({ str, eol, x, rtl: false });
+const piece = (str: string, eol = false, x = 0): TextPiece => ({ str, eol, x });
 
 /** Writes pages of pieces through a TextFile, `refused` naming pages read after a refusal, and gives the file and the TextFile. */
 function write(pages: TextPiece[][], options: { refused?: number[]; limits?: Partial<TextLimits> } = {}) {
@@ -118,6 +118,14 @@ describe('marking letters the tool cannot name (decision 5)', () => {
     expect(text([[piece('\u0000\u0939\u0928\u094d', true)]])).toBe('--- Page 1 ---\n\ufffd\u0939\u0928\u094d\n');
   });
 
+  it('writes the direction controls and the line and paragraph separators as U+FFFD (stage 2)', () => {
+    const controls = ['202a', '202b', '202c', '202d', '202e', '2066', '2067', '2068', '2069', '2028', '2029'];
+    for (const code of controls) expect(markUnnamed(`a${String.fromCharCode(parseInt(code, 16))}b`), code).toBe('a\ufffdb');
+    // Their neighbours are left as they are: a zero-width joiner and a left-to-right mark.
+    expect(markUnnamed('\u200d\u200e')).toBe('\u200d\u200e');
+    expect(text([[piece('evil\u202etxt.exe', true)]])).toBe('--- Page 1 ---\nevil\ufffdtxt.exe\n');
+  });
+
   it('leaves no control character in the file but LF and tab', () => {
     const all = Array.from({ length: 0xa0 }, (_, unit) => String.fromCharCode(unit)).join('');
     // The tab inside `all` is followed by LF, so it ends a line and is dropped there; a tab between letters is kept.
@@ -211,13 +219,29 @@ describe('the budget and the work count (decision 8)', () => {
     expect(() => one.add([piece('\ufdfa'.repeat(300))])).toThrow(OutputTooLarge);
   });
 
+  it('charges a fixed work cost for every chunk PDF.js hands over, however few its pieces (stage 2)', () => {
+    const out = new TextFile();
+    out.startPage(1);
+    const start = out.work;
+    out.add([piece('x')]);
+    expect(out.work - start).toBe(1 + pieceWork + chunkWork);
+    out.add([]);
+    expect(out.work - start).toBe(1 + pieceWork + 2 * chunkWork);
+    // A chunk is refused before any copy once it would pass the work limit.
+    const small = new TextFile({ maxWork: 1000 });
+    small.startPage(1);
+    expect(() => {
+      for (let index = 0; index < 10; index++) small.add([piece('x')]);
+    }).toThrow(OutputTooLarge);
+  });
+
   it('writes 5 million one-letter lines into one buffer and counts them, with no array per line', () => {
     const out = new TextFile();
     out.startPage(1);
     const chunk = Array.from({ length: 100 }, () => piece('x', true));
     for (let index = 0; index < 50_000; index++) out.add(chunk);
     out.endPage(false);
-    expect(out.work).toBe(15 + 64 + 5_000_000 * (1 + pieceWork));
+    expect(out.work).toBe(15 + 64 + 5_000_000 * (1 + pieceWork) + 50_000 * chunkWork);
     const bytes = out.finish();
     expect(bytes.byteLength).toBe(15 + 5_000_000 * 2);
     // The final buffer is exactly the file's size.
@@ -452,6 +476,48 @@ describe('which text is included, on crafted files (task 3.2)', () => {
     expect(text).not.toContain('Outside the crop box');
     expect(text).toContain('Inside the crop box');
     expect(text).toContain('Clipped away');
+  });
+
+  it('leaves out most letters placed outside the crop box, but not combining marks: a crop does not remove text (stage 2, recorded)', async () => {
+    // A font whose codes a, b and c map to \u0915 (ka), \u0947 (vowel sign e) and \u094d (virama), as a Devanagari font's ToUnicode does.
+    const map = '/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 3 beginbfchar <61> <0915> <62> <0947> <63> <094D> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end';
+    const bytes = await craft([
+      {
+        content: 'BT /F7 12 Tf 60 780 Td (abcabc) Tj ET BT /F7 12 Tf 60 100 Td (abcabc) Tj ET',
+        extra: (doc, page) => {
+          const context = doc.context;
+          const font = context.register(context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding', ToUnicode: context.register(context.stream(map)) }));
+          page.node.setFontDictionary(PDFName.of('F7'), font);
+          page.node.set(PDFName.of('CropBox'), context.obj([0, 0, 300, 300]));
+        },
+      },
+    ]);
+    const { text } = await convert(bytes);
+    const body = text!.split('\n').slice(1).join('');
+    // Inside the box: both letters with their marks.
+    expect(body.split('\u0915').length - 1).toBe(2);
+    // Outside: the letters are left out, but the vowel signs and virama, which skip PDF.js's place check, come out.
+    expect(body.split('\u0947').length - 1).toBe(4);
+    expect(body.split('\u094d').length - 1).toBe(4);
+  });
+
+  it('leaves out the document title, author and XMP creator, and comments’ words and authors', async () => {
+    const bytes = await craft([
+      {
+        content: lines('Visible words'),
+        extra: (doc) => {
+          doc.setTitle('SECRET-DOC-TITLE');
+          doc.setAuthor('SECRET-DOC-AUTHOR');
+          const xmp = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator><rdf:Seq><rdf:li>SECRET-XMP-CREATOR</rdf:li></rdf:Seq></dc:creator></rdf:Description></rdf:RDF></x:xmpmeta>';
+          doc.catalog.set(PDFName.of('Metadata'), doc.context.register(doc.context.stream(xmp, { Type: 'Metadata', Subtype: 'XML' })));
+        },
+      },
+    ]);
+    const { text } = await convert(bytes);
+    expect(text).toContain('Visible words');
+    for (const secret of ['SECRET-DOC-TITLE', 'SECRET-DOC-AUTHOR', 'SECRET-XMP-CREATOR']) expect(text).not.toContain(secret);
+    const kinds = (await convert(fixture('flatten-kinds.pdf'))).text!;
+    for (const secret of ['SECRET-HIGHLIGHT-COMMENT', 'SECRET-DRAWN-NOTE', 'SECRET-AUTHOR']) expect(kinds).not.toContain(secret);
   });
 
   it('includes text in a layer that is off', async () => {

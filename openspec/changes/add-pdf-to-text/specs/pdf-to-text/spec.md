@@ -25,7 +25,7 @@ The text below the tool SHALL be 250 to 500 words, marked as a draft for the own
 #### Scenario: The page text is read
 
 - **WHEN** the text below the tool is read
-- **THEN** it says, in plain words: that a scan has no text to copy; that columns and tables come out in the order the file stores them; that hidden text, white text, text under a black box, text under redaction marks not yet applied and text in hidden layers are copied out too, and that text placed outside the part of a page that shows, such as text an earlier crop hid, is left out; that form fields and comments are not included; that letters in Hindi, Telugu, Arabic and other scripts with joined letters may come out missing or out of order; that Chinese, Japanese or Korean text in some files cannot be read; that the tool copies text even from a file set to forbid copying, and only text one is allowed to copy should be copied; and that the file is not uploaded
+- **THEN** it says, in plain words: that a scan has no text to copy; that columns and tables come out in the order the file stores them; that hidden text, white text, text under a black box, text under redaction marks not yet applied and text in hidden layers are copied out too, and that text placed outside the part of a page that shows, such as text an earlier crop hid, is usually left out, though accent and vowel marks and letters at or across the edge can still come out, so a crop does not remove text; that form fields and comments are not included; that letters in Hindi, Telugu, Arabic and other scripts with joined letters may come out missing or out of order; that Chinese, Japanese or Korean text in some files cannot be read; that the tool copies text even from a file set to forbid copying, and only text one is allowed to copy should be copied; and that the file is not uploaded
 - **AND** it has no exclamation mark and no banned word
 
 ### Requirement: Choosing one file
@@ -124,7 +124,7 @@ A letter PDF.js gives as U+0000, and every other control character (C0, DEL and 
 
 ### Requirement: Which text is included
 
-The file SHALL hold all the text PDF.js reads in each page's drawing: text drawn invisibly, white text, text covered by a shape, text clipped away, text under redaction marks not yet applied and text in hidden layers included. Text placed outside the page's shown part (its crop box), which PDF.js does not read, and text held only in form fields, comments or other annotations SHALL not be included. (SPEC.md: Tool catalogue; What we are building, rule 4)
+The file SHALL hold all the text PDF.js reads in each page's drawing: text drawn invisibly, white text, text covered by a shape, text clipped away, text under redaction marks not yet applied and text in hidden layers included. Text held only in form fields, comments or other annotations SHALL not be included. (SPEC.md: Tool catalogue; What we are building, rule 4)
 
 #### Scenario: Text under a black box
 
@@ -136,15 +136,35 @@ The file SHALL hold all the text PDF.js reads in each page's drawing: text drawn
 - **WHEN** a page whose text is drawn invisibly over a picture, as in a scan made searchable, is converted
 - **THEN** that text is in the file
 
-#### Scenario: Text outside the crop box
 
-- **WHEN** a page whose crop box leaves out part of its text, as an earlier crop does, is converted
-- **THEN** the text inside the crop box is in the file and the text placed outside it is not
 
 #### Scenario: A filled form
 
 - **WHEN** `form.pdf`, whose field `name` holds "Sample text", is converted
 - **THEN** the file holds the page's own labels and not "Sample text"
+
+### Requirement: A crop is not relied on to hide text
+
+Text placed outside a page's shown part (its crop box) is mostly not read by PDF.js, but accent and vowel marks and letters at or across the edge can still come out. The page text and the Privacy draft SHALL say that such text is usually left out, name what can still come out, and SHALL not say that a crop hides or removes text. (SPEC.md: What we are building, rule 4; Privacy, limits and security)
+
+#### Scenario: Text outside the crop box
+
+- **WHEN** a page whose crop box leaves out part of its text, as an earlier crop does, is converted
+- **THEN** the text inside the crop box is in the file and the letters placed outside it are not
+
+#### Scenario: Marks outside the crop box
+
+- **WHEN** a page's crop box leaves out a line of Devanagari letters with vowel signs and virama
+- **THEN** the letters are not in the file, but the vowel signs and virama can be, and the page text says a crop does not remove text
+
+### Requirement: Direction controls are marked
+
+The direction controls U+202A–U+202E and U+2066–U+2069 and the line and paragraph separators U+2028 and U+2029 SHALL be written as U+FFFD, so a file cannot reorder or split what an editor shows. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: Direction controls and separators
+
+- **WHEN** a piece holds U+202E or U+2028
+- **THEN** each is written as U+FFFD
 
 ### Requirement: No text found
 
@@ -248,6 +268,11 @@ The text SHALL be written as PDF.js gives it, and the job SHALL count the bytes 
 
 - **WHEN** a line is made of a great many U+FDF2 pieces
 - **THEN** each counts by the bytes it is written as, after it grows, and the job stops at the limit
+
+#### Scenario: Forms fanning out to single letters
+
+- **WHEN** forms nested 9 deep and 8 wide each draw one letter
+- **THEN** every chunk PDF.js hands over adds a fixed work cost, so the work count stops the job in minutes, not hours
 
 #### Scenario: Spaces and empty lines without end
 

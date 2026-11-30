@@ -8,7 +8,7 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 2. Press “Convert to text and download”. There are no settings to choose.
 3. When the text file is ready, press Download. It opens in any text editor, and on a phone in the Files app.
 
-Each page starts with a line such as `--- Page 3 ---`, so you can find where a page begins.
+Each page starts with a line such as “&#45;&#45;&#45;&nbsp;Page&nbsp;3&nbsp;&#45;&#45;&#45;”, so you can find where a page begins.
 
 ## Questions
 
@@ -18,11 +18,13 @@ No. The text is read in your browser, on your device, and nothing is sent anywhe
 
 ### Why was no text found?
 
-A scan or a photo of pages holds pictures of words, not text, so there is nothing to copy. Turning a picture of words into text is a different job, called OCR, which this tool does not do.
+A scan or a photo of pages holds pictures of words, not text, so there is nothing to copy. Turning pictures of words into text, called OCR, is a different job.
 
 ### Why is some text missing or out of order?
 
-Letters in Hindi, Telugu, Arabic and other scripts with joined letters may come out missing, each shown as the replacement mark �, or out of order. Lines written right to left, such as Arabic, are put back in reading order as well as this tool can tell. Columns and tables come out in the order the file stores them, which is not always the order you read them in. Chinese, Japanese or Korean text in some files cannot be read at all; a line under such a page says that some of its text may be missing. Check the text before you use it.
+Letters in Hindi, Telugu, Arabic and other scripts with joined letters may come out missing, each shown as the replacement mark �, or out of order. Lines written right to left, such as Arabic, are put back in reading order as well as this tool can tell.
+
+Columns and tables come out in the order the file stores them, which may not be the order you read in. Chinese, Japanese or Korean text in some files cannot be read at all; a line under such a page says that some of its text may be missing. Check the text before you use it.
 
 ### Will it copy text I cannot see?
 
@@ -30,7 +32,7 @@ Yes. Text drawn invisibly, as in a scan made searchable, white text, text hidden
 
 A black box drawn over text does not remove it, and neither does a redaction mark that has not been applied: this tool copies that text out.
 
-Text placed outside the part of the page that shows, such as text an earlier crop hid, is left out.
+Text placed outside the part of the page that shows, such as text an earlier crop hid, is usually left out. Accent and vowel marks, and letters at or across the edge, can still come out: a crop does not remove text, so do not rely on it to hide text.
 
 ### Does it copy form fields and comments?
 
