@@ -2,7 +2,7 @@
 
 ## 0. Before building
 
-- [ ] 0.1 Put owner questions 3 (character maps for this page) and 4 (`/ActualText`) to the owner at stage 1 and record the answers in proposal.md and CLAUDE.md's owner decisions; if either is answered "b", update proposal, specs, design and these tasks first (design decision 14), before any code. Verified by the change validating with `npm run spec` after the update
+- [x] 0.1 Put owner questions 3 (character maps for this page) and 4 (`/ActualText`) to the owner at stage 1 and record the answers in proposal.md and CLAUDE.md's owner decisions; if either is answered "b", update proposal, specs, design and these tasks first (design decision 14), before any code. Verified by the change validating with `npm run spec` after the update
 
 ## 1. Registry entry and shared pieces
 
