@@ -259,6 +259,20 @@ The text SHALL be written as PDF.js gives it, and the job SHALL count the bytes 
 - **WHEN** thousands of pages each have their own font dictionary pointing at one embedded font
 - **THEN** PDF.js's document cache is cleared every 50 pages and the job's memory stays flat
 
+### Requirement: Long files are read in runs of pages
+
+The document SHALL be opened afresh every 2,000 pages, so PDF.js lets go of the pages it has read, and the "may be missing" marking SHALL carry on from the first refused request in any earlier run. (SPEC.md: Privacy, limits and security; Definition of done, Each tool)
+
+#### Scenario: A file of a great many pages
+
+- **WHEN** the 120,000-page test file is converted
+- **THEN** the document is opened afresh every 2,000 pages, the text is the same as from one document, and the job's memory does not grow with the pages read
+
+#### Scenario: A refusal in an earlier run
+
+- **WHEN** a character map is refused on a page in the first 2,000 pages and later pages are read in a document opened afresh
+- **THEN** every page from the refused one on still ends with its "may be missing" line
+
 ### Requirement: Large files
 
 A file over 100 MB, or over 20,000 pages, SHALL show the notice the other tools show, and the job SHALL still run. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 13 Nov 2026)

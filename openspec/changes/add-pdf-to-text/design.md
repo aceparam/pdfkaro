@@ -86,19 +86,25 @@ loads = { read: ['qpdf'], job: ['pdfjs'] }
 inspect = inspectPdf
 
 run([file], { passwords }, onProgress, tools):
-  doc = openDocument(file, password, tools)
+  doc = openDocument(copy of file, password, tools)
   try:
     out = new TextFile(maxTextBytes)
-    for page 1..doc.pages:
-      onProgress({ stage: 'working', unit: 'page', done: page, total: doc.pages })
+    refusedOnce = false
+    for page 1..total:
+      if page > 1 and (page - 1) % documentRunPages === 0:   // a fresh document every 2,000 pages
+        await doc.close(); doc = openDocument(copy of file, password, tools)
+      onProgress({ stage: 'working', unit: 'page', done: page, total })
       out.startPage(page)
       { refused } = await doc.text(page, (pieces) => out.add(pieces))
-      out.endPage(refused)
-      if page % tidyEvery === 0 and page < doc.pages: await doc.tidy()
+      refusedOnce ||= refused
+      out.endPage(refusedOnce)
+      if page % tidyEvery === 0 and page < total: await doc.tidy()
     return out.hasText ? [out.finish()] : []
   finally:
     await doc.close().catch(() => {})
 ```
+
+**Runs of 2,000 pages** (added at task 3.3, 30 Nov 2026, after measuring): PDF.js keeps every page it has opened, in its worker (`#pagePromises`) and in the tool worker (`#pageCache`), until the document is destroyed; `cleanup()` does not clear them, and it does clear the page-tree caches, so each later page is found again from the root. On the 120,000-page file the job's Node process passed 1.38 GB by page 70,000 with `tidy()` every 50 pages (heap after a forced collection grows about 2.6 KB a page; with `tidy()` RSS grew about 13 KB a page), so the document is closed and opened again every `documentRunPages` = 2,000 pages (in `text-limits.ts`), as Crop PDF measures in runs of 2,000. PDF.js takes over the bytes it is given, so the engine keeps the file and gives each document a copy: one more copy of the file in the tool worker for the whole job. A fresh document has counted no refused request, so the engine carries "refused" forward itself (decision 6: from the first refusal on, every later page). `tidy()` stays: on the 4,000-page shared-font file runs alone peaked at 501 MB in Node, runs with `tidy()` at 283 MB.
 
 `TextFile` and the steps below are plain exported functions and a small class in the engine's file, unit-tested without PDF.js. If a later tool (PDF to Markdown) needs them, they move to a shared file in that tool's change.
 
@@ -150,7 +156,7 @@ UTF-8, no byte order mark, LF, ending with one LF. The page line is written for 
 - **Failure kind:** `output-too-large` joins `FailureKind`, `isFromWorker`'s guard and `failures.ts`, with a neutral template, `outputTooLargeSentence(limit, words)`: "<problem>, more than the <size> this tool makes at once. <advice>". With no words (never expected; the registry test requires them from every tool whose engine can raise it) it reads "The new file would be too large, more than the <size> this tool makes at once. Try a smaller file." `too-many-pictures` and `output-limit` are left as they are.
 - **Finishing:** at the end, when the buffer's capacity is larger than what is written, the written part is copied once into an exactly sized buffer and the growable one is let go, so the worker hands it over with `ownBuffers` (a transfer, no further copy).
 - **Peak memory, stated plainly:**
-  - tool worker: the output buffer, at most 256 MiB, and twice that for a moment, either while it grows (at most 128 + 256 MiB) or during the final exact copy (at most 256 + 256 MiB); the open line's records (at most 65,536 × 12 bytes) and scratch (at most 1 MiB); its own copy of the file; and PDF.js's main-thread objects;
+  - tool worker: the output buffer, at most 256 MiB, and twice that for a moment, either while it grows (at most 128 + 256 MiB) or during the final exact copy (at most 256 + 256 MiB); the open line's records (at most 65,536 × 12 bytes) and scratch (at most 1 MiB); its own copy of the file, and the copy handed to each document run until PDF.js takes it over; and PDF.js's main-thread objects;
   - PDF.js's worker: its own copy of the file, its parsed objects and font cache (kept flat by `tidy()`, decision 3), and the pieces it has made but not yet handed over;
   - the page: the file it holds while listed, the transferred text (up to 256 MiB) and the download's `Blob` made from it (up to 256 MiB more).
   So the worst case across the page and both workers is about 1 GiB of text copies plus three copies of the file plus PDF.js's own memory, for a file that reaches the limit. Task 3.3 measures it at the real 256 MiB, for one huge line and for many pages, in Node (tool worker and PDF.js) and in Chromium (both workers and the page), and records the peaks against the ceilings earlier tools were measured against (1.19 GB in Node). An ordinary file is far below it: `pages-500.pdf` gives under 20 KB.

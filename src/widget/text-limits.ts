@@ -32,6 +32,12 @@ export const heldLineBytes = 1024 * 1024;
 export const tidyEvery = 50;
 
 /**
+ * The document is opened afresh after this many pages, as Crop PDF measures in runs of 2,000: PDF.js keeps every page
+ * it has read until the document is closed, so a 120,000-page file grew a job past 1.38 GB without it (task 3.3).
+ */
+export const documentRunPages = 2_000;
+
+/**
  * Thrown by an engine when its output would pass `maxTextBytes` (`limit` set, the only number sent to the page) or its
  * work would pass `maxTextWork` (no `limit`). The worker recognises it by name, as it does TooManyPictures.
  */

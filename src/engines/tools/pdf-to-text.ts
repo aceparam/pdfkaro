@@ -18,12 +18,13 @@
 // line are kept, up to a cap. The budget counts what is really held, in bytes,
 // and a work count that is never given back counts every piece, so spaces and
 // empty lines that tidying drops still count. Past either, OutputTooLarge. The
-// PDF is only read, never changed.
+// document is opened afresh every 2,000 pages, so PDF.js lets go of the pages it
+// has read. The PDF is only read, never changed.
 
 import { inspectPdf } from '../inspect';
 import { openDocument, type TextPiece } from '../thumbnail';
 import type { Engine, EngineModule, Inspector } from '../types';
-import { heldLineBytes, heldLinePieces, maxTextBytes, maxTextWork, OutputTooLarge, pageCost, pieceWork, tidyEvery } from '../../widget/text-limits';
+import { documentRunPages, heldLineBytes, heldLinePieces, maxTextBytes, maxTextWork, OutputTooLarge, pageCost, pieceWork, tidyEvery } from '../../widget/text-limits';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
 export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['pdfjs'] };
@@ -385,21 +386,32 @@ function passwordOf(options: Options): string | undefined {
   return typeof passwords[0] === 'string' ? passwords[0] : undefined;
 }
 
-/** The engine, with the limits given; tests pass small ones. */
-export function makeRun(limits: Partial<TextLimits> = {}, every = tidyEvery): Engine<Options> {
+/** The engine, with the limits given; tests pass small ones, and a small tidying step and run of pages. */
+export function makeRun(limits: Partial<TextLimits> = {}, every = tidyEvery, runPages = documentRunPages): Engine<Options> {
   return async (files, options, onProgress, tools) => {
     const file = files[0];
     if (!file || files.length !== 1) throw new Error('This tool takes one file.');
-    // qpdf has read the file before the job and asked for any password; PDF.js opens it with the same one.
-    const doc = await openDocument(file, passwordOf(options), tools);
+    const password = passwordOf(options);
+    // qpdf has read the file before the job and asked for any password; PDF.js opens it with the same one. PDF.js takes
+    // over the bytes it is given, so each run of pages gets a copy and the file is kept for the next run.
+    let doc = await openDocument(file.slice(), password, tools);
     try {
       const out = new TextFile(limits);
       const pages = doc.pages;
+      // From the first refused helper-data request on, every later page may have lost text (decision 6). A document
+      // opened afresh has counted none, so the engine carries it from run to run.
+      let refusedOnce = false;
       for (let page = 1; page <= pages; page++) {
+        if (page > 1 && (page - 1) % runPages === 0) {
+          // PDF.js keeps every page it has read until the document is closed: a fresh document for the next run.
+          await doc.close();
+          doc = await openDocument(file.slice(), password, tools);
+        }
         onProgress({ stage: 'working', unit: 'page', done: page, total: pages });
         out.startPage(page);
         const { refused } = await doc.text(page, (pieces) => out.add(pieces));
-        out.endPage(refused);
+        refusedOnce ||= refused;
+        out.endPage(refusedOnce);
         // PDF.js's document-wide cache grows with fonts shared through many font dictionaries: cleared between pages.
         if (page % every === 0 && page < pages) await doc.tidy();
       }

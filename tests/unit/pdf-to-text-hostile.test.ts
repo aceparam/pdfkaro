@@ -9,14 +9,14 @@ import { makeRun, TextFile } from '../../src/engines/tools/pdf-to-text';
 import type { EngineTools } from '../../src/engines/types';
 import { failureKind } from '../../src/workers/worker-core';
 import { heldLinePieces, maxTextWork, OutputTooLarge, pieceWork } from '../../src/widget/text-limits';
-import { convert, craft, fanOut, lines } from './text-helpers';
+import { chinese, convert, craft, decode, fanOut, lines } from './text-helpers';
 import { tools } from './thumbnail-helpers';
 
-type Seen = { streams: number; cancelled: number; pageCleanups: number; documentCleanups: number; pieces: number };
+type Seen = { streams: number; cancelled: number; pageCleanups: number; documentCleanups: number; pieces: number; opened: number; destroyed: number };
 
 /** The real PDF.js, wrapped to count text streams started and cancelled, pages let go and document cleanups. */
 function watched(): { given: EngineTools; seen: Seen } {
-  const seen: Seen = { streams: 0, cancelled: 0, pageCleanups: 0, documentCleanups: 0, pieces: 0 };
+  const seen: Seen = { streams: 0, cancelled: 0, pageCleanups: 0, documentCleanups: 0, pieces: 0, opened: 0, destroyed: 0 };
   const given: EngineTools = {
     ...tools,
     pdfjs: async () => {
@@ -25,8 +25,12 @@ function watched(): { given: EngineTools; seen: Seen } {
         ...real,
         getDocument(options: Record<string, unknown>) {
           const task = real.getDocument(options);
+          seen.opened++;
           return {
-            destroy: () => task.destroy(),
+            destroy: () => {
+              seen.destroyed++;
+              return task.destroy();
+            },
             promise: task.promise.then((doc) => ({
               numPages: doc.numPages,
               cleanup: async () => {
@@ -177,6 +181,45 @@ describe("PDF.js's document cache and its pages", () => {
     await run([await craft(Array.from({ length: 100 }, () => lines('x')))], {}, () => {}, hundred.given);
     expect(hundred.seen.documentCleanups).toBe(1);
   }, 60_000);
+});
+
+describe('runs of pages (task 2.3)', () => {
+  it('opens the document afresh every run of pages, giving the same text as one document', async () => {
+    const bytes = await craft(Array.from({ length: 120 }, (_, index) => lines(`Page ${index + 1} words`)));
+    const one = watched();
+    const whole = await makeRun({}, 50, 10_000)([bytes.slice()], {}, () => {}, one.given);
+    expect(one.seen.opened).toBe(1);
+    const runs = watched();
+    const progress: unknown[] = [];
+    const parts = await makeRun({}, 50, 50)([bytes.slice()], {}, (step) => progress.push(step), runs.given);
+    // Pages 1–50, 51–100 and 101–120, each in a document of its own, each closed.
+    expect(runs.seen.opened).toBe(3);
+    expect(runs.seen.destroyed).toBe(3);
+    expect(decode(parts[0]!)).toBe(decode(whole[0]!));
+    expect(progress).toHaveLength(120);
+    expect(progress.at(-1)).toEqual({ stage: 'working', unit: 'page', done: 120, total: 120 });
+  }, 60_000);
+
+  it('keeps marking every page from a refusal in an earlier run, as a fresh document has counted none', async () => {
+    const bytes = await craft([chinese, ...Array.from({ length: 11 }, (_, index) => lines(`English ${index + 2}`))]);
+    const { text } = await convert(bytes, undefined, makeRun({}, 50, 5));
+    for (let page = 1; page <= 12; page++) expect(text, `page ${page}`).toContain(`--- Some text on page ${page} may be missing ---`);
+    expect(text).toContain('English 12');
+  }, 60_000);
+
+  it('closes the run that was open when the budget stops the job in a later run', async () => {
+    const bytes = await craft(Array.from({ length: 30 }, (_, index) => lines(`Page ${index + 1} with a line of some length to fill the budget quickly`)));
+    const { given, seen } = watched();
+    const error = await makeRun({ maxBytes: 2_048 }, 50, 5)([bytes], {}, () => {}, given).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(OutputTooLarge);
+    expect(seen.opened).toBeGreaterThan(1);
+    expect(seen.destroyed).toBe(seen.opened);
+  }, 60_000);
+
+  it('runs 2,000 pages a document by default', async () => {
+    const { documentRunPages } = await import('../../src/widget/text-limits');
+    expect(documentRunPages).toBe(2_000);
+  });
 });
 
 describe('PDF.js stopping or missing', () => {
