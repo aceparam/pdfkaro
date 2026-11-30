@@ -8,7 +8,7 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 2. Press “Convert to text and download”. There are no settings to choose.
 3. When the text file is ready, press Download. It opens in any text editor, and on a phone in the Files app.
 
-Each page starts with a line such as “--- Page 3 ---”, so you can find where a page begins.
+Each page starts with a line such as `--- Page 3 ---`, so you can find where a page begins.
 
 ## Questions
 

@@ -196,6 +196,16 @@ test.describe('real jobs run under the policy, with no violation', () => {
     expect(workers.every((url) => url.startsWith('blob:'))).toBe(true);
   });
 
+  test('PDF to text (PDF.js reading text, a text file made)', async ({ page }) => {
+    const workers = startedWorkers(page);
+    await open(page, '/pdf-to-text');
+    await page.locator('input[type=file]').first().setInputFiles(fixture('multilingual.pdf'));
+    await page.getByRole('button', { name: 'Convert to text and download' }).click();
+    await expect(page.getByRole('heading', { name: 'Your text file is ready' })).toBeVisible({ timeout: 90000 });
+    expect(workers.length).toBeGreaterThanOrEqual(2);
+    expect(workers.every((url) => url.startsWith('blob:'))).toBe(true);
+  });
+
   test('Sign PDF (pdf-lib)', async ({ page }) => {
     await open(page, '/sign-pdf');
     await page.locator('input[type=file]').first().setInputFiles(fixture('text.pdf'));

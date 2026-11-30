@@ -200,6 +200,15 @@ const inputs: Record<string, Input[]> = {
     { label: 'chinese-unembedded.pdf (a character map asked for)', files: ['chinese-unembedded.pdf'], job: true, expect: 'done' },
   ],
   '/pdf-to-png': [...pdfPicks, ...pdfJobs, { label: 'form.pdf (one page, one picture)', files: ['form.pdf'], job: true }],
+  // PDF to text reads every page's text with PDF.js in its job, never qpdf there: every script, and two jobs that give
+  // no file, a scan and a Chinese font whose character map is asked for and refused in memory (add-pdf-to-text, 7.2).
+  '/pdf-to-text': [
+    ...pdfPicks,
+    ...pdfJobs,
+    { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
+    { label: 'scanned.pdf (no text; no new file)', files: ['scanned.pdf'], job: true, expect: 'no-file' },
+    { label: 'chinese-unembedded.pdf (a character map asked for; no text; no new file)', files: ['chinese-unembedded.pdf'], job: true, expect: 'no-file' },
+  ],
   // compress-json-bomb.pdf reads as ready, and its job fails once the pages are read: before this change pdf-lib was
   // then never fetched, so the host could tell (engine-loads report, task 2.4).
   '/add-page-numbers-to-pdf': [...pdfPicks, ...pdfJobs, failingJob],
