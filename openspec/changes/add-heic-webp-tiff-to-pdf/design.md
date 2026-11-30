@@ -266,6 +266,34 @@ Each was found while building and is small; none changes what the visitor sees b
 - **The timing rule at the budget** is measured in Chromium and Node at task 9.3 rather than held by a unit test, which would take minutes; header refusals keep their 0.1 s unit test.
 - **Fixtures built in tests:** the crafted cases in task 4.1 (loops, overlaps, bombs, size claims, detail tags, sub-pictures, BigTIFF, old JPEG, LZMA, a 64 KiB-plus `JPEGTables`, truncated and mismatched WebPs) are built byte by byte in `tests/unit/tiff-helpers.ts` and `webp-helpers.ts`; an AVIF is checked in `accept.test.ts` by its first bytes.
 
+### 17. Listing many files without blocking the page (shared, found at task 7.3)
+
+**Found:** listing 200 pictures in one pick with the CPU slowed four times made one long task of 187 to 240 ms right after the pick, against the 100 ms rule. Image to PDF on `main` does the same with 200 JPGs (189 and 197 ms).
+
+**Cause, as measured** (Chromium, CPU ×4, files given by Playwright):
+
+- **Most of the task is the browser's own handling of the pick.** A bare `<input type=file multiple>` on a page with no code of ours makes a long task of **141 to 158 ms** for 200 files (three rounds), **59 to 80 ms** for 100 and **none** for 50. On `/jpg-to-pdf` the long task starts about **143 ms before `change` fires**.
+- **Our `change` handler added about 60 ms to that same task:** React swapping the picker for the workspace, run inside the event.
+- The single React commit of 200 rows, first suspected from a CPU profile, was **not** the cause: the rows were drawn in later tasks with no long task.
+
+**Reading of the rule** (the agent's, not the owner's, and put to the owner in the pull request): `SPEC.md` "Each tool" says the *tool* never blocks the page for more than 100 ms. The bare-input task is the browser's, not the tool's, so it is judged apart. What the tool runs, from its `change` handler onward, is held to 100 ms, and so is everything, the browser's own work included, when 200 pictures are chosen as two picks of 100.
+
+**Fix:**
+
+- **`FilePicker` hands a pick on in a task of its own.** The `FileList` is copied and the input emptied at once, inside the event; the hand-off (and so the swap from picker to workspace and everything after it) runs from a `setTimeout(0)`. Leaving the page (`pagehide`) or the picker going away before that task runs drops the pick, so a page kept for the Back button holds no file. Files chosen before the script loaded, drops and pastes are unchanged.
+- **`useToolRun` lists a pick in slices and batches,** with its rules as plain functions in `src/widget/listing.ts`. `readHeads` reads each file's first bytes in order and pauses for a macrotask whenever a slice has used about 8 ms (`sliceMs`). `commitInBatches` lists the accepted files 20 rows at a time (`rowBatch`), each batch its own `added` action and commit, with a pause between batches. Reading files in the worker starts after the last batch, as before. `prepare` is still sent first, before any file is looked at, so which files are fetched and when the worker gets `prepare` do not change.
+- **Each pick is an attempt with its own token.** Start again, Remove (and so "Leave this file out", and a one-file tool's replacing pick) and a new pick end the running attempt at its next pause, so it lists nothing more. Files it has already listed are read as usual; the existing per-file tickets drop an answer for a file no longer listed. On a tool that takes several files, a new pick carries the earlier attempt's files not yet listed in front of its own, so no chosen file is lost and the order stays the order of choosing. On a one-file tool they are dropped, as the new pick replaces the file anyway. An ended attempt says nothing; the attempt that carries its files says what was refused.
+
+What the visitor sees and hears does not change (rows, words, order, focus, announcements), so there is no spec delta; the end-to-end specs check focus and announcements as before.
+
+**Checks (task 7.3),** both at CPU ×4, on `/tiff-to-pdf` and `/jpg-to-pdf`:
+
+- **(a) Two picks of 100:** 200 pictures chosen as two picks of 100, the second through "Add more pictures". No long task on the page passes 100 ms, the browser's included, from the first pick to the result.
+- **(b) One pick of 200:** no long task passes 100 ms from the `change` handler onward to the result. A long task is counted from the later of its start and a performance mark the test sets in a capture-phase `change` listener (in the test, not in app code). The bare-input task is recorded in the test's comment and here, and nothing asserts on it.
+- The 20,001-page TIFF test is kept as it is. Unit tests cover `readHeads`, `commitInBatches` and `carriedFiles`.
+
+**Left for later:** `tests/unit/pages.test.ts`, "the update > with no write options, writes as it always did; flags, the object-stream mode and the check can be chosen", compares two qpdf writes byte for byte and failed once under a full parallel unit run (passes alone and in the next full run; from Flatten PDF's change, unrelated to this one). Not loosened.
+
 ## Threats considered
 
 - **Decode bombs in headers:** sizes read first; canvas decodes refused above 100 million pixels (owner, 30 Nov 2026) and given no thumbnail above 50 million; WebP canvas and frame must agree, animated canvases at most 16,383 a side; the decoder gets rebuilt bytes only.

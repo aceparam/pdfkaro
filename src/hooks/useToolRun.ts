@@ -4,6 +4,7 @@ import type { ToolWidgetWords } from '../tools/registry';
 import { chooseFiles, isHeic, looksAccepted, sniffLength } from '../widget/accept';
 import { outputName, outputType, stem } from '../widget/format';
 import { initialState, reducer, totals, type State } from '../widget/state';
+import { browserPace, carriedFiles, commitInBatches, readHeads } from '../widget/listing';
 import { shownItems } from '../widget/items';
 import { jobOptions, picturesToReread, picturesToSend, rereadPicture, type NewPasswordField, type NewPasswords } from '../widget/options';
 import { pictureRule, type Drawing } from '../widget/option-values';
@@ -291,6 +292,18 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     [getClient, stopThumbnail],
   );
 
+  // Each pick is an attempt with its own token (design decision 17): Start again, Remove and a newer pick end the
+  // running one at its next pause, so it lists nothing more. `pickFiles` holds the running pick's files and
+  // `pickListed` those it has listed, so a newer pick on a several-file tool can carry the rest.
+  const pickToken = useRef(0);
+  const pickFiles = useRef<File[]>([]);
+  const pickListed = useRef(new Set<File>());
+  const endPick = useCallback(() => {
+    pickToken.current += 1;
+    pickFiles.current = [];
+    pickListed.current = new Set();
+  }, []);
+
   const removeFile = useCallback(
     (id: string) => {
       // A file removed while its picture is drawn: stop that drawing, so no two are ever drawn at once.
@@ -300,6 +313,8 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         client.current?.closeDocument();
         keptFile.current = null;
       }
+      // A pick still listing lists nothing more: the list does not grow under the visitor's hand.
+      endPick();
       files.current.delete(id);
       passwords.current.delete(id);
       inspectTickets.current.delete(id);
@@ -313,7 +328,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       forgetThumbnails(id);
       dispatch({ type: 'removed', id });
     },
-    [forgetNewPasswords, forgetThumbnails, stopThumbnail],
+    [endPick, forgetNewPasswords, forgetThumbnails, stopThumbnail],
   );
 
   // A pick that took no file waits for the worker's set (decision 9): its files, and how the wait is ended early.
@@ -328,24 +343,36 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       // Every pick loads the tool's pick set first, before the files are looked at, so a pick that takes no file
       // fetches the same files as any other. A worker already running answers at once.
       const preparing = getClient().prepare(settleHoldMs);
+      // A pick still listing ends here; on a several-file tool its files not yet listed come first in this one.
+      const carried = carriedFiles(pickFiles.current, pickListed.current, words.multiple);
+      pickToken.current += 1;
+      const token = pickToken.current;
+      const live = () => pickToken.current === token;
+      const all = [...carried, ...picked];
+      pickFiles.current = all;
+      pickListed.current = new Set();
+      const dropped = { added: 0, refused: [], heic: [], leftOut: [], ended: 'cleared' as const };
+      const heads = await readHeads(all, async (file) => new Uint8Array(await file.slice(0, sniffLength).arrayBuffer()), live, browserPace);
+      if (!heads) return dropped;
       const looked: File[] = [];
       const refused: string[] = [];
       // Known by its first bytes only where the tool has words for it (WebP and TIFF to PDF); never sent to the worker.
       const heic: string[] = [];
-      for (const file of picked) {
-        const head = new Uint8Array(await file.slice(0, sniffLength).arrayBuffer());
+      all.forEach((file, index) => {
+        const head = heads[index]!;
         if (looksAccepted(head, accepts)) looked.push(file);
         else {
           refused.push(file.name);
           if (words.heicRefusal && isHeic(head)) heic.push(file.name);
         }
-      }
+      });
       const listed = stateRef.current.files.map((entry) => entry.id);
       if (looked.length === 0 && listed.length === 0 && refused.length > 0) {
         // Nothing to list: the files' line says "Getting ready" until the set has loaded or failed, or the page has
         // waited the hold; then the picker says why. The worker, never sent a file, is ended if its set has settled,
         // and otherwise retired, so it finishes loading first. Remove ends the wait and the worker at once.
-        setWaiting(picked.map((file) => ({ name: file.name, size: file.size })));
+        if (live()) endPick();
+        setWaiting(all.map((file) => ({ name: file.name, size: file.size })));
         const ended = await new Promise<'removed' | 'cleared' | undefined>((resolve) => {
           const finish = (how?: 'removed' | 'cleared') => {
             if (endWait.current === finish) endWait.current = null;
@@ -362,19 +389,34 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         return { added: 0, refused: ended ? [] : refused, heic: ended ? [] : heic, leftOut: [], ...(ended ? { ended } : {}) };
       }
       const { take, leftOut, replace } = chooseFiles(looked, listed, words.multiple);
-      const accepted = take.map((file) => {
-        const id = `f${nextId.current++}`;
-        files.current.set(id, file);
-        return { id, name: file.name, size: file.size };
-      });
-      if (accepted.length > 0) dispatch({ type: 'added', files: accepted });
+      // Listed in batches of rows, each its own commit, so a long pick never draws every row in one task.
+      const accepted: { id: string; name: string; size: number }[] = [];
+      await commitInBatches(
+        take,
+        (batch) => {
+          const entries = batch.map((file) => {
+            const id = `f${nextId.current++}`;
+            files.current.set(id, file);
+            pickListed.current.add(file);
+            return { id, name: file.name, size: file.size };
+          });
+          accepted.push(...entries);
+          dispatch({ type: 'added', files: entries });
+        },
+        live,
+        browserPace,
+      );
+      const whole = live();
+      if (whole) endPick();
       // The file it replaces goes after the new one is listed, so the list is never empty in between.
-      for (const id of replace) removeFile(id);
-      if (refused.length > 0) dispatch({ type: 'refused', names: refused, heic });
+      if (whole) for (const id of replace) removeFile(id);
+      if (whole && refused.length > 0) dispatch({ type: 'refused', names: refused, heic });
+      // Files listed are read even when the pick was ended part way: they are on the list.
       for (const { id } of accepted) await inspect(id);
+      if (!whole) return { ...dropped, added: accepted.length };
       return { added: accepted.length, refused, heic, leftOut: leftOut.map((file) => file.name) };
     },
-    [accepts, getClient, inspect, removeFile, words.multiple, words.heicRefusal],
+    [accepts, endPick, getClient, inspect, removeFile, words.multiple, words.heicRefusal],
   );
 
   const submitPassword = useCallback(
@@ -600,6 +642,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   // Forgets everything and ends every worker: "Start again" and leaving the page. On unmount alone (the picker came
   // back after a wrong-kind pick), a retired worker still finishing its set is left to finish (`lingering`).
   const clear = useCallback((how: 'all' | 'unmount' = 'all') => {
+    endPick();
     endWait.current?.('cleared');
     setWaiting(null);
     if (drawing.current) drawing.current.stopped = true;
@@ -621,7 +664,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     publishThumbnails();
     releaseResult();
     dispatch({ type: 'reset' });
-  }, [forgetNewPasswords, publishThumbnails, releaseResult]);
+  }, [endPick, forgetNewPasswords, publishThumbnails, releaseResult]);
 
   // Leaving the page, including into the back-forward cache, drops everything.
   useEffect(() => {
