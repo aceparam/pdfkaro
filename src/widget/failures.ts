@@ -45,7 +45,7 @@ export function pageTooLargeSentence(page?: number, action = 'work on'): string 
 export const tooDamagedSentence = 'This file is too damaged to repair. If you have another copy of the file, try that one.';
 
 /** What the page says when the job found a file damaged but the page cannot tell which (never expected: the worker sends its number). */
-export const fileDamagedSentence = 'One of the files is damaged and cannot be read. Remove it and try again.';
+export const fileDamagedSentence = 'One of the files is damaged and cannot be read. Go back to your files and try them one at a time.';
 
 /** What the page says when a job's files together pass the shared decoding budget (WebP and TIFF to PDF). */
 export const overBudgetSentence = 'These files would take this tool past what it can convert in one go. Convert fewer files at a time.';
@@ -157,7 +157,8 @@ export function refusedSentence(
 
 /** Why a file is too large to convert: a page past its bounds, its own work past the budget, the listed files' shared budget, or too many pixels to decode. */
 export type TooLargeReason =
-  | { reason: 'page'; width: number; height: number; limit: 'side' | 'memory' }
+  | { reason: 'page'; width: number; height: number; limit: 'side' }
+  | { reason: 'page'; width: number; height: number; limit: 'memory'; bytes: number }
   | { reason: 'work' }
   | { reason: 'shared' }
   | { reason: 'pixels'; pixels: number };
@@ -180,7 +181,9 @@ export function tooLargeNotice(
   let heading: string;
   let advice: string;
   if (why.reason === 'page') {
-    heading = `${name} has a page of ${number(why.width)} by ${number(why.height)} pixels. ${why.limit === 'side' ? own.pageSide : own.pageMemory}`;
+    const page = `${name} has a page of ${number(why.width)} by ${number(why.height)} pixels`;
+    // The page's own memory in the site's size words (format.ts: 1,024-based MB), beside the limit (stage 2 round 2).
+    heading = why.limit === 'side' ? `${page}. ${own.pageSide}` : `${page}, which would take about ${formatSize(why.bytes)} of memory. ${own.pageMemory}`;
     advice = own.pageAdvice;
   } else if (why.reason === 'pixels') {
     heading = `${name} has ${millionsOver(why.pixels)} million pixels. ${own.pixelsLimit}`;

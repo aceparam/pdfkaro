@@ -539,7 +539,9 @@ export const run: Engine<Record<string, unknown>> = async (files, _options, onPr
   const reads = files.map((file, index) => {
     const kind = kindOf(file);
     const tiff = kind === 'tiff' ? readTiff(file) : undefined;
-    if (tiff && tiff.kind !== 'ok') throw new FileDamaged(index + 1);
+    // Only damage names the file; a TIFF now too large or unsupported means the page is out of step: the engine failure.
+    if (tiff && tiff.kind === 'damaged') throw new FileDamaged(index + 1);
+    if (tiff && tiff.kind !== 'ok') throw new Error('A picture cannot be converted.');
     const cost = kind === 'tiff' && tiff?.kind === 'ok' ? tiff.cost : costOf(file);
     if (cost) {
       work += cost.work;
@@ -639,11 +641,12 @@ export const drawThumbnail: NonNullable<EngineModule['drawThumbnail']> = async (
         // The frame checked again before the browser decodes it: never a JPEG larger than its place (security S1).
         const frame = whole ? walkJpeg(whole.bytes) : undefined;
         if (!whole || frame?.kind !== 'ok' || !baseline(frame.frame) || !frameFits(page, piece, frame.frame)) throw new Error('No thumbnail.');
-        const decoded = await decoder.decode(whole.bytes, piece.width, piece.rows, { colours: 'none', orientation: 'none' });
+        // At its own frame's size, as in the job: a strip's frame may be shorter than the strip (stage 2 round 2).
+        const decoded = await decoder.decode(whole.bytes, frame.frame.width, frame.frame.height, { colours: 'none', orientation: 'none' });
         try {
           const sx = stored.width / page.width;
           const sy = stored.height / page.height;
-          turn(drawing, page.orientation, size, () => drawing.drawImage(decoded.image, piece.x * sx, piece.y * sy, piece.width * sx, piece.rows * sy));
+          turn(drawing, page.orientation, size, () => drawing.drawImage(decoded.image, piece.x * sx, piece.y * sy, frame.frame.width * sx, frame.frame.height * sy));
         } finally {
           decoded.close();
         }

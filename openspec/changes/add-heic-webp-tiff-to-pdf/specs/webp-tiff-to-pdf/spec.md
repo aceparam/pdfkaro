@@ -269,7 +269,7 @@ A TIFF page SHALL be at most 65,535 pixels a side and 256 MiB decoded, computed 
 #### Scenario: A fax claiming 60,000 by 60,000 pixels
 
 - **WHEN** a 390 KB Group 4 TIFF claiming 60,000 by 60,000 pixels (450 MB at one bit) is listed
-- **THEN** within 0.1 s and with nothing decoded, its row reads "Too large to convert", the page says "scan.tif has a page of 60,000 by 60,000 pixels. This tool can convert pages that take up to 256 MB of memory." then "Open it in a scanning app, save a smaller copy, and add the copy.", and "Leave this file out" (or "Choose another file" when it is alone) is offered
+- **THEN** within 0.1 s and with nothing decoded, its row reads "Too large to convert", the page says "scan.tif has a page of 60,000 by 60,000 pixels, which would take about 429.2 MB of memory. This tool can convert pages that take up to 256 MB." then "Open it in a scanning app, save a smaller copy, and add the copy.", and "Leave this file out" (or "Choose another file" when it is alone) is offered
 
 #### Scenario: A page wider than 65,535 pixels
 
@@ -279,7 +279,7 @@ A TIFF page SHALL be at most 65,535 pixels a side and 256 MiB decoded, computed 
 #### Scenario: A colour page over 256 MiB decoded
 
 - **WHEN** a TIFF holds an RGB page of 12,000 by 9,000 pixels (309 MiB decoded) within 65,535 a side
-- **THEN** it gets the same row and advice, and the page says "scan.tif has a page of 12,000 by 9,000 pixels. This tool can convert pages that take up to 256 MB of memory."
+- **THEN** it gets the same row and advice, and the page says "scan.tif has a page of 12,000 by 9,000 pixels, which would take about 309.0 MB of memory. This tool can convert pages that take up to 256 MB."
 
 #### Scenario: Pages that together pass the work budget
 
@@ -341,7 +341,7 @@ A TIFF SHALL be read within fixed bounds counted before any work: at most 100,00
 
 ### Requirement: Progress and cancel
 
-While the job runs the page SHALL show progress in real units, with a Cancel button that stops the work and returns to the list. No task SHALL block the page for more than 100 ms. (SPEC.md: States every tool handles; Definition of done)
+While the job runs the page SHALL show progress in real units, with a Cancel button that stops the work and returns to the list until the job has made its file; once it has, Cancel does nothing and the result is shown (tool-page, "Working state"). No task of the page's own SHALL block the page for more than 100 ms. (SPEC.md: States every tool handles; Definition of done; CLAUDE.md: Owner decisions, 30 Nov 2026, "Our code only")
 
 #### Scenario: A job is running
 
@@ -350,8 +350,13 @@ While the job runs the page SHALL show progress in real units, with a Cancel but
 
 #### Scenario: Cancel is pressed
 
-- **WHEN** the visitor presses Cancel during a job
+- **WHEN** the visitor presses Cancel during a job, before it has made its file
 - **THEN** the work stops, no result is shown, and the list is as it was
+
+#### Scenario: Cancel is pressed once the file is made
+
+- **WHEN** the visitor presses Cancel after the job has made its file, before the result is shown
+- **THEN** nothing is cancelled and the result is shown
 
 #### Scenario: Many pictures on a slow phone
 

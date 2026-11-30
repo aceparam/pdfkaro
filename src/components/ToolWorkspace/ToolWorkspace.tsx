@@ -156,6 +156,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const resultRef = useRef<HTMLHeadingElement | null>(null);
   const failedRef = useRef<HTMLHeadingElement | null>(null);
   const damagedRef = useRef<HTMLHeadingElement | null>(null);
+  // The unreadable notice's own button ("Leave this file out" or "Choose another file").
+  const leaveRef = useRef<HTMLButtonElement | null>(null);
   const passwordRef = useRef<HTMLInputElement | null>(null);
   const addRef = useRef<HTMLInputElement | null>(null);
   // The first option's focus target, where focus goes once the file has been read: a choice's chosen radio button, or a text's field.
@@ -225,7 +227,9 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     if (state.step === 'working') cancelRef.current?.focus();
     if (state.step === 'done') resultRef.current?.focus();
     if (state.step === 'failed') failedRef.current?.focus();
-    if (state.step === 'listing' && (from === 'working' || from === 'failed')) mainRef.current?.focus();
+    // Back from a job: the main button, or, when a file the job found damaged holds it back (so it is not drawn), that
+    // file's notice's own button, never the page body (stage 2, U2).
+    if (state.step === 'listing' && (from === 'working' || from === 'failed')) (mainRef.current ?? leaveRef.current)?.focus();
   }, [state.step]);
 
   // Problems, one at a time in list order. A file whose password is being tried
@@ -913,6 +917,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
               {unreadableWords.advice ? <p>{unreadableWords.advice}</p> : null}
               <div>
                 <button
+                  ref={leaveRef}
                   type="button"
                   className="button-secondary"
                   onClick={() => {

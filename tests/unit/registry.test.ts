@@ -1884,6 +1884,13 @@ describe('WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf)', () => {
     expect(tools.filter((tool) => tool.widget?.namesLongFile).map((tool) => tool.id)).toEqual(['webp-tiff-to-pdf']);
   });
 
+  it('writes the page memory limit in the site’s size words, from the one limit in tiff.ts', async () => {
+    const { tiffBounds } = await import('../../src/engines/tiff');
+    const words = tools.find((tool) => tool.id === 'webp-tiff-to-pdf')!.widget!;
+    // format.ts counts MB in 1,024s, so 256 MiB is "256 MB".
+    expect(words.tooLarge!.pageMemory).toBe(`This tool can convert pages that take up to ${tiffBounds.pageBytes / (1024 * 1024)} MB.`);
+  });
+
   it('writes the pixel limit in its words from the one limit in budget.ts', async () => {
     const { pixelBudget } = await import('../../src/widget/budget');
     const words = tools.find((tool) => tool.id === 'webp-tiff-to-pdf')!.widget!;

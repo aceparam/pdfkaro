@@ -79,6 +79,13 @@ The owner decided on 29 Nov 2026 (CLAUDE.md: Owner decisions, 29 Nov 2026): HEIC
 - [x] 9a.13 Program P1: proposal.md brought up to date
 - [x] 9a.14 Should-fix items from round 1, each done or named in the pull request with why not (`OutputLimit` stays the engine's own class: a shared `limits.ts` split into a new built file every qpdf tool would fetch; decision 16)
 
+## 9b. Stage 2, round 2 fixes
+
+- [x] 9b.1 UX U2: coming back from a job with no main button drawn (a file the job found damaged), focus goes to the notice's own button; the e2e checks "Leave this file out" is focused
+- [x] 9b.2 Code 2: in a Deflate strip only fflate's own errors become damage; an error from the band (an output limit, out of memory) comes out as itself; unit tests
+- [x] 9b.3 Code 3: a MODIFIED `tool-page` "Working state" requirement for Cancel once the job has made its file, and this tool's "Cancel is pressed" scenario in line
+- [x] 9b.4 Should-fix: only a TIFF read as damaged at the job's start is `FileDamaged`; thumbnails decode JPEG strips at their own frame size; the side-limit test uses a real side size; the memory sentence gives the page's own size in the site's MB; the TIFF answer on size ties the limit to page size; the plainer fallback sentence; the damage e2e watches the network and storage; a Privacy draft paragraph for this tool; the CLAUDE.md `runJob` line noted in decision 17
+
 ## 10. Not in this change: HEIC
 
 HEIC is left out for now by the owner's decision of 29 Nov 2026 (CLAUDE.md: Owner decisions, 29 Nov 2026): no HEIC decoder, no `/heic-to-pdf` page, no HEIC conversion, no `LICENSES.md` line. The only HEIC work in this change is the refusal (tasks 1.3, 4.1, 7.1, 7.2 and 8.1). Any later HEIC work needs its own change after the owner revisits the decision.

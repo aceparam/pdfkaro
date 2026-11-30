@@ -176,7 +176,12 @@ function isOutcome(value: unknown): boolean {
     case 'unsupported':
       return hasOnly(value, ['kind', 'reason']) && (value.reason === undefined || value.reason === 'browser');
     case 'too-large':
-      if (value.reason === 'page') return hasOnly(value, ['kind', 'reason', 'width', 'height', 'limit']) && isWhole(value.width, 1) && isWhole(value.height, 1) && (value.limit === 'side' || value.limit === 'memory');
+      if (value.reason === 'page') {
+        if (!isWhole(value.width, 1) || !isWhole(value.height, 1)) return false;
+        // The page's own memory goes with the memory limit only, as a whole number from 1.
+        if (value.limit === 'side') return hasOnly(value, ['kind', 'reason', 'width', 'height', 'limit']);
+        return value.limit === 'memory' && hasOnly(value, ['kind', 'reason', 'width', 'height', 'limit', 'bytes']) && isWhole(value.bytes, 1);
+      }
       if (value.reason === 'work') return hasOnly(value, ['kind', 'reason']);
       if (value.reason === 'pixels') return hasOnly(value, ['kind', 'reason', 'pixels']) && Number.isSafeInteger(value.pixels) && (value.pixels as number) >= 1;
       return false;

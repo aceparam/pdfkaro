@@ -259,7 +259,8 @@ export type ToolWidgetWords = {
   /**
    * Words for a file the engine refuses as too large to convert (`too-large`, WebP and TIFF to PDF). Required exactly
    * when the engine declares the `'too-large'` outcome (the registry test). `row` is the file's row; `pageSide` and
-   * `pageMemory` follow "<name> has a page of <W> by <H> pixels." for a page over the side or the memory limit; `work` follows the name; `pixelsLimit` follows
+   * `pageMemory` follow "<name> has a page of <W> by <H> pixels." and "<name> has a page of <W> by <H> pixels, which would take
+   * about <size> of memory." for a page over the side or the memory limit; `work` follows the name; `pixelsLimit` follows
    * "<name> has <N> million pixels.". Each reason has its own advice; the work budget's depends on whether other
    * files take part of it (`workSharedAdvice`) or the file is over it by itself (`workAloneAdvice`).
    */
@@ -1285,7 +1286,7 @@ export const tools: Tool[] = [
       tooLarge: {
         row: 'Too large to convert',
         pageSide: 'This tool can convert pages of up to 65,535 pixels across and down.',
-        pageMemory: 'This tool can convert pages that take up to 256 MB of memory.',
+        pageMemory: 'This tool can convert pages that take up to 256 MB.',
         pageAdvice: 'Open it in a scanning app, save a smaller copy, and add the copy.',
         work: 'would take this tool past what it can convert in one go.',
         workSharedAdvice: 'Convert it on its own, or in a second PDF.',

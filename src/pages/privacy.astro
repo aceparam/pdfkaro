@@ -169,6 +169,11 @@ import { draftSentence, footerPage, siteName } from '../site';
     chose it, and whether a job’s file had anything to flatten. It does not depend on how many form fields or comments your file has. Starting a job tells GitHub that your file was not turned away.
     Nothing of your file is sent.
   </p>
+  {/* Draft words for the owner (add-heic-webp-tiff-to-pdf, stage 2 round 2, proposal question 11): starting a job, and damage found during it (FileDamaged, found in the worker; tests/e2e/webp-tiff-to-pdf.spec.ts watches the network through it). */}
+  <p>
+    On the WebP to PDF and TIFF to PDF pages, starting a job can tell GitHub that the pictures you chose were not turned away when you chose them. It says nothing about which files were left
+    out, or about your pictures’ contents, names or sizes. If a picture turns out to be damaged during the job, that is found in your browser, and nothing is sent about it.
+  </p>
   {/* Draft words for the owner (add-compress-to-target, design decision 11): whether a job's programs are fetched on those pages depends on the file's size. */}
   <p>
     On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages, when the programs a job needs are fetched, GitHub can tell that your file was larger than that page’s size. It cannot tell the

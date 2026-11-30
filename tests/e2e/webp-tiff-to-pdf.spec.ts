@@ -244,7 +244,7 @@ test.describe('size limits', () => {
   test('a fax claiming 60,000 by 60,000 pixels is refused in pixels', async ({ page }) => {
     await open(page);
     await pick(page, [named('scan.tif', 'claim-60000-g4.tif')]);
-    await expect(page.getByRole('heading', { name: 'scan.tif has a page of 60,000 by 60,000 pixels. This tool can convert pages that take up to 256 MB of memory.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'scan.tif has a page of 60,000 by 60,000 pixels, which would take about 429.2 MB of memory. This tool can convert pages that take up to 256 MB.' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Choose another file' })).toBeVisible();
   });
 
@@ -336,10 +336,13 @@ test.describe('nothing is uploaded', () => {
     expect(address.hash).toBe('');
   });
 
-  test('a WebP the browser cannot decode leaves nothing in the console', async ({ page }) => {
+  test('a WebP the browser cannot decode: named on the page, nothing sent, stored or written to the console', async ({ page, context, baseURL }) => {
     const consoleText: string[] = [];
     page.on('console', (message) => consoleText.push(message.text()));
     await open(page, '/webp-to-pdf');
+    // Watched from before the pick to the end, as the first no-upload test does: damage found while converting is
+    // found in the browser, and nothing is sent about it (stage 2 round 2, privacy).
+    const seen = watch(context, page);
     // A WebP whose structure passes but whose data is not a picture.
     const lossy = fixture('lossy.webp');
     const broken = Buffer.from(lossy);
@@ -349,6 +352,8 @@ test.describe('nothing is uploaded', () => {
     // Damage found only while converting: the list comes back as it was, that file marked and named (stage 2, code C1).
     await expect(page.getByRole('heading', { name: 'qz7broken.webp is damaged and cannot be read.' })).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('Open it in a photo app, save a copy, and add the copy.', { exact: true })).toBeVisible();
+    // The main button is not drawn while a damaged file is listed, so focus goes to the notice's own button (stage 2, U2).
+    await expect(page.getByRole('button', { name: 'Leave this file out' })).toBeFocused();
     await expect(items(page)).toHaveCount(2);
     await expect(items(page).nth(0)).toContainText('cover.webp');
     await expect(items(page).nth(1)).toContainText('Damaged and cannot be read');
@@ -356,5 +361,14 @@ test.describe('nothing is uploaded', () => {
     await expect(items(page)).toHaveCount(1);
     await expect(mainButton(page)).toBeVisible();
     for (const line of consoleText) expect(line).not.toContain('qz7broken');
+    const secrets = ['qz7broken.webp', 'qz7broken', 'cover.webp'];
+    await headersRead(seen);
+    expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
+    const held = await traces(page, context);
+    expect(held).toMatchObject({ local: 0, session: 0, databases: 0, caches: 0, opfs: [], cookies: [] });
+    for (const secret of secrets) expect(held.title).not.toContain(secret);
+    const address = new URL(page.url());
+    expect(address.search).toBe('');
+    expect(address.hash).toBe('');
   });
 });

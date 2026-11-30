@@ -159,7 +159,7 @@ describe('the too-large outcome, the browser reason and a file\'s cost, in their
 
   it('accepts each in its exact shape', () => {
     for (const outcome of [
-      { kind: 'too-large', reason: 'page', width: 60000, height: 60000, limit: 'memory' },
+      { kind: 'too-large', reason: 'page', width: 60000, height: 60000, limit: 'memory', bytes: 450_000_000 },
       { kind: 'too-large', reason: 'page', width: 70000, height: 1, limit: 'side' },
       { kind: 'too-large', reason: 'work' },
       { kind: 'too-large', reason: 'pixels', pixels: 268_402_689 },
@@ -179,6 +179,9 @@ describe('the too-large outcome, the browser reason and a file\'s cost, in their
       { kind: 'too-large', reason: 'page', width: 60000 },
       { kind: 'too-large', reason: 'page', width: 60000, height: 60000 },
       { kind: 'too-large', reason: 'page', width: 60000, height: 60000, limit: 'pixels' },
+      { kind: 'too-large', reason: 'page', width: 60000, height: 60000, limit: 'memory' },
+      { kind: 'too-large', reason: 'page', width: 60000, height: 60000, limit: 'memory', bytes: 0 },
+      { kind: 'too-large', reason: 'page', width: 70000, height: 1, limit: 'side', bytes: 5 },
       { kind: 'too-large', reason: 'page', width: 0, height: 5 },
       { kind: 'too-large', reason: 'page', width: 1.5, height: 5 },
       { kind: 'too-large', reason: 'page', width: 5, height: 5, name: 'scan.tif' },

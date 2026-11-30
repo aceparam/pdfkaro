@@ -62,7 +62,7 @@ export type InspectOutcome =
 
 /** A page past the tool's bounds, the file's own work past the budget, or a picture with too many pixels for the browser to decode. */
 export type TooLargeOutcome =
-  | { kind: 'too-large'; reason: 'page'; width: number; height: number; limit: 'side' | 'memory' }
+  | { kind: 'too-large'; reason: 'page'; width: number; height: number; limit: 'side' } | { kind: 'too-large'; reason: 'page'; width: number; height: number; limit: 'memory'; bytes: number }
   | { kind: 'too-large'; reason: 'work' }
   | { kind: 'too-large'; reason: 'pixels'; pixels: number };
 

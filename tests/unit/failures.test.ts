@@ -389,7 +389,7 @@ describe('too-large and browser notices (add-heic-webp-tiff-to-pdf)', () => {
     tooLarge: {
       row: 'Too large to convert',
       pageSide: 'This tool can convert pages of up to 65,535 pixels across and down.',
-      pageMemory: 'This tool can convert pages that take up to 256 MB of memory.',
+      pageMemory: 'This tool can convert pages that take up to 256 MB.',
       pageAdvice: 'Open it in a scanning app, save a smaller copy, and add the copy.',
       work: 'would take this tool past what it can convert in one go.',
       workSharedAdvice: 'Convert it on its own, or in a second PDF.',
@@ -401,15 +401,19 @@ describe('too-large and browser notices (add-heic-webp-tiff-to-pdf)', () => {
   };
 
   it('names a page that is too large in pixels, and the limit it passed (stage 2, ux U1)', () => {
-    expect(tooLargeNotice('scan.tif', { reason: 'page', width: 60000, height: 60000, limit: 'side' }, words)).toEqual({
-      heading: 'scan.tif has a page of 60,000 by 60,000 pixels. This tool can convert pages of up to 65,535 pixels across and down.',
+    expect(tooLargeNotice('scan.tif', { reason: 'page', width: 70000, height: 1, limit: 'side' }, words)).toEqual({
+      heading: 'scan.tif has a page of 70,000 by 1 pixels. This tool can convert pages of up to 65,535 pixels across and down.',
       advice: 'Open it in a scanning app, save a smaller copy, and add the copy.',
       row: 'Too large to convert',
       announcement:
-        'scan.tif has a page of 60,000 by 60,000 pixels. This tool can convert pages of up to 65,535 pixels across and down. Open it in a scanning app, save a smaller copy, and add the copy.',
+        'scan.tif has a page of 70,000 by 1 pixels. This tool can convert pages of up to 65,535 pixels across and down. Open it in a scanning app, save a smaller copy, and add the copy.',
     });
-    expect(tooLargeNotice('scan.tif', { reason: 'page', width: 12000, height: 9000, limit: 'memory' }, words).heading).toBe(
-      'scan.tif has a page of 12,000 by 9,000 pixels. This tool can convert pages that take up to 256 MB of memory.',
+    // The page's own memory in the site's size words (format.ts: 1,024-based MB), beside the limit (stage 2 round 2).
+    expect(tooLargeNotice('scan.tif', { reason: 'page', width: 60000, height: 60000, limit: 'memory', bytes: 450_000_000 }, words).heading).toBe(
+      'scan.tif has a page of 60,000 by 60,000 pixels, which would take about 429.2 MB of memory. This tool can convert pages that take up to 256 MB.',
+    );
+    expect(tooLargeNotice('scan.tif', { reason: 'page', width: 12000, height: 9000, limit: 'memory', bytes: 324_000_000 }, words).heading).toBe(
+      'scan.tif has a page of 12,000 by 9,000 pixels, which would take about 309.0 MB of memory. This tool can convert pages that take up to 256 MB.',
     );
   });
 
@@ -444,6 +448,12 @@ describe('too-large and browser notices (add-heic-webp-tiff-to-pdf)', () => {
       row: 'Cannot be read in this browser',
       announcement: 'cover.webp cannot be read in this browser. Try another browser, or save it as a PNG or JPG first.',
     });
+  });
+});
+
+describe('damage found while converting, when the page cannot tell which file (stage 2 round 2)', () => {
+  it('says what to do with what the visitor can see', () => {
+    expect(failureSentence('file-damaged', {})).toBe('One of the files is damaged and cannot be read. Go back to your files and try them one at a time.');
   });
 });
 

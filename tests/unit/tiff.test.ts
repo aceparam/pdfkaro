@@ -6,7 +6,7 @@ import { deflateSync } from 'node:zlib';
 import { Inflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { decodeBudget, workBudget } from '../../src/widget/budget';
-import { deflateFits, readTiff, tiffBounds, unpackLzw, unpackPackBits, unpackPage, type TiffPage } from '../../src/engines/tiff';
+import { deflateFits, readTiff, tiffBounds, TiffDamaged, unpackLzw, unpackPackBits, unpackPage, type TiffPage } from '../../src/engines/tiff';
 import { buildTiff, plainEntries } from './tiff-helpers';
 
 const dir = 'tests/fixtures/webp-tiff/';
@@ -106,7 +106,7 @@ describe('what is refused when the file is read', () => {
   it('a page claiming 60,000 by 60,000 pixels, refused in pixels within 0.1 s', () => {
     const start = performance.now();
     // 60,000 a side is within 65,535; its 450 MB at one bit is over the memory limit.
-    expect(readTiff(fixture('claim-60000-g4.tif'))).toEqual({ kind: 'too-large', reason: 'page', width: 60000, height: 60000, limit: 'memory' });
+    expect(readTiff(fixture('claim-60000-g4.tif'))).toEqual({ kind: 'too-large', reason: 'page', width: 60000, height: 60000, limit: 'memory', bytes: 450_000_000 });
     expect(performance.now() - start).toBeLessThan(100);
   });
 
@@ -122,7 +122,7 @@ describe('what is refused when the file is read', () => {
 
   it('a colour page over 256 MiB decoded within 65,535 a side', () => {
     const bytes = buildTiff([{ entries: plainEntries(12000, 9000, { samples: 3, compression: 32773 }), strips: [new Uint8Array(4)] }]);
-    expect(readTiff(bytes)).toEqual({ kind: 'too-large', reason: 'page', width: 12000, height: 9000, limit: 'memory' });
+    expect(readTiff(bytes)).toEqual({ kind: 'too-large', reason: 'page', width: 12000, height: 9000, limit: 'memory', bytes: 324_000_000 });
   });
 
   it('pages that each fit but together pass 2 GiB of work, by themselves', () => {
@@ -295,6 +295,37 @@ describe('bounds on structure', () => {
     const start = performance.now();
     expect(pagesOf(buildTiff(pages))).toHaveLength(20_001);
     expect(performance.now() - start).toBeLessThan(5000);
+  });
+});
+
+describe('only damage is damage (stage 2 round 2)', () => {
+  it('an error from the band callback inside a Deflate strip comes out as itself, not as damage', () => {
+    const read = readTiff(fixture('deflate.tif'));
+    if (read.kind !== 'ok') throw new Error(read.kind);
+    class OutputLimit extends Error {
+      override name = 'OutputLimit';
+    }
+    expect(() =>
+      unpackPage(fixture('deflate.tif'), read.pages[0]!, { Inflate }, () => {
+        throw new OutputLimit('the new file would pass its size limit');
+      }),
+    ).toThrow(OutputLimit);
+    expect(() =>
+      unpackPage(fixture('deflate.tif'), read.pages[0]!, { Inflate }, () => {
+        throw new RangeError('Array buffer allocation failed');
+      }),
+    ).toThrow(RangeError);
+  });
+
+  it('Deflate data that fflate cannot read is still damage', () => {
+    const read = readTiff(fixture('deflate.tif'));
+    if (read.kind !== 'ok') throw new Error(read.kind);
+    const page = read.pages[0]!;
+    const bytes = fixture('deflate.tif').slice();
+    const at = page.offsets[0]!;
+    // Keep the zlib header; make the deflate data itself invalid (a reserved block type).
+    bytes.fill(0xff, at + 2, at + page.counts[0]!);
+    expect(() => unpackPage(bytes, page, { Inflate }, () => {})).toThrow(TiffDamaged);
   });
 });
 

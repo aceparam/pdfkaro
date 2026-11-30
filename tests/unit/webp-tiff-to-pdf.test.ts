@@ -359,6 +359,15 @@ describe('damage found while converting (stage 2, code C1)', () => {
     await expect(run([fixture('none.tif'), broken], {}, () => {}, tools)).rejects.toMatchObject({ name: 'FileDamaged', file: 2 });
   });
 
+  it("at the job's start, only a TIFF read as damaged is named damaged; one too large or unsupported stays the engine failure", async () => {
+    await expect(run([fixture('none.tif'), fixture('damaged.tif')], {}, () => {}, tools)).rejects.toMatchObject({ name: 'FileDamaged', file: 2 });
+    for (const name of ['float.tif', 'claim-60000-g4.tif']) {
+      const failure = await run([fixture(name)], {}, () => {}, tools).catch((error: unknown) => error);
+      expect(failure, name).toBeInstanceOf(Error);
+      expect((failure as Error).name, name).not.toBe('FileDamaged');
+    }
+  });
+
   it('names a WebP the browser cannot decode', async () => {
     const broken = fixture('lossy.webp').slice();
     for (let index = 40; index < broken.length; index++) broken[index] = 0x55;
@@ -406,6 +415,37 @@ describe('the job budget and the output limit', () => {
 });
 
 describe('thumbnails', () => {
+  it('decodes each JPEG strip for a thumbnail at its own frame size, as the job does (stage 2 round 2)', async () => {
+    const { readPicture } = await import('../../src/engines/picture');
+    const jpeg = new Uint8Array(readFileSync('tests/fixtures/pictures/wide.jpg'));
+    const read = readPicture(jpeg);
+    if (read.kind !== 'ok') throw new Error('fixture');
+    const { width, height } = read.picture;
+    // Two strips whose frames are 8 rows shorter than the strip: allowed, as frameFits says.
+    const rows = height + 8;
+    const tiff = buildTiff([
+      {
+        entries: [...plainEntries(width, rows * 2, { samples: 3, compression: 7 }).filter((entry) => entry.tag !== 278), { tag: 278, type: 4 as const, values: [rows] }],
+        strips: [jpeg, jpeg.slice()],
+      },
+    ]);
+    const asked: [number, number][] = [];
+    const watching: EngineTools = {
+      ...tools,
+      decodePicture: async () => ({
+        decode: async (bytes: Uint8Array, w: number, h: number) => {
+          asked.push([w, h]);
+          return pictureDecoder.decode(bytes, w, h);
+        },
+      }),
+    };
+    await drawThumbnail(tiff, { width: 104, height: 136 }, watching);
+    expect(asked).toEqual([
+      [width, height],
+      [width, height],
+    ]);
+  });
+
   it('never gives the browser a JPEG larger than its place (security S1): a 64 by 64 TIFF claiming a 20,000 squared frame', async () => {
     const jpeg = new Uint8Array(readFileSync('tests/fixtures/pictures/tall.jpg'));
     const out = jpeg.slice();

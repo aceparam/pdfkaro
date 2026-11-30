@@ -12,7 +12,11 @@ import { turnedAll, turnedPage, type Turns } from './turns';
 export type FileStatus = 'reading' | 'ready' | 'needs-password' | 'wrong-password' | 'damaged' | 'unsupported' | 'too-large';
 
 /** Why a file is too large to convert, as its reading found it from headers (WebP and TIFF to PDF). */
-export type TooLarge = { reason: 'page'; width: number; height: number; limit: 'side' | 'memory' } | { reason: 'work' } | { reason: 'pixels'; pixels: number };
+export type TooLarge =
+  | { reason: 'page'; width: number; height: number; limit: 'side' }
+  | { reason: 'page'; width: number; height: number; limit: 'memory'; bytes: number }
+  | { reason: 'work' }
+  | { reason: 'pixels'; pixels: number };
 
 export type FileEntry = {
   id: string;
@@ -353,7 +357,11 @@ export function reducer(state: State, action: Action): State {
 
 /** A too-large outcome as the state keeps it: its reason and numbers only. */
 function tooLargeOf(outcome: Extract<InspectOutcome, { kind: 'too-large' }>): TooLarge {
-  if (outcome.reason === 'page') return { reason: 'page', width: outcome.width, height: outcome.height, limit: outcome.limit };
+  if (outcome.reason === 'page') {
+    return outcome.limit === 'memory'
+      ? { reason: 'page', width: outcome.width, height: outcome.height, limit: 'memory', bytes: outcome.bytes }
+      : { reason: 'page', width: outcome.width, height: outcome.height, limit: 'side' };
+  }
   if (outcome.reason === 'pixels') return { reason: 'pixels', pixels: outcome.pixels };
   return { reason: 'work' };
 }

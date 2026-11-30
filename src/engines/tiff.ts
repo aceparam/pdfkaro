@@ -82,7 +82,7 @@ export type TiffRead =
   | { kind: 'ok'; pages: TiffPage[]; cost: FileCost; largestPixels: number }
   | { kind: 'damaged' }
   | { kind: 'unsupported' }
-  | { kind: 'too-large'; reason: 'page'; width: number; height: number; limit: 'side' | 'memory' }
+  | { kind: 'too-large'; reason: 'page'; width: number; height: number; limit: 'side' } | { kind: 'too-large'; reason: 'page'; width: number; height: number; limit: 'memory'; bytes: number }
   | { kind: 'too-large'; reason: 'work' }
   | { kind: 'too-large'; reason: 'pixels'; pixels: number };
 
@@ -449,7 +449,7 @@ function pageOf(
       for (const piece of pieces) if (piece.width * piece.rows * 4 > tiffBounds.heldBytes) unsupported();
     }
   } else {
-    if (page.outputBytes > tiffBounds.pageBytes) throw new Refused({ kind: 'too-large', reason: 'page', width, height, limit: 'memory' });
+    if (page.outputBytes > tiffBounds.pageBytes) throw new Refused({ kind: 'too-large', reason: 'page', width, height, limit: 'memory', bytes: page.outputBytes });
     // What must be held whole: a tile row, or one strip of each plane, at most 64 MiB.
     if (layout.kind === 'tiles') {
       if (layout.tileHeight * storedRowBytes(Math.ceil(width / layout.tileWidth) * layout.tileWidth, page.samples, bits) > tiffBounds.heldBytes) unsupported();
@@ -548,14 +548,23 @@ function unpack(page: TiffPage, piece: Piece, data: Uint8Array, fflate: { Inflat
       if (!isZlib(data)) throw new TiffDamaged();
       let made = 0;
       let over = false;
+      // An error from what takes the rows (the band, the deflate after it, the output limit) is not damage: it is kept
+      // and thrown as itself. Only fflate's own errors become damage (stage 2 round 2).
+      let downstream: { error: unknown } | undefined;
       const inflater = new fflate.Inflate((chunk) => {
         made += chunk.length;
         if (made > limit + 1024) over = true;
-        give(chunk);
+        try {
+          give(chunk);
+        } catch (error) {
+          downstream = { error };
+          throw error;
+        }
       });
       try {
         pushPieces(inflater, data.subarray(2), () => made, () => over);
       } catch {
+        if (downstream) throw downstream.error;
         throw new TiffDamaged();
       }
       if (over) throw new TiffDamaged();
