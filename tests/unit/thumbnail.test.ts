@@ -6,7 +6,7 @@ import { CanvasBudgetError, maxImagePixels, openDocument, pictureSize, renderPag
 import type { EngineTools } from '../../src/engines/types';
 import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
 import { box, canvasMaker, fixture, look, tools } from './thumbnail-helpers';
-import { chinese, craft, lines } from './text-helpers';
+import { chinese, craft, fanOut, lines } from './text-helpers';
 
 // The JPEG 2000 decoder is checked in thumbnail-decoders.test.ts: PDF.js keeps a
 // decoder once loaded, so that test needs a fresh copy of PDF.js.
@@ -395,6 +395,30 @@ describe("reading a page's text (PDF to text)", () => {
     expect(seen.cleanups).toBe(1);
     await doc.text(2, () => {});
     expect(seen.cleanups).toBe(2);
+  });
+
+  it('cancels the real PDF.js stream with an Error, so its worker stops and no rejection is left unhandled', async () => {
+    // PDF.js's cancel asserts that its reason is an Error before it marks the stream closed and tells its worker; a
+    // cancel without one left PDF.js making pieces and later closing a stream that was already closed.
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', record);
+    try {
+      const bytes = await fanOut({ text: 'Twelve letters) Tj 0 -12 Td (and five more', levels: 3, width: 32 });
+      const doc = await openDocument(bytes, undefined, tools);
+      let chunks = 0;
+      const stop = new Error('Budget');
+      await expect(
+        doc.text(1, () => {
+          if (++chunks === 50) throw stop;
+        }),
+      ).rejects.toBe(stop);
+      await doc.close();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', record);
+    }
   });
 
   it('cancels the stream when the engine stops taking pieces, and the error goes on', async () => {

@@ -25,7 +25,7 @@ The text below the tool SHALL be 250 to 500 words, marked as a draft for the own
 #### Scenario: The page text is read
 
 - **WHEN** the text below the tool is read
-- **THEN** it says, in plain words: that a scan has no text to copy; that columns and tables come out in the order the file stores them; that hidden text, white text, text under a black box, text under redaction marks not yet applied, text in hidden layers and text outside the shown part of a page are copied out too; that form fields and comments are not included; that letters in Hindi, Telugu, Arabic and other scripts with joined letters may come out missing or out of order; that Chinese, Japanese or Korean text in some files cannot be read; that the tool copies text even from a file set to forbid copying, and only text one is allowed to copy should be copied; and that the file is not uploaded
+- **THEN** it says, in plain words: that a scan has no text to copy; that columns and tables come out in the order the file stores them; that hidden text, white text, text under a black box, text under redaction marks not yet applied and text in hidden layers are copied out too, and that text placed outside the part of a page that shows, such as text an earlier crop hid, is left out; that form fields and comments are not included; that letters in Hindi, Telugu, Arabic and other scripts with joined letters may come out missing or out of order; that Chinese, Japanese or Korean text in some files cannot be read; that the tool copies text even from a file set to forbid copying, and only text one is allowed to copy should be copied; and that the file is not uploaded
 - **AND** it has no exclamation mark and no banned word
 
 ### Requirement: Choosing one file
@@ -124,7 +124,7 @@ A letter PDF.js gives as U+0000, and every other control character (C0, DEL and 
 
 ### Requirement: Which text is included
 
-The file SHALL hold all the text PDF.js reads in each page's drawing: text drawn invisibly, white text, text covered by a shape, text under redaction marks not yet applied, text in hidden layers and text outside the shown part of the page included. Text held only in form fields, comments or other annotations SHALL not be included. (SPEC.md: Tool catalogue; What we are building, rule 4)
+The file SHALL hold all the text PDF.js reads in each page's drawing: text drawn invisibly, white text, text covered by a shape, text clipped away, text under redaction marks not yet applied and text in hidden layers included. Text placed outside the page's shown part (its crop box), which PDF.js does not read, and text held only in form fields, comments or other annotations SHALL not be included. (SPEC.md: Tool catalogue; What we are building, rule 4)
 
 #### Scenario: Text under a black box
 
@@ -135,6 +135,11 @@ The file SHALL hold all the text PDF.js reads in each page's drawing: text drawn
 
 - **WHEN** a page whose text is drawn invisibly over a picture, as in a scan made searchable, is converted
 - **THEN** that text is in the file
+
+#### Scenario: Text outside the crop box
+
+- **WHEN** a page whose crop box leaves out part of its text, as an earlier crop does, is converted
+- **THEN** the text inside the crop box is in the file and the text placed outside it is not
 
 #### Scenario: A filled form
 

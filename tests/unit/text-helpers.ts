@@ -8,7 +8,7 @@ import type { Progress } from '../../src/engines/types';
 import { tools } from './thumbnail-helpers';
 
 /** One page: its drawing instructions, with /F1 (Helvetica) and /F9 (Chinese needing UniGB-UCS2-H) at hand. */
-export type CraftedPage = { content: string; size?: [number, number]; extra?: (doc: PDFDocument, page: ReturnType<PDFDocument['addPage']>) => void };
+export type CraftedPage = { content: string; size?: [number, number]; extra?: (doc: PDFDocument, page: ReturnType<PDFDocument['addPage']>) => void | Promise<void> };
 
 /** A PDF of these pages, each its own content stream, saved without object streams. */
 export async function craft(pages: (string | CraftedPage)[]): Promise<Uint8Array> {
@@ -25,7 +25,7 @@ export async function craft(pages: (string | CraftedPage)[]): Promise<Uint8Array
     added.node.setFontDictionary(PDFName.of('F1'), helvetica);
     added.node.setFontDictionary(PDFName.of('F9'), song);
     added.node.set(PDFName.of('Contents'), context.register(context.stream(page.content)));
-    page.extra?.(doc, added);
+    await page.extra?.(doc, added);
   }
   return doc.save({ useObjectStreams: false });
 }
@@ -54,7 +54,7 @@ export function decode(bytes: Uint8Array): string {
 /** What every text file this tool gives must be: UTF-8, no byte order mark, no CR, no control character but LF and tab, one LF at the end, page lines in order. */
 export function checkFile(bytes: Uint8Array, pages: number): string[] {
   const problems: string[] = [];
-  let text = '';
+  let text: string;
   try {
     text = decode(bytes);
   } catch {
@@ -71,4 +71,30 @@ export function checkFile(bytes: Uint8Array, pages: number): string[] {
   if (/\n\n\n/.test(text)) problems.push('more than one empty line in a row');
   if (/[ \t]\n/.test(text)) problems.push('space at a line end');
   return problems;
+}
+
+/**
+ * A text bomb: one form draws `text` once; each of `levels` forms above it draws the one below `width` times, moved
+ * by `step` each time (no move keeps every draw on one line); each of `pages` pages draws the top form once. A small
+ * file whose text is `width ** levels` copies of `text` a page.
+ */
+export async function fanOut(options: { text: string; levels: number; width: number; step?: [number, number]; pages?: number }): Promise<Uint8Array> {
+  const { text, levels, width, step = [0, 0], pages = 1 } = options;
+  return craft(
+    Array.from({ length: pages }, () => ({
+      content: '/Top Do',
+      extra: (doc: PDFDocument, page: ReturnType<PDFDocument['addPage']>) => {
+        const context = doc.context;
+        const fonts = page.node.Resources()!.lookup(PDFName.of('Font'));
+        let below = context.register(
+          context.stream(`BT /F1 10 Tf 40 760 Td (${text}) Tj ET`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 595, 842], Resources: { Font: fonts } }),
+        );
+        for (let level = 0; level < levels; level++) {
+          const draws = Array.from({ length: width }, (_, index) => `q 1 0 0 1 ${step[0] * index} ${step[1] * index} cm /B Do Q`).join(' ');
+          below = context.register(context.stream(draws, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 595, 842], Resources: { XObject: { B: below } } }));
+        }
+        page.node.setXObject(PDFName.of('Top'), below);
+      },
+    })),
+  );
 }

@@ -158,7 +158,8 @@ UTF-8, no byte order mark, LF, ending with one LF. The page line is written for 
 
 ### 9. Which text, and what PDF.js does with it
 
-- All text in the page's drawing, as PDF.js reads it: text drawn invisibly (render mode 3, as in a scan made searchable), white text, text under shapes, text clipped away or outside the crop box (so the text an earlier Crop PDF cut off comes out here), text under redaction marks not yet applied, and text in layers that are switched off (hidden). Task 3.2 measures each with a crafted file and records it in the fixtures README; the page text says it.
+- All text in the page's drawing, as PDF.js reads it: text drawn invisibly (render mode 3, as in a scan made searchable), white text, text under shapes, text clipped away, text under redaction marks not yet applied, and text in layers that are switched off (hidden). Task 3.2 measures each with a crafted file and records it in the fixtures README; the page text says it.
+- **Not text outside the crop box** (corrected at task 3.2, 30 Nov 2026; this list first said it was included): PDF.js 6.5.438's text reader skips every letter whose place falls outside the page's shown box (its crop box within its media box; `compareWithLastPosition` in its worker), so the text an earlier Crop PDF cut off does not come out here. Text clipped away inside the box does. The page text and the Privacy draft say so; a unit test on a crafted page records it, so a PDF.js update that changes it fails the test.
 - Annotations are not read: no `getAnnotations`, so field values, comments, link addresses and attachments stay out.
 - The copy restriction in a file's permissions is not applied, as no tool applies restrictions. The page text says so plainly ("This tool copies the text even from a file that is set to forbid copying.") and then asks visitors to copy only what they are allowed to (owner question 8).
 - **Passwords:** read at pick time by `inspectPdf` (qpdf), which asks for one; PDF.js opens the file with the same one in the job, as PDF to JPG does. A wrong password fails the job with the engine sentence, which cannot happen through the page.
@@ -178,7 +179,7 @@ UTF-8, no byte order mark, LF, ending with one LF. The page line is written for 
 250 to 500 words, a draft: how to (choose, convert, download, open the file); questions:
 - "Why was no text found?" (a scan or photo of pages holds pictures of words, not text; OCR is a separate job);
 - "Why is some text missing or out of order?" (one answer for three cases: letters in scripts with joined letters, such as Hindi, Telugu and Arabic, may be missing, each shown as the replacement mark �; right-to-left lines and columns or tables come out in the order the file stores them; Chinese, Japanese or Korean text in some files cannot be read, and a line under such a page says so);
-- "Will it copy text I cannot see?" (yes: invisible, white or covered text, text outside the shown part of the page, text under redaction marks not yet applied, and text in hidden layers). The black-box warning is its own sentence: "A black box drawn over text does not remove it, and neither does a redaction mark that has not been applied: this tool copies that text out.";
+- "Will it copy text I cannot see?" (yes: invisible, white or covered text, text under redaction marks not yet applied, and text in hidden layers; text placed outside the part of the page that shows, such as text an earlier crop hid, is left out). The black-box warning is its own sentence: "A black box drawn over text does not remove it, and neither does a redaction mark that has not been applied: this tool copies that text out.";
 - "Does it copy form fields and comments?" (no);
 - "Can I convert only some pages?" (Extract pages first);
 - "Is my file uploaded?" (no; the page forgets it).
@@ -186,7 +187,7 @@ Then, plainly: "This tool copies the text even from a file that is set to forbid
 
 **The Privacy draft** gains a short paragraph under browser tools, each sentence tied to code and a test as the draft's other sentences are (`add-privacy-draft` decision 4):
 - PDF to text makes the text file in the page and its workers; the file and its text are never sent.
-- The text file holds all the text in the pages' drawing, including text that is invisible, white, covered, under redaction marks not yet applied, outside the shown part of the page (so text an earlier crop hid comes out here), and in hidden layers.
+- The text file holds all the text in the pages' drawing, including text that is invisible, white, covered, under redaction marks not yet applied, and in hidden layers. Text placed outside the part of a page that shows (such as text an earlier crop hid) is left out.
 - It holds no form field values, comments, title, author, bookmarks or attachments; only a line for each page (and a line where text may be missing) is added.
 - A file's setting that forbids copying text is not followed.
 The existing sentence "To read a PDF and draw its pages, the tool's worker starts a second worker…" becomes "To read a PDF, draw its pages or read its text, …". `tests/unit/privacy-page.test.ts` gains guards: the paragraph is there while `pdf-to-text` is published, names each of the hidden kinds above, and says the copying setting is not followed.

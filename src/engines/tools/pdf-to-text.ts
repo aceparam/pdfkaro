@@ -31,6 +31,8 @@ export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['pdfjs'] };
 /** The limits a text file keeps to; tests pass small ones. */
 export type TextLimits = { maxBytes: number; maxWork: number; heldPieces: number; heldBytes: number };
 
+const encoder = new TextEncoder();
+
 const defaults: TextLimits = { maxBytes: maxTextBytes, maxWork: maxTextWork, heldPieces: heldLinePieces, heldBytes: heldLineBytes };
 
 /** Arabic presentation forms: Arabic Presentation Forms-A (U+FB50–U+FDFF) and -B (U+FE70–U+FEFF). */
@@ -43,6 +45,31 @@ const hasPresentationForms = /[\uFB50-\uFDFF\uFE70-\uFEFF]/;
  */
 export function plainArabic(text: string): string {
   return hasPresentationForms.test(text) ? text.replace(presentationForms, (run) => run.normalize('NFKC')) : text;
+}
+
+/** For each unit from U+FB50 to U+FEFF, the UTF-8 bytes past one it takes once made plain; built once. */
+let growthTable: Uint8Array | undefined;
+function growthOf(unit: number): number {
+  if (!growthTable) {
+    growthTable = new Uint8Array(0xfeff - 0xfb50 + 1);
+    for (let each = 0xfb50; each <= 0xfeff; each++) growthTable[each - 0xfb50] = Math.max(0, encoder.encode(String.fromCharCode(each).normalize('NFKC')).length - 1);
+  }
+  return growthTable[unit - 0xfb50]!;
+}
+
+/**
+ * The fewest UTF-8 bytes `text` can take once its presentation forms are made plain: a byte a unit, plus what each
+ * form grows by (U+FDFA becomes 18 letters, 33 bytes). Read before any copy is made, so a piece too big for what is
+ * left is refused before it grows. Exported for the unit test.
+ */
+export function leastBytes(text: string): number {
+  let bytes = text.length;
+  if (!hasPresentationForms.test(text)) return bytes;
+  for (let index = 0; index < text.length; index++) {
+    const unit = text.charCodeAt(index);
+    if (unit >= 0xfb50 && unit <= 0xfeff) bytes += growthOf(unit);
+  }
+  return bytes;
 }
 
 // Every control character but tab and the line ends, which are split first (C0, DEL, C1), U+FFFE and U+FFFF, and
@@ -83,7 +110,6 @@ function kinds(): Uint8Array {
   return table;
 }
 
-const encoder = new TextEncoder();
 const space = 0x20;
 const tab = 0x09;
 const newline = 0x0a;
@@ -109,14 +135,16 @@ export class TextFile {
   private pieces = 0;
   private starts = new Uint32Array(8);
   private places = new Float64Array(8);
-  private order = new Uint32Array(8);
+  /** The sort order of a line being put in order, made when first needed and grown with it. */
+  private order = new Uint32Array(0);
   private scratch = new Uint8Array(0);
   private rtlLetters = 0;
   private ltrLetters = 0;
 
   constructor(limits: Partial<TextLimits> = {}) {
     this.limits = { ...defaults, ...limits };
-    this.buffer = new Uint8Array(Math.min(64 * 1024, Math.max(0, this.limits.maxBytes - this.records)));
+    // 64 KiB to start, or a quarter of a small budget (the tests'), so the open line's records have room.
+    this.buffer = new Uint8Array(Math.min(64 * 1024, Math.floor(Math.max(0, this.limits.maxBytes - this.records) / 4)));
     if (this.counted > this.limits.maxBytes) throw new OutputTooLarge(this.limits.maxBytes);
   }
 
@@ -179,7 +207,8 @@ export class TextFile {
   private recordRoom(): void {
     if (this.pieces < this.starts.length) return;
     const size = Math.min(this.starts.length * 2, this.limits.heldPieces);
-    const extra = size * 16 - this.starts.length * 16;
+    // 12 bytes a piece: its start (4) and its place (8).
+    const extra = (size - this.starts.length) * 12;
     if (this.counted + extra > this.limits.maxBytes) this.tooLarge();
     const starts = new Uint32Array(size);
     starts.set(this.starts);
@@ -187,7 +216,6 @@ export class TextFile {
     places.set(this.places);
     this.starts = starts;
     this.places = places;
-    this.order = new Uint32Array(size);
   }
 
   /** Starts page `page` (1-based): its page line, after an empty line from the second page on. */
@@ -216,9 +244,10 @@ export class TextFile {
 
   private addPiece(piece: TextPiece): void {
     const raw = piece.str;
-    // Before any copy is made: UTF-8 takes at least a byte a unit, so a piece too big for what is left is refused here.
-    if (this.length + raw.length > this.limits.maxBytes - this.records) this.tooLarge();
-    if (this.workDone + raw.length + pieceWork > this.limits.maxWork) throw new OutputTooLarge();
+    // Before any copy is made: a piece too big for what is left, counted at the fewest bytes it can take, is refused here.
+    const least = leastBytes(raw);
+    if (this.length + least > this.limits.maxBytes - this.records) this.tooLarge();
+    if (this.workDone + least + pieceWork > this.limits.maxWork) throw new OutputTooLarge();
     // Presentation forms first, so what they grow into is counted; then line ends split; then each part marked.
     const text = plainArabic(raw);
     let start = 0;
@@ -301,6 +330,11 @@ export class TextFile {
       const extra = lineBytes - this.scratch.byteLength;
       if (this.counted + extra > this.limits.maxBytes) this.tooLarge();
       this.scratch = new Uint8Array(lineBytes);
+    }
+    if (this.order.length < count) {
+      const extra = (count - this.order.length) * 4;
+      if (this.counted + extra > this.limits.maxBytes) this.tooLarge();
+      this.order = new Uint32Array(count);
     }
     const order = this.order.subarray(0, count);
     for (let index = 0; index < count; index++) order[index] = index;
