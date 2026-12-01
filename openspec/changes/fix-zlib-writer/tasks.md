@@ -4,7 +4,7 @@ A fix to shared engine code, not a tool: no registry entry, page, page text, com
 
 ## 1. Registry entry
 
-- [ ] 1.1 Confirm no registry change is needed: no tool, page or option is added. Verify `git diff main -- src/tools/ src/content/ src/components/ src/pages/` is empty at the end of the work.
+- [x] 1.1 Confirm no registry change is needed: no tool, page or option is added. Verify `git diff main -- src/tools/ src/content/ src/components/ src/pages/` is empty at the end of the work.
 
 ## 2. Failing first, through each real caller
 
@@ -30,7 +30,7 @@ A fix to shared engine code, not a tool: no registry entry, page, page text, com
 
 ## 6. Page and page text
 
-- [ ] 6.1 None: no page, page text, words or Privacy draft sentence changes (the fix changes no request and nothing a visitor reads). Verify `git diff main -- src/content/ src/pages/ src/tools/` is empty.
+- [x] 6.1 None: no page, page text, words or Privacy draft sentence changes (the fix changes no request and nothing a visitor reads). Verify `git diff main -- src/content/ src/pages/ src/tools/` is empty.
 
 ## 7. End-to-end test
 
@@ -42,7 +42,7 @@ A fix to shared engine code, not a tool: no registry entry, page, page text, com
 
 ## 9. Screenshots
 
-- [ ] 9.1 None: no page changes. Say so in the pull request.
+- [x] 9.1 None: no page changes. Say so in the pull request.
 
 ## 10. Fixtures
 
@@ -50,7 +50,7 @@ A fix to shared engine code, not a tool: no registry entry, page, page text, com
 
 ## 11. Dependencies
 
-- [ ] 11.1 None: no dependency is added or changed; `fflate` stays at 0.8.3. Verify `git diff main -- package.json package-lock.json LICENSES.md` is empty.
+- [x] 11.1 None: no dependency is added or changed; `fflate` stays at 0.8.3. Verify `git diff main -- package.json package-lock.json LICENSES.md` is empty.
 
 ## 12. Checks and review
 
