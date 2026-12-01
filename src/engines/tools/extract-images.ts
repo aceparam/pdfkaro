@@ -6,11 +6,11 @@
 // (content.ts) with an editor for `Do` alone that makes no edit; each name is looked up in the /XObject dictionary the
 // stream runs with; a picture is listed, and a form is read in the next round with its own resources, or its drawer's
 // when it has none. The unit of work is a (stream, /XObject dictionary) pair, read once; every pair is charged its
-// stream's decoded bytes and a fixed cost against the job's work budget. Where a drawing cannot be read with
-// certainty (doubt, not decoded, too large, a name its resources do not hold, forms deeper than 32, or past a million
-// pairs), every picture its resources list is given instead, in name order, with forms listed there walked by their
-// resources only. Masks, stored thumbnails, annotation appearances, patterns, Type 3 fonts and inline pictures are
-// not followed.
+// stream's decoded bytes, a fixed cost and a cost for every name it resolves, against the job's work budget. Where a
+// drawing cannot be read with certainty (doubt, not decoded, too large, a name its resources do not hold, forms deeper
+// than 32, past a million pairs, or past four million names stored by all pairs), every picture its resources list is
+// given instead, in name order, with forms listed there walked by their resources only. Masks, stored thumbnails,
+// annotation appearances, patterns, Type 3 fonts and inline pictures are not followed.
 //
 // How each is written (decisions 4 to 8): JPGs rebuilt from the parts needed to draw them (B3, picture.ts's
 // `jpegForPdf`); pictures stored without loss, fax scans and image masks as PNGs without loss (png.ts). Kinds a JPG
@@ -52,6 +52,16 @@ async function need<T>(tools: EngineTools, name: string): Promise<T> {
 export const pairCost = 4 * 1024;
 /** The most pairs read; past it, every page and form not yet read is found from its resource list. */
 export const maxPairs = 1_000_000;
+/**
+ * The work charged for every name a pair resolves, beyond its decoded bytes: each name is one lookup and, when new to
+ * the pair, one stored entry (stage 2 security: names × pairs grew memory and time uncharged).
+ */
+export const eventCost = 64;
+/**
+ * The most names all pairs together may store; a pair that would pass it is found from its resource list instead
+ * ('too-many'), so the scan's own memory stays bounded (about 32 MB) whatever the names × pairs.
+ */
+export const maxEvents = 4_000_000;
 /** The deepest forms are followed by drawing; deeper ones are found from their resource lists. */
 export const maxRounds = 32;
 /**
@@ -80,6 +90,8 @@ export type ExtractLimits = {
   maxPairs: number;
   maxRounds: number;
   batchIds: number;
+  /** The most names stored by all pairs together (`maxEvents`); tests pass small ones. */
+  maxEvents?: number;
   onScan?: (scan: ScanStats) => void;
   /** Hears each planned picture by id as it is written, with its file or undefined when left out (tests only). */
   onWritten?: (id: string, bytes: Uint8Array | undefined) => void;
@@ -87,8 +99,8 @@ export type ExtractLimits = {
 
 const defaults: ExtractLimits = { work: workBudget, maxOutput: maxPictureBytes, maxPairs, maxRounds, batchIds };
 
-/** What the drawing scan found: pairs read, drawings found from their resource lists and why, names not resolved. */
-export type ScanStats = { pairs: number; rounds: number; fallbacks: Record<FallbackReason, number>; unresolved: number; pictures: number };
+/** What the drawing scan found: pairs read, drawings found from their resource lists and why, names not resolved, names stored. */
+export type ScanStats = { pairs: number; rounds: number; fallbacks: Record<FallbackReason, number>; unresolved: number; pictures: number; events: number };
 export type FallbackReason = 'doubt' | 'not-decoded' | 'too-large' | 'not-read' | 'unknown-name' | 'too-deep' | 'too-many';
 
 /** One work count, never given back; past the budget, `OutputTooLarge()` (decision 9). */
@@ -175,7 +187,7 @@ export async function findDrawn(
   readRaw: RawReader,
   Inflate: Fflate['Inflate'],
   work: WorkCount,
-  limits: Pick<ExtractLimits, 'maxPairs' | 'maxRounds' | 'batchIds'> = defaults,
+  limits: Pick<ExtractLimits, 'maxPairs' | 'maxRounds' | 'batchIds' | 'maxEvents'> = defaults,
 ): Promise<{ pictures: string[]; stats: ScanStats }> {
   const resolve = resolverFor(objects);
   const stats: ScanStats = {
@@ -184,8 +196,11 @@ export async function findDrawn(
     fallbacks: { doubt: 0, 'not-decoded': 0, 'too-large': 0, 'not-read': 0, 'unknown-name': 0, 'too-deep': 0, 'too-many': 0 },
     unresolved: 0,
     pictures: 0,
+    events: 0,
   };
   const nodes: Node[] = [];
+  const eventLimit = limits.maxEvents ?? maxEvents;
+  let storedEvents = 0;
   const pictureIds: string[] = [];
   const pictureIndex = new Map<string, number>();
   const dictIds = new Map<Dict, number>();
@@ -351,6 +366,15 @@ export async function findDrawn(
         }
         for (const index of reading) {
           const node = nodes[index]!;
+          // Every pair pays for each name it resolves before any is stored, and past the store's limit is found
+          // from its resource list instead (once per /XObject dictionary, linear in the file).
+          if (storedEvents + names.length > eventLimit) {
+            fallBack(node, 'too-many');
+            continue;
+          }
+          work.spend(names.length * eventCost);
+          storedEvents += names.length;
+          stats.events = storedEvents;
           const events: number[] = [];
           const seen = new Set<number>();
           let unknown = false;

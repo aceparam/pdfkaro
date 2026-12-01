@@ -6,7 +6,8 @@ import { Inflate } from 'fflate';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { ObjectEntry } from '../../src/engines/qpdf-json';
-import { findDrawn, kindOf, maxSide, pairCost, planCharge, rowCost, stringBytes, WorkCount, type Planned, type ScanPage } from '../../src/engines/tools/extract-images';
+import { eventCost, findDrawn, kindOf, maxEvents, maxSide, pairCost, planCharge, rowCost, stringBytes, WorkCount, type Planned, type ScanPage } from '../../src/engines/tools/extract-images';
+import { workBudget } from '../../src/widget/budget';
 import { OutputTooLarge } from '../../src/widget/zip-limits';
 
 type Dict = Record<string, unknown>;
@@ -277,7 +278,8 @@ describe('the drawing scan (design decision 3)', () => {
     const pages = [1, 2, 3].map(() => ({ contents: [shared], xobjects: { '/X': file.image() } }));
     const { pictures } = await scan(file, pages, work);
     expect(pictures).toHaveLength(3);
-    expect(work.used).toBe(3 * text.length + 3 * pairCost);
+    // Each pair also pays for the one name it resolves.
+    expect(work.used).toBe(3 * text.length + 3 * pairCost + 3 * eventCost);
     // One stream read once, in one batch.
     expect(file.asked).toEqual([[shared]]);
   });
@@ -349,6 +351,41 @@ describe('the drawing scan (design decision 3)', () => {
     expect(stats.fallbacks['too-many']).toBe(2);
     expect(pictures).toHaveLength(1 + 2 * 2);
   });
+
+  it('charges every name a pair resolves, and finds a pair from its resource list once the names stored would pass the limit', async () => {
+    const file = crafted();
+    const names = Array.from({ length: 10 }, (_, index) => `/N${index}`);
+    const shared = file.drawing(names.map((name) => `${name} Do`).join(' '));
+    const pages = [1, 2, 3].map(() => ({ contents: [shared], xobjects: Object.fromEntries(names.map((name) => [name, file.image()])) }));
+    const work = new WorkCount(2 ** 40);
+    const { pictures, stats } = await findDrawn(pages, file.objects, file.readRaw, Inflate, work, { maxPairs: 1_000_000, maxRounds: 32, batchIds: 2000, maxEvents: 25 });
+    // Two pairs store their ten names each; the third would pass 25 and is found from its resource list.
+    expect(stats.events).toBe(20);
+    expect(stats.fallbacks['too-many']).toBe(1);
+    expect(pictures).toHaveLength(30);
+    const decoded = names.map((name) => `${name} Do`).join(' ').length;
+    expect(work.used).toBe(3 * decoded + 3 * pairCost + 20 * eventCost);
+  });
+
+  it('keeps names × pairs bounded: 40 streams of 20,000 names with 100 /XObject dictionaries fall back quickly (stage 2)', async () => {
+    // The reviewer's crafted case: 4,000 pairs of 20,000 names each would store 80 million names (1.31 GB, 36 s).
+    const file = crafted();
+    const count = 20_000;
+    const listed: Dict = {};
+    for (let index = 0; index < count; index++) listed[`/n${index}`] = file.add({ stream: { dict: { '/Subtype': '/Image' } } });
+    const text = Array.from({ length: count }, (_, index) => `/n${index} Do`).join('\n') + '\n';
+    const streams = Array.from({ length: 40 }, () => file.drawing(text));
+    const pages = Array.from({ length: 100 }, () => ({ contents: streams, xobjects: { ...listed } }));
+    const work = new WorkCount(workBudget);
+    const started = performance.now();
+    const { pictures, stats } = await findDrawn(pages, file.objects, file.readRaw, Inflate, work);
+    expect(performance.now() - started).toBeLessThan(15_000);
+    expect(stats.pairs).toBe(4000);
+    expect(stats.events).toBeLessThanOrEqual(maxEvents);
+    expect(stats.fallbacks['too-many']).toBe(4000 - maxEvents / count);
+    expect(pictures).toHaveLength(count);
+    expect(work.used).toBeLessThan(workBudget);
+  }, 60_000);
 
   it('walks a resource list once per /XObject dictionary, forms listed there by their own resources, in linear time', async () => {
     const file = crafted();

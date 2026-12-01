@@ -287,6 +287,11 @@ Before reading picture data, the job SHALL check the described work, with a cost
 - **WHEN** many pages, each with its own resources, draw forms that have no resources of their own and draw each other across several rounds
 - **THEN** each (drawing, resources) pair is charged the drawing's decoded bytes again plus a fixed cost, even where one decode serves several pairs, and once a million pairs are read the rest are found from their resource lists, so the job either finishes or stops with the work sentence, within the work budget
 
+#### Scenario: One drawing of many names read with many resources
+
+- **WHEN** 40 drawings of 20,000 names each are read with 100 different lists of those pictures (4,000 pairs)
+- **THEN** each pair is charged for every name it resolves before it keeps any, all pairs together keep at most four million names, and a pair that would pass that is found from its resource list, so the scan finishes in seconds with memory bounded, or stops with the work sentence
+
 #### Scenario: A stored check that fails late
 
 - **WHEN** a picture's PNG-style stored data passes every check but its last four bytes
