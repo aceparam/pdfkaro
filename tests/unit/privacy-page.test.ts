@@ -301,7 +301,18 @@ describe('the Privacy page', () => {
     it('says what the number of requests during a job can tell GitHub, and that nothing of the file is sent', () => {
       const paragraph = section('Who serves the site').paragraphs.find((each) => each.startsWith('On the Extract images page'));
       expect(paragraph).toBeDefined();
-      for (const words of ['whether your file had pictures this tool copies', 'roughly how much picture data and how many pictures it holds', 'how deeply its drawings nest', 'whether a limit stopped the job', 'Nothing of your file is sent'])
+      for (const words of [
+        'whether your file had pictures this tool copies',
+        'roughly how much picture data and how many pictures it holds',
+        // Palette batches (stage 2, privacy).
+        'whether some of the pictures it copies keep their colours in a separate table',
+        'whether a limit stopped the job',
+        // Drawing batches, cut at 32 MiB or 20,000 streams for each level of forms, read with or without pictures.
+        'roughly how much drawing its pages hold',
+        'how deeply its drawings nest',
+        'even when it has no pictures',
+        'Nothing of your file is sent',
+      ])
         expect(paragraph).toContain(words);
     });
   });

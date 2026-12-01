@@ -184,10 +184,11 @@ import { draftSentence, footerPage, siteName } from '../site';
     chose it, and whether a job’s file had anything to flatten. It does not depend on how many form fields or comments your file has. Starting a job tells GitHub that your file was not turned away.
     Nothing of your file is sent.
   </p>
-  {/* Draft words for the owner (add-extract-images, design decision 10 and proposal question N11): the qpdf instance count in a job (drawing batches a round, palette and picture batches cut at 32 MiB or 20,000 streams). */}
+  {/* Draft words for the owner (add-extract-images, design decision 10 and proposal question N11): the qpdf instance count in a job (drawing batches cut at 32 MiB or 20,000 streams for each level of forms, read even when there are no pictures; palette batches only for pictures whose colour table is a stream; picture batches cut the same way). */}
   <p>
     On the Extract images page, how many times your browser asks for the program that reads PDFs during a job can tell GitHub whether your file had pictures this tool copies, roughly how much
-    picture data and how many pictures it holds, how deeply its drawings nest, and whether a limit stopped the job. Nothing of your file is sent.
+    picture data and how many pictures it holds, whether some of the pictures it copies keep their colours in a separate table, and whether a limit stopped the job. It can also tell roughly how
+    much drawing its pages hold and how deeply its drawings nest, even when it has no pictures. Nothing of your file is sent.
   </p>
   {/* Draft words for the owner (add-heic-webp-tiff-to-pdf, stage 2 round 2, proposal question 11): starting a job, and damage found during it (FileDamaged, found in the worker; tests/e2e/webp-tiff-to-pdf.spec.ts watches the network through it). */}
   <p>
