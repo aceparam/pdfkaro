@@ -26,14 +26,13 @@
 // Errors are fixed sentences; nothing of the file, and nothing qpdf printed,
 // goes into one.
 
-import { characterRules } from '../../widget/option-values';
-import { reachedFields, widgetSettingsReader, type Resolve } from '../fields';
+import { daFont, daLimit, flag, fontDraws, measureDrawings, reachedFields, resolverFor, textOf, widgetSettingsReader } from '../fields';
 import { readPdf } from '../inspect';
 import { outOfMemory } from '../../widget/memory';
 import { pageUpdateWriter, readPages, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
-import { finished, oneFileLimit } from '../qpdf';
-import { callWithArgumentFile, isDict, isRef, objectArg, type Dict } from '../qpdf-json';
+import { oneFileLimit } from '../qpdf';
+import { isDict, isRef, type Dict } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, InspectOutcome, Inspector } from '../types';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
@@ -52,7 +51,7 @@ export const limits = {
   /** The most set-aside entries in all, counted on every page that lists them. */
   setAside: 100_000,
   /** The longest /DA qpdf may copy into a drawing, in bytes. */
-  da: 256,
+  da: daLimit,
   /** The most field text qpdf may draw, summed over the widgets it draws: each /DA, value and /Opt string. */
   textWork: 32 * 1024 * 1024,
   /** The most /Opt entries, summed over the widgets qpdf draws. */
@@ -104,62 +103,6 @@ export type Doubt = 'catalog' | 'per-page' | 'total' | 'set-aside' | 'widget' | 
 /** The one sentence the job throws when the plan turns a file away; the page shows the tool's own notice at read time. */
 export const refusedSentence = 'The file cannot be flattened by this tool.';
 
-// ---------------------------------------------------------------------------
-// Field text (decision 3).
-
-const standardFont = characterRules['standard-font'];
-const fontSafeEncodings = new Set(['/WinAnsiEncoding', '/MacRomanEncoding', '/StandardEncoding']);
-
-/** A string as qpdf's JSON gives it, decoded, or undefined when qpdf could not give it as text (`b:`) or it is too long. */
-function textOf(value: unknown, most: number): string | undefined {
-  if (typeof value !== 'string' || !value.startsWith('u:')) return undefined;
-  const text = value.slice(2);
-  return text.length <= most ? text : undefined;
-}
-
-/** Whether every character can be drawn: the shared Western European set, and printable ASCII only unless the font is WinAnsi. */
-function drawable(text: string, encoding: string | undefined): boolean {
-  for (const character of text) {
-    const point = character.codePointAt(0)!;
-    if (!standardFont.has(point)) return false;
-    if (encoding !== '/WinAnsiEncoding' && (point > 0x7e || point === 0x27 || point === 0x60)) return false;
-  }
-  return true;
-}
-
-const daNumber = /^[+-]?(\d+\.?\d*|\.\d+)$/;
-const daName = /^\/[A-Za-z0-9_.+-]{1,127}$/;
-
-/**
- * The font name in a /DA, when the /DA is exactly numbers, one `/Name size Tf` and at most one `g`, `rg` or `k` with
- * its numbers, in any order, and at most `limits.da` bytes; undefined for anything else. Exported for the unit test.
- */
-export function daFont(da: string, most: number = limits.da): string | undefined {
-  if (new TextEncoder().encode(da).length > most) return undefined;
-  const tokens = da.trim().split(/[\0\t\n\f\r ]+/).filter(Boolean);
-  let operands: string[] = [];
-  let font: string | undefined;
-  let colour = false;
-  for (const token of tokens) {
-    if (daNumber.test(token) || daName.test(token)) {
-      operands.push(token);
-      continue;
-    }
-    if (token === 'Tf') {
-      if (font !== undefined || operands.length !== 2 || !daName.test(operands[0]!) || !daNumber.test(operands[1]!)) return undefined;
-      font = operands[0]!.slice(1);
-    } else if (token === 'g' || token === 'rg' || token === 'k') {
-      const count = token === 'g' ? 1 : token === 'rg' ? 3 : 4;
-      if (colour || operands.length !== count || !operands.every((operand) => daNumber.test(operand))) return undefined;
-      colour = true;
-    } else return undefined;
-    operands = [];
-  }
-  return operands.length === 0 ? font : undefined;
-}
-
-const flag = { multiline: 1 << 12, password: 1 << 13, radio: 1 << 15, pushButton: 1 << 16, comb: 1 << 24 };
-
 /** The most Flate data can grow when unpacked (deflate's limit is about 1,032 to 1). */
 const flateMostRatio = 1032;
 
@@ -196,22 +139,6 @@ export type FlattenPlan =
       drawnWidgets: number;
       flattened: number;
     };
-
-/** A resolver over one read's objects: a reference gives its value, or undefined for a stream or a missing object. */
-function resolverFor(read: PagesRead): { resolve: Resolve; streamDict: (value: unknown) => Dict | undefined } {
-  const objects = read.objects!;
-  const resolve: Resolve = (value) => {
-    if (!isRef(value)) return value;
-    const entry = objects.get(value);
-    return entry && 'value' in entry ? entry.value : undefined;
-  };
-  const streamDict = (value: unknown) => {
-    if (!isRef(value)) return undefined;
-    const entry = objects.get(value);
-    return entry && 'stream' in entry ? entry.stream.dict : undefined;
-  };
-  return { resolve, streamDict };
-}
 
 const numbers = (value: unknown, count: number): number[] | undefined =>
   Array.isArray(value) && value.length === count && value.every((n) => typeof n === 'number' && Number.isFinite(n)) ? (value as number[]) : undefined;
@@ -470,17 +397,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
       } else return away;
     }
     const work = da.length + strings.reduce((sum, text) => sum + text.length, 0) + drawingWork;
-    if (strings.some((text) => text !== '')) {
-      const fontDict = isDict(fonts) ? resolve(fonts[`/${font}`]) : undefined;
-      if (!isDict(fontDict)) return away;
-      const subtype = fontDict['/Subtype'];
-      const base = fontDict['/BaseFont'];
-      const encoding = resolve(fontDict['/Encoding']);
-      if (subtype !== '/Type1' && subtype !== '/TrueType') return away;
-      if (typeof base !== 'string' || /Symbol|Dingbats/i.test(base)) return away;
-      if (encoding !== undefined && !(typeof encoding === 'string' && fontSafeEncodings.has(encoding))) return away;
-      if (!strings.every((text) => drawable(text, encoding as string | undefined))) return away;
-    }
+    if (strings.some((text) => text !== '') && !fontDraws(fonts, font, strings, resolve)) return away;
     return { doubt: false, work, options: optionCount, drawn: true, drawing };
   };
 
@@ -588,53 +505,6 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   }
 
   return { kind: 'flatten', arrays, planted, setNeed, wrappers, drawnWidgets, flattened: total };
-}
-
-// ---------------------------------------------------------------------------
-// Measuring field drawings (stage 2, rounds 2 and 3).
-
-/** What the JSON file may hold for each measured stream beyond its data: its dictionary and keys (stage 2, round 3). */
-const measureAllowance = 1024;
-
-/**
- * The decoded size of each of these Flate streams in the plain copy, decoded by qpdf in one call into a JSON file in
- * its memory that refuses to grow past what `budget` bytes of decoded data take as base64, plus `measureAllowance` for
- * each stream, so a bomb stops there. One fresh qpdf whether or not there is anything to measure, so how many are
- * started does not follow the file's drawings (owner question 10). The ids are distinct drawings of widget entries the
- * plan counted, so at most `limits.total`.
- * Gives the sizes, or 'over' when they pass the budget (or a stream cannot be measured: then the plan cannot be sure).
- */
-export async function measureDrawings(tools: EngineTools, plain: Uint8Array, ids: readonly string[], budget: number): Promise<Map<string, number> | 'over'> {
-  const sizes = new Map<string, number>();
-  const qpdf = await freshQpdf(tools, plain);
-  // With no object named, qpdf would write every object: nothing is asked.
-  if (ids.length === 0) return sizes;
-  const cap = Math.ceil((budget * 4) / 3) + measureAllowance * ids.length + 4096;
-  qpdf.capFile('/sizes.json', cap);
-  const args = ['--json=2', '--json-key=qpdf', '--decode-level=generalized', '--json-stream-data=inline', ...ids.map(objectArg), '/in.pdf', '/sizes.json'];
-  const { code } = callWithArgumentFile(qpdf, args);
-  if (qpdf.refused('/sizes.json') || !finished(code) || qpdf.size('/sizes.json') > cap) return 'over';
-  let body: unknown;
-  try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(qpdf.read('/sizes.json')));
-    body = isDict(parsed) && Array.isArray(parsed.qpdf) ? (parsed.qpdf as unknown[])[1] : undefined;
-  } catch {
-    return 'over';
-  }
-  if (!isDict(body)) return 'over';
-  let total = 0;
-  for (const id of ids) {
-    const entry = body[`obj:${id}`];
-    const streamEntry = isDict(entry) && isDict(entry.stream) ? entry.stream : undefined;
-    // A stream qpdf could not decode keeps its filter: the plan cannot know what qpdf will read.
-    if (!streamEntry || typeof streamEntry.data !== 'string' || (isDict(streamEntry.dict) && streamEntry.dict['/Filter'] !== undefined)) return 'over';
-    const data = streamEntry.data;
-    const size = Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
-    sizes.set(id, size);
-    total += size;
-    if (total > budget) return 'over';
-  }
-  return sizes;
 }
 
 /**

@@ -5,7 +5,8 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { daFont, inspect, limits, makeInspect, makeRun, refusedSentence, type Limits } from '../../src/engines/tools/flatten-pdf';
+import { inspect, limits, makeInspect, makeRun, refusedSentence, type Limits } from '../../src/engines/tools/flatten-pdf';
+import { daFont } from '../../src/engines/fields';
 import { OutputLimit } from '../../src/engines/qpdf';
 import { failureKind } from '../../src/workers/worker-core';
 import { pdf, stream, picture, redPixels, watchFetch, dictionaries } from './resize-helpers';
