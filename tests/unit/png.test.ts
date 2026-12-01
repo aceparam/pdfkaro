@@ -4,12 +4,13 @@
 import { readFileSync } from 'node:fs';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { crc32, deflateSync, inflateSync } from 'node:zlib';
+import { deflateSync } from 'node:zlib';
 import { Deflate, Inflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { decodeCcitt } from '../../src/engines/ccitt';
-import { faxPng, gatherBytes, paletteBytes, PngWriter, rowBytesOf, rowsPng, storedPng, unfilterRow, type PngShape } from '../../src/engines/png';
+import { faxPng, gatherBytes, paletteBytes, PngWriter, rowBytesOf, rowsPng, storedPng, type PngShape } from '../../src/engines/png';
 import { readTiff } from '../../src/engines/tiff';
+import { readPng } from './png-helpers';
 
 const fflate = { Inflate, Deflate };
 
@@ -32,56 +33,6 @@ function holding() {
       return most;
     },
   };
-}
-
-export type ReadPng = { width: number; height: number; depth: number; colourType: number; palette?: Uint8Array; idat: Uint8Array; types: string[]; rows: Uint8Array[] };
-
-/** Reads a PNG chunk by chunk, checking each CRC, the order and the types; gives its rows of samples, unfiltered. */
-export function readPng(png: Uint8Array): ReadPng {
-  const bytes = Buffer.from(png);
-  expect([...bytes.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const types: string[] = [];
-  const idats: Buffer[] = [];
-  let header: Buffer | undefined;
-  let palette: Uint8Array | undefined;
-  let at = 8;
-  while (at < bytes.length) {
-    const length = bytes.readUInt32BE(at);
-    const type = bytes.toString('latin1', at + 4, at + 8);
-    const data = bytes.subarray(at + 8, at + 8 + length);
-    expect(bytes.readUInt32BE(at + 8 + length), `CRC of ${type}`).toBe(crc32(bytes.subarray(at + 4, at + 8 + length)));
-    types.push(type);
-    if (type === 'IHDR') header = data;
-    if (type === 'PLTE') palette = new Uint8Array(data);
-    if (type === 'IDAT') idats.push(data);
-    at += 12 + length;
-  }
-  expect(at).toBe(bytes.length);
-  expect(types[0]).toBe('IHDR');
-  expect(types.at(-1)).toBe('IEND');
-  for (const type of types) expect(['IHDR', 'PLTE', 'IDAT', 'IEND']).toContain(type);
-  const width = header!.readUInt32BE(0);
-  const height = header!.readUInt32BE(4);
-  const depth = header![8]!;
-  const colourType = header![9]!;
-  expect([header![10], header![11], header![12]]).toEqual([0, 0, 0]);
-  if (colourType === 3) expect(palette!.length).toBe(3 * 2 ** depth);
-  else expect(palette).toBeUndefined();
-  const idat = Buffer.concat(idats);
-  const raw = inflateSync(idat);
-  const channels = colourType === 2 ? 3 : 1;
-  const rowBytes = Math.ceil((width * channels * depth) / 8);
-  const bpp = Math.max(1, (channels * depth) >> 3);
-  expect(raw.length).toBe((rowBytes + 1) * height);
-  const rows: Uint8Array[] = [];
-  let previous = new Uint8Array(rowBytes);
-  for (let y = 0; y < height; y++) {
-    const row = new Uint8Array(raw.subarray(y * (rowBytes + 1) + 1, (y + 1) * (rowBytes + 1)));
-    expect(unfilterRow(raw[y * (rowBytes + 1)]!, row, previous, bpp)).toBe(true);
-    rows.push(row);
-    previous = row;
-  }
-  return { width, height, depth, colourType, palette, idat: new Uint8Array(idat), types, rows };
 }
 
 let seed = 1;
@@ -306,7 +257,8 @@ describe('the stored path', () => {
     // The check, then the rows path: inflated twice, the second time into rows.
     expect(inflaters).toBe(2);
     expect(Buffer.from(read!).includes(Buffer.from(data.subarray(2, 2 + 64)))).toBe(false);
-    // Far below the 64 MiB the picture unpacks to: a row buffer, a gathered piece and fflate's own windows.
+    // Far below the 64 MiB the picture unpacks to: a row buffer, a gathered piece, fflate's own windows and output
+    // pieces, and its 2 MiB hash table for packing (3.4 MB measured).
     expect(memory.most).toBeLessThan(8 * 1024 * 1024);
   });
 });
@@ -349,8 +301,9 @@ describe('fax pictures', () => {
 
   it('decodes a fax picture 65,535 pixels wide with working memory the size of its rows', () => {
     // An all-white Group 4 picture: one V0 code ('1') a row, against the imaginary white reference row.
+    // 4,000 rows of 65,535 pixels: 32 MiB unpacked, so holding the picture could not pass for holding rows.
     const width = 65_535;
-    const height = 200;
+    const height = 4000;
     const white = new Uint8Array(Math.ceil(height / 8)).fill(0xff);
     const memory = holding();
     class Watching extends Deflate {
@@ -360,8 +313,10 @@ describe('fax pictures', () => {
       }
     }
     const png = faxPng(white, { width, height, mode: { kind: 't6' }, blackIs1: false, invert: false, endOfBlock: true }, Watching)!;
-    // A scratch of 8 bytes a pixel of width (512 KiB), a row, a gathered piece and fflate's buffers: never the picture.
-    expect(memory.most).toBeLessThan(2 * 1024 * 1024);
+    // A scratch of 8 bytes a pixel of width (512 KiB), a row, a gathered piece and fflate's buffers (at level 9 its hash
+    // table alone is 2 MiB, measured at 2.87 MB in all): a constant, never the 32 MiB picture, so a quarter of it is the
+    // bound, leaving room for memory the process counts outside this test.
+    expect(memory.most).toBeLessThan(8 * 1024 * 1024);
     const read = readPng(png);
     expect([read.width, read.height]).toEqual([width, height]);
     expect(read.rows.every((row) => masked(row, { width, depth: 1, colour: 'grey' }).every((byte, at, all) => byte === (at === all.length - 1 ? 0xfe : 0xff)))).toBe(true);

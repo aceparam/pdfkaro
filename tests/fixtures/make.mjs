@@ -1188,3 +1188,164 @@ save('compress-packed.pdf', qpdfRun(textBytes, ['--deterministic-id', '--object-
   form.acroForm.dict.set(PDFName.of('NeedAppearances'), context.obj(true));
   save('flatten-cannot-draw.pdf', await doc.save({ updateFieldAppearances: false, useObjectStreams: false }));
 }
+
+// ---------------------------------------------------------------------------
+// 20. Pictures for Extract images (add-extract-images, task 3.2), each kind the tool copies out or leaves out, and the
+// filters a picture may come in with before the plain copy. Fax and CMYK pictures sit alone on a page the size of
+// the picture in points, so PDF.js draws them at one pixel a sample for the pixel comparison.
+{
+  const doc = await newDoc('Kinds of picture to extract');
+  const context = doc.context;
+  const square = [72, 72];
+  const box = [0, 0, 72, 72];
+  /** Samples packed at `bits` per sample, each row starting on a byte. */
+  const packRows = (width, height, bits, sample) => {
+    const rowBytes = Math.ceil((width * bits) / 8);
+    const out = Buffer.alloc(rowBytes * height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const value = sample(x, y);
+        if (bits === 16) out.writeUInt16BE(value, y * rowBytes + 2 * x);
+        else if (bits === 8) out[y * rowBytes + x] = value;
+        else out[y * rowBytes + ((x * bits) >> 3)] |= value << (8 - bits - ((x * bits) & 7));
+      }
+    }
+    return out;
+  };
+  const sizeOfJpeg = (jpeg) => {
+    const frame = jpegSegments(jpeg).find((part) => [0xc0, 0xc1, 0xc2].includes(part.marker));
+    return { Width: jpeg.readUInt16BE(frame.start + 7), Height: jpeg.readUInt16BE(frame.start + 5) };
+  };
+  // a. details.jpg whole: every kind of detail a JPG keeps, a second photo after its end and trailing bytes.
+  const details = readFileSync(join(pictureSource, 'details.jpg'));
+  drawPictures(doc, square, [[imageStream(doc, details, { ...sizeOfJpeg(details), ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode' }), box]]);
+  // b. A JPG carrying a colour profile in two APP2 chunks.
+  const p3Jpeg = readFileSync(join(pictureSource, 'p3.jpg'));
+  drawPictures(doc, square, [[imageStream(doc, p3Jpeg, { ...sizeOfJpeg(p3Jpeg), ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode' }), box]]);
+  // c. A 4-bit palette of 5 RGB colours in a lookup stream, fewer than 16.
+  const lookup = context.register(context.flateStream(Buffer.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0, 40, 40, 40])));
+  drawPictures(doc, square, [[imageStream(doc, deflateSync(packRows(16, 8, 4, (x, y) => (x + y) % 5)), { Width: 16, Height: 8, ColorSpace: ['Indexed', 'DeviceRGB', 4, lookup], BitsPerComponent: 4, Filter: 'FlateDecode' }), box]]);
+  // A 1-bit palette of two RGB colours in a binary string, and a 2-bit grey palette of three greys in a string of
+  // plain letters ('0', '@', 'p'), the two ways qpdf's JSON may write a lookup string.
+  drawPictures(doc, square, [[imageStream(doc, deflateSync(packRows(16, 8, 1, (x, y) => (x ^ y) & 1)), { Width: 16, Height: 8, ColorSpace: ['Indexed', 'DeviceRGB', 1, PDFHexString.of('ff8000002080')], BitsPerComponent: 1, Filter: 'FlateDecode' }), box]]);
+  drawPictures(doc, square, [[imageStream(doc, deflateSync(packRows(16, 8, 2, (x) => x % 3)), { Width: 16, Height: 8, ColorSpace: ['Indexed', 'DeviceGray', 2, PDFString.of('0@p')], BitsPerComponent: 2, Filter: 'FlateDecode' }), box]]);
+  // d. Grey at 1, 2, 4 and 16 bits, and RGB at 16 bits.
+  for (const bits of [1, 2, 4, 16]) {
+    const most = 2 ** bits - 1;
+    drawPictures(doc, square, [[imageStream(doc, deflateSync(packRows(16, 8, bits, (x, y) => Math.round((((x + 2 * y) % 16) / 15) * most))), { Width: 16, Height: 8, ColorSpace: 'DeviceGray', BitsPerComponent: bits, Filter: 'FlateDecode' }), box]]);
+  }
+  const rgb16 = Buffer.alloc(8 * 4 * 6);
+  for (let at = 0; at < 8 * 4 * 3; at++) rgb16.writeUInt16BE((at * 2731 + 257) & 0xffff, 2 * at);
+  drawPictures(doc, square, [[imageStream(doc, deflateSync(rgb16), { Width: 8, Height: 4, ColorSpace: 'DeviceRGB', BitsPerComponent: 16, Filter: 'FlateDecode' }), box]]);
+  // e. Grey at 8 bits, shown inverted by its /Decode.
+  drawPictures(doc, square, [[imageStream(doc, deflateSync(packRows(16, 8, 8, (x, y) => (x * 16 + y * 4) & 0xff)), { Width: 16, Height: 8, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Filter: 'FlateDecode', Decode: [1, 0] }), box]]);
+  // f. Fax pictures: scan-g4.tif's one strip with /BlackIs1 true; the same strip whose end-of-block comes 40 rows
+  // before /Height; and a one-dimensional Group 3 picture (/K 0) written here, 32 by 8, with end-of-line codes.
+  const tif = readFileSync(join(pictureSource, 'scan-g4.tif'));
+  const ifd = tif.readUInt32LE(4);
+  const tag = (id) => {
+    for (let index = 0; index < tif.readUInt16LE(ifd); index++) {
+      const at = ifd + 2 + index * 12;
+      if (tif.readUInt16LE(at) === id) return tif.readUInt16LE(at + 2) === 3 ? tif.readUInt16LE(at + 8) : tif.readUInt32LE(at + 8);
+    }
+    throw new Error(`TIFF tag ${id} was not found.`);
+  };
+  const g4 = tif.subarray(tag(273), tag(273) + tag(279));
+  drawPictures(doc, [800, 600], [[imageStream(doc, g4, { Width: 800, Height: 600, ColorSpace: 'DeviceGray', BitsPerComponent: 1, Filter: 'CCITTFaxDecode', DecodeParms: { K: -1, Columns: 800, BlackIs1: true } }), [0, 0, 800, 600]]]);
+  drawPictures(doc, [800, 640], [[imageStream(doc, g4, { Width: 800, Height: 640, ColorSpace: 'DeviceGray', BitsPerComponent: 1, Filter: 'CCITTFaxDecode', DecodeParms: { K: -1, Columns: 800 } }), [0, 0, 800, 640]]]);
+  // Terminating codes of ITU-T T.4 for runs of 0 to 32.
+  const white = ['00110101', '000111', '0111', '1000', '1011', '1100', '1110', '1111', '10011', '10100', '00111', '01000', '001000', '000011', '110100', '110101', '101010', '101011', '0100111', '0001100', '0001000', '0010111', '0000011', '0000100', '0101000', '0101011', '0010011', '0100100', '0011000', '00000010', '00000011', '00011010', '00011011'];
+  const black = ['0000110111', '010', '11', '10', '011', '0011', '0010', '00011', '000101', '000100', '0000100', '0000101', '0000111', '00000100', '00000111', '000011000', '0000010111', '0000011000', '0000001000', '00001100111', '00001101000', '00001101100', '00000110111', '00000101000', '00000010111', '00000011000', '000011001010', '000011001011', '000011001100', '000011001101', '000001101000', '000001101001', '000001101010'];
+  const eol = '000000000001';
+  let faxBits = '';
+  for (let y = 0; y < 8; y++) faxBits += eol + white[2 * y] + black[8] + white[24 - 2 * y];
+  faxBits += eol.repeat(6);
+  const g3 = Buffer.alloc(Math.ceil(faxBits.length / 8));
+  for (let at = 0; at < faxBits.length; at++) if (faxBits[at] === '1') g3[at >> 3] |= 0x80 >> (at & 7);
+  drawPictures(doc, [32, 8], [[imageStream(doc, g3, { Width: 32, Height: 8, ColorSpace: 'DeviceGray', BitsPerComponent: 1, Filter: 'CCITTFaxDecode', DecodeParms: { K: 0, Columns: 32, EndOfLine: true } }), [0, 0, 32, 8]]]);
+  // g. The CMYK JPG of compress-kinds.pdf at one pixel a sample, for the comparison with PDF.js.
+  drawPictures(doc, [200, 100], [[imageStream(doc, readFileSync(join(pictureSource, 'cmyk.jpg')), { Width: 200, Height: 100, ColorSpace: 'DeviceCMYK', BitsPerComponent: 8, Filter: 'DCTDecode', Decode: [1, 0, 1, 0, 1, 0, 1, 0] }), [0, 0, 200, 100]]]);
+  // h. A picture shown only in part: its page's crop box shows one corner, and a white box covers half of that.
+  const photo = createCanvas(64, 64);
+  scene(photo.getContext('2d'), 64, 64);
+  const partly = drawPictures(doc, [200, 200], [[imageStream(doc, deflateSync(rgbOf(photo)), { Width: 64, Height: 64, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'FlateDecode' }), [0, 0, 200, 200]]]);
+  partly.node.set(PDFName.of('CropBox'), context.obj([0, 0, 50, 50]));
+  partly.node.addContentStream(context.register(context.flateStream('q 1 g 0 0 25 50 re f Q')));
+  // i. A picture under a redaction mark that has not been applied.
+  const redacted = createCanvas(48, 48);
+  scene(redacted.getContext('2d'), 48, 48);
+  const marked = drawPictures(doc, [100, 100], [[imageStream(doc, deflateSync(rgbOf(redacted)), { Width: 48, Height: 48, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'FlateDecode' }), [0, 0, 100, 100]]]);
+  marked.node.set(PDFName.of('Annots'), context.obj([context.register(context.obj({ Type: 'Annot', Subtype: 'Redact', Rect: [0, 0, 100, 100], OverlayText: PDFString.of('Redacted') }))]));
+  // j. A picture whose soft mask hides its top-left corner, where SECRET-MASKED is drawn into its pixels.
+  const masked = createCanvas(96, 64);
+  const drawn = masked.getContext('2d');
+  drawn.fillStyle = '#ffffff';
+  drawn.fillRect(0, 0, 96, 64);
+  drawn.fillStyle = '#000000';
+  drawn.font = '10px sans-serif';
+  drawn.fillText('SECRET-MASKED', 2, 12);
+  drawn.fillStyle = '#2060a0';
+  drawn.fillRect(0, 24, 96, 40);
+  const hiding = Buffer.alloc(96 * 64, 255);
+  for (let y = 0; y < 20; y++) hiding.fill(0, y * 96, y * 96 + 96);
+  const maskRef = imageStream(doc, deflateSync(hiding), { Width: 96, Height: 64, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Filter: 'FlateDecode' });
+  drawPictures(doc, square, [[imageStream(doc, deflateSync(rgbOf(masked)), { Width: 96, Height: 64, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'FlateDecode', SMask: maskRef }), box]]);
+  // k. A picture drawn inside a form, and a page listing a picture it never draws.
+  const inForm = imageStream(doc, deflateSync(packRows(8, 8, 8, (x, y) => 255 - x * y * 4)), { Width: 8, Height: 8, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Filter: 'FlateDecode' });
+  const form = context.register(context.flateStream('q 72 0 0 72 0 0 cm /Pic Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 72, 72], Resources: { XObject: { Pic: inForm } } }));
+  drawPictures(doc, square, [[form, [0, 0, 1, 1]]]);
+  const shown = imageStream(doc, deflateSync(packRows(8, 8, 8, (x) => x * 30)), { Width: 8, Height: 8, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Filter: 'FlateDecode' });
+  const never = imageStream(doc, deflateSync(packRows(8, 8, 8, (_, y) => y * 30)), { Width: 8, Height: 8, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Filter: 'FlateDecode' });
+  const listing = drawPictures(doc, square, [[shown, box]]);
+  listing.node.newXObject('Never', never);
+  // l. The same 8 by 8 grey picture in LZW, ASCII85, ASCIIHex, RunLength and with no filter, to see which reach the tool.
+  const plainGrey = packRows(8, 8, 8, (x, y) => (x * 32 + y * 3) & 0xff);
+  const lzw = (data) => {
+    // Literal codes only, at 9 bits, with a clear code every 200 bytes so the code width never grows; then EOD.
+    const codes = [256];
+    data.forEach((byte, index) => {
+      if (index > 0 && index % 200 === 0) codes.push(256);
+      codes.push(byte);
+    });
+    codes.push(257);
+    let bits = '';
+    for (const code of codes) bits += code.toString(2).padStart(9, '0');
+    const out = Buffer.alloc(Math.ceil(bits.length / 8));
+    for (let at = 0; at < bits.length; at++) if (bits[at] === '1') out[at >> 3] |= 0x80 >> (at & 7);
+    return out;
+  };
+  const ascii85 = (data) => {
+    let text = '';
+    for (let at = 0; at < data.length; at += 4) {
+      const chunk = Buffer.alloc(4);
+      data.copy(chunk, 0, at, at + 4);
+      let value = chunk.readUInt32BE(0);
+      const digits = [];
+      for (let index = 0; index < 5; index++) {
+        digits.unshift(String.fromCharCode(33 + (value % 85)));
+        value = Math.floor(value / 85);
+      }
+      text += digits.slice(0, Math.min(5, data.length - at + 1)).join('');
+    }
+    return Buffer.from(`${text}~>`, 'latin1');
+  };
+  const runLength = (data) => {
+    const parts = [];
+    for (let at = 0; at < data.length; at += 128) {
+      const chunk = data.subarray(at, at + 128);
+      parts.push(Buffer.from([chunk.length - 1]), chunk);
+    }
+    parts.push(Buffer.from([128]));
+    return Buffer.concat(parts);
+  };
+  for (const [filter, data] of [
+    ['LZWDecode', lzw(plainGrey)],
+    ['ASCII85Decode', ascii85(plainGrey)],
+    ['ASCIIHexDecode', Buffer.from(`${plainGrey.toString('hex')}>`, 'latin1')],
+    ['RunLengthDecode', runLength(plainGrey)],
+    [undefined, plainGrey],
+  ]) {
+    drawPictures(doc, square, [[imageStream(doc, data, { Width: 8, Height: 8, ColorSpace: 'DeviceGray', BitsPerComponent: 8, ...(filter ? { Filter: filter } : {}) }), box]]);
+  }
+  save('extract-kinds.pdf', await doc.save({ useObjectStreams: false }));
+}

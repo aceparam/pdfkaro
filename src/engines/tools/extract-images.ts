@@ -71,6 +71,8 @@ export type ExtractLimits = {
   maxRounds: number;
   batchIds: number;
   onScan?: (scan: ScanStats) => void;
+  /** Hears each planned picture by id as it is written, with its file or undefined when left out (tests only). */
+  onWritten?: (id: string, bytes: Uint8Array | undefined) => void;
 };
 
 const defaults: ExtractLimits = { work: workBudget, maxOutput: maxOutputBytes, maxPairs, maxRounds, batchIds };
@@ -406,7 +408,8 @@ export async function findDrawn(
 // ---------------------------------------------------------------------------
 // What each picture becomes (decision 4).
 
-type Lookup = { stream: string } | { bytes: Uint8Array };
+/** A palette's lookup: a stream, or a string's bytes; `text` when qpdf wrote the string as text (`u:`). */
+type Lookup = { stream: string } | { bytes: Uint8Array; text: boolean };
 
 export type Planned =
   | { id: string; kind: 'jpeg'; width: number; height: number; length: number; colours: 1 | 3 | 4; inverted: boolean }
@@ -418,7 +421,11 @@ export type LeftOut = { left: 'large' | 'kind' };
 
 type Colours = { kind: 'grey' } | { kind: 'rgb' } | { kind: 'cmyk' } | { kind: 'palette'; base: 1 | 3; hival: number; lookup: Lookup };
 
-/** A qpdf JSON string's bytes: `b:` hex, or `u:` text whose characters stand for themselves (0 to 0x17, 0x20 to 0x7E). */
+/**
+ * A qpdf JSON string's bytes: `b:` hex exactly, or `u:` text whose characters all stand for their own byte (0 to 0x17,
+ * 0x20 to 0x7E). A `u:` string may also have come from bytes starting with a byte-order mark, which qpdf drops, so a
+ * caller takes it only where that cannot matter.
+ */
 export function stringBytes(value: unknown): Uint8Array | undefined {
   if (typeof value !== 'string') return undefined;
   if (value.startsWith('b:')) {
@@ -464,8 +471,9 @@ function coloursOf(value: unknown, resolve: ReturnType<typeof resolverFor>, inde
     let lookup: Lookup | undefined;
     if (resolve.stream(space[3])) lookup = { stream: space[3] as string };
     else {
-      const bytes = stringBytes(resolve.value(space[3]));
-      if (bytes) lookup = { bytes };
+      const value = resolve.value(space[3]);
+      const bytes = stringBytes(value);
+      if (bytes) lookup = { bytes, text: (value as string).startsWith('u:') };
     }
     if (!lookup) return undefined;
     return { kind: 'palette', base: base.kind === 'grey' ? 1 : 3, hival, lookup };
@@ -711,7 +719,10 @@ export function extractWith(limits: ExtractLimits): Engine<Options> {
         done++;
         const raw = batch.get(id);
         batch.delete(id);
-        if (!raw) continue;
+        if (!raw) {
+          limits.onWritten?.(id, undefined);
+          continue;
+        }
         // Raw data longer than stated is charged its extra bytes.
         if (raw.length > planned.length) work.spend(raw.length - planned.length);
         let bytes: Uint8Array | undefined;
@@ -721,13 +732,21 @@ export function extractWith(limits: ExtractLimits): Engine<Options> {
           let shape = planned.shape;
           if (planned.palette) {
             const { lookup, hival, base } = planned.palette;
-            const source = 'bytes' in lookup ? lookup.bytes : lookups.get(lookup.stream);
+            // A string qpdf wrote as text may have lost a byte-order mark it began with (qpdf writes both
+            // FE FF 00 41 and 41 as "u:A"), so it is taken only at exactly the length the palette needs: a lookup
+            // with such a mark would be longer than that.
+            const unsure = 'bytes' in lookup && lookup.text && lookup.bytes.length !== (hival + 1) * base;
+            const source = unsure ? undefined : 'bytes' in lookup ? lookup.bytes : lookups.get(lookup.stream);
             const palette = source ? paletteBytes(source, hival, base, shape.depth as 1 | 2 | 4 | 8) : undefined;
-            if (!palette) continue;
+            if (!palette) {
+              limits.onWritten?.(id, undefined);
+              continue;
+            }
             shape = { ...shape, palette };
           }
           bytes = planned.kind === 'png-stored' ? storedPng(raw, shape, fflate) : rowsPng(raw, { ...shape, predicted: planned.predicted, invert: planned.invert }, fflate);
         }
+        limits.onWritten?.(id, bytes);
         if (!bytes) continue;
         tally.add(bytes.length);
         given += bytes.length;
