@@ -41,7 +41,7 @@ The page SHALL take one PDF from the picker, a drop anywhere on the page, or pas
 
 ### Requirement: The file is read, then its fields are listed
 
-While the engine loads and reads the file, its row SHALL show "Getting ready". Once read, the row SHALL show the name, page count and size with the first page's thumbnail, followed by the form's fields, then "Fill in and download". (SPEC.md: Tool page anatomy, 4 and 5; States every tool handles, Engine loading; CLAUDE.md: Owner decisions, 1 Dec 2026, "A plain list")
+While the engine loads and reads the file, its row SHALL show "Getting ready". Once read, the row SHALL show the name, page count and size with the first page's thumbnail and any shared large-file notice, followed by the heading "Fields in this form", the fields, then "Fill in and download". Focus SHALL move to that heading. (SPEC.md: Tool page anatomy, 4 and 5; States every tool handles, Engine loading; CLAUDE.md: Owner decisions, 1 Dec 2026, "A plain list")
 
 #### Scenario: A file being read
 
@@ -51,7 +51,12 @@ While the engine loads and reads the file, its row SHALL show "Getting ready". O
 #### Scenario: A form has been read
 
 - **WHEN** `form.pdf` has been read
-- **THEN** its row shows "1 page" and its size; under "Page 1" a text field labelled "name" holds "Sample text" and a check box labelled "agree" is not ticked; and focus moves to the first field
+- **THEN** its row shows "1 page" and its size; under "Fields in this form" and "Page 1" a text field labelled "name" holds "Sample text" and a check box labelled "agree" is not ticked; and focus is on "Fields in this form"
+
+#### Scenario: A large file
+
+- **WHEN** a visitor chooses the 110 MB file made by `make-large.mjs`
+- **THEN** the large-file notice is shown by the file's row, above the list, and the file is listed with its fields or as having none
 
 ### Requirement: Which fields are listed, and how they are named
 
@@ -65,7 +70,7 @@ Every field with a box that can be seen on a page SHALL be listed once, at the f
 #### Scenario: A field on two pages
 
 - **WHEN** a field has boxes on pages 1 and 3
-- **THEN** it is listed once, under "Page 1", with "Also on page 3", and an answer given to it shows in both boxes of the new file
+- **THEN** it is listed once, under "Page 1", with "Also on page 3" read with its control, and an answer given to it shows in both boxes of the new file
 
 #### Scenario: Not listed
 
@@ -74,17 +79,22 @@ Every field with a box that can be seen on a page SHALL be listed once, at the f
 
 #### Scenario: A hostile label
 
-- **WHEN** a field's tooltip is 5,000 characters long and holds control characters and characters that change text direction
-- **THEN** its label is cut to 200 characters with "…", each such character is shown as "�", and the label is shown as text, never as markup
+- **WHEN** a field's tooltip is 5,000 characters long and holds control characters and characters that change text direction, or 2,000 fields share one 60 MB name
+- **THEN** each label is cut to 200 characters with "…", each such character is shown as "�", the label is shown as text, never as markup, and reading finishes in time proportional to the file
 
 ### Requirement: What each kind of field shows
 
-Each field that can be filled SHALL show what the file holds now, as an ordinary control: a text box as a one-line text field, a check box as a check box, a radio group as radio buttons in a group named by the field, a drop-down as a drop-down of its choices, each choice named by the form's own shown word. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices")
+Each field that can be filled SHALL show what the file holds now, as an ordinary control: a text box as a one-line text field, a check box as a check box, a radio group as radio buttons in a group named by the field, a drop-down as a drop-down of its choices, each named by the form's own shown word. Every control SHALL fit the column at 360px. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices"; SPEC.md: What we are building, rule 5)
 
 #### Scenario: A text box
 
 - **WHEN** a one-line, left-aligned text box holds "Old"
 - **THEN** it is a text field holding "Old", and a field with a limit of 9 characters says "Up to 9 characters."
+
+#### Scenario: A field whose font takes plain letters only
+
+- **WHEN** a text field's font is not a Windows Western one, such as an Arial with a Mac Roman base
+- **THEN** it says "This field takes English letters, numbers and common marks only.", and an answer with "é" is refused beside it
 
 #### Scenario: A radio group
 
@@ -94,7 +104,7 @@ Each field that can be filled SHALL show what the file holds now, as an ordinary
 #### Scenario: A drop-down
 
 - **WHEN** a drop-down offers "India", "France" and "Peru" and holds "India"
-- **THEN** it is a drop-down of those three, with "India" chosen; a drop-down whose current value is not one of its choices shows no choice chosen
+- **THEN** it is a drop-down of those three, as wide as the column, with "India" chosen; a drop-down whose current value is none of its choices starts on "No choice", which counts as unchanged; a choice 200 characters long causes no sideways scroll at 360px
 
 #### Scenario: A required field
 
@@ -103,17 +113,22 @@ Each field that can be filled SHALL show what the file holds now, as an ordinary
 
 ### Requirement: Fields listed but left as they are
 
-Signature fields, fields that run scripts, fields set not to be changed, and fields this tool cannot draw as a reader shows them SHALL be listed in their place as text with a short reason, and SHALL be left exactly as they are in the new file. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices")
+Signature fields, fields that run scripts, and text boxes of several lines, combs, centred or right-aligned text and list boxes SHALL be listed with their reason, as the owner decided. Fields set not to be changed and fields this tool cannot fill safely SHALL be listed the same way. Each SHALL be left exactly as it is in the new file. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices" and "List, leave for now")
 
-#### Scenario: The reasons
+#### Scenario: The owner's reasons
 
 - **WHEN** `fill-kinds.pdf` is read
-- **THEN** its signature field says "A signature field. Left as it is.", its field with a keystroke script says "This field runs a script. Left as it is.", its read-only field says "This field is set not to be changed. Left as it is.", and its fields of several lines, letter boxes, centred text, list box, password, rich text, and drop-down with stored words that differ from its shown words each say "This field cannot be filled here yet. Left as it is."
+- **THEN** its signature field says "A signature field. Left as it is. You can sign it in a PDF reader afterwards.", its field with a keystroke script "This field runs a script. Left as it is. You can fill it in a PDF reader afterwards.", and its fields of several lines, letter boxes, centred and right-aligned text and its list box "This tool cannot fill this kind of field yet. Left as it is. You can fill it in a PDF reader afterwards."
+
+#### Scenario: This tool's reasons
+
+- **WHEN** `fill-kinds.pdf` is read
+- **THEN** its read-only field says "The form does not allow changes to this field.", and its password, rich-text, subset-font and differing-words drop-down fields, the field whose drawing shows `SECRET-OLD` outside its text part, and the field whose box holds its own value each say "This field cannot be filled here. Left as it is. You can fill it in a PDF reader afterwards."
 
 #### Scenario: Left exactly as they were
 
 - **WHEN** a visitor fills one text box of `fill-kinds.pdf`
-- **THEN** in the new file every other field holds its old value and its old drawing byte for byte, including the centred and letter-box fields
+- **THEN** in the new file every other field holds its old value and its old drawing byte for byte, including the centred and letter-box fields and the other field sharing the filled field's drawing, which does not show the answer
 
 #### Scenario: Nothing can be filled
 
@@ -122,17 +137,17 @@ Signature fields, fields that run scripts, fields set not to be changed, and fie
 
 ### Requirement: The answers it takes
 
-A typed answer SHALL take only the standard font's Western European characters, on one line, up to the field's limit and at most 1,000 characters; anything else SHALL be refused beside the field with a sentence, and the engine SHALL check every answer again. A check box SHALL be ticked or not; a radio group or drop-down SHALL take one of its listed choices. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Western European only")
+A typed answer SHALL take only its field's characters (the standard font's Western European set, or plain ASCII where the field's font draws only that), on one line, up to the field's limit and at most 1,000 characters; anything else SHALL be refused beside the field, and the engine SHALL check every answer again. A check box SHALL be ticked or not; a radio group or drop-down SHALL take one of its listed choices. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Western European only")
 
 #### Scenario: Other letters are typed
 
 - **WHEN** a visitor types "नमस्ते" into a text field
-- **THEN** the field says "Some characters cannot be used. Other letters cannot be typed here yet.", the note above the fields names the letters it takes, and the main button cannot be used while it does
+- **THEN** the field says "Some characters cannot be used. Other letters cannot be typed here yet.", the note under "Fields in this form" names the letters it takes, and the main button cannot be used while it does
 
 #### Scenario: Too long
 
 - **WHEN** a visitor types 10 characters into a field with a limit of 9
-- **THEN** the field says it takes up to 9 characters, and the main button cannot be used while it does
+- **THEN** the field says "This answer is 10 characters long. It can be up to 9.", and the main button cannot be used while it does
 
 #### Scenario: The current value is in another script
 
@@ -141,17 +156,22 @@ A typed answer SHALL take only the standard font's Western European characters, 
 
 #### Scenario: An answer the page did not check
 
-- **WHEN** a job arrives with an answer for a field that is left as it is, a choice that is not listed, or a text the rule refuses
+- **WHEN** a job arrives with an answer for a field that is left as it is, a choice that is not listed, a text the rule refuses, or a field count or form key that differs from the engine's own reading
 - **THEN** the engine refuses the job before writing, with the shared refused-answer sentence and "Go back to your file", and nothing of the answer is in the message
 
 ### Requirement: The main button waits for a change
 
-"Fill in and download" SHALL wait until at least one answer differs from what the file holds, with a sentence tied to it. Changing an answer back SHALL make it wait again. (SPEC.md: Tool page anatomy, 5; CLAUDE.md: Questions waiting for the owner, "Waiting main buttons")
+"Fill in and download" SHALL wait until at least one answer differs from what the file holds, with a sentence tied to it; while an answer has a problem, the sentence SHALL name the first such field and its page. Changing an answer back SHALL make it wait again. (SPEC.md: Tool page anatomy, 5; CLAUDE.md: Questions waiting for the owner, "Waiting main buttons")
 
 #### Scenario: Nothing changed yet
 
 - **WHEN** `form.pdf` has been read and no field has been changed
 - **THEN** the main button cannot be used, and "Change at least one field first." is tied to it
+
+#### Scenario: A field with a problem
+
+- **WHEN** the field "Email address" on page 2 holds a refused character
+- **THEN** "“Email address” on page 2 needs a change." is tied to the main button
 
 #### Scenario: One field changed
 
@@ -166,6 +186,11 @@ The new file SHALL hold each changed answer as the field's value, drawn in its b
 
 - **WHEN** a visitor changes "name" in `form.pdf` to "Zoë Smith €5" and fills it in
 - **THEN** the new file's field `name` holds "Zoë Smith €5", its box draws that text inside the field's own border and background, text extraction finds it, and the file still has its form with `name` and `agree`
+
+#### Scenario: A field with no drawing
+
+- **WHEN** a field with no drawing of its own, whose font is in the form's resources, is filled
+- **THEN** its box draws the answer in that font and colour
 
 #### Scenario: Ticks and choices
 
@@ -185,12 +210,12 @@ The new file SHALL hold each changed answer as the field's value, drawn in its b
 #### Scenario: A form also made with XFA
 
 - **WHEN** `fill-xfa.pdf`, made with XFA and ordinary fields, is filled
-- **THEN** its XFA part is removed, its ordinary fields hold the answers, and a result note says so
+- **THEN** its XFA part and its copy of the old answers are removed, its ordinary fields hold the answers, and the result notes say that a form also made with XFA has that part removed
 
 #### Scenario: The output name and check
 
 - **WHEN** `form.pdf` is filled
-- **THEN** the download is named `form-filled.pdf`, passes `qpdf --check`, and has no password and no restrictions
+- **THEN** the download is named `form-filled.pdf`, passes `qpdf --check`, has no password and no restrictions, and keeps no earlier saved version of the file
 
 ### Requirement: A file that needs a password
 
@@ -208,40 +233,35 @@ When the file needs a password, the page SHALL ask for it in a labelled field na
 
 ### Requirement: Files with no fields, or turned away
 
-A file with no field to list SHALL be shown as having no fields to fill, with "Choose another file" and the main button held. A form made with XFA alone, a file with more than 2,000 fields to list, or one too large to check SHALL be turned away with the tool's notice. A damaged file SHALL show the shared damaged notice with its link to Repair PDF. (SPEC.md: States every tool handles; What we are building, rule 4)
+A file with no field to list SHALL be shown as having no fields to fill, with "Choose another file" and the main button held. A form made with XFA alone, a file with more than 2,000 fields, or one whose parts pass the reading limit SHALL be turned away, each with its own advice naming the limit. A damaged file SHALL show the shared damaged notice with its link to Repair PDF. (SPEC.md: States every tool handles; What we are building, rule 4)
 
 #### Scenario: No fields
 
 - **WHEN** a visitor chooses `text.pdf`
-- **THEN** the page says "text.pdf has no form fields to fill." with advice that this tool fills fields a form already has, and "Choose another file"
+- **THEN** the page says "text.pdf has no form fields to fill." and "This tool fills in the fields a form already has. It cannot add new ones.", with "Choose another file"
 
-#### Scenario: Turned away
+#### Scenario: Turned away, each reason in its own words
 
 - **WHEN** a visitor chooses a form made with XFA alone, a form of 2,001 fields, or `compress-json-bomb.pdf`
-- **THEN** the page says "<name> cannot be filled in by this tool." with advice naming a form made with XFA alone, more than 2,000 fields, or a file too large to check, and "Choose another file"
+- **THEN** the page says "<name> cannot be filled in by this tool." with, in turn, "It is a form made with Adobe's XFA alone, which this tool cannot read. …", "It has more than 2,000 fields, more than this tool can list. …" or "Its parts take more than 64 MB to read, too much to check here. …", and "Choose another file"
 
 #### Scenario: A damaged file
 
 - **WHEN** a visitor chooses `damaged-xref.pdf`
 - **THEN** the page says "damaged-xref.pdf is damaged and cannot be read.", with "Choose another file" and the sentence and link to Repair PDF
 
-#### Scenario: A file over 100 MB
-
-- **WHEN** a visitor chooses the 110 MB file made by `make-large.mjs`
-- **THEN** the large-file notice is shown, and the file is listed with its fields or as having none
-
 ### Requirement: Long forms on a phone
 
-The field list SHALL show 200 fields at first and add 200 at a time with a button naming how many more there are, so a long form does not hold up the page. (SPEC.md: What we are building, rule 5; Definition of done, Each tool, 100 ms)
+The field list SHALL show 200 fields at first and add more with a button naming how many it will add, moving focus to the first field added, so a long form does not hold up the page. (SPEC.md: What we are building, rule 5; Definition of done, Each tool, 100 ms)
 
 #### Scenario: A form of 2,000 fields
 
 - **WHEN** a form of 2,000 fields is read on a screen 360px wide with the CPU slowed four times
-- **THEN** 200 fields are shown, "Show the next 200 fields" adds 200 more, nothing scrolls sideways, and no task of the page's own code takes more than 100 ms
+- **THEN** 200 fields are shown, "Show the next 200 fields" adds 200 more and moves focus to the first of them, nothing scrolls sideways, typing in a field draws only that field again, and no task of the page's own code takes more than 100 ms
 
 ### Requirement: Bounded work on hostile files
 
-Before qpdf draws anything, the engine SHALL count each bound below and stop at the first one passed: at most 100,000 box entries in all; 2,000 fields listed; 500 choices in one field; 1,000 box entries for one field; a `/DA` of 256 bytes; 32 MiB of field text and drawings to redraw; 50 entries redrawn over one shared drawing. (SPEC.md: Privacy, limits and security; Definition of done, 100 ms)
+Before qpdf draws anything, the engine SHALL count each bound and stop at the first passed: 100,000 box entries in all; 2,000 fields listed; 500 choices in one field and 20,000 in all; 1,000 box entries for one field; a `/DA` of 256 bytes; a current value within its field's limit; 32 MiB of field text and drawings to redraw, counted per box entry. (SPEC.md: Privacy, limits and security; Definition of done, 100 ms)
 
 #### Scenario: Past a whole-file bound
 
@@ -250,8 +270,13 @@ Before qpdf draws anything, the engine SHALL count each bound below and stop at 
 
 #### Scenario: Past a field's bound
 
-- **WHEN** a field has 501 choices, 1,001 box entries, a 257-byte `/DA`, a drawing that unpacks past 32 MiB, or 51 entries sharing one drawing
+- **WHEN** a field has 501 choices, 1,001 box entries, a 257-byte `/DA`, a current value longer than its limit, or a drawing that unpacks past 32 MiB
 - **THEN** that field is listed as left as it is, and the rest of the form can be filled
+
+#### Scenario: Many entries over one drawing
+
+- **WHEN** five fields of forty box entries each share one drawing and all five are changed
+- **THEN** each entry is drawn on its own copy, the text work is counted per entry, and the job finishes or stops with the shared output-limit sentence, never with a crash
 
 #### Scenario: Answers past the text work
 
@@ -282,9 +307,14 @@ While the job runs the page SHALL show "Reading the file", then the writing prog
 - **WHEN** the visitor presses "Start again" after the result
 - **THEN** the page is empty, and no answer is held in the page or a worker
 
+#### Scenario: Leaving the page forgets the answers
+
+- **WHEN** the visitor leaves the page after typing answers and comes back with Back
+- **THEN** no answer is shown or held, and no field holds one
+
 ### Requirement: Nothing is uploaded
 
-No request SHALL carry the file's contents, its name, a field's name, label or value, an answer or a password, and no page, worker or error message SHALL hold or log them. Answers SHALL never be written to storage or the address. (SPEC.md: Privacy, limits and security, Browser tools)
+No request SHALL carry the file's contents, its name, a field's name, label or value, an answer or a password, and no page, worker or error message SHALL hold or log them. Answers SHALL go only to the tool's worker, never to PDF.js's, and never be written to storage or the address. (SPEC.md: Privacy, limits and security, Browser tools)
 
 #### Scenario: The no-upload test
 
@@ -298,22 +328,22 @@ No request SHALL carry the file's contents, its name, a field's name, label or v
 
 ### Requirement: Which requests can differ
 
-Which site files the page fetches SHALL depend on the tool only: the read set (qpdf) and the draw set after every pick, and the job set in every job. Every job SHALL run the same steps whatever was changed. The differences in the qpdf instance count at read time, and that starting a job shows a field was changed, SHALL be named. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 22 Nov 2026)
+Which site files the page fetches SHALL depend on the tool only. The qpdf instance count at read time SHALL be the same for every file qpdf opens; every job that writes SHALL start the same number whatever was changed. The remaining differences SHALL be named. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 22 Nov 2026)
 
 #### Scenario: The uniform-requests test
 
-- **WHEN** `uniform-requests.spec.ts` runs `/fill-pdf-form` with `form.pdf`, `fill-kinds.pdf`, `text.pdf` (no fields), `fill-xfa.pdf`, `damaged-xref.pdf` and `password.pdf`
-- **THEN** each phase fetches the same set of files for every input, apart from the named instance count at read time
+- **WHEN** `uniform-requests.spec.ts` runs `/fill-pdf-form` with `form.pdf`, `fill-kinds.pdf`, `text.pdf` (no fields), `fill-xfa.pdf`, an XFA-only form, a 2,001-field form, `damaged-xref.pdf` and `password.pdf`
+- **THEN** each phase fetches the same set of files for every input, apart from the named instance count of a damaged file or one waiting for its password
 
-#### Scenario: The same job whatever was changed
+#### Scenario: Instance counts
 
-- **WHEN** one job changes only a check box and another changes text boxes on several pages
-- **THEN** both start the same number of qpdf instances
+- **WHEN** a ready form, a file with no fields, an XFA-only form, a 2,001-field form, a file of 100,001 entries and a file past the reading limit are read, and jobs change only a check box or text boxes on several pages
+- **THEN** each read starts five qpdf instances, each job that writes starts seven, and a job refused before writing starts four
 
 #### Scenario: The differences are named
 
 - **WHEN** the pull request is opened and the Privacy draft is built
-- **THEN** both say that the qpdf instance count can tell whether a picked file was damaged, waiting for a password or too large to check, that it does not follow how many fields the file has, and that starting a job tells GitHub the file had a field to fill and the visitor changed one
+- **THEN** both say that the qpdf instance count can tell whether a picked file was damaged or waiting for a password, that it does not follow how many fields the file has, and that starting a job tells GitHub the file had a field to fill and the visitor changed one
 
 ### Requirement: Keyboard and screen reader
 
@@ -321,29 +351,29 @@ The whole flow SHALL work with a keyboard alone and with a screen reader, every 
 
 #### Scenario: Keyboard only
 
-- **WHEN** a keyboard user chooses `fill-kinds.pdf`, types into a text field, ticks a check box with Space, moves through a radio group with the arrow keys, picks a drop-down choice, tabs to the main button and presses Enter
-- **THEN** the job runs and the result is reached without a mouse, with a visible focus outline at each step; Enter in a text field does not start the job
+- **WHEN** a keyboard user chooses `fill-kinds.pdf`, types into a text field and presses Enter, ticks a check box with Space, moves through a radio group with the arrow keys, picks a drop-down choice, tabs to the main button and presses Enter
+- **THEN** Enter in a text field moves to the next control (the main button after the last field) and never starts the job, except while a word is being composed, which it leaves alone; the job runs and the result is reached without a mouse, with a visible focus outline at each step
 
 #### Scenario: Screen reader
 
 - **WHEN** a screen reader user reads the list of `fill-kinds.pdf`
-- **THEN** each page heading is read, each control is read with its label, its limit and its state, each radio group with its name, each left field with its reason, and a refused answer's sentence is read with its field
+- **THEN** "Fields in this form" and each page heading are read, each control with its label, its limit, "Also on page …" where it has it and its state, each radio group with its name, each left field with its reason as text, and a refused answer's sentence with its field
 
 ### Requirement: Page text and the Privacy draft
 
-The text below the tool SHALL be 250 to 500 words, marked as a draft for the owner, plain, with nothing from the banned patterns. The Privacy draft SHALL gain a Fill a form paragraph and the request sentences, guarded by a test. (SPEC.md: Tool page anatomy, 7; How the words should read; Banned patterns; Privacy, limits and security, Whole site)
+The text below the tool SHALL be 250 to 500 words, marked as a draft for the owner, plain, with nothing from the banned patterns. The Privacy draft SHALL gain form answers in its short list, a Fill a form paragraph and the request sentences, guarded by a test. (SPEC.md: Tool page anatomy, 7; How the words should read; Banned patterns; Privacy, limits and security, Whole site)
 
 #### Scenario: What the text says
 
 - **WHEN** the text is written
-- **THEN** it says which fields can be filled and which are left as they are and why; that typed answers take Western European letters for now; that the form still works afterwards; that fields cannot be filled on the page picture yet; that a form made with XFA has that part removed; that a digital signature stops being valid; that the new file has no password and no restrictions; and to fill only forms the visitor may change
+- **THEN** it says which fields can be filled and which are left as they are and why; that typed answers take Western European letters for now and are not sent anywhere; that the form still works afterwards; that fields cannot be filled on the page picture yet; that a form made with XFA has that part removed; that a form with a submit button or scripts can still send its answers in a reader that runs them; that a digital signature stops being valid; that the new file has no password and no restrictions; and to fill only forms the visitor may change
 
 #### Scenario: The Privacy paragraph
 
 - **WHEN** the site is built
-- **THEN** the Privacy draft says, marked as a draft: the field names and values are read in the page's worker and shown on the page; typed answers stay in the page and its workers, are sent to nothing, are kept through Cancel and a failure, and are forgotten on "Start again", when the file is removed or replaced and when the page is left; the answers become the file's field values and drawing; and the request sentences above
+- **THEN** the Privacy draft says, marked as a draft: form answers are kept in the page, in its short list; field names, tooltips, current values and choice words are read in the tool's worker and shown on the page; typed answers go only to the tool's worker, never to PDF.js's, are kept through Cancel, a failure and after the result, and are forgotten on "Start again", when the file is removed or replaced and when the page is left; the page asks the browser not to remember or suggest answers, but some browsers may still offer saved details, which may be copied to the browser account; the new file holds every answer and every other field's value as it was, hidden fields included, has no password, has its XFA part removed and keeps no earlier saved version, while signature data stays; scripts and submit buttons stay and can send the answers in a reader that runs them; and the request sentences above
 
 #### Scenario: The text is built
 
 - **WHEN** the site is built
-- **THEN** `/fill-pdf-form` holds the text as plain HTML with the draft mark, the question "Why can some fields not be filled?", and no banned word or pattern
+- **THEN** `/fill-pdf-form` holds the text as plain HTML with the draft mark, the questions "Why can some fields not be filled?" and "Are my answers sent anywhere?", and no banned word or pattern

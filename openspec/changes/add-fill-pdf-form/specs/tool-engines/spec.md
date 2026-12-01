@@ -24,7 +24,7 @@ Engines SHALL use the library that the tech stack table in `SPEC.md` names for t
 #### Scenario: A form is filled
 
 - **WHEN** Fill a form sets a form's field values and draws them in their boxes, keeping the form
-- **THEN** it uses qpdf's own field drawing, with our own steps before and after it that set aside every field not changed, and no pdf-lib; the tech stack table names pdf-lib for form filling, and the choice is justified in `add-fill-pdf-form`'s design
+- **THEN** it uses qpdf's own field drawing, with our own steps before and after it that set aside every field not changed, and no pdf-lib, by the owner's decision of 1 Dec 2026, which departs from the tech stack table's pdf-lib for form filling
 
 #### Scenario: A drawing tool is designed
 
