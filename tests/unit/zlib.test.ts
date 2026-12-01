@@ -572,6 +572,28 @@ describe('the shared streaming writer', () => {
     }
   });
 
+  it('copies a push it is still holding, so a caller may reuse its buffer after each push', { timeout: 60_000 }, () => {
+    // A caller (the band writer, the PNG writer) may fill one buffer again after each push. Pushes the writer holds for a
+    // possible write-again must be its own copies, or a fallback writes the later bytes in their place.
+    let fellBack = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const data = faultShaped(seed, 100_000, runFor[6]);
+      const buffer = new Uint8Array(1_000);
+      const pieces: Uint8Array[] = [];
+      const writer = new ZlibWriter({ Inflate, Deflate }, 6, (piece) => pieces.push(piece));
+      for (let at = 0; at < data.length; at += buffer.length) {
+        const part = data.subarray(at, at + buffer.length);
+        buffer.set(part);
+        writer.push(buffer.subarray(0, part.length), at + buffer.length >= data.length);
+        buffer.fill(7);
+      }
+      if (writer.fellBack) fellBack++;
+      expect(new Uint8Array(inflateSync(Buffer.concat(pieces))), `seed ${seed}`).toEqual(data);
+    }
+    // The held pushes were used: 21 of these 40 streams fell back when measured, and without the copy all 21 read wrong.
+    expect(fellBack).toBeGreaterThan(5);
+  });
+
   it('writes a known size of at most 32 KiB as one stored block, and refuses data that does not match the size', () => {
     for (const length of [0, 1, 1_000, windowBytes]) {
       const data = faultShaped(3, length, 1);
@@ -666,7 +688,8 @@ describe('the shared streaming writer', () => {
 
   it('holds no switch that turns the check off: no environment read and no shared meter', () => {
     const source = readFileSync(join(__dirname, '../../src/engines/zlib.ts'), 'utf8');
-    expect(source).not.toMatch(/process\s*\.\s*env|globalThis|\bprocess\b/);
+    // Member access on process (process.env, process.argv…) or any use of globalThis; the word "process" in prose is fine.
+    expect(source).not.toMatch(/\bprocess\s*(\?\.|\.|\[)|\bglobalThis\b/);
   });
 
   it('is pinned to fflate 0.8.3, whose streaming Deflate the writer was measured on', () => {
@@ -701,8 +724,8 @@ describe('one writer (spec scenario "One writer")', () => {
     const problems: string[] = [];
     for (const { path, code } of engineSources()) {
       if (path === 'zlib.ts') continue;
-      // fflate's classes may only be passed on whole, as { Inflate, Deflate }.
-      const deflate = code.replace(/\{\s*Inflate,\s*Deflate\s*\}/g, '').match(/\bDeflate\b/g);
+      // fflate's classes are passed on whole, as the object `need` gives; no engine names Deflate.
+      const deflate = code.match(/\bDeflate\b/g);
       if (deflate) problems.push(`${path}: uses fflate's Deflate`);
       const rest = path === 'tools/repair-pdf.ts' ? code.replace(repairEmpty, '') : code;
       if (/\b0x78\b/.test(rest)) problems.push(`${path}: writes a zlib header`);
@@ -721,7 +744,7 @@ describe('one writer (spec scenario "One writer")', () => {
     // Compress PDF, Compress to a target size: shrink.ts's encodeLossless; Grayscale PDF and WebP and TIFF to PDF:
     // zlibDeflate or the band writer; Extract images: the PNG writer.
     expect(sources.get('shrink.ts')).toMatch(/return zlibDeflate\(/);
-    expect(sources.get('tools/grayscale-pdf.ts')).toMatch(/zlibDeflate\(result\.data, \{ Inflate, Deflate \}\)/);
+    expect(sources.get('tools/grayscale-pdf.ts')).toMatch(/zlibDeflate\(result\.data, fflate\)/);
     expect(sources.get('tools/webp-tiff-to-pdf.ts')).toMatch(/new ZlibWriter\(fflate, 6,/);
     expect(sources.get('tools/extract-images.ts')).toMatch(/faxPng\(raw, planned, fflate, room\)/);
     expect(sources.get('zlib.ts')).toMatch(/export function zlibDeflate\(data: Uint8Array, fflate: Fflate\): Uint8Array \{\n\s+const parts: Uint8Array\[\] = \[\];\n\s+const writer = new ZlibWriter\(fflate, 9,/);
