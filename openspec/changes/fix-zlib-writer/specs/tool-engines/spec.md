@@ -91,7 +91,7 @@ Deflating and inflating with a cap SHALL live in one shared engine file. Every z
 #### Scenario: Data with no zero byte at its start
 
 - **WHEN** the shared writer is given data with no zero byte in its first 32 KiB, such as drawing instructions or a document scan with no pure black
-- **THEN** it writes exactly what the compressor writes, with no check and nothing held back
+- **THEN** it writes exactly what the compressor writes, with no check, and nothing held back once the first 32 KiB have come
 
 #### Scenario: A first try of at most 64 KiB
 
