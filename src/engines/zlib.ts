@@ -8,7 +8,7 @@
 /** fflate's streaming inflater, the one part of fflate used here. */
 export type InflateClass = new (ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
 /** fflate's streaming deflater. */
-export type DeflateClass = new (options: { level: 1 | 9 }, ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
+export type DeflateClass = new (options: { level: 1 | 9; dictionary?: Uint8Array }, ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
 /** fflate's streaming inflater and deflater. */
 export type Fflate = { Inflate: InflateClass; Deflate: DeflateClass };
 

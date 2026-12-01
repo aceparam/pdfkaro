@@ -9,7 +9,7 @@ import { deflateSync } from 'node:zlib';
 import { Deflate, Inflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { decodeCcitt } from '../../src/engines/ccitt';
-import { faxPng, gatherBytes, paletteBytes, PngTooLarge, PngWriter, rowBytesOf, rowsPng, storedPng, type PngShape } from '../../src/engines/png';
+import { faxPng, gatherBytes, paletteBytes, PngTooLarge, PngWriter, rowBytesOf, rowsPng, storedPng, windowBytes, type PngShape } from '../../src/engines/png';
 import { readTiff } from '../../src/engines/tiff';
 import { readPng } from './png-helpers';
 
@@ -128,13 +128,43 @@ describe('the writer', () => {
     const writer = new PngWriter(small, Counting);
     for (let y = 0; y < 3000; y++) writer.row(new Uint8Array(100));
     writer.finish();
-    expect(pushes.slice(0, -1).every((size) => size >= gatherBytes)).toBe(true);
+    // The first piece's first 32 KiB are stored by the writer itself (see the next test), so fflate gets the rest.
+    expect(pushes[0]).toBeGreaterThanOrEqual(gatherBytes - windowBytes);
+    expect(pushes.slice(1, -1).every((size) => size >= gatherBytes)).toBe(true);
     pushes.length = 0;
     const wide: PngShape = { width: 65_535, height: 3, depth: 16, colour: 'rgb' };
     const wideWriter = new PngWriter(wide, Counting);
     for (let y = 0; y < 3; y++) wideWriter.row(new Uint8Array(rowBytesOf(wide)));
     readPng(wideWriter.finish());
-    expect(pushes.slice(0, 3)).toEqual([393_211, 393_211, 393_211]);
+    expect(pushes.slice(0, 3)).toEqual([393_211 - windowBytes, 393_211, 393_211]);
+  });
+
+  it('writes data every strict reader can unpack: no match reaches back before the start (stage 2)', () => {
+    // fflate 0.8.3's streaming Deflate alone gave about 1 in 18 of these an "invalid distance too far back".
+    const shape: PngShape = { width: 256, height: 256, depth: 8, colour: 'grey' };
+    let bad = 0;
+    for (let run = 0; run < 300; run++) {
+      const rows = randomBytes(256 * 256).map((byte) => (byte & 1) * 255);
+      const writer = new PngWriter(shape, Deflate);
+      for (let y = 0; y < 256; y++) writer.row(rows.subarray(y * 256, (y + 1) * 256));
+      try {
+        const read = readPng(writer.finish());
+        if (!read.rows.every((row, y) => Buffer.from(row).equals(rows.subarray(y * 256, (y + 1) * 256)))) bad++;
+      } catch {
+        bad++;
+      }
+    }
+    expect(bad).toBe(0);
+  });
+
+  it('stores a picture of fewer than 32 KiB of rows in one final stored block', () => {
+    const shape: PngShape = { width: 10, height: 10, depth: 8, colour: 'grey' };
+    const writer = new PngWriter(shape, Deflate);
+    const rows = rowsOf(shape);
+    for (const row of rows) writer.row(row);
+    const read = readPng(writer.finish());
+    expect(read.idat[2]).toBe(1);
+    read.rows.forEach((row, y) => expect([...row]).toEqual([...rows[y]!]));
   });
 
   it('refuses more rows than its height, and a picture finished short', () => {

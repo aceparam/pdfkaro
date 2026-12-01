@@ -31,6 +31,8 @@ const samples = { grey: 1, rgb: 3, palette: 1 } as const;
 
 /** Rows are gathered into pieces of at least this many bytes before each push to fflate. */
 export const gatherBytes = 64 * 1024;
+/** The first bytes of every PNG's data, written as a stored block and given to fflate as its dictionary (`push`). */
+export const windowBytes = 32 * 1024;
 
 const sentences = {
   shape: 'A PNG was asked for with a size or depth it cannot hold.',
@@ -143,7 +145,8 @@ export class PngWriter {
   private readonly parts: Uint8Array[];
   /** The bytes of the parts so far. */
   private size: number;
-  private readonly deflater: InstanceType<DeflateClass>;
+  /** Made at the first push, once the first `windowBytes` are stored (see `push`). */
+  private deflater: InstanceType<DeflateClass> | undefined;
   private readonly adler = new Adler32();
   private readonly gather: Uint8Array;
   private gathered = 0;
@@ -153,7 +156,7 @@ export class PngWriter {
 
   constructor(
     private readonly shape: PngShape,
-    Deflate: DeflateClass,
+    private readonly Deflate: DeflateClass,
     /** The most bytes the whole PNG may take; past it, `PngTooLarge` as soon as the parts pass it. */
     private readonly room = Infinity,
   ) {
@@ -164,7 +167,6 @@ export class PngWriter {
     this.grew(this.parts.reduce((sum, part) => sum + part.length, 0));
     // Room for a gathered piece and one more row, so every push but the last holds at least `gatherBytes`.
     this.gather = new Uint8Array(gatherBytes + this.rowBytes + 1);
-    this.deflater = new Deflate({ level: 1 }, (data) => this.idat(data));
   }
 
   /** Counts bytes added to the parts, and stops once they pass the room. */
@@ -188,11 +190,37 @@ export class PngWriter {
     } else this.parts.push(chunk('IDAT', data));
   }
 
+  /**
+   * fflate 0.8.3's streaming Deflate starts with 32 KiB of zeros before the data and lets a match reach back into
+   * them, so data with zero bytes near its start can be written with distances past its beginning, which readers
+   * refuse ("invalid distance too far back"; about 1 in 30 PNGs of rows of two values at level 1, found at stage 2).
+   * So the first `windowBytes` are written as one stored block of our own, and fflate packs the rest with them as its
+   * dictionary: any match it makes into them reaches real data. The stored block ends on a byte, where fflate's
+   * output begins.
+   */
   private push(final: boolean): void {
     const piece = this.gather.subarray(0, this.gathered);
     this.adler.update(piece);
-    this.deflater.push(piece, final);
     this.gathered = 0;
+    if (this.deflater) {
+      this.deflater.push(piece, final);
+      return;
+    }
+    // Every push but the last holds at least `gatherBytes`, more than `windowBytes`, so only a last push is shorter.
+    const stored = piece.subarray(0, Math.min(windowBytes, piece.length));
+    const rest = piece.subarray(stored.length);
+    const last = final && rest.length === 0;
+    const block = new Uint8Array(5 + stored.length);
+    block[0] = last ? 1 : 0;
+    block[1] = stored.length & 0xff;
+    block[2] = stored.length >> 8;
+    block[3] = ~stored.length & 0xff;
+    block[4] = (~stored.length >> 8) & 0xff;
+    block.set(stored, 5);
+    this.idat(block);
+    if (last) return;
+    this.deflater = new this.Deflate({ level: 1, dictionary: stored.slice() }, (data) => this.idat(data));
+    this.deflater.push(rest, final);
   }
 
   /** One row of `rowBytes` samples, with PNG filter `filter` (0 unless the row is already filtered). */
