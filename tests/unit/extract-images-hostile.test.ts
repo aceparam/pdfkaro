@@ -187,3 +187,18 @@ describe('shared and repeated resources', () => {
     expect(result.outputs).toHaveLength(1);
   });
 });
+
+describe('palette lookups qpdf writes as text', () => {
+  it('leaves out a palette whose lookup qpdf writes as text, and keeps one it writes as hex (stage 2)', { timeout: 60_000 }, async () => {
+    const flat = (lookup: string) => ({ entries: `/Width 1 /Height 1 /ColorSpace [/Indexed /DeviceRGB 0 ${lookup}] /BitsPerComponent 8 /Filter /FlateDecode`, data: deflateSync(Buffer.of(0)) });
+    // FE FF 00 is a byte-order mark and a zero: qpdf writes the lookup as "u:" text, which would read as 41 42 43.
+    const text = await run(drawingPdf(1, () => flat('<FEFF004100420043>')));
+    expect(text.error).toBeUndefined();
+    expect(text.outputs).toEqual([]);
+    expect(text.written).toEqual([]);
+    const hex = await run(drawingPdf(1, () => flat('<FE0102>')));
+    expect(hex.outputs).toHaveLength(1);
+    // Padded to 2^8 entries with its one colour.
+    expect([...readPng(hex.outputs[0]!).palette!]).toEqual(Array.from({ length: 256 }, () => [0xfe, 0x01, 0x02]).flat());
+  });
+});

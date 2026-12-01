@@ -156,7 +156,7 @@ describe('every fixture through the real qpdf', () => {
       'compress-text.pdf': 'no file',
       'damaged-cut.pdf': 'failed (Error)',
       'damaged-xref.pdf': 'failed (Error)',
-      'extract-kinds.pdf': '24: jpg jpg png png png png png png png png png png png png jpg png png png png png png png png png',
+      'extract-kinds.pdf': '23: jpg jpg png png png png png png png png png png png jpg png png png png png png png png png',
       'flatten-cannot-draw.pdf': 'no file',
       'flatten-kinds.pdf': 'no file',
       'form.pdf': 'no file',
@@ -242,7 +242,7 @@ describe('pictures stored without loss', () => {
         checked++;
       }
     }
-    expect(checked).toBe(1 + 1 + 5 + 2 + 1 + 18);
+    expect(checked).toBe(1 + 1 + 5 + 2 + 1 + 17);
   });
 
   it('gives compress-lossless.pdf as one PNG of 2560 by 1440', async () => {
@@ -250,13 +250,25 @@ describe('pictures stored without loss', () => {
     expect(readPng(png!)).toMatchObject({ width: 2560, height: 1440, depth: 8, colourType: 2 });
   });
 
-  it('pads a palette of fewer colours to 2^bits entries with its last colour, and reads lookups from a stream, a binary string and a text string', async () => {
+  it('pads a palette of fewer colours to 2^bits entries with its last colour, reads lookups from a stream and a binary string, and leaves out one qpdf writes as text', async () => {
     const result = await resultOf('extract-kinds.pdf');
-    const [four, one, two] = result.order.slice(2, 5).map((id) => readPng(result.written.get(id)!));
+    const { dict, objects } = await decodedOf('extract-kinds.pdf');
+    const [four, one] = result.order.slice(2, 4).map((id) => readPng(result.written.get(id)!));
     expect([four!.colourType, four!.depth]).toEqual([3, 4]);
     expect([...four!.palette!]).toEqual([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0, 40, 40, 40, ...Array.from({ length: 11 }, () => [40, 40, 40]).flat()]);
     expect([...one!.palette!]).toEqual([255, 128, 0, 0, 32, 128]);
-    expect([...two!.palette!]).toEqual([0x30, 0x30, 0x30, 0x40, 0x40, 0x40, 0x70, 0x70, 0x70, 0x70, 0x70, 0x70]);
+    // The grey palette in the string (0@p): qpdf writes it as "u:" text, whose text is not always its bytes (stage 2).
+    const textual = Object.keys(objects)
+      .filter((key) => key.startsWith('obj:'))
+      .map((key) => key.slice(4))
+      .filter((id) => {
+        const space = objects[`obj:${id}`]!.stream?.dict['/ColorSpace'];
+        return Array.isArray(space) && space[0] === '/Indexed' && space[1] === '/DeviceGray';
+      });
+    expect(textual).toHaveLength(1);
+    expect((dict(textual[0]!)['/ColorSpace'] as unknown[])[3]).toBe('u:0@p');
+    expect(result.order).not.toContain(textual[0]);
+    expect(result.written.has(textual[0]!)).toBe(false);
   });
 });
 
@@ -375,15 +387,17 @@ describe('extract-kinds.pdf', () => {
       .filter((key) => objects[key]!.stream?.dict['/Subtype'] === '/Image')
       .map((key) => key.slice(4));
     const notGiven = pictures.filter((id) => !result.order.includes(id));
-    // The soft mask, the picture a page lists but never draws, and the RunLength picture, left out when planned.
+    // The soft mask, the picture a page lists but never draws, the RunLength picture, and the palette whose lookup
+    // qpdf writes as text, left out when planned.
     expect(notGiven.map((id) => [dict(id)['/Filter'], dict(id)['/Width']])).toEqual(
       expect.arrayContaining([
         ['/FlateDecode', 96],
         ['/RunLengthDecode', 8],
         ['/FlateDecode', 8],
+        ['/FlateDecode', 16],
       ]),
     );
-    expect(notGiven).toHaveLength(3);
+    expect(notGiven).toHaveLength(4);
   });
 });
 

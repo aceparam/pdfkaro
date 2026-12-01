@@ -442,8 +442,8 @@ export async function findDrawn(
 // ---------------------------------------------------------------------------
 // What each picture becomes (decision 4).
 
-/** A palette's lookup: a stream, or a string's bytes; `text` when qpdf wrote the string as text (`u:`). */
-type Lookup = { stream: string } | { bytes: Uint8Array; text: boolean };
+/** A palette's lookup: a stream, or the bytes of a string qpdf wrote as hex (`b:`). */
+type Lookup = { stream: string } | { bytes: Uint8Array };
 
 export type Planned =
   | { id: string; kind: 'jpeg'; width: number; height: number; length: number; colours: 1 | 3 | 4; inverted: boolean }
@@ -456,30 +456,18 @@ export type LeftOut = { left: 'large' | 'kind' };
 type Colours = { kind: 'grey' } | { kind: 'rgb' } | { kind: 'cmyk' } | { kind: 'palette'; base: 1 | 3; hival: number; lookup: Lookup };
 
 /**
- * A qpdf JSON string's bytes: `b:` hex exactly, or `u:` text whose characters all stand for their own byte (0 to 0x17,
- * 0x20 to 0x7E). A `u:` string may also have come from bytes starting with a byte-order mark, which qpdf drops, so a
- * caller takes it only where that cannot matter.
+ * A qpdf JSON string's bytes, only when qpdf wrote it as hex (`b:`). A string qpdf wrote as text (`u:`) is not taken:
+ * its text is not its bytes (qpdf drops a byte-order mark and turns UTF-16 into text, so `<FEFF004100420043>` and
+ * `(ABC)` are both "u:ABC"), so a palette whose lookup qpdf wrote that way is left out (stored in other unusual ways;
+ * stage 2 code review: such a lookup passed the length check and gave the wrong colours).
  */
 export function stringBytes(value: unknown): Uint8Array | undefined {
-  if (typeof value !== 'string') return undefined;
-  if (value.startsWith('b:')) {
-    const hex = value.slice(2);
-    if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hex)) return undefined;
-    const bytes = new Uint8Array(hex.length / 2);
-    for (let at = 0; at < bytes.length; at++) bytes[at] = parseInt(hex.slice(2 * at, 2 * at + 2), 16);
-    return bytes;
-  }
-  if (value.startsWith('u:')) {
-    const text = value.slice(2);
-    const bytes = new Uint8Array(text.length);
-    for (let at = 0; at < text.length; at++) {
-      const code = text.charCodeAt(at);
-      if (!(code <= 0x17 || (code >= 0x20 && code <= 0x7e))) return undefined;
-      bytes[at] = code;
-    }
-    return bytes;
-  }
-  return undefined;
+  if (typeof value !== 'string' || !value.startsWith('b:')) return undefined;
+  const hex = value.slice(2);
+  if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hex)) return undefined;
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let at = 0; at < bytes.length; at++) bytes[at] = parseInt(hex.slice(2 * at, 2 * at + 2), 16);
+  return bytes;
 }
 
 function coloursOf(value: unknown, resolve: ReturnType<typeof resolverFor>, indexedAllowed: boolean): Colours | undefined {
@@ -507,7 +495,7 @@ function coloursOf(value: unknown, resolve: ReturnType<typeof resolverFor>, inde
     else {
       const value = resolve.value(space[3]);
       const bytes = stringBytes(value);
-      if (bytes) lookup = { bytes, text: (value as string).startsWith('u:') };
+      if (bytes) lookup = { bytes };
     }
     if (!lookup) return undefined;
     return { kind: 'palette', base: base.kind === 'grey' ? 1 : 3, hival, lookup };
@@ -766,11 +754,7 @@ export function extractWith(limits: ExtractLimits): Engine<Options> {
           let shape = planned.shape;
           if (planned.palette) {
             const { lookup, hival, base } = planned.palette;
-            // A string qpdf wrote as text may have lost a byte-order mark it began with (qpdf writes both
-            // FE FF 00 41 and 41 as "u:A"), so it is taken only at exactly the length the palette needs: a lookup
-            // with such a mark would be longer than that.
-            const unsure = 'bytes' in lookup && lookup.text && lookup.bytes.length !== (hival + 1) * base;
-            const source = unsure ? undefined : 'bytes' in lookup ? lookup.bytes : lookups.get(lookup.stream);
+            const source = 'bytes' in lookup ? lookup.bytes : lookups.get(lookup.stream);
             const palette = source ? paletteBytes(source, hival, base, shape.depth as 1 | 2 | 4 | 8) : undefined;
             if (!palette) {
               limits.onWritten?.(id, undefined);

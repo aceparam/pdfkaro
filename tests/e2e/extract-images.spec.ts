@@ -203,13 +203,13 @@ test.describe('extracting', () => {
     picturesIn(name, bytes);
   });
 
-  test('extract-kinds.pdf: 24 pictures, every JPG with only the allowed parts and every PNG with only its four chunk types', async ({ page }) => {
+  test('extract-kinds.pdf: 23 pictures, every JPG with only the allowed parts and every PNG with only its four chunk types', async ({ page }) => {
     await open(page);
     await pickReady(page, 'extract-kinds.pdf');
     const { name, bytes } = await extractAndDownload(page);
     expect(name).toBe('extract-kinds.zip');
     const pictures = picturesIn(name, bytes);
-    expect(Object.keys(pictures)).toHaveLength(24);
+    expect(Object.keys(pictures)).toHaveLength(23);
     expect(Object.keys(pictures).sort()[0]).toBe('extract-kinds-picture-01.jpg');
   });
 
@@ -405,7 +405,7 @@ test.describe('nothing is uploaded', () => {
     await page.getByRole('button', { name: 'Start again' }).click();
     await watchedRun(page, 'extract-kinds.pdf');
     const kinds = await download(page);
-    expect(Object.keys(picturesIn(kinds.name, kinds.bytes))).toHaveLength(24);
+    expect(Object.keys(picturesIn(kinds.name, kinds.bytes))).toHaveLength(23);
     await page.getByRole('button', { name: 'Start again' }).click();
     await watchedRun(page, { name: 'qz7photo.pdf', mimeType: 'application/pdf', buffer: readFileSync(fixture('compress-password.pdf')) }, password);
     const photo = await download(page);

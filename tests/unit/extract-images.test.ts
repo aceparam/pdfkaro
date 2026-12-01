@@ -57,6 +57,9 @@ describe('what each picture becomes (design decision 4)', () => {
     expect(leftAs(picture({ '/ColorSpace': ['/ICCBased', '3 0 R'], '/Filter': '/DCTDecode' }), objects)).toBe('jpeg');
     expect(kind(picture({ '/ColorSpace': ['/Indexed', '/DeviceRGB', 3, 'b:ff000000ff000000ff000000'] }), objects)).toMatchObject({ shape: { colour: 'palette' }, palette: { hival: 3, base: 3 } });
     expect(kind(picture({ '/ColorSpace': ['/Indexed', ['/ICCBased', '1 0 R'], 1, '4 0 R'], '/BitsPerComponent': 1 }), objects)).toMatchObject({ palette: { hival: 1, base: 1, lookup: { stream: '4 0 R' } } });
+    // A lookup qpdf wrote as text, such as <FEFF004100420043> (FE FF 00, read as "u:ABC", would give 41 42 43): left out.
+    expect(leftAs(picture({ '/ColorSpace': ['/Indexed', '/DeviceRGB', 0, 'u:ABC'] }))).toBe('kind');
+    expect(leftAs(picture({ '/ColorSpace': ['/Indexed', '/DeviceGray', 1, 'u:\u0000\u00ff'] }))).toBe('kind');
     for (const space of [
       ['/Separation', '/Spot', '/DeviceCMYK', {}],
       ['/DeviceN', ['/A', '/B'], '/DeviceCMYK', {}],
@@ -151,11 +154,12 @@ describe('what each picture becomes (design decision 4)', () => {
 });
 
 describe('qpdf JSON strings as bytes', () => {
-  it('reads b: hex exactly and u: text only when every character stands for its own byte', () => {
+  it('reads b: hex exactly and never takes u: text as bytes', () => {
     expect([...stringBytes('b:00ff7f')!]).toEqual([0, 255, 127]);
-    expect([...stringBytes('u:AB\u0001')!]).toEqual([65, 66, 1]);
+    // qpdf writes <FEFF004100420043> and (ABC) both as "u:ABC": the text is not the bytes.
+    expect(stringBytes('u:ABC')).toBeUndefined();
+    expect(stringBytes('u:AB\u0001')).toBeUndefined();
     expect(stringBytes('u:é')).toBeUndefined();
-    expect(stringBytes('u:\u001f')).toBeUndefined();
     expect(stringBytes('b:0')).toBeUndefined();
     expect(stringBytes(5)).toBeUndefined();
   });

@@ -118,6 +118,11 @@ A picture stored without loss, at 1, 2, 4, 8 or 16 bits, in grey, RGB or a palet
 - **WHEN** a 4-bit palette picture whose palette holds fewer than 16 colours is extracted
 - **THEN** its PNG palette holds 16 entries, the last colour repeated, and every pixel shows the colour the PDF shows
 
+#### Scenario: A palette whose colour table is written as text
+
+- **WHEN** a palette picture's colour table is a string the file's reader gives as text, such as `<FEFF004100420043>`
+- **THEN** the picture is left out as stored in an unusual way, never given with colours read from the text
+
 ### Requirement: Kinds not copied out are said so
 
 JPEG 2000, JBIG2, CMYK stored without loss, spot colours, Lab, damaged pictures, very large pictures, small pictures written inside a page's drawing, and pictures stored in other unusual ways SHALL be left out and named in the text below the tool and in a result note, which SHALL say the full list is below the tool. The page SHALL never claim every picture was copied out. (CLAUDE.md: owner decisions B2 and B5)
