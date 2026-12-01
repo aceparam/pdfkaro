@@ -125,7 +125,8 @@ describe('every file in the shared test set', () => {
         { width: 417, height: 208 },
         { width: 104, height: 104 },
         { width: 208, height: 208 },
-        ...Array.from({ length: 8 }, () => ({ width: 150, height: 150 })),
+        // The rest, with the two pictures in a switched-off layer last.
+        ...Array.from({ length: 10 }, () => ({ width: 150, height: 150 })),
       ],
     ],
   ];
