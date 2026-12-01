@@ -35,7 +35,19 @@ export const gatherBytes = 64 * 1024;
 const sentences = {
   shape: 'A PNG was asked for with a size or depth it cannot hold.',
   rows: 'A PNG was given more rows than its height.',
+  room: 'A PNG would be larger than the room it was given.',
 };
+
+/**
+ * Thrown as soon as a PNG would pass the room it was given (the bytes a job may still give), so a picture over the
+ * output stop ends the job while it is being packed, not once whole (add-extract-images stage 2, security).
+ */
+export class PngTooLarge extends Error {
+  constructor() {
+    super(sentences.room);
+    this.name = 'PngTooLarge';
+  }
+}
 
 /** The bytes of one row of samples, without its filter byte. */
 export function rowBytesOf(shape: Pick<PngShape, 'width' | 'depth' | 'colour'>): number {
@@ -129,6 +141,8 @@ export function paletteBytes(lookup: Uint8Array, hival: number, base: 1 | 3, dep
  */
 export class PngWriter {
   private readonly parts: Uint8Array[];
+  /** The bytes of the parts so far. */
+  private size: number;
   private readonly deflater: InstanceType<DeflateClass>;
   private readonly adler = new Adler32();
   private readonly gather: Uint8Array;
@@ -140,17 +154,29 @@ export class PngWriter {
   constructor(
     private readonly shape: PngShape,
     Deflate: DeflateClass,
+    /** The most bytes the whole PNG may take; past it, `PngTooLarge` as soon as the parts pass it. */
+    private readonly room = Infinity,
   ) {
     checkShape(shape);
     this.rowBytes = rowBytesOf(shape);
     this.parts = head(shape);
+    this.size = 0;
+    this.grew(this.parts.reduce((sum, part) => sum + part.length, 0));
     // Room for a gathered piece and one more row, so every push but the last holds at least `gatherBytes`.
     this.gather = new Uint8Array(gatherBytes + this.rowBytes + 1);
     this.deflater = new Deflate({ level: 1 }, (data) => this.idat(data));
   }
 
+  /** Counts bytes added to the parts, and stops once they pass the room. */
+  private grew(bytes: number): void {
+    this.size += bytes;
+    if (this.size > this.room) throw new PngTooLarge();
+  }
+
   private idat(data: Uint8Array): void {
     if (data.length === 0) return;
+    // Counted before the chunk is made, so the parts never hold more than the room and one part.
+    this.grew(12 + data.length + (this.first ? 2 : 0));
     if (this.first) {
       // The zlib header: deflate with a 32 KB window, fastest compression; checks as a multiple of 31.
       this.first = false;
@@ -191,6 +217,7 @@ export class PngWriter {
     if (this.first) this.idat(new Uint8Array(0));
     const sum = new Uint8Array(4);
     new DataView(sum.buffer).setUint32(0, this.adler.value());
+    this.grew(12 + 4 + 12);
     this.parts.push(chunk('IDAT', sum), chunk('IEND', new Uint8Array(0)));
     const out = join(this.parts);
     this.parts.length = 0;
@@ -242,9 +269,9 @@ class Refused extends Error {}
  * unfiltered against the previous row first. Undefined when the data is damaged, holds more than its rows, or
  * fewer (left out).
  */
-export function rowsPng(raw: Uint8Array, shape: RowsShape, fflate: { Inflate: InflateClass; Deflate: DeflateClass }): Uint8Array | undefined {
+export function rowsPng(raw: Uint8Array, shape: RowsShape, fflate: { Inflate: InflateClass; Deflate: DeflateClass }, room = Infinity): Uint8Array | undefined {
   if (!isZlib(raw)) return undefined;
-  const writer = new PngWriter(shape, fflate.Deflate);
+  const writer = new PngWriter(shape, fflate.Deflate, room);
   const rowBytes = writer.rowBytes;
   const lineBytes = rowBytes + (shape.predicted ? 1 : 0);
   const expected = lineBytes * shape.height;
@@ -288,6 +315,7 @@ export function rowsPng(raw: Uint8Array, shape: RowsShape, fflate: { Inflate: In
   try {
     pushPieces(inflater, raw.subarray(2), () => total, () => total === expected);
   } catch (error) {
+    if (error instanceof PngTooLarge) throw error;
     // A damaged end after every row has come out still gives the picture, as readers draw it.
     if (error instanceof TooLong || error instanceof Refused || total !== expected) return undefined;
   }
@@ -321,11 +349,11 @@ function streamEnd(inflater: unknown): { ended: boolean; left: number } | undefi
  * again, straight into rows (`rowsPng`, no piece of the first pass kept), which leaves out damaged data. Data that
  * holds more than its rows gives undefined (left out).
  */
-export function storedPng(raw: Uint8Array, shape: PngShape, fflate: { Inflate: InflateClass; Deflate: DeflateClass }): Uint8Array | undefined {
+export function storedPng(raw: Uint8Array, shape: PngShape, fflate: { Inflate: InflateClass; Deflate: DeflateClass }, room = Infinity): Uint8Array | undefined {
   checkShape(shape);
   const lineBytes = rowBytesOf(shape) + 1;
   const expected = lineBytes * shape.height;
-  const fallBack = () => rowsPng(raw, { ...shape, predicted: true, invert: false }, fflate);
+  const fallBack = () => rowsPng(raw, { ...shape, predicted: true, invert: false }, fflate, room);
   if (!isZlib(raw) || raw.length < 2 + 1 + 4) return fallBack();
   const adler = new Adler32();
   let total = 0;
@@ -359,6 +387,8 @@ export function storedPng(raw: Uint8Array, shape: PngShape, fflate: { Inflate: I
   const end = endedEarly ? undefined : streamEnd(inflater);
   const stored = new DataView(raw.buffer, raw.byteOffset + raw.length - 4, 4).getUint32(0);
   if (badFilter || endedEarly || !end || !end.ended || end.left !== 0 || total !== expected || adler.value() !== stored) return fallBack();
+  // The stored data's length is known: past the room, stop before the PNG is made.
+  if (head(shape).reduce((sum, part) => sum + part.length, 0) + 12 + raw.length + 12 > room) throw new PngTooLarge();
   return withOneIdat(shape, raw);
 }
 
@@ -391,9 +421,9 @@ export type FaxShape = { width: number; height: number; mode: CcittMode; blackIs
  * with /BlackIs1 false a PDF sample 0 is black, as PNG's is) and inverted again for an inverted /Decode. Once the
  * data ends, the rest of the rows are one row made once. Undefined when the data is damaged (left out).
  */
-export function faxPng(raw: Uint8Array, shape: FaxShape, Deflate: DeflateClass): Uint8Array | undefined {
+export function faxPng(raw: Uint8Array, shape: FaxShape, Deflate: DeflateClass, room = Infinity): Uint8Array | undefined {
   const png: PngShape = { width: shape.width, height: shape.height, depth: 1, colour: 'grey' };
-  const writer = new PngWriter(png, Deflate);
+  const writer = new PngWriter(png, Deflate, room);
   const rowBytes = writer.rowBytes;
   const flip = (shape.blackIs1 ? 0 : 0xff) ^ (shape.invert ? 0xff : 0);
   const row = new Uint8Array(rowBytes);

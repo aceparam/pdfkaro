@@ -93,7 +93,16 @@ describe('what is given', () => {
     const result = await run(drawingPdf(4, noise), { maxOutput: 3 * 65_536 });
     expect(result.error).toBeInstanceOf(OutputTooLarge);
     expect((result.error as OutputTooLarge).limit).toBe(3 * 65_536);
-    expect(result.written).toHaveLength(3);
+    // The third PNG stops while it is being packed, as soon as it would pass what is left (stage 2), never made whole.
+    expect(result.written).toHaveLength(2);
+  });
+
+  it('stops one PNG larger than the limit while it is packed, naming the limit (stage 2)', { timeout: 60_000 }, async () => {
+    const big = () => greyRows(2048, 2048, randomBytes(2048 * 2048), 1);
+    const result = await run(drawingPdf(1, big), { maxOutput: 100_000 });
+    expect(result.error).toBeInstanceOf(OutputTooLarge);
+    expect((result.error as OutputTooLarge).limit).toBe(100_000);
+    expect(result.written).toEqual([]);
   });
 });
 

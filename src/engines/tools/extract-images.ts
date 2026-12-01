@@ -26,7 +26,7 @@ import type { CcittMode } from '../ccitt';
 import { inspectPdf } from '../inspect';
 import { readPages } from '../pages';
 import { jpegForPdf, walkJpeg } from '../picture';
-import { faxPng, paletteBytes, rowBytesOf, rowsPng, storedPng, type PngShape } from '../png';
+import { faxPng, paletteBytes, PngTooLarge, rowBytesOf, rowsPng, storedPng, type PngShape } from '../png';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { isDict, isRef, rawBatches, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, Inspector } from '../types';
@@ -750,21 +750,28 @@ export function extractWith(limits: ExtractLimits): Engine<Options> {
         // Raw data longer than stated is charged its extra bytes.
         if (raw.length > planned.length) work.spend(raw.length - planned.length);
         let bytes: Uint8Array | undefined;
-        if (planned.kind === 'jpeg') bytes = writeJpeg(raw, planned);
-        else if (planned.kind === 'fax') bytes = faxPng(raw, planned, fflate.Deflate);
-        else {
-          let shape = planned.shape;
-          if (planned.palette) {
-            const { lookup, hival, base } = planned.palette;
-            const source = 'bytes' in lookup ? lookup.bytes : lookups.get(lookup.stream);
-            const palette = source ? paletteBytes(source, hival, base, shape.depth as 1 | 2 | 4 | 8) : undefined;
-            if (!palette) {
-              limits.onWritten?.(id, undefined);
-              continue;
+        // A PNG stops as soon as it would pass what the job may still give (stage 2, security).
+        const room = limits.maxOutput - given;
+        try {
+          if (planned.kind === 'jpeg') bytes = writeJpeg(raw, planned);
+          else if (planned.kind === 'fax') bytes = faxPng(raw, planned, fflate.Deflate, room);
+          else {
+            let shape = planned.shape;
+            if (planned.palette) {
+              const { lookup, hival, base } = planned.palette;
+              const source = 'bytes' in lookup ? lookup.bytes : lookups.get(lookup.stream);
+              const palette = source ? paletteBytes(source, hival, base, shape.depth as 1 | 2 | 4 | 8) : undefined;
+              if (!palette) {
+                limits.onWritten?.(id, undefined);
+                continue;
+              }
+              shape = { ...shape, palette };
             }
-            shape = { ...shape, palette };
+            bytes = planned.kind === 'png-stored' ? storedPng(raw, shape, fflate, room) : rowsPng(raw, { ...shape, predicted: planned.predicted, invert: planned.invert }, fflate, room);
           }
-          bytes = planned.kind === 'png-stored' ? storedPng(raw, shape, fflate) : rowsPng(raw, { ...shape, predicted: planned.predicted, invert: planned.invert }, fflate);
+        } catch (error) {
+          if (error instanceof PngTooLarge) throw new OutputTooLarge(limits.maxOutput);
+          throw error;
         }
         limits.onWritten?.(id, bytes);
         if (!bytes) continue;

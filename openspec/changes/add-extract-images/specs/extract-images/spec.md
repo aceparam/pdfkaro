@@ -275,7 +275,7 @@ Before reading picture data, the job SHALL check the described work, with a cost
 #### Scenario: Pictures past 256 MiB
 
 - **WHEN** the pictures given would pass 256 MiB
-- **THEN** the job stops saying "This file has too much in it to copy its pictures out, more than the 256 MB this tool makes at once. Use Split PDF first, then extract images from the parts.", and nothing is downloaded
+- **THEN** the job stops saying "This file has too much in it to copy its pictures out, more than the 256 MB this tool makes at once. Use Split PDF first, then extract images from the parts.", and nothing is downloaded; a PNG that would pass what is left stops while it is being packed, never made whole first
 
 #### Scenario: More pictures than one zip holds
 

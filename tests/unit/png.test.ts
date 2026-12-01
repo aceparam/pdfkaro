@@ -1,6 +1,7 @@
 // The PNG writer (src/engines/png.ts, add-extract-images design decision 7): every PNG is read chunk by chunk, every
 // CRC checked, only IHDR, PLTE, IDAT and IEND allowed, and its samples compared with exactly the samples given.
 
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -8,7 +9,7 @@ import { deflateSync } from 'node:zlib';
 import { Deflate, Inflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { decodeCcitt } from '../../src/engines/ccitt';
-import { faxPng, gatherBytes, paletteBytes, PngWriter, rowBytesOf, rowsPng, storedPng, type PngShape } from '../../src/engines/png';
+import { faxPng, gatherBytes, paletteBytes, PngTooLarge, PngWriter, rowBytesOf, rowsPng, storedPng, type PngShape } from '../../src/engines/png';
 import { readTiff } from '../../src/engines/tiff';
 import { readPng } from './png-helpers';
 
@@ -327,5 +328,42 @@ describe('fax pictures', () => {
     const read = readPng(png);
     expect([read.width, read.height]).toEqual([width, height]);
     expect(read.rows.every((row) => masked(row, { width, depth: 1, colour: 'grey' }).every((byte, at, all) => byte === (at === all.length - 1 ? 0xfe : 0xff)))).toBe(true);
+  });
+});
+
+describe('the room a PNG is given (stage 2)', () => {
+  it('gives a PNG of exactly its room, and stops a byte short, on each way in', () => {
+    const shape: PngShape = { width: 300, height: 200, depth: 8, colour: 'grey' };
+    const rows = rowsOf(shape);
+    const plain = zlibOf(new Uint8Array(rows.flatMap((row) => [...row])));
+    const stored = zlibOf(filtered(rows, 1));
+    const bytes = new Uint8Array(readFileSync('tests/fixtures/webp-tiff/g4.tif'));
+    const tiff = readTiff(bytes);
+    if (tiff.kind !== 'ok') throw new Error('g4.tif');
+    const page = tiff.pages[0]!;
+    const fax = bytes.subarray(page.offsets[0]!, page.offsets[0]! + page.counts[0]!);
+    const faxShape = { width: page.width, height: page.height, mode: { kind: 't6' as const }, endOfBlock: true, blackIs1: false, invert: false };
+    const ways: ((room?: number) => Uint8Array | undefined)[] = [
+      (room) => rowsPng(plain, { ...shape, predicted: false, invert: false }, fflate, room),
+      (room) => storedPng(stored, shape, fflate, room),
+      (room) => faxPng(fax, faxShape, Deflate, room),
+    ];
+    for (const [index, way] of ways.entries()) {
+      const whole = way()!;
+      expect(way(whole.length), `way ${index}`).toEqual(whole);
+      expect(() => way(whole.length - 1), `way ${index}`).toThrow(PngTooLarge);
+    }
+  });
+
+  it('stops packing as soon as the parts pass the room, holding no more than the room and one piece', () => {
+    const shape: PngShape = { width: 4096, height: 1024, depth: 8, colour: 'grey' };
+    const room = 200_000;
+    const writer = new PngWriter(shape, Deflate, room);
+    let rows = 0;
+    expect(() => {
+      for (; rows < shape.height; rows++) writer.row(randomBytes(4096));
+    }).toThrow(PngTooLarge);
+    // Noise packs to about its own size, so the stop comes within a gathered piece or two past the room.
+    expect(rows * 4097).toBeLessThan(room + 3 * gatherBytes);
   });
 });
