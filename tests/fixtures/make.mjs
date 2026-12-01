@@ -1347,5 +1347,15 @@ save('compress-packed.pdf', qpdfRun(textBytes, ['--deterministic-id', '--object-
   ]) {
     drawPictures(doc, square, [[imageStream(doc, data, { Width: 8, Height: 8, ColorSpace: 'DeviceGray', BitsPerComponent: 8, ...(filter ? { Filter: filter } : {}) }), box]]);
   }
+  // m. Pictures in a layer switched off when the file opens: one drawn inside `/OC … BDC … EMC` on its page (6 by 8),
+  // and one whose own dictionary names the layer in /OC (8 by 6). Both come out (a hidden layer is not followed).
+  const offLayer = context.register(context.obj({ Type: 'OCG', Name: PDFString.of('Hidden pictures') }));
+  doc.catalog.set(PDFName.of('OCProperties'), context.obj({ OCGs: [offLayer], D: { OFF: [offLayer], Order: [offLayer] } }));
+  const inMarked = imageStream(doc, deflateSync(packRows(6, 8, 8, (x, y) => 250 - x * y * 5)), { Width: 6, Height: 8, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Filter: 'FlateDecode' });
+  const markedPage = doc.addPage(square);
+  const markedName = markedPage.node.newXObject('Im', inMarked);
+  markedPage.node.Resources().set(PDFName.of('Properties'), context.obj({ Off: offLayer }));
+  markedPage.node.addContentStream(context.register(context.flateStream(`/OC /Off BDC q 72 0 0 72 0 0 cm ${markedName} Do Q EMC`)));
+  drawPictures(doc, square, [[imageStream(doc, deflateSync(packRows(8, 6, 8, (x, y) => (x + y) * 20)), { Width: 8, Height: 6, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Filter: 'FlateDecode', OC: offLayer }), box]]);
   save('extract-kinds.pdf', await doc.save({ useObjectStreams: false }));
 }

@@ -156,7 +156,7 @@ describe('every fixture through the real qpdf', () => {
       'compress-text.pdf': 'no file',
       'damaged-cut.pdf': 'failed (Error)',
       'damaged-xref.pdf': 'failed (Error)',
-      'extract-kinds.pdf': '23: jpg jpg png png png png png png png png png png png jpg png png png png png png png png png',
+      'extract-kinds.pdf': '25: jpg jpg png png png png png png png png png png png jpg png png png png png png png png png png png',
       'flatten-cannot-draw.pdf': 'no file',
       'flatten-kinds.pdf': 'no file',
       'form.pdf': 'no file',
@@ -242,7 +242,7 @@ describe('pictures stored without loss', () => {
         checked++;
       }
     }
-    expect(checked).toBe(1 + 1 + 5 + 2 + 1 + 17);
+    expect(checked).toBe(1 + 1 + 5 + 2 + 1 + 19);
   });
 
   it('gives compress-lossless.pdf as one PNG of 2560 by 1440', async () => {
@@ -378,6 +378,23 @@ describe('extract-kinds.pdf', () => {
     const corner = masked.rows.slice(0, 16).flatMap((row) => [...row.subarray(0, 96 * 3)]);
     expect(corner.some((byte) => byte < 100)).toBe(true);
     expect(dict(rgbFlate[2]!)['/SMask']).toBeDefined();
+  });
+
+  it('gives pictures in a layer switched off when the file opens, drawn inside /OC marked content or naming the layer in their own /OC', async () => {
+    const result = await resultOf('extract-kinds.pdf');
+    const { dict, data, objects } = await decodedOf('extract-kinds.pdf');
+    const sized = (width: number, height: number) => result.order.filter((id) => dict(id)['/Width'] === width && dict(id)['/Height'] === height && dict(id)['/ColorSpace'] === '/DeviceGray');
+    const [marked] = sized(6, 8);
+    const [own] = sized(8, 6);
+    expect(marked).toBeDefined();
+    expect(own).toBeDefined();
+    // The layer the picture names is the one the file switches off when it opens.
+    const catalog = Object.values(objects).find((entry) => (entry as { value?: Record<string, unknown> }).value?.['/OCProperties']) as { value: { '/OCProperties': { '/D': { '/OFF': unknown[] } } } };
+    expect(catalog.value['/OCProperties']['/D']['/OFF']).toEqual([dict(own!)['/OC']]);
+    expect(dict(marked!)['/OC']).toBeUndefined();
+    // The last two pictures, in page order.
+    expect(result.order.slice(-2)).toEqual([marked, own]);
+    for (const id of [marked!, own!]) samePng(result.written.get(id)!, dict(id), data(id));
   });
 
   it('gives the picture inside a form at its page’s place, leaves out the one a page lists but never draws, and the RunLength one', async () => {
