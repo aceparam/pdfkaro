@@ -140,7 +140,9 @@ test.describe('the page', () => {
       'How to save the pictures in a PDF',
       'Why is my picture a PNG?',
       'Why were some pictures not found?',
-      'and pictures stored in other unusual ways.',
+      // The kinds not copied out, one a line.
+      '<li>JPEG 2000 and JBIG2 pictures.</li>',
+      '<li>Pictures stored in other unusual ways.</li>',
       'Why does a picture have a black or white background?',
       'Will it copy pictures I cannot see?',
       'under a box or a redaction mark not yet applied',
