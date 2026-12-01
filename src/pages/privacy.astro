@@ -69,6 +69,13 @@ import { draftSentence, footerPage, siteName } from '../site';
     field values, comments, title, author, bookmarks or attached files; it adds only a line for each page, and a line where some text may be missing. A file’s setting that forbids copying text is
     not followed.
   </p>
+  {/* Draft words for the owner (add-extract-images, design decision 10): tied to extract-images.ts, png.ts and picture.ts's jpegForPdf, and to tests/unit/extract-images-fixtures.test.ts (markers, chunks, whole pictures, the fallback) and tests/e2e/extract-images.spec.ts (nothing sent). */}
+  <p>
+    Extract images makes its picture files in the page and its workers. They are not sent anywhere. JPG pictures are copied without the camera details, dates, places, comments, thumbnails and
+    colour profiles stored inside them, and PNG pictures hold only the picture. A picture comes out whole, including parts a page hides, such as parts outside a crop, under a box or a redaction mark
+    not yet applied, or in a hidden layer, and parts a mask makes see-through. Where a page’s drawing cannot be read, every picture the page lists comes out, even one it may not show. A file’s
+    setting that forbids copying is not followed. The zip file records the time of the job.
+  </p>
   {/* Draft words for the owner (add-heic-webp-tiff-to-pdf, task 6.3): tied to webp.ts, tiff.ts and webp-tiff-to-pdf.ts, and to tests/unit/webp-tiff-to-pdf.test.ts (details, profiles, pages, alpha) and tests/e2e/webp-tiff-to-pdf.spec.ts (a HEIC not sent, the same files fetched). */}
   <p>
     WebP and TIFF to PDF copies no details of your pictures either: no camera, date, place, author or software, and no other notes a WebP or TIFF holds. Of a picture’s colour profile it keeps only
@@ -176,6 +183,12 @@ import { draftSentence, footerPage, siteName } from '../site';
     On the Flatten PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file was damaged, waiting for its password or too large to check when you
     chose it, and whether a job’s file had anything to flatten. It does not depend on how many form fields or comments your file has. Starting a job tells GitHub that your file was not turned away.
     Nothing of your file is sent.
+  </p>
+  {/* Draft words for the owner (add-extract-images, design decision 10 and proposal question N11): the qpdf instance count in a job (drawing batches cut at 32 MiB or 20,000 streams for each level of forms, read even when there are no pictures; palette batches only for pictures whose colour table is a stream; picture batches cut the same way). */}
+  <p>
+    On the Extract images page, how many times your browser asks for the program that reads PDFs during a job can tell GitHub whether your file had pictures this tool copies, roughly how much
+    picture data and how many pictures it holds, whether some of the pictures it copies keep their colours in a separate table, and whether a limit stopped the job. It can also tell roughly how
+    much drawing its pages hold and how deeply its drawings nest, even when it has no pictures. Nothing of your file is sent.
   </p>
   {/* Draft words for the owner (add-heic-webp-tiff-to-pdf, stage 2 round 2, proposal question 11): starting a job, and damage found during it (FileDamaged, found in the worker; tests/e2e/webp-tiff-to-pdf.spec.ts watches the network through it). */}
   <p>

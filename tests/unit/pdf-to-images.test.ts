@@ -113,6 +113,22 @@ describe('every file in the shared test set', () => {
     // A4, then A4 turned a quarter (make.mjs section 19).
     ['flatten-kinds.pdf', undefined, [a4, { width: a4.height, height: a4.width }]],
     ['flatten-cannot-draw.pdf', undefined, [a4]],
+    // One picture a page, each page the size its picture is shown at (make.mjs section 20); page 16 crops to 50 by 50.
+    [
+      'extract-kinds.pdf',
+      undefined,
+      [
+        ...Array.from({ length: 11 }, () => ({ width: 150, height: 150 })),
+        { width: 1667, height: 1250 },
+        { width: 1667, height: 1333 },
+        { width: 67, height: 17 },
+        { width: 417, height: 208 },
+        { width: 104, height: 104 },
+        { width: 208, height: 208 },
+        // The rest, with the two pictures in a switched-off layer last.
+        ...Array.from({ length: 10 }, () => ({ width: 150, height: 150 })),
+      ],
+    ],
   ];
 
   it('names every PDF in the folder here or below, so a new fixture is not forgotten', () => {

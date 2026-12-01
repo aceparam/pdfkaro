@@ -18,12 +18,17 @@ function contains(bytes: Uint8Array, mark: number[], within: number): boolean {
   return false;
 }
 
+/** Whether bytes start as a JPG does (`FF D8 FF`); also names a picture output (format.ts). */
+export const isJpeg = (bytes: Uint8Array): boolean => startsWith(bytes, [0xff, 0xd8, 0xff]);
+/** Whether bytes start with the PNG signature; also names a picture output (format.ts). */
+export const isPng = (bytes: Uint8Array): boolean => startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 // The first bytes of each type the site knows. A PDF reader allows junk before
 // "%PDF-", so a PDF is looked for anywhere in the first 1024 bytes.
 const checks: Record<string, (bytes: Uint8Array) => boolean> = {
   'application/pdf': (bytes) => contains(bytes, pdfMark, sniffLength),
-  'image/jpeg': (bytes) => startsWith(bytes, [0xff, 0xd8, 0xff]),
-  'image/png': (bytes) => startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  'image/jpeg': isJpeg,
+  'image/png': isPng,
   // "RIFF", four size bytes, then "WEBP".
   'image/webp': (bytes) => startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50,
   // "II*\0" (little-endian) or "MM\0*" (big-endian). BigTIFF ("II+\0") is not taken here.

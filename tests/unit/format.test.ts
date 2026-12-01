@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileCount, finerSize, formatSize, outputName, outputType, pageCount, partName, progressFraction, progressLine, resultDetail, stem } from '../../src/widget/format';
+import { downloadExtension, fileCount, finerSize, formatSize, outputExtensions, outputName, outputType, pageCount, partName, pictureExtension, progressFraction, progressLine, resultDetail, stem } from '../../src/widget/format';
 
 describe('counts and sizes', () => {
   it('says one page and many pages', () => {
@@ -168,5 +168,33 @@ describe('the type of a download', () => {
     // Every other extension keeps its name and type.
     expect(outputName('report.pdf', 'merged')).toBe('report-merged.pdf');
     expect(outputName('report.pdf', '', 'jpg')).toBe('report.jpg');
+  });
+});
+
+describe('outputs of two kinds (add-extract-images, design decision 11)', () => {
+  const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0]);
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
+
+  it('knows a JPG and a PNG by their first bytes, and nothing else', () => {
+    expect(pictureExtension(jpg)).toBe('jpg');
+    expect(pictureExtension(png)).toBe('png');
+    for (const other of [new Uint8Array([0xff, 0xd8]), new TextEncoder().encode('%PDF-1.7'), new TextEncoder().encode('GIF89a'), new Uint8Array(), png.subarray(0, 7)]) {
+      expect(pictureExtension(other)).toBeUndefined();
+    }
+  });
+
+  it('names one picture by what it holds and types its download to match; several are a zip', () => {
+    expect(downloadExtension('picture', png, false)).toBe('png');
+    expect(downloadExtension('picture', jpg, false)).toBe('jpg');
+    expect(outputType(downloadExtension('picture', png, false)!)).toBe('image/png');
+    expect(outputName('report.pdf', '', downloadExtension('picture', png, false))).toBe('report.png');
+    expect(downloadExtension('picture', png, true)).toBe('zip');
+    expect(downloadExtension('picture', new TextEncoder().encode('%PDF-1.7'), false)).toBeUndefined();
+  });
+
+  it("leaves every other tool's extension as it was", () => {
+    for (const extension of outputExtensions) expect(downloadExtension(extension, png, false)).toBe(extension);
+    expect(downloadExtension('pdf', png, true)).toBe('zip');
+    expect(outputExtensions).toEqual(['pdf', 'jpg', 'png', 'txt']);
   });
 });

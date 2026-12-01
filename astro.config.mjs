@@ -71,9 +71,16 @@ export default defineConfig({
         output: {
           // fflate's file is called browser.js; it is named for what it is, so the page-weight and
           // no-upload checks can name it exactly. Only a chunk made wholly of fflate gets the name,
-          // so no other code can pass those checks under it.
+          // so no other code can pass those checks under it. Likewise the shared chunk holding the fax
+          // decoder (src/engines/ccitt.ts, imported by WebP and TIFF to PDF and Extract images), which
+          // the bundler would name after another module in it (budget.ts); check-worker.mjs finds the
+          // decoder by its marker in that file alone.
           chunkFileNames: (chunk) =>
-            chunk.moduleIds.length > 0 && chunk.moduleIds.every((id) => id.includes('/node_modules/fflate/')) ? '_astro/fflate-[hash].js' : '_astro/[name]-[hash].js',
+            chunk.moduleIds.length > 0 && chunk.moduleIds.every((id) => id.includes('/node_modules/fflate/'))
+              ? '_astro/fflate-[hash].js'
+              : chunk.moduleIds.some((id) => id.replaceAll('\\', '/').endsWith('/src/engines/ccitt.ts'))
+                ? '_astro/ccitt-[hash].js'
+                : '_astro/[name]-[hash].js',
         },
       },
     },

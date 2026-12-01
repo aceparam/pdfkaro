@@ -3,7 +3,7 @@
 
 import type { EngineModule, EngineTools, InspectOutcome, LibraryName } from '../engines/types';
 import type { FailureKind } from '../widget/state';
-import { partName } from '../widget/format';
+import { partName, pictureExtension } from '../widget/format';
 import { outOfMemory } from '../widget/memory';
 import { fitsInOneZip, TooBigForZip } from '../widget/zip-limits';
 import { drawSet, inOrder, libraryOf } from './libraries';
@@ -52,7 +52,7 @@ export function failureKind(error: unknown): FailureKind {
   }
   // An engine's outputs would pass the most it makes at once (PDF to JPG's 1 GB). Known by name, as above.
   if (error instanceof Error && error.name === 'TooManyPictures') return 'too-many-pictures';
-  // An engine's text would pass the most it makes or does at once (text-limits.ts's `OutputTooLarge`). Known by name, as above.
+  // An engine's text would pass the most it makes or does at once (zip-limits.ts's `OutputTooLarge`). Known by name, as above.
   if (error instanceof Error && error.name === 'OutputTooLarge') return 'output-too-large';
   // The drawing step's new file, or its update, would pass their size budget (stamp.ts). Known by name, as above.
   if (error instanceof Error && error.name === 'OutputLimit') return 'output-limit';
@@ -388,13 +388,18 @@ export function createHandler(deps: WorkerDeps) {
       // The worker's copies of the inputs are dropped here; only the results go back, moved, not copied.
       files.length = 0;
       const zip = data.zip;
+      // A tool whose outputs are pictures of either kind names each by its first bytes; one that is neither a JPG nor
+      // a PNG fails the job as the engine's, before anything is zipped or posted (add-extract-images, decision 11).
+      const pictures = zip?.extension === 'picture';
+      if (pictures && outputs.some((output) => pictureExtension(output) === undefined)) throw new Error('An output is neither a JPG nor a PNG.');
       if (outputs.length > 1 && zip && zipSync) {
         const total = outputs.length;
         // The engine has finished; say the files are being put together, so the line does not sit on the last file.
         deps.post({ type: 'progress', requestId, progress: { stage: 'writing', percent: 100 } });
         const entries: Record<string, Uint8Array> = {};
         outputs.forEach((output, index) => {
-          entries[partName(zip.stem, zip.partSuffix, index + 1, total, zip.extension ?? 'pdf')] = output;
+          const extension = zip.extension === 'picture' ? pictureExtension(output)! : (zip.extension ?? 'pdf');
+          entries[partName(zip.stem, zip.partSuffix, index + 1, total, extension)] = output;
         });
         // zipSync writes no ZIP64 and does not check: past its limits it would write a broken zip.
         const fit = fitsInOneZip(Object.keys(entries), outputs.map((output) => output.byteLength));

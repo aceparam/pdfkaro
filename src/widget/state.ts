@@ -66,7 +66,7 @@ export type FailureKind =
   /** Damage inside a file's data found only while converting (WebP and TIFF to PDF's `FileDamaged`); the page marks that file damaged when it knows which. */
   | 'file-damaged'
   /**
-   * The job's output would pass what the tool makes at once, or its work count would (text-limits.ts's `OutputTooLarge`,
+   * The job's output would pass what the tool makes at once, or its work count would (zip-limits.ts's `OutputTooLarge`,
    * PDF to text); the size limit comes with it as `failedLimit`, the work stop has none.
    */
   | 'output-too-large';

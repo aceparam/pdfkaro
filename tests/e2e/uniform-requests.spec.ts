@@ -209,6 +209,21 @@ const inputs: Record<string, Input[]> = {
     { label: 'scanned.pdf (no text; no new file)', files: ['scanned.pdf'], job: true, expect: 'no-file' },
     { label: 'chinese-unembedded.pdf (a character map asked for; no text; no new file)', files: ['chinese-unembedded.pdf'], job: true, expect: 'no-file' },
   ],
+  // Extract images reads every picture a page draws (add-extract-images, 7.2): the same files after every pick, a
+  // multilingual file included, and after jobs that give files (a zip of JPGs and a PNG; every kind) or none (text
+  // only; a JPEG 2000 picture left out), and one stopped at the listing's cap. How many qpdf instances a job makes
+  // depends on the file (drawing rounds and batches, palette and picture batches): the named exception, its owner
+  // question N11; the files fetched do not.
+  '/extract-images-from-pdf': [
+    ...pdfPicks,
+    { label: 'text.pdf', files: ['text.pdf'], job: false },
+    { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: false },
+    { label: 'compress-scans.pdf (two JPGs and a PNG)', files: ['compress-scans.pdf'], job: true, expect: 'done' },
+    { label: 'extract-kinds.pdf (every kind)', files: ['extract-kinds.pdf'], job: true, expect: 'done' },
+    { label: 'text.pdf (no pictures; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
+    { label: 'images.pdf (JPEG 2000 left out; no new file)', files: ['images.pdf'], job: true, expect: 'no-file' },
+    failingJob,
+  ],
   // compress-json-bomb.pdf reads as ready, and its job fails once the pages are read: before this change pdf-lib was
   // then never fetched, so the host could tell (engine-loads report, task 2.4).
   '/add-page-numbers-to-pdf': [...pdfPicks, ...pdfJobs, failingJob],

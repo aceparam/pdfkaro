@@ -31,6 +31,7 @@ The encrypted files (`password.pdf`, `restricted.pdf`, `compress-password.pdf`) 
 | `grey-only.pdf` | Drawn only in grey (`g`, `G` and a `DeviceGray` picture), holding what Grayscale PDF must leave as it is although it names RGB: a page transparency group and a form's group with `/CS /DeviceRGB`, a luminosity soft mask in an RGB group with `/BC [1 0 0]`, a `/DefaultRGB` key no operator selects (`pictures/p3.icc`, Flate-compressed), an `/OutputIntents` entry with that profile, and on page 2 a stored thumbnail (`/Thumb`) that is a red RGB picture; made by `make.mjs`, section 17 | 2 |
 | `flatten-kinds.pdf` | For Flatten PDF (`make.mjs` section 19): page 1 holds a highlight, square and stamp with their own drawing; squares that are hidden, invisible, print-only and screen-only; a drawn note with a popup and a reply with no drawing (`/IRT`); a note and a free text with no drawing; links with and without a drawing, one with a hide action and one with a submit action naming a field; a file-attachment annotation with its popup; a drawn square in a layer that is off; a drawn black box and an unapplied redaction mark over `SECRET-UNDER` text; a filled text field, a field whose long value its box hides, a ticked check box, a signed signature field (signer, reason and certificate bytes, `/Perms /DocMDP`, `/DSS`) and an empty one; tags pointing at a field, the drawn note (with `/Alt`, `/ActualText`, `/E`) and the drawn link. Page 2 is turned a quarter, with a highlight and a note's icon that does not turn. Strings the flattened file must not keep start `SECRET-`; it keeps `SECRET-UNDER`, `SECRET-LONG-TAIL` (drawn), `SECRET-ATTACHED` and every `Kept …` string | 2 |
 | `flatten-cannot-draw.pdf` | For Flatten PDF: a form that asks readers to draw its fields, with `SECRET-` field names and values in Hindi, Telugu, Arabic and Chinese, which qpdf would draw as `?` | 1 |
+| `extract-kinds.pdf` | For Extract images (`make.mjs` section 20), one picture a page: `pictures/details.jpg` whole (EXIF with GPS, XMP, extended XMP, IPTC, a comment, APP11, APP15, JFIF and JFXX thumbnails, MPF, a second photo after its end and `SECRET-TRAILING-BYTES`); a JPG with an `ICC_PROFILE`; palettes of 4, 1 and 2 bits with fewer than 2^bits colours, in a lookup stream, a binary string and a string of plain letters (`0@p`, which qpdf writes as text); grey at 1, 2, 4 and 16 bits and RGB at 16; an 8-bit grey picture inverted by its `/Decode`; three fax pictures alone on a page of their size (`scan-g4.tif`'s strip with `/BlackIs1 true`, the same strip under `/Height 640` so its end-of-block comes 40 rows early, and a 32 by 8 one-dimensional Group 3 picture with end-of-line codes); `compress-kinds.pdf`'s CMYK JPG on a page of its size; a picture shown in part by its crop box and under a white box; one under an unapplied redaction mark; one whose soft mask hides a corner holding `SECRET-MASKED`; one drawn inside a form; a page listing a picture it never draws; the same 8 by 8 grey picture in LZW, ASCII85, ASCIIHex, RunLength and with no filter; and two pictures in a layer switched off when the file opens, one drawn inside `/OC … BDC … EMC` (6 by 8) and one naming the layer in its own `/OC` (8 by 6) | 27 |
 
 ### For Compress PDF
 
@@ -629,6 +630,7 @@ Each file was converted in Node through the real PDF.js and the same fixed helpe
 | `multilingual.pdf` | 5, 1239 by 1754 (Chromium's A4 is 594.96 points wide) | 216,348 | 173,636 | Every page drawn with its text in every script; each picture holds at least half the dark pixels measured, and on the mixed page each script's line shows ink in its own band |
 | `chinese-unembedded.pdf` | 1, A4 | 12,322 | 13,628 | Drawn without failing, blank: no Chinese drawn (no character map). The fixed data's refusal is in memory; on `/pdf-to-jpg` the end-to-end test finds the same requests as for `text.pdf` |
 | `grey-only.pdf` | 2, 625 by 625 | 25,126 | 18,753 | Drawn, in grey (27 Nov 2026) |
+| `extract-kinds.pdf` | 25, each its picture's size (page 16 cropped to 50 by 50 points) | | | Drawn (1 Dec 2026; sizes not recorded) |
 
 Files made in the test:
 
@@ -666,6 +668,7 @@ Each file was numbered in Node with the same qpdf and pdf-lib the browser gets (
 | `multilingual.pdf` | 48,414 | 39,248 | Numbered; each page reads its text as before followed by its number, and its own content streams are unchanged between the added `q` and `Q` |
 | `chinese-unembedded.pdf` | 1,693 | 1,796 | Numbered; its text operators and font reference kept |
 | `grey-only.pdf` | 3,603 | 3,660 | Numbered (27 Nov 2026) |
+| `extract-kinds.pdf` | 38,174 | | Numbered and checked (1 Dec 2026; size not recorded) |
 | `compress-scans.pdf`, `compress-lossless.pdf`, `compress-kinds.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf`, `compress-packed.pdf`, `compress-flate-bomb.pdf`, `compress-jpeg-mismatch.pdf` | | | Numbered; pictures are not read. `compress-text.pdf` (21,019 to 3,694) and `compress-small-jpg.pdf` (12,852 to 9,404) come out smaller, as qpdf compresses their uncompressed streams |
 | `compress-bomb-attachment.pdf` | 1,045,278 | 1,045,480 | Numbered in about 0.3 seconds; the 1 GB attachment is copied as stored and never inflated |
 | `compress-password.pdf` | 36,730 | 36,569 | With `open-sesame`: numbered, with no password |
@@ -715,6 +718,7 @@ Each file was watermarked in Node with the same qpdf and pdf-lib the browser get
 | `multilingual.pdf` | 48,414 | 39,843 | Watermarked; each page's text as before followed by the watermark, its own content streams unchanged |
 | `chinese-unembedded.pdf` | 1,693 | 1,919 | Watermarked; its text operators and font reference kept |
 | `grey-only.pdf` | 3,603 | 3,905 | Watermarked (27 Nov 2026) |
+| `extract-kinds.pdf` | 38,174 | | Watermarked and checked (1 Dec 2026; size not recorded) |
 | `compress-scans.pdf`, `compress-lossless.pdf`, `compress-kinds.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf`, `compress-packed.pdf`, `compress-flate-bomb.pdf`, `compress-jpeg-mismatch.pdf` | | | Watermarked; pictures are not read. `compress-text.pdf` (21,019 to 4,056) and `compress-small-jpg.pdf` (12,852 to 9,529) come out smaller, as qpdf compresses their uncompressed streams |
 | `compress-bomb-attachment.pdf` | 1,045,278 | 1,045,606 | Watermarked in about 0.2 seconds; the 1 GB attachment is copied as stored and never inflated |
 | `compress-password.pdf` | 36,730 | 36,695 | With `open-sesame`: watermarked, with no password |
@@ -758,6 +762,7 @@ Each file was signed in Node with the same qpdf and pdf-lib the browser gets (`t
 | `multilingual.pdf` | 48,414 | 38,049 | 38,006 | 41,154 | 39,092 | Signed; every page's text as before, the name after the last page's, and each page's own content streams unchanged |
 | `chinese-unembedded.pdf` | 1,693 | 1,947 | 1,908 | 5,044 | 1,947 | Signed; its text operators and font reference kept |
 | `grey-only.pdf` | 3,603 | 3,508 | 3,484 | 6,620 | 3,746 | Signed (27 Nov 2026) |
+| `extract-kinds.pdf` | 38,174 | | | | | Signed and checked (1 Dec 2026; sizes not recorded) |
 | `compress-scans.pdf`, `compress-lossless.pdf`, `compress-kinds.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf`, `compress-packed.pdf`, `compress-flate-bomb.pdf`, `compress-jpeg-mismatch.pdf` | | | | | | Signed on the last page; pictures are not read. `compress-text.pdf` (21,019 to 3,209) and `compress-small-jpg.pdf` (12,852 to 9,582) come out smaller, as qpdf compresses their uncompressed streams |
 | `compress-bomb-attachment.pdf` | 1,045,278 | 1,045,654 | 1,045,613 | 1,048,758 | 1,045,654 | Signed in about 0.3 seconds; the 1 GB attachment is copied as stored and never inflated |
 | `compress-password.pdf` | 36,730 | 36,730 | 36,669 | 39,809 | 36,730 | With `open-sesame`: signed, with no password |
@@ -935,6 +940,7 @@ Each file was run in Node with the same qpdf, PDF.js and helper data the browser
 | `multilingual.pdf` | 48,414 | 37,264 | 5 of 5 | Cut; every page's text read by PDF.js as before, and its ink inside the new boxes |
 | `compress-bomb-attachment.pdf` | 1,045,278 | 1,044,877 | 1 of 1 | Cut; the attachment is never inflated |
 | `grey-only.pdf` | 3,603 | 2,739 | 2 of 2 | Cut (27 Nov 2026) |
+| `extract-kinds.pdf` | 38,174 | | | Cut (1 Dec 2026; sizes and pages cut not recorded) |
 | `compress-lossless.pdf`, `compress-packed.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf` | | | every page | Cut |
 | `chinese-unembedded.pdf` | | | 0 | No page cut, so no file ("No pages were cropped."): PDF.js is refused the character map `UniGB-UCS2-H`, so the page is not measured, though its text is not drawn. It is the one page left as it is only because a helper-data request was refused |
 | `scanned.pdf`, `compress-kinds.pdf`, `compress-jpeg-mismatch.pdf`, `compress-password.pdf` (with `open-sesame`) | | | 0 | No page cut: their pictures reach the edges of each page |
@@ -975,6 +981,7 @@ Each file was run in Node with the same qpdf the browser uses (`tests/unit/resiz
 | `rich.pdf` | 2,064 | No page changed | 2 of 2 resized, 1,939; bookmarks, the link and `note.txt` kept |
 | `tagged.pdf` (Letter) | 5,118 | 2 of 2 resized, 2,837 | 2 of 2 resized, 2,746; tags, named destination, thread, note, link, fields and text kept |
 | `grey-only.pdf` (300 by 300 points) | 3,603 | 2 of 2 resized, 2,798 | 2 of 2 resized, 2,770 (27 Nov 2026) |
+| `extract-kinds.pdf` | 38,174 | 25 of 25 resized | 25 of 25 resized (1 Dec 2026; sizes not recorded) |
 | `multilingual.pdf` (594.96 points wide) | 48,414 | No page changed: within a point of A4 | 5 of 5 resized, 37,446; every page's text read by PDF.js as before, and ink in every script band of page 5, scaled |
 | `images.pdf`, `scanned.pdf`, `chinese-unembedded.pdf`, `compress-bomb-attachment.pdf`, `compress-lossless.pdf`, `compress-packed.pdf`, `compress-scans.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf` | | No page changed | Every page resized; the 1 GB attachment is never inflated |
 | `compress-flate-bomb.pdf`, `compress-jpeg-mismatch.pdf`, `compress-kinds.pdf`, `compress-password.pdf` (with `open-sesame`) | | Every page resized (1, 2, 7 and 1) | Every page resized |
@@ -1036,6 +1043,7 @@ Each file was run in Node with the same qpdf and fflate the browser uses (`tests
 | `compress-bomb-attachment.pdf`, `compress-flate-bomb.pdf` | | | Converted; the attachment and the picture's data never inflated |
 | `compress-text.pdf`, `chinese-unembedded.pdf` | | | Nothing turned grey: no file ("Nothing in this file was turned grey.") |
 | `grey-only.pdf` | 3,603 | | Nothing turned grey: no file; its RGB groups, soft mask backdrop, `/DefaultRGB`, output intent and colour stored thumbnail do not count |
+| `extract-kinds.pdf` | 38,174 | | Turned grey (1 Dec 2026; size not recorded) |
 | `compress-json-bomb.pdf` | 140,759 | | Fails with "The pages could not be read." after about 15 seconds: its JSON of dictionaries passes the page-reading cap. The page gives the shared failure |
 | `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` | | | Read as damaged before any job; a run fails with "qpdf could not read the file." |
 
@@ -1170,6 +1178,7 @@ Each file was converted in Node through the real PDF.js 6.5.438 and the same fix
 | `compress-password.pdf` | No file with `open-sesame`: a photo only |
 | `compress-json-bomb.pdf` | No file, in under 0.1 s |
 | `compress-bomb-attachment.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf`, `compress-packed.pdf`, `grey-only.pdf`, `images.pdf` | A file of the pages' text; the attachment is never read |
+| `extract-kinds.pdf` | No file: pictures only |
 | `form.pdf` | "Name" and "Agree"; not the field's value "Sample text" |
 | `flatten-kinds.pdf` | Both "SECRET-UNDER the black box" and "SECRET-UNDER the redaction mark" |
 | `tagged.pdf` | "SECRET-PAGE-TWO-TEXT"; none of `SECRET-ALT-TEXT`, `SECRET-ACTUAL-TEXT`, `SECRET-TAGGED-VALUE`, `SECRET-TAGGED-FIELD`, `SECRET-NOTE`, `SECRET-LINK`, `SECRET-DEST-NAME`, `SECRET-THREAD-TITLE` |
@@ -1213,6 +1222,58 @@ Hostile files (`tests/unit/pdf-to-text-hostile.test.ts`; the measurements at the
 
 **Large files by hand.** `make-large.mjs`'s 110 MB file: 71 bytes of text, 0.37 s at 0.40 GB in Node (no copy of a file of 2,000 pages or fewer is made). Grayscale's 124 MB vector file: 21.4 s at 0.73 GB. The 106 MB scans file: no text, 0.4 s at 0.39 GB. The 120,000-page file from `make-many-pages.mjs`, through the real engine at 4075950 (runs of 2,000 pages, `tidy()` every 50, the bytes asked back from PDF.js for the later runs), alone on a 4-core machine: no file (its pages share one drawing with no text), 2,137.8 s, Node peak 1.077 GB, under the 1.19 GB ceiling. RSS every 10,000 pages: 0.82, 0.63, 0.65, 0.67, 0.85, 0.64, 0.78, 0.67, 0.62, 0.59 and 0.78 GB, flat across the job. Each 10,000 pages takes longer as the job goes on (138 s for the first, 227 s for the eleventh), as PDF.js finds each page again from the root of its page tree after a reopen or a tidy. Earlier figures, before stage 2's changes and with a second run beside it: 2,076 s at 1.08 GB (0.98 GB in 2,002 s without `tidy()`). Before the runs (one document, `tidy()` every 50 pages) it passed 1.38 GB by page 70,000 and was stopped: PDF.js keeps every page it has read until the document is closed.
 
+### Extract images (`src/engines/tools/extract-images.ts`, with `src/engines/png.ts`)
+
+Each file was put through the engine with the real qpdf in Node (`tests/unit/extract-images-fixtures.test.ts`; `password.pdf` and `compress-password.pdf` with `open-sesame`). Every JPG given is judged against the allowed-marker list (SOI, DQT, DHT, DAC, DRI, SOF0 to SOF2, SOS with its data, an APP14 of exactly 14 bytes, EOI, nothing after) and holds none of `SECRET-`, `Exif`, `ICC_PROFILE`, `http://ns.adobe.com` or `Photoshop 3.0`; every PNG is read chunk by chunk (only `IHDR`, `PLTE`, `IDAT`, `IEND`, every CRC checked) and its samples compared with qpdf's own decoding of the stored stream (`--decode-level=generalized`, in the test only), 28 PNGs in all; fax pictures are compared with PDF.js's drawing instead.
+
+| File | Outcome |
+| --- | --- |
+| `compress-scans.pdf` | 3 files: the colour and grey JPGs, each decoding (Skia) to exactly the stored JPG's pixels, with no `SECRET-` camera, model or GPS text and no EXIF; and a PNG through the stored path whose `IDAT` is the PDF's stored zlib data byte for byte (`/Predictor 15`) |
+| `compress-kinds.pdf` | 7 files in page order, not its two soft masks: the CMYK JPG as stored with its Adobe segment (read the right way round: PDF.js's drawing and Skia's decoding differ by 37 levels a channel on average, by 191 if read inverted; PDF.js and Skia convert CMYK each their own way, so not pixel for pixel), the Group 4 scan as a one-bit 800 by 600 PNG matching PDF.js's drawing pixel for pixel, the image mask, and four RGB or grey pictures as their stored samples with no mask or transparency |
+| `compress-lossless.pdf` | 1 PNG, 2560 by 1440, RGB 8-bit |
+| `scanned.pdf` | 2 PNGs |
+| `grey-only.pdf` | 1 PNG (the 8 by 8 grey picture). Its two pages draw `/Im` and `/Fm`, but `make.mjs` (section for Grayscale PDF) let pdf-lib name them `/Im-…` and `/Fm-…` in the resources, so the 4 drawn names resolve nowhere and each page falls back to the pictures its resources list (owner question N14; a flaw of the fixture, not of the reader) |
+| `compress-password.pdf` | 1 JPG with `open-sesame` |
+| `compress-small-jpg.pdf` | 1 JPG |
+| `extract-kinds.pdf` | 25 files in page order: both JPGs rebuilt from the allowed markers (the first decoding to exactly the stored pixels); the two palettes padded to 2^bits entries with their last colour, from a lookup stream and a binary string; the 1, 2, 4 and 16-bit greys, the 16-bit RGB and the inverted grey as their samples; the three fax pictures matching PDF.js's drawing pixel for pixel over the rows their data holds (the strip whose end-of-block comes 40 rows before `/Height` gives white rows after it, where PDF.js draws its buffer's zeros, black); the CMYK JPG; the cropped and covered, redacted and soft-masked pictures whole (the masked corner's dark marker pixels kept); the picture inside the form; the LZW, ASCII85, ASCIIHex and unfiltered pictures, which the plain copy turns into `/FlateDecode`; and both pictures in the switched-off layer, as their samples (a hidden layer is not followed). Left out: the picture its page lists but never draws, the soft mask, the RunLength picture (the plain copy keeps `/RunLengthDecode`), and the palette whose lookup qpdf writes as text (`u:0@p`; a text string's text is not always its bytes, so every such lookup is left out) |
+| `compress-jpeg-mismatch.pdf` | No file: neither JPG's frame matches its dictionary |
+| `compress-flate-bomb.pdf` | No file: its picture is unpacked only to its described size and left out as damaged |
+| `images.pdf` | No file: JPEG 2000 |
+| `compress-json-bomb.pdf` | `OutputTooLarge` with no limit ("This file has too much in it to copy its pictures out at once. …") when its dictionaries pass the 64 MB the listing reads, after about 12 s |
+| `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` | Read as damaged before the job (qpdf), so the page never runs it; the engine alone fails at the plain copy |
+| Every other fixture (`text.pdf`, `password.pdf`, `restricted.pdf`, `warning.pdf`, `pages-500.pdf`, `form.pdf`, `mixed.pdf`, `rich.pdf`, `tagged.pdf`, `multilingual.pdf`, `chinese-unembedded.pdf`, `compress-bomb-attachment.pdf`, `compress-packed.pdf`, `compress-text.pdf`, `flatten-kinds.pdf`, `flatten-cannot-draw.pdf`) | No file: no picture is drawn |
+
+**The drawing scan.** On every fixture but `grey-only.pdf` every drawn name resolved and no page or form fell back to its resource list (no stream in doubt, not decoded or too large; `extract-kinds.pdf` took 2 rounds, for its form). `grey-only.pdf`: 4 unresolved names, 2 fallbacks (above).
+
+**Filters after the plain copy** (measured on `extract-kinds.pdf`): LZW, ASCII85, ASCIIHex alone and no filter reach the engine as `/FlateDecode`; `/RunLengthDecode` stays and is left out, as design decision 4 expected.
+
+Hostile and large files (`tests/unit/extract-images-hostile.test.ts` at small limits; the measurements at the real limits by hand, each in a Node process of its own through the real qpdf, `maxRSS` of that process, the zip made as the worker makes it; files written by `tests/unit/extract-hostile-helpers.ts`, `make-large.mjs` and `make-many-pages.mjs`):
+
+| File | Outcome |
+| --- | --- |
+| 4 pictures described as 65,535 by 1,525 RGB at 16 bits, 1.4 KB | Stopped before any picture data with "This file has too much in it to copy its pictures out at once. …" in 0.1 s |
+| 481 fax pictures 1 wide and 65,535 tall with no data (the most the 2 GiB work budget holds, charged by their rows); 482 | 481 one-bit PNGs of white rows in 2.8 s at 0.13 GB; 482 stopped before any picture data in 0.3 s |
+| 481 grey Flate pictures 1 by 65,535 | 481 PNGs in 4.5 s at 0.16 GB |
+| 10 grey pictures of 8,192 by 12,000, rows of two values in random order (983 MB of rows, 154 MB file; the slowest rows to pack, at the budget) | 10 PNGs of 190 MB in 64 s at 1.29 GB (the file is 154 MB). At the planned level 9, 4 MiB of such rows took 17.8 s (about 0.2 MB/s, so hours at the budget); PNGs are now packed at level 1, never slower than about 19 MB/s on any rows measured |
+| 65,536 drawn pictures of 1 by 1 | Stopped before any picture data with the zip's "more than 65,535 files" sentence, in 15.8 s |
+| A Flate bomb: 100 by 100 grey unpacking to 64 MiB | Left out, unpacked only to its 10,000 bytes, the picture beside it given |
+| A fax picture 65,536 wide; damaged fax data; a JPG of 1,001 scans (one of 1,000 is given) | Left out (the wide one unread) |
+| 20,000 pages, each with its own resources sharing one `/XObject` dictionary of 1,000 forms, each form drawing its own picture | 1,000 PNGs in 11.6 s at 0.26 GB (10,000 pages: 6.0 s); 1,001 pairs, each stream read once |
+| The same with the pictures also named in the shared dictionary (500 forms and 500 pictures) | Stopped at the listing with "too much in it" in 9.2 s: qpdf's page listing names every picture a page's `/XObject` holds, once for every page, which passes its 64 MB cap (also from 2,000 pages of 500 pictures). The pages' listing is shared with every page tool |
+| `make-many-pages.mjs`' 5,000-page file sharing one picture | 1 PNG in 1.7 s at 0.21 GB |
+| 2,000 pages, each its own `/XObject` dictionary naming 500 resource-less forms in chains of 32 | Stopped by the work count (every pair costs 4 KiB) after 65.5 s at 0.61 GB; at 4 KiB a pair the 2 GiB budget ends before the million-pair limit |
+| 2,000 chains of 31 forms, each with its own resources (62,000 tiny streams over 32 rounds, 10.5 MB) | 1 PNG in 72 s at 0.68 GB, 36 qpdf instances |
+| 4,000 chains of 31 forms (124,000 streams, 21 MB) | 1 PNG in 141 s at 0.94 GB with batches of 20,000 streams; 254 s with the planned 2,000, as each batch's qpdf reads the whole file again |
+| 5,000 and 10,000 chains of 31 forms (26 MB, 53 MB) | Stopped at the listing in 17.7 s and 31.9 s. The 10,000-chain file peaks at **1.26 GB** while qpdf's dictionaries are listed and parsed (`readPages`, shared with every page tool), past the 1.19 GB ceiling: a crafted file only, recorded for the owner |
+| `make-large.mjs --scans` (106 MB, 25 JPGs) | 25 JPGs, 106 MB, in 2.3 s at 0.92 GB (the zip included) |
+| `make-large.mjs --lossless` (106 MB, 12 scans with `/Predictor 15`) | 12 PNGs through the stored path, 106 MB, in 15.9 s at 0.93 GB |
+| `make-large.mjs` default (110 MB) | No file, 1.2 s at 1.04 GB |
+| `make-many-pages.mjs`' 120,000-page file | No file, 13.4 s at 0.66 GB |
+
+**In Chromium** (the built page, from the press to the download link, the zip made in the worker; every browser process sampled over its level before the press): the 106 MB scans file 3.4 s at +0.76 GB; the 106 MB lossless file 32.2 s at +0.64 GB; the 154 MB file of two-value rows 79.5 s at +0.91 GB (181.6 MB of PNGs).
+
+**The 256 MiB stop.** Planned as PDF to JPG's 1 GiB. The outputs and the zip made from them are held together, so at 1 GiB they alone would pass 2 GB; with the 106 MB scans file at 0.92 GB, the stop was lowered to 256 MiB. A file of about 110 MB whose pictures came out 2.4 times larger than it would reach about 1.25 GB at the stop (estimated from the runs above; owner question N7).
+
 ### Content reader (`src/engines/content.ts`, no tool yet)
 
 Each file was put through the real plain copy (`plainCopy`, the encrypted ones with `open-sesame`), then every page's content streams and every form XObject were read raw with `readRawStreams`, decoded with `decodeContent` and read with `editContent` and the test-only editor (`tests/unit/content.test.ts`, "every fixture through the reader"; a page's streams as `not-last` and `last`, forms `alone`, a shared stream once at its strictest place), with a budget that records. The test asserts each file's counts below, and fails for a fixture with none, so a new fixture must be given them. No run made a request, passed the 64 MiB cap or threw. From a run on 24 Nov 2026.
@@ -1234,6 +1295,7 @@ No stream of any fixture is left as "not decoded" or "too large", and none is do
 | `compress-text.pdf` | 3 | 0 | 3 | 0 | 3 | 0 | 0 |
 | `form.pdf` (the forms are its fields' appearance streams) | 1 | 5 | 6 | 5 | 1 | 0 | 0 |
 | `grey-only.pdf` (a drawn form and a soft mask's group) | 2 | 2 | 4 | 4 | 0 | 0 | 0 |
+| `extract-kinds.pdf` (one form) | 25 | 1 | 27 | 27 | 0 | 0 | 0 |
 | `images.pdf` | 1 | 0 | 1 | 1 | 0 | 0 | 0 |
 | `mixed.pdf` | 4 | 0 | 4 | 0 | 4 | 0 | 0 |
 | `multilingual.pdf` | 5 | 0 | 5 | 5 | 0 | 0 | 0 |

@@ -1,14 +1,14 @@
 // The zlib steps shared by engines: fflate's streaming inflater and deflater
 // as types, a zlib header check (`isZlib`), data deflated and framed as zlib
 // data (`zlibDeflate`), raw deflate inflated with a cap (`inflateLimited`),
-// and the first bytes of zlib data (`inflatePrefix`). Moved from `shrink.ts`
+// the first bytes of zlib data (`inflatePrefix`), and a rolling Adler-32 (`Adler32`). Moved from `shrink.ts`
 // and `picture.ts` with no change in behaviour. A pure module with no library:
 // fflate's classes come in as arguments, so no engine imports fflate as a value.
 
 /** fflate's streaming inflater, the one part of fflate used here. */
 export type InflateClass = new (ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
 /** fflate's streaming deflater. */
-export type DeflateClass = new (options: { level: 9 }, ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
+export type DeflateClass = new (options: { level: 1 | 9; dictionary?: Uint8Array }, ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
 /** fflate's streaming inflater and deflater. */
 export type Fflate = { Inflate: InflateClass; Deflate: DeflateClass };
 
@@ -150,6 +150,33 @@ function adler32(data: Uint8Array): number {
   return ((b << 16) | a) >>> 0;
 }
 
+/**
+ * The Adler-32 checksum zlib puts after its data, counted piece by piece as data comes (the PNG writer's own zlib
+ * framing, add-extract-images): `update` with each piece, in order, then `value`. The same sum as `adler32` for any
+ * split of the data, reduced at most every 5,552 bytes as zlib does, so the sums never pass 2^53.
+ */
+export class Adler32 {
+  private a = 1;
+  private b = 0;
+  update(data: Uint8Array): void {
+    let { a, b } = this;
+    for (let at = 0; at < data.length; ) {
+      const end = Math.min(data.length, at + 5552);
+      for (; at < end; at++) {
+        a += data[at]!;
+        b += a;
+      }
+      a %= 65521;
+      b %= 65521;
+    }
+    this.a = a;
+    this.b = b;
+  }
+  value(): number {
+    return ((this.b << 16) | this.a) >>> 0;
+  }
+}
+
 /** Data deflated at level 9 by fflate, framed as zlib data, which /FlateDecode reads. */
 export function zlibDeflate(data: Uint8Array, Deflate: DeflateClass): Uint8Array {
   const parts: Uint8Array[] = [];
@@ -187,8 +214,13 @@ class Enough extends Error {}
  * or when the data ends, or fails, before `bytes` bytes. It ignores predictors
  * and every other filter key: its caller must refuse a stream with
  * /DecodeParms, /DP, /F or any filter but a lone /FlateDecode.
+ *
+ * With `partial`, data that ends before `bytes` bytes gives what it made
+ * (perhaps nothing) instead of undefined; data that fails still gives
+ * undefined (Extract images' palette lookups, which judge each picture by its
+ * own need).
  */
-export function inflatePrefix(data: Uint8Array, Inflate: InflateClass, bytes: number): Uint8Array | undefined {
+export function inflatePrefix(data: Uint8Array, Inflate: InflateClass, bytes: number, options: { partial?: boolean } = {}): Uint8Array | undefined {
   if (!Number.isInteger(bytes) || bytes < 1 || bytes > maxPrefix) throw new Error(impossiblePrefix);
   if (!isZlib(data)) return undefined;
   const out = new Uint8Array(bytes);
@@ -204,5 +236,6 @@ export function inflatePrefix(data: Uint8Array, Inflate: InflateClass, bytes: nu
   } catch (error) {
     if (!(error instanceof Enough)) return undefined;
   }
-  return size >= bytes ? out : undefined;
+  if (size >= bytes) return out;
+  return options.partial ? out.subarray(0, size) : undefined;
 }

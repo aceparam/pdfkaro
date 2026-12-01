@@ -2,7 +2,7 @@
 // types, and the worker checks every message it receives against them.
 
 import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types';
-import { outputExtensions, type OutputExtension } from '../widget/format';
+import { outputExtensions, type NamedExtension, type OutputExtension } from '../widget/format';
 import type { FailureKind } from '../widget/state';
 
 export type ToWorker =
@@ -38,9 +38,10 @@ export type ToWorker =
 
 /**
  * The cleaned base of the input's name, the word for each file inside a zip, and
- * the files' extension: `pdf` when left out, or a picture's (PDF to JPG).
+ * the files' extension: `pdf` when left out, or a picture's (PDF to JPG), or
+ * `'picture'`, each named `.jpg` or `.png` by what it holds (Extract images).
  */
-export type ZipNaming = { stem: string; partSuffix: string; extension?: OutputExtension };
+export type ZipNaming = { stem: string; partSuffix: string; extension?: NamedExtension };
 
 /** The extensions a file inside a zip may have: the closed list of output extensions, so no name the page sends can carry anything else. */
 export const zipExtensions: readonly OutputExtension[] = outputExtensions;
@@ -96,7 +97,7 @@ const isZipNaming = (value: unknown) =>
   isStem(value.stem) &&
   typeof value.partSuffix === 'string' &&
   idPattern.test(value.partSuffix) &&
-  (value.extension === undefined || (zipExtensions as readonly unknown[]).includes(value.extension));
+  (value.extension === undefined || value.extension === 'picture' || (zipExtensions as readonly unknown[]).includes(value.extension));
 
 /** The most pictures one run may carry. */
 export const maxPictures = 4;

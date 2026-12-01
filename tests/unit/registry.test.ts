@@ -505,8 +505,8 @@ describe('Compress PDF', () => {
       // Remove a password (Unlock PDF) gives no new file for a file with nothing to remove.
       // Crop PDF gives no new file when no page is cut; Resize pages when every page is already the chosen size.
       // Grayscale PDF gives no new file when nothing in the file would be turned grey; Repair PDF when it finds no damage.
-      // Flatten PDF when it has nothing to flatten; PDF to text when no text is found.
-      if (!['unlock-pdf', 'crop-pdf', 'resize-pdf', 'compress-to-target', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf', 'pdf-to-text'].includes(each.id)) expect(each.widget?.noSmaller).toBeUndefined();
+      // Flatten PDF when it has nothing to flatten; PDF to text when no text is found; Extract images when no picture can be copied out.
+      if (!['unlock-pdf', 'crop-pdf', 'resize-pdf', 'compress-to-target', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf', 'pdf-to-text', 'extract-images'].includes(each.id)) expect(each.widget?.noSmaller).toBeUndefined();
     }
   });
 });
@@ -1038,6 +1038,12 @@ describe('PDF to JPG and PDF to PNG', () => {
         for (const page of each.pages) expect(page.words).toBeUndefined();
         continue;
       }
+      // Extract images gives pictures of two kinds, each named by what it holds (add-extract-images, design decision 11).
+      if (each.id === 'extract-images') {
+        expect(each.widget?.outputExtension).toBe('picture');
+        for (const page of each.pages) expect(page.words).toBeUndefined();
+        continue;
+      }
       expect(each.widget?.outputExtension).toBeUndefined();
       for (const page of each.pages) {
         // Compress to a target size's pages name only their own main button, and still give PDFs.
@@ -1118,16 +1124,86 @@ describe('PDF to text (add-pdf-to-text)', () => {
     expect(items).toEqual(['/pdf-to-jpg', '/pdf-to-png', '/extract-pdf-pages', '/split-pdf']);
   });
 
-  it('is listed on the Convert from PDF hub after PDF to JPG and PDF to PNG, whose words now name text, still under the limits', () => {
+  it('is listed on the Convert from PDF hub after PDF to JPG and PDF to PNG, before Extract images, whose words now name the pictures inside a PDF too, still under the limits', () => {
     const hub = hubPages(groups, tools, '/').find((each) => each.slug === 'convert-from-pdf')!;
-    expect(hub.items.map((item) => item.name)).toEqual(['PDF to JPG', 'PDF to PNG', 'PDF to text']);
+    expect(hub.items.map((item) => item.name)).toEqual(['PDF to JPG', 'PDF to PNG', 'PDF to text', 'Extract images']);
     expect(hub.title).toBe('Convert a PDF to pictures or text - PDFkaro');
-    expect(hub.sentence).toBe('Tools that turn the pages of a PDF into JPG or PNG pictures, or copy out its text.');
+    expect(hub.sentence).toBe('Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, or save the pictures inside it.');
     expect(hub.description).toBe(
-      'Turn the pages of a PDF into JPG or PNG pictures, or copy out its text, in your browser. The file stays on your device and is not uploaded.',
+      'Turn a PDF into pictures or text, or save the pictures inside it, in your browser. The file stays on your device and is not uploaded.',
     );
     expect(hub.title.length).toBeLessThan(60);
     expect(hub.description.length).toBeLessThan(155);
+  });
+});
+
+describe('Extract images (add-extract-images)', () => {
+  const tool = tools.find((each) => each.id === 'extract-images')!;
+
+  it('is one tool with one page under Convert from PDF, taking one PDF, right after PDF to text, in phase 2', () => {
+    expect(tool).toMatchObject({ group: 'from-pdf', runsIn: 'browser', phase: 2, accepts: ['application/pdf'] });
+    const ids = tools.map((each) => each.id);
+    expect(ids.indexOf('extract-images')).toBe(ids.indexOf('pdf-to-text') + 1);
+    expect(tool.pages).toEqual([
+      {
+        slug: 'extract-images-from-pdf',
+        name: 'Extract images',
+        summary: 'Save the pictures inside a PDF as JPG and PNG files.',
+        title: 'Extract images from a PDF in your browser - PDFkaro',
+        description: 'Save the pictures inside a PDF as JPG and PNG files. The file stays on your device and is not uploaded.',
+        heading: 'Extract images from a PDF',
+        sentence: 'Save the pictures inside a PDF as JPG and PNG files. Files stay on your device.',
+      },
+    ]);
+    expect(tool.pages[0]!.title.length).toBeLessThan(60);
+    expect(tool.pages[0]!.description.length).toBeLessThan(155);
+  });
+
+  it('has the widget words of design decision 1: one file, pictures of two kinds, several outputs zipped, no options', () => {
+    expect(tool.widget).toMatchObject({
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Extract images and download',
+      writingLabel: 'Writing the zip',
+      doneHeading: 'Your download is ready',
+      failedHeading: 'The pictures could not be copied out.',
+      tooFewFiles: 'Choose a PDF file to extract images from.',
+      outputSuffix: '',
+      outputExtension: 'picture',
+      partSuffix: 'picture',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and extract images from the parts.',
+      zipLimitAdvice: 'Split the file first, then extract images from the parts.',
+      outputTooLarge: { problem: 'This file has too much in it to copy its pictures out', advice: 'Use Split PDF first, then extract images from the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'several',
+      noSmaller: {
+        heading: 'No pictures could be copied out of this file.',
+        advice: 'Text and drawn shapes are not pictures, and some kinds of picture cannot be copied out (listed below). PDF to JPG can make a picture of each whole page.',
+      },
+    });
+    expect(tool.widget!.options).toBeUndefined();
+    expect(tool.widget!.resultNotes).toEqual([
+      'The pictures hold the same picture data as in the PDF: JPGs without camera details, other pictures as PNG without loss. Neither keeps a colour profile. The PDF itself was not changed.',
+      'Each picture comes out once and whole, at its stored size, possibly sideways. That includes parts a page hides: outside a crop, under a box or a redaction mark not yet applied, or in a hidden layer. Where a page’s drawing could not be read, every picture the page lists comes out, even one it may not show.',
+      'Some kinds of pictures are not copied out. The list is below the tool.',
+      'Transparency is not kept: see-through parts may show black, white or whatever the file stores there, which can be part of the picture the PDF hides.',
+    ]);
+  });
+
+  it('never says that every picture was copied out', () => {
+    const words = JSON.stringify(tool.widget);
+    expect(words).not.toMatch(/\b(all|every) (of )?(the |its )?pictures? (is|are|was|were|has been|have been) (copied|found)|\bcomplete\b/i);
+  });
+
+  it('shows six related links, to published tools only, never to itself', () => {
+    const items = relatedItems(tools, tool, '/', tool.pages[0]!).map((item) => item.href);
+    expect(items).toEqual(['/pdf-to-jpg', '/pdf-to-png', '/pdf-to-text', '/extract-pdf-pages', '/compress-pdf', '/jpg-to-pdf']);
   });
 });
 

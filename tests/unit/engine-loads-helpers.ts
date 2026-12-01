@@ -70,6 +70,7 @@ export const options: Record<string, (pages: number) => Record<string, unknown>>
   'flatten-pdf': () => ({}),
   'pdf-to-images': () => ({ format: 'jpg' }),
   'pdf-to-text': () => ({}),
+  'extract-images': () => ({}),
   'add-page-numbers': () => ({ position: 'bottom-centre' }),
   'watermark-pdf': () => ({ text: 'DRAFT' }),
   'sign-pdf': () => ({ source: 'type', name: 'Ann Lee', page: 'last', position: 'bottom-right' }),

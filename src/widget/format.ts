@@ -2,6 +2,7 @@
 // A tool's own words come from the registry, not from here.
 
 import type { Progress } from '../engines/types';
+import { isJpeg, isPng } from './accept';
 
 export function pageCount(pages: number): string {
   return pages === 1 ? '1 page' : `${pages} pages`;
@@ -111,6 +112,29 @@ export function outputName(input: string, suffix: string, extension = 'pdf'): st
 /** The extensions a tool's outputs may have, alone or inside a zip: one closed list, read by the registry, the worker's checks and the download's type. */
 export const outputExtensions = ['pdf', 'jpg', 'png', 'txt'] as const;
 export type OutputExtension = (typeof outputExtensions)[number];
+
+/**
+ * A tool whose outputs are pictures of either kind (Extract images): `'picture'` in its words means each output is a
+ * JPG or a PNG, named `.jpg` or `.png` by its first bytes. Never one of `outputExtensions`, so no page or zip name
+ * can carry it.
+ */
+export type NamedExtension = OutputExtension | 'picture';
+
+/** A picture output's extension from its first bytes, by the same checks a pick is judged by (accept.ts). */
+export function pictureExtension(bytes: Uint8Array): 'jpg' | 'png' | undefined {
+  if (isJpeg(bytes)) return 'jpg';
+  if (isPng(bytes)) return 'png';
+  return undefined;
+}
+
+/**
+ * The extension a download is named and typed by: a zip for several outputs, else the tool's own, or for `'picture'`
+ * what the one output holds (undefined when it is neither a JPG nor a PNG, which the page treats as the engine's failure).
+ */
+export function downloadExtension(extension: NamedExtension, output: Uint8Array, zipped: boolean): OutputExtension | 'zip' | undefined {
+  if (zipped) return 'zip';
+  return extension === 'picture' ? pictureExtension(output) : extension;
+}
 
 /** The type a download is given, from its extension. */
 export function outputType(extension: OutputExtension | 'zip'): string {

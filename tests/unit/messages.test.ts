@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isFromWorker, isToWorker } from '../../src/workers/messages';
+import { isFromWorker, isToWorker, zipExtensions } from '../../src/workers/messages';
 
 const file = new Blob(['%PDF-1.7']);
 
@@ -54,6 +54,17 @@ describe('zip naming on a run', () => {
     for (const extension of ['zip', 'JPG', 'jpeg', 'exe', 'TXT', 'text', 'md', 'jpg/../x', '.jpg', '', 7, null]) {
       expect(isToWorker(run({ stem: 'report', partSuffix: 'page', extension })), JSON.stringify(extension)).toBe(false);
     }
+  });
+
+  it("accepts 'picture' beside the closed set, for a tool whose outputs are JPGs or PNGs (add-extract-images)", () => {
+    expect(isToWorker(run({ stem: 'report', partSuffix: 'picture', extension: 'picture' }))).toBe(true);
+    for (const extension of ['Picture', 'pictures', 'image', 'picture.jpg']) {
+      expect(isToWorker(run({ stem: 'report', partSuffix: 'picture', extension })), extension).toBe(false);
+    }
+  });
+
+  it("never adds 'picture' to the closed list of output or zip extensions", () => {
+    expect(zipExtensions).toEqual(['pdf', 'jpg', 'png', 'txt']);
   });
 
   it('accepts a reply that says how many files the zip holds, only above one', () => {

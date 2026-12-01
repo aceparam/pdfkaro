@@ -96,6 +96,7 @@ const expected: Record<string, 'grey' | 'none' | 'fails'> = {
   'compress-text.pdf': 'none',
   'damaged-cut.pdf': 'fails',
   'damaged-xref.pdf': 'fails',
+  'extract-kinds.pdf': 'grey',
   'flatten-cannot-draw.pdf': 'none',
   'flatten-kinds.pdf': 'grey',
   'form.pdf': 'grey',

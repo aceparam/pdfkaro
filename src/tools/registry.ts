@@ -7,7 +7,7 @@
 // straight into Node, with no build step, to read the registry with its own code.
 
 import type { CatalogueSlug } from './catalogue';
-import type { OutputExtension } from '../widget/format';
+import type { NamedExtension } from '../widget/format';
 
 export type GroupId = 'organise' | 'smaller' | 'to-pdf' | 'from-pdf' | 'edit' | 'protect' | 'read';
 
@@ -294,9 +294,10 @@ export type ToolWidgetWords = {
   outputSuffix: string;
   /**
    * The extension of each output, alone or inside a zip, which the download's type follows.
-   * Left out, `pdf`. A page whose preset sets the format says it in its own words (PDF to JPG).
+   * Left out, `pdf`. A page whose preset sets the format says it in its own words (PDF to JPG). `'picture'`: each output
+   * is a JPG or a PNG, named by its first bytes, alone or inside the zip (Extract images); anything else fails the job.
    */
-  outputExtension?: OutputExtension;
+  outputExtension?: NamedExtension;
   /** How many files the tool needs before it can run. */
   minFiles: number;
   /** Whether the picker takes several files at once. */
@@ -429,10 +430,11 @@ export const groups: Group[] = [
     id: 'from-pdf',
     name: 'Convert from PDF',
     slug: 'convert-from-pdf',
-    // Text added with PDF to text (add-pdf-to-text), drafts for the owner.
+    // Text added with PDF to text (add-pdf-to-text), the pictures inside a PDF with Extract images (add-extract-images),
+    // drafts for the owner.
     title: 'Convert a PDF to pictures or text - PDFkaro',
-    description: 'Turn the pages of a PDF into JPG or PNG pictures, or copy out its text, in your browser. The file stays on your device and is not uploaded.',
-    sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures, or copy out its text.',
+    description: 'Turn a PDF into pictures or text, or save the pictures inside it, in your browser. The file stays on your device and is not uploaded.',
+    sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, or save the pictures inside it.',
     claimsDevice: true,
   },
   {
@@ -1427,7 +1429,7 @@ export const tools: Tool[] = [
       multiple: false,
       resultPages: 'none',
       memoryAdvice: 'Try on a computer, or split the file first and convert the parts.',
-      // The engine's OutputTooLarge (src/widget/text-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
+      // The engine's OutputTooLarge (src/widget/zip-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
       outputTooLarge: { problem: 'This file has too much text to copy', advice: 'Use Split PDF first, then convert the parts.' },
       items: 'files',
       itemControls: false,
@@ -1441,6 +1443,65 @@ export const tools: Tool[] = [
         'A page that is a scan or a picture has no text to copy, so the file has only the line with its page number.',
         'Letters in Hindi, Telugu, Arabic and other scripts with joined letters may be missing (each shown as the replacement mark �) or out of order. Check the text before you use it.',
         'A line “Some text on page 3 may be missing” means this tool may not have read all the text on that page, often Chinese, Japanese or Korean.',
+      ],
+    },
+  },
+  {
+    // The fourth row of "Convert from PDF" (add-extract-images): the pictures each page draws, found by reading its
+    // drawing instructions, each once, in page order, as JPG or PNG files holding the stored picture data. The owner's
+    // decisions B1 to B5 of 1 Dec 2026: as stored, no mask; kinds a JPG or PNG cannot hold as stored left out and named;
+    // camera details removed from JPGs; the pictures the pages show; over 100 million pixels left out.
+    id: 'extract-images',
+    group: 'from-pdf',
+    runsIn: 'browser',
+    phase: 2,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-jpg', 'pdf-to-png', 'pdf-to-text', 'extract-pdf-pages', 'compress-pdf', 'jpg-to-pdf'],
+    pages: [
+      {
+        slug: 'extract-images-from-pdf',
+        name: 'Extract images',
+        summary: 'Save the pictures inside a PDF as JPG and PNG files.',
+        title: 'Extract images from a PDF in your browser - PDFkaro',
+        description: 'Save the pictures inside a PDF as JPG and PNG files. The file stays on your device and is not uploaded.',
+        heading: 'Extract images from a PDF',
+        sentence: 'Save the pictures inside a PDF as JPG and PNG files. Files stay on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Extract images and download',
+      writingLabel: 'Writing the zip',
+      doneHeading: 'Your download is ready',
+      failedHeading: 'The pictures could not be copied out.',
+      tooFewFiles: 'Choose a PDF file to extract images from.',
+      // The extension changes, so no word is added: report.pdf gives report.jpg or report.png, or report.zip for several.
+      outputSuffix: '',
+      // Each output is a JPG or a PNG, named by its first bytes (pictureExtension in src/widget/format.ts).
+      outputExtension: 'picture',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and extract images from the parts.',
+      zipLimitAdvice: 'Split the file first, then extract images from the parts.',
+      // The engine's OutputTooLarge (src/widget/zip-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
+      outputTooLarge: { problem: 'This file has too much in it to copy its pictures out', advice: 'Use Split PDF first, then extract images from the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'several',
+      partSuffix: 'picture',
+      noSmaller: {
+        heading: 'No pictures could be copied out of this file.',
+        advice: 'Text and drawn shapes are not pictures, and some kinds of picture cannot be copied out (listed below). PDF to JPG can make a picture of each whole page.',
+      },
+      resultNotes: [
+        'The pictures hold the same picture data as in the PDF: JPGs without camera details, other pictures as PNG without loss. Neither keeps a colour profile. The PDF itself was not changed.',
+        'Each picture comes out once and whole, at its stored size, possibly sideways. That includes parts a page hides: outside a crop, under a box or a redaction mark not yet applied, or in a hidden layer. Where a page’s drawing could not be read, every picture the page lists comes out, even one it may not show.',
+        'Some kinds of pictures are not copied out. The list is below the tool.',
+        'Transparency is not kept: see-through parts may show black, white or whatever the file stores there, which can be part of the picture the PDF hides.',
       ],
     },
   },

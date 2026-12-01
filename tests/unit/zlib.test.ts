@@ -94,6 +94,27 @@ describe('the first bytes of zlib data', () => {
     expect(inflatePrefix(new Uint8Array([0x78, 0x9c, 0xff, 0xff, 0xff, 0xff]), Inflate, 20)).toBeUndefined();
   });
 
+  it('with partial, gives what short data made instead of nothing, and still nothing for damage', () => {
+    const short = new Uint8Array(deflateSync(Buffer.alloc(12, 1)));
+    expect(inflatePrefix(short, Inflate, 20, { partial: true })).toEqual(new Uint8Array(12).fill(1));
+    // Enough data gives exactly the bytes asked for, as without the option.
+    expect(inflatePrefix(new Uint8Array(deflateSync(Buffer.alloc(100, 2))), Inflate, 20, { partial: true })).toEqual(new Uint8Array(20).fill(2));
+    // Empty zlib data gives an empty array, not undefined.
+    expect(inflatePrefix(new Uint8Array(deflateSync(Buffer.alloc(0))), Inflate, 20, { partial: true })).toEqual(new Uint8Array(0));
+    // No header, and damage after a good header, still give undefined.
+    expect(inflatePrefix(new Uint8Array(deflateSync(Buffer.alloc(100, 1))).subarray(2), Inflate, 20, { partial: true })).toBeUndefined();
+    expect(inflatePrefix(new Uint8Array([0x78, 0x9c, 0xff, 0xff, 0xff, 0xff]), Inflate, 20, { partial: true })).toBeUndefined();
+    // The bound on the length asked for holds with the option.
+    expect(() => inflatePrefix(short, Inflate, 65_537, { partial: true })).toThrow(new Error('The start of zlib data was asked for an impossible length.'));
+  });
+
+  it('with partial, stops once the bytes are made on data that inflates past 256 MiB', () => {
+    const data = new Uint8Array(deflateSync(Buffer.alloc(257 * 1024 * 1024, 7), { level: 9 }));
+    counted.bytes = 0;
+    expect(inflatePrefix(data, CountingInflate, 768, { partial: true })).toEqual(new Uint8Array(768).fill(7));
+    expect(counted.bytes).toBeLessThan(2 * 1024 * 1024);
+  }, 30_000);
+
   it('refuses an impossible length with its fixed sentence', () => {
     const data = new Uint8Array(deflateSync(Buffer.alloc(100)));
     for (const bytes of [0, 65_537, 1.5, Number.NaN, -1]) expect(() => inflatePrefix(data, Inflate, bytes)).toThrow(new Error('The start of zlib data was asked for an impossible length.'));
@@ -260,5 +281,37 @@ describe('inflating what can still be read (Repair PDF)', () => {
         if (spent > text.length + 1000) throw new Over();
       }),
     ).toThrow(Over);
+  });
+});
+
+describe('the rolling Adler-32 (add-extract-images, for the PNG writer)', () => {
+  it('gives Node zlib’s Adler-32 for any split of the input, and 1 for none', async () => {
+    // Node's zlib has no Adler-32 of its own to call; the last four bytes of its zlib data are that checksum.
+    const nodeAdler = (bytes: Uint8Array) => {
+      const framed = deflateSync(bytes, { level: 1 });
+      return framed.readUInt32BE(framed.length - 4);
+    };
+    const { Adler32 } = await import('../../src/engines/zlib');
+    expect(new Adler32().value()).toBe(1);
+    let seed = 7;
+    const data = new Uint8Array(200_000).map(() => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) & 0xff);
+    data.fill(0xff, 50_000, 70_000);
+    const expected = nodeAdler(data);
+    for (const pieces of [[data.length], [1, 5551, 5552, 5553], [0, 3, 0, 65_536, 100_000], Array.from({ length: 400 }, () => 500)]) {
+      const sum = new Adler32();
+      let at = 0;
+      for (const size of pieces) {
+        sum.update(data.subarray(at, at + size));
+        at += size;
+      }
+      sum.update(data.subarray(at));
+      expect(sum.value(), JSON.stringify(pieces.slice(0, 4))).toBe(expected);
+    }
+    // All 0xFF bytes, the case where the running sums grow fastest before each reduction.
+    const ones = new Uint8Array(1_000_000).fill(0xff);
+    const sum = new Adler32();
+    sum.update(ones.subarray(0, 333_333));
+    sum.update(ones.subarray(333_333));
+    expect(sum.value()).toBe(nodeAdler(ones));
   });
 });

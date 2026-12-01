@@ -272,16 +272,28 @@ for (const name of sources(join('src', 'workers'))) {
     if (specifier.startsWith('.') && targetOf(name, specifier).startsWith(resolve('src', 'tools'))) problems.push(`${name} imports from src/tools/ (${specifier}); a worker file never reads the registry.`);
   }
 }
-// WebP and TIFF to PDF's readers (webp.ts, tiff.ts, ccitt.ts) sit inside its engine's file, never in the worker file.
+// WebP and TIFF to PDF's readers (webp.ts, tiff.ts) sit inside its engine's file, never in the worker file.
 const webpTiffFile = files.find((name) => /^webp-tiff-to-pdf-[A-Za-z0-9_-]{8}\.js$/.test(name));
 const webpTiffEngine = webpTiffFile ? readFileSync(join(assets, webpTiffFile), 'utf8') : '';
 for (const [what, marker] of [
   ['the TIFF reader (tiff.ts)', 'The TIFF data is damaged.'],
-  ['the fax decoder (ccitt.ts)', 'The fax data is damaged.'],
   ['the WebP reader (webp.ts)', 'ALPH'],
 ]) {
   if (!webpTiffEngine.includes(marker)) problems.push(`WebP and TIFF to PDF's engine file does not hold ${what} ("${marker}").`);
   if (worker.includes(marker)) problems.push(`The worker file holds ${what} ("${marker}").`);
+}
+// The fax decoder (ccitt.ts) has two importers, WebP and TIFF to PDF and Extract images (add-extract-images), so it is
+// one shared file of its own, named ccitt-[hash].js in astro.config.mjs: found by its marker in exactly one built
+// file, that one, never in the worker file or an engine's file.
+const faxMarker = 'The fax data is damaged.';
+if (!readFileSync(join('src', 'engines', 'ccitt.ts'), 'utf8').includes(faxMarker)) problems.push(`src/engines/ccitt.ts no longer holds "${faxMarker}", so this check would find nothing.`);
+const faxHolders = files.filter((name) => /\.js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(faxMarker));
+const engineFile = (name) => engineIds.some((id) => new RegExp(`^${id}-[A-Za-z0-9_-]{8}\\.js$`).test(name));
+if (faxHolders.length !== 1) problems.push(`Expected the fax decoder (ccitt.ts) in one built file, found ${faxHolders.length}.`);
+for (const name of faxHolders) {
+  if (!/^ccitt-[A-Za-z0-9_-]{8}\.js$/.test(name)) problems.push(`The fax decoder (ccitt.ts) is in ${name}, not in ccitt-[hash].js.`);
+  if (name === workers[0]) problems.push('The worker file holds the fax decoder (ccitt.ts).');
+  if (engineFile(name)) problems.push(`The engine file ${name} holds the fax decoder (ccitt.ts); with two importers it is a shared file of its own.`);
 }
 
 // The picture reader and the picture thumbnail load late, from files of their own, never inside the worker file.
@@ -414,7 +426,40 @@ else {
   }
 }
 
+// Extract images (add-extract-images): its engine file holds its own sentence; neither it nor what it imports statically
+// holds PDF.js, pdf-lib, the picture steps that make pictures smaller (shrink.ts), the drawing step (stamp.ts) or the
+// picture page steps (picture-pages.ts). The PNG writer (png.ts) is imported by this engine alone, so it stays inside
+// the engine's file. No file of its own is made for the output limits or the PNG writer.
+const extractEngine = files.find((name) => /^extract-images-[A-Za-z0-9_-]{8}\.js$/.test(name));
+const extractSentence = 'Extract images was given no file.';
+const pngSentence = 'A PNG was asked for with a size or depth it cannot hold.';
+if (!extractEngine) problems.push('Extract images has no engine file of its own.');
+else {
+  for (const [path, sentence] of [[join('src', 'engines', 'tools', 'extract-images.ts'), extractSentence], [join('src', 'engines', 'png.ts'), pngSentence]]) {
+    if (!readFileSync(path, 'utf8').includes(sentence)) problems.push(`${path} no longer holds "${sentence}", so this check would find nothing.`);
+  }
+  const own = readFileSync(join(assets, extractEngine), 'utf8');
+  if (!own.includes(extractSentence)) problems.push(`${extractEngine} does not hold Extract images' own sentence ("${extractSentence}").`);
+  if (!own.includes(pngSentence)) problems.push(`${extractEngine} does not hold the PNG writer (png.ts, "${pngSentence}").`);
+  const brought = [...staticClosure(extractEngine)].filter((name) => name !== workers[0] && !workerLoads.has(name));
+  for (const name of brought) {
+    const text = readFileSync(join(assets, name), 'utf8');
+    if (pdfjsDisplay.includes(name) || pdfjsWorker.includes(name) || text.includes('pdfjsVersion')) problems.push(`${extractEngine} brings PDF.js (${name}).`);
+    if (pdflib.includes(name) || text.includes(pdflibSentence)) problems.push(`${extractEngine} brings pdf-lib's code (${name}).`);
+    if (text.includes('--recompress-flate')) problems.push(`${extractEngine} brings the picture steps that make pictures smaller (shrink.ts, ${name}).`);
+    if (/^stamp-[A-Za-z0-9_-]{8}\.js$/.test(name)) problems.push(`${extractEngine} brings the drawing step (stamp.ts, ${name}).`);
+    if (text.includes(picturePagesMarker)) problems.push(`${extractEngine} brings the picture page steps (picture-pages.ts, ${name}).`);
+  }
+  for (const name of files) {
+    if (name !== extractEngine && readFileSync(join(assets, name), 'utf8').includes(pngSentence)) problems.push(`${name} holds the PNG writer (png.ts); only Extract images' engine file may.`);
+  }
+}
+const pngUsers = importersOf(join(enginesDir, 'png'));
+if (pngUsers.length === 0) problems.push('No engine imports the PNG writer (png.ts), so the rule on who may import it found nothing to check.');
+for (const name of pngUsers) if (toolOf(name) !== 'extract-images') problems.push(`${name} imports the PNG writer (png.ts); only extract-images may.`);
+for (const name of files.filter((each) => /^(png|zip-limits|text-limits|output-limits)-[A-Za-z0-9_-]{8}\.js$/.test(each))) problems.push(`${name} is a file of its own; the PNG writer stays in Extract images' engine and the output limits in the worker's file.`);
+
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code.`,
 );
