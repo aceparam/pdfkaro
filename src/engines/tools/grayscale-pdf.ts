@@ -334,7 +334,8 @@ async function changesFor(
   limits: Limits,
   onPage: (done: number, total: number) => void,
 ): Promise<Changes | null> {
-  const { Inflate, Deflate } = await need<Fflate>(tools, 'fflate');
+  const fflate = await need<Fflate>(tools, 'fflate');
+  const { Inflate } = fflate;
   const read = await readPages(tools, plain, { objects: true });
   const objects: ReadonlyMap<string, ObjectEntry> = read.objects!;
   const total = read.pages.length;
@@ -889,7 +890,7 @@ async function changesFor(
     const result = editContent(decoded.data, colourEditor(names, eligibleFor(drawing), uses), drawing.place, spend);
     if (result.kind === 'doubt') return { status: 'left' };
     if (result.kind === 'unchanged') return { status: 'unchanged' };
-    const data = zlibDeflate(result.data, Deflate);
+    const data = zlibDeflate(result.data, fflate);
     count(data.length);
     dataBytes += data.length;
     return { status: 'edited', data, counts: result.edits > 0, uses };

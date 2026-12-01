@@ -1,14 +1,15 @@
 // The zlib steps shared by engines: fflate's streaming inflater and deflater
-// as types, a zlib header check (`isZlib`), data deflated and framed as zlib
-// data (`zlibDeflate`), raw deflate inflated with a cap (`inflateLimited`),
-// the first bytes of zlib data (`inflatePrefix`), and a rolling Adler-32 (`Adler32`). Moved from `shrink.ts`
-// and `picture.ts` with no change in behaviour. A pure module with no library:
-// fflate's classes come in as arguments, so no engine imports fflate as a value.
+// as types, a zlib header check (`isZlib`), the one streaming zlib writer every
+// engine deflates through (`ZlibWriter`, fix-zlib-writer) and data deflated
+// whole on it (`zlibDeflate`), raw deflate inflated with a cap (`inflateLimited`),
+// the first bytes of zlib data (`inflatePrefix`), and a rolling Adler-32 (`Adler32`).
+// A pure module with no library: fflate's classes come in as arguments, so no
+// engine imports fflate as a value.
 
 /** fflate's streaming inflater, the one part of fflate used here. */
 export type InflateClass = new (ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
 /** fflate's streaming deflater. */
-export type DeflateClass = new (options: { level: 1 | 9; dictionary?: Uint8Array }, ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
+export type DeflateClass = new (options: { level: 1 | 6 | 9; dictionary?: Uint8Array }, ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
 /** fflate's streaming inflater and deflater. */
 export type Fflate = { Inflate: InflateClass; Deflate: DeflateClass };
 
@@ -134,26 +135,10 @@ export function inflateReadable(data: Uint8Array, Inflate: InflateClass, limit: 
   return ended ? { kind: 'whole', data: out } : { kind: 'cut', data: out };
 }
 
-/** The Adler-32 checksum zlib puts after its data. */
-function adler32(data: Uint8Array): number {
-  let a = 1;
-  let b = 0;
-  for (let at = 0; at < data.length; ) {
-    const end = Math.min(data.length, at + 5552);
-    for (; at < end; at++) {
-      a += data[at]!;
-      b += a;
-    }
-    a %= 65521;
-    b %= 65521;
-  }
-  return ((b << 16) | a) >>> 0;
-}
-
 /**
- * The Adler-32 checksum zlib puts after its data, counted piece by piece as data comes (the PNG writer's own zlib
- * framing, add-extract-images): `update` with each piece, in order, then `value`. The same sum as `adler32` for any
- * split of the data, reduced at most every 5,552 bytes as zlib does, so the sums never pass 2^53.
+ * The Adler-32 checksum zlib puts after its data, counted piece by piece as data comes (`ZlibWriter`): `update` with
+ * each piece, in order, then `value`. The same sum for any split of the data, reduced at most every 5,552 bytes as
+ * zlib does, so the sums never pass 2^53.
  */
 export class Adler32 {
   private a = 1;
@@ -177,24 +162,269 @@ export class Adler32 {
   }
 }
 
-/** Data deflated at level 9 by fflate, framed as zlib data, which /FlateDecode reads. */
-export function zlibDeflate(data: Uint8Array, Deflate: DeflateClass): Uint8Array {
+/**
+ * The window zlib data reaches back over. fflate 0.8.3's streaming `Deflate`, given no dictionary, starts with this
+ * many zero bytes before the data and lets a match made in the data's first `windowBytes` reach back into them, which
+ * strict readers refuse ("invalid distance too far back"); PDF.js reads such data, so drawing never showed it. Such a
+ * match is accepted only when its first byte equals the byte it points at (fflate's `dflt` compares from the match's
+ * first byte, `nl` counted from 0, and takes a match only when `nl > l` with `l >= 2`), so it starts on a zero byte in
+ * the first `windowBytes` of the data: data with no zero byte there cannot be written refused (fix-zlib-writer,
+ * design decision 2; `tests/unit/zlib.test.ts` pins fflate's version on it).
+ */
+export const windowBytes = 32 * 1024;
+/** While the check is open, fflate is given at most this much input in all, so a fault wastes at most this much work. */
+const tryBytes = 64 * 1024;
+/** fflate's output is given to the checker this much at a time, so it never inflates far past the window. */
+const checkSlice = 8 * 1024;
+/** The zlib header's second byte by level: deflate with a 32 KB window; each pair checks as a multiple of 31. */
+const levelFlags = { 1: 0x01, 6: 0x9c, 9: 0xda } as const;
+const sentences = {
+  wrongLength: 'A zlib stream was not the length it was given.',
+  ended: 'A zlib stream was given more data after its end.',
+};
+
+/** The checker's output differed from the data (thrown inside fflate's `Inflate` and caught by the writer). */
+class Differs extends Error {}
+
+/**
+ * The one streaming zlib writer every engine deflates through (fix-zlib-writer, design decision 3). It runs fflate's
+ * streaming `Deflate` as before and hands each piece to `ondata`, the first with the zlib header, the last the Adler-32.
+ *
+ * When the data's first `windowBytes` hold a zero byte, fflate could write them refused, so until that is ruled out
+ * fflate is given at most `tryBytes` of input in all (the rest of a push waits), nothing is handed on, and fflate's own
+ * `Inflate` checks the output against the first `windowBytes`, up to their last zero byte. Confirmed, the held pieces
+ * go out and the rest goes to the same `Deflate` unchecked. Refused or different, that first attempt is dropped and the
+ * stream is written again from the data in hand: the first `windowBytes` as one stored block, then a new `Deflate`
+ * with them as its dictionary, so every match reaches data the reader has seen. With no zero byte in the window,
+ * nothing is checked and the output is exactly fflate's. A push is used in place while `push` runs and copied only if
+ * the check is still open when it returns.
+ *
+ * `options.size`, when the caller knows the stream's whole length: at most `windowBytes` gives one stored block with no
+ * compressor; data past it, or a final push short of it, throws a fixed sentence.
+ */
+export class ZlibWriter {
+  private state: 'trying' | 'direct' | 'stored' = 'trying';
+  private deflater: InstanceType<DeflateClass> | undefined;
+  private checker: InstanceType<InflateClass> | undefined;
+  private stored: StoredWindow | undefined;
+  /** The first `windowBytes` of input: what the checker's output is compared with. */
+  private readonly window = new Uint8Array(windowBytes);
+  private windowHeld = 0;
+  /** Copies of earlier pushes, kept only while the check is open. */
+  private copies: Uint8Array[] = [];
+  /** fflate's pieces, held until the check closes. */
+  private held: Uint8Array[] = [];
+  private heldFinal = false;
+  private feedIndex = 0;
+  private feedAt = 0;
+  /** Bytes the checker has given back; the check needs `needed` of them (one past the window's last zero byte). */
+  private checked = 0;
+  private needed = 0;
+  private refused = false;
+  /** Input given to the first `Deflate` while the check is open. */
+  private given = 0;
+  private total = 0;
+  private headed = false;
+  private ended = false;
+  private wroteAgain = false;
+  private readonly adler = new Adler32();
+  private readonly size: number | undefined;
+
+  constructor(
+    private readonly fflate: Fflate,
+    private readonly level: 1 | 6 | 9,
+    private readonly ondata: (piece: Uint8Array) => void,
+    options: { size?: number } = {},
+  ) {
+    this.size = options.size;
+    if (options.size !== undefined && options.size <= windowBytes) {
+      this.state = 'stored';
+      this.stored = new StoredWindow(fflate.Deflate, level, (piece) => this.emit(piece));
+      return;
+    }
+    this.deflater = new fflate.Deflate({ level }, (chunk, final) => this.made(chunk, final));
+  }
+
+  /** Whether this stream was written again with its window stored (tests read it). */
+  get fellBack(): boolean {
+    return this.wroteAgain;
+  }
+
+  push(data: Uint8Array, final = false): void {
+    if (this.ended) throw new Error(sentences.ended);
+    if (this.size !== undefined && (this.total + data.length > this.size || (final && this.total + data.length !== this.size))) throw new Error(sentences.wrongLength);
+    this.adler.update(data);
+    this.total += data.length;
+    if (this.state === 'stored') this.stored!.push(data, final);
+    else if (this.state === 'direct') this.deflater!.push(data, final);
+    else this.tryPush(data, final);
+    if (final) this.end();
+  }
+
+  finish(): void {
+    this.push(new Uint8Array(0), true);
+  }
+
+  private tryPush(data: Uint8Array, final: boolean): void {
+    const take = Math.min(windowBytes - this.windowHeld, data.length);
+    if (take > 0) {
+      const part = data.subarray(0, take);
+      this.window.set(part, this.windowHeld);
+      const zero = part.lastIndexOf(0);
+      if (zero >= 0) this.needed = this.windowHeld + zero + 1;
+      this.windowHeld += take;
+    }
+    const windowDone = this.windowHeld >= windowBytes || final;
+    if (this.needed === 0 && windowDone) {
+      // No zero byte in the window: nothing can be refused (decision 2), so fflate takes the push whole, unchecked.
+      this.direct();
+      this.deflater!.push(data, final);
+      return;
+    }
+    const head = data.subarray(0, Math.max(0, tryBytes - this.given));
+    const rest = data.subarray(head.length);
+    this.given += head.length;
+    this.deflater!.push(head, final && rest.length === 0);
+    this.feed();
+    if (!this.refused && windowDone && this.checked >= this.needed) {
+      this.direct();
+      if (rest.length) this.deflater!.push(rest, final);
+    } else if (this.refused || final || rest.length) this.writeAgain([...this.copies, data], final);
+    else this.copies.push(data.slice());
+  }
+
+  /** The check is closed: the held pieces go out in order, and later ones straight to `ondata`. */
+  private direct(): void {
+    this.state = 'direct';
+    this.checker = undefined;
+    this.copies = [];
+    for (const piece of this.held) this.emit(piece);
+    this.held = [];
+  }
+
+  private made(chunk: Uint8Array, final: boolean): void {
+    if (this.state !== 'trying') {
+      this.emit(chunk);
+      return;
+    }
+    this.held.push(chunk);
+    if (final) this.heldFinal = true;
+  }
+
+  /** Gives held pieces to the checker, `checkSlice` bytes at a time, until it has confirmed `needed` bytes. */
+  private feed(): void {
+    if (this.refused || this.checked >= this.needed) return;
+    this.checker ??= new this.fflate.Inflate((chunk) => this.compare(chunk));
+    try {
+      while (this.checked < this.needed && this.feedIndex < this.held.length) {
+        const piece = this.held[this.feedIndex]!;
+        const end = Math.min(piece.length, this.feedAt + checkSlice);
+        const last = this.heldFinal && this.feedIndex === this.held.length - 1 && end === piece.length;
+        this.checker.push(piece.subarray(this.feedAt, end), last);
+        this.feedAt = end;
+        if (this.feedAt === piece.length) {
+          this.feedIndex++;
+          this.feedAt = 0;
+        }
+      }
+    } catch {
+      // fflate's own refusal ("invalid distance") or a difference: either way the stream is written again.
+      this.refused = true;
+    }
+  }
+
+  /** Compares what the checker gives with the window; bytes past the window are only counted. */
+  private compare(chunk: Uint8Array): void {
+    const within = Math.max(0, Math.min(chunk.length, windowBytes - this.checked));
+    for (let index = 0; index < within; index++) if (chunk[index] !== this.window[this.checked + index]) throw new Differs();
+    this.checked += chunk.length;
+  }
+
+  /** Drops the first attempt and writes the stream again from the data in hand, its window stored. */
+  private writeAgain(input: Uint8Array[], final: boolean): void {
+    this.wroteAgain = true;
+    this.state = 'stored';
+    this.deflater = undefined;
+    this.checker = undefined;
+    this.held = [];
+    this.copies = [];
+    this.stored = new StoredWindow(this.fflate.Deflate, this.level, (piece) => this.emit(piece));
+    input.forEach((part, index) => this.stored!.push(part, final && index === input.length - 1));
+  }
+
+  /** Hands a piece on, the first with the zlib header before it. */
+  private emit(piece: Uint8Array): void {
+    if (!this.headed) {
+      this.headed = true;
+      const framed = new Uint8Array(2 + piece.length);
+      framed[0] = 0x78;
+      framed[1] = levelFlags[this.level];
+      framed.set(piece, 2);
+      this.ondata(framed);
+    } else if (piece.length) this.ondata(piece);
+  }
+
+  private end(): void {
+    this.ended = true;
+    const sum = new Uint8Array(4);
+    new DataView(sum.buffer).setUint32(0, this.adler.value());
+    this.emit(sum);
+  }
+}
+
+/**
+ * Raw deflate data whose first `windowBytes` (or all of it, if shorter) are one stored block, the rest fflate's with
+ * them as its dictionary. It gathers a full window before writing, so the dictionary never sits after zeros again.
+ */
+class StoredWindow {
+  private deflater: InstanceType<DeflateClass> | undefined;
+  private readonly window = new Uint8Array(windowBytes);
+  private held = 0;
+
+  constructor(
+    private readonly Deflate: DeflateClass,
+    private readonly level: 1 | 6 | 9,
+    private readonly ondata: (piece: Uint8Array) => void,
+  ) {}
+
+  push(data: Uint8Array, final: boolean): void {
+    if (this.deflater) {
+      this.deflater.push(data, final);
+      return;
+    }
+    const take = Math.min(windowBytes - this.held, data.length);
+    this.window.set(data.subarray(0, take), this.held);
+    this.held += take;
+    const rest = data.subarray(take);
+    if (this.held < windowBytes && !final) return;
+    const last = final && rest.length === 0;
+    const block = new Uint8Array(5 + this.held);
+    block[0] = last ? 1 : 0;
+    block[1] = this.held & 0xff;
+    block[2] = this.held >> 8;
+    block[3] = ~this.held & 0xff;
+    block[4] = (~this.held >> 8) & 0xff;
+    block.set(this.window.subarray(0, this.held), 5);
+    this.ondata(block);
+    if (last) return;
+    this.deflater = new this.Deflate({ level: this.level, dictionary: this.window }, (chunk) => this.ondata(chunk));
+    this.deflater.push(rest, final);
+  }
+}
+
+/** Data deflated at level 9 through `ZlibWriter` in 1 MiB pushes, as zlib data, which /FlateDecode reads. */
+export function zlibDeflate(data: Uint8Array, fflate: Fflate): Uint8Array {
   const parts: Uint8Array[] = [];
-  const deflater = new Deflate({ level: 9 }, (chunk) => parts.push(chunk));
+  const writer = new ZlibWriter(fflate, 9, (piece) => parts.push(piece));
   const piece = 1024 * 1024;
-  if (data.length === 0) deflater.push(data, true);
-  for (let at = 0; at < data.length; at += piece) deflater.push(data.subarray(at, at + piece), at + piece >= data.length);
-  const size = parts.reduce((sum, part) => sum + part.length, 0);
-  const out = new Uint8Array(2 + size + 4);
-  // CMF 0x78 (deflate, 32 KB window) and FLG 0xDA (best compression), which check as a multiple of 31.
-  out[0] = 0x78;
-  out[1] = 0xda;
-  let at = 2;
+  if (data.length === 0) writer.finish();
+  for (let at = 0; at < data.length; at += piece) writer.push(data.subarray(at, at + piece), at + piece >= data.length);
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
   for (const part of parts) {
     out.set(part, at);
     at += part.length;
   }
-  new DataView(out.buffer).setUint32(at, adler32(data));
   return out;
 }
 

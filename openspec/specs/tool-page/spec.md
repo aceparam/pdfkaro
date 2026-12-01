@@ -276,6 +276,16 @@ Output names SHALL be built from the input name, so that `report.pdf` becomes `r
 - **WHEN** the input is named `a:b*c?.pdf` or `../x.pdf`
 - **THEN** the result and every file inside a zip are named without `:`, `*`, `?`, `"`, `<`, `>`, `|`, slashes or a leading dot
 
+### Requirement: Outputs that are pictures of two kinds
+
+A tool whose outputs are pictures of either kind, JPG or PNG, SHALL name each `.jpg` or `.png` by what it holds, alone or inside the zip, and the download of a single one SHALL carry that kind's type. (SPEC.md: Details that apply everywhere)
+
+#### Scenario: Outputs that are pictures of two kinds
+
+- **WHEN** the pictures inside `report.pdf` are extracted, a JPG, a PNG and a JPG in that order
+- **THEN** the zip is `report.zip` and holds `report-picture-1.jpg`, `report-picture-2.png` and `report-picture-3.jpg`, numbered in order, padded to the width of the total (twelve give `report-picture-01` to `report-picture-12`); a file with one PNG picture gives `report.png`, downloaded as a PNG
+- **AND** an output of such a tool that is neither a JPG nor a PNG fails the job instead of being named
+
 ### Requirement: Reordering without drag
 
 Wherever items can be reordered, the page SHALL offer drag and also "move up" and "move down" buttons, so that reordering works with a keyboard and on a small touch screen. (SPEC.md: Details that apply everywhere)

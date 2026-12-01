@@ -1,6 +1,6 @@
 // A PNG writer with no library of its own, for Extract images (add-extract-images, design decision 7): the signature,
-// IHDR, PLTE for a palette, IDAT and IEND, and nothing else (no text, time, profile or other chunk). The zlib framing
-// is written here, on fflate's streaming Deflate (given as an argument) and the rolling Adler32 from zlib.ts.
+// IHDR, PLTE for a palette, IDAT and IEND, and nothing else (no text, time, profile or other chunk). The zlib data is
+// written by the shared `ZlibWriter` (zlib.ts, fix-zlib-writer), on fflate's classes given as arguments.
 //
 // Three ways in, each holding memory the size of a row, never of a picture:
 // - `storedPng`: a PDF picture already stored as PNG-style rows behind a zlib header goes into one IDAT as it is,
@@ -12,7 +12,7 @@
 // A pure module: no page, no network.
 
 import { CcittDamaged, ccittScratch, decodeCcitt, type CcittMode } from './ccitt';
-import { Adler32, isZlib, pushPieces, type DeflateClass, type InflateClass } from './zlib';
+import { Adler32, isZlib, pushPieces, ZlibWriter, type Fflate } from './zlib';
 
 /** What a PNG holds: its size, bit depth, colour type and, for a palette, the 2^depth RGB colours. */
 export type PngShape = {
@@ -31,8 +31,6 @@ const samples = { grey: 1, rgb: 3, palette: 1 } as const;
 
 /** Rows are gathered into pieces of at least this many bytes before each push to fflate. */
 export const gatherBytes = 64 * 1024;
-/** The first bytes of every PNG's data, written as a stored block and given to fflate as its dictionary (`push`). */
-export const windowBytes = 32 * 1024;
 
 const sentences = {
   shape: 'A PNG was asked for with a size or depth it cannot hold.',
@@ -136,7 +134,7 @@ export function paletteBytes(lookup: Uint8Array, hival: number, base: 1 | 3, dep
 
 /**
  * Writes rows into a PNG as they come: each row with its filter byte gathered into pieces of at least `gatherBytes`
- * (a longer row alone) and pushed to fflate's Deflate at level 1; each part fflate gives becomes an IDAT. Only the
+ * (a longer row alone) and pushed to the shared zlib writer at level 1; each part it gives becomes an IDAT. Only the
  * rows still being gathered and the packed parts are held. Level 1, not 9: fflate's level 9 packs rows of two
  * values in random order at about 0.2 MB/s (level 6 at 3.5 MB/s), so a hostile picture within the work budget
  * would take hours; level 1 is never slower than about 19 MB/s (add-extract-images task 3.3).
@@ -145,18 +143,15 @@ export class PngWriter {
   private readonly parts: Uint8Array[];
   /** The bytes of the parts so far. */
   private size: number;
-  /** Made at the first push, once the first `windowBytes` are stored (see `push`). */
-  private deflater: InstanceType<DeflateClass> | undefined;
-  private readonly adler = new Adler32();
+  private readonly zlib: ZlibWriter;
   private readonly gather: Uint8Array;
   private gathered = 0;
   private rows = 0;
-  private first = true;
   readonly rowBytes: number;
 
   constructor(
     private readonly shape: PngShape,
-    private readonly Deflate: DeflateClass,
+    fflate: Fflate,
     /** The most bytes the whole PNG may take; past it, `PngTooLarge` as soon as the parts pass it. */
     private readonly room = Infinity,
   ) {
@@ -167,6 +162,8 @@ export class PngWriter {
     this.grew(this.parts.reduce((sum, part) => sum + part.length, 0));
     // Room for a gathered piece and one more row, so every push but the last holds at least `gatherBytes`.
     this.gather = new Uint8Array(gatherBytes + this.rowBytes + 1);
+    // The rows' whole length is known, so a picture of at most 32 KiB of rows is one stored block, as before.
+    this.zlib = new ZlibWriter(fflate, 1, (data) => this.idat(data), { size: (this.rowBytes + 1) * shape.height });
   }
 
   /** Counts bytes added to the parts, and stops once they pass the room. */
@@ -175,52 +172,18 @@ export class PngWriter {
     if (this.size > this.room) throw new PngTooLarge();
   }
 
+  /** Each piece the zlib writer gives (the first with its header, the last its Adler-32) becomes one IDAT. */
   private idat(data: Uint8Array): void {
     if (data.length === 0) return;
     // Counted before the chunk is made, so the parts never hold more than the room and one part.
-    this.grew(12 + data.length + (this.first ? 2 : 0));
-    if (this.first) {
-      // The zlib header: deflate with a 32 KB window, fastest compression; checks as a multiple of 31.
-      this.first = false;
-      const framed = new Uint8Array(2 + data.length);
-      framed[0] = 0x78;
-      framed[1] = 0x01;
-      framed.set(data, 2);
-      this.parts.push(chunk('IDAT', framed));
-    } else this.parts.push(chunk('IDAT', data));
+    this.grew(12 + data.length);
+    this.parts.push(chunk('IDAT', data));
   }
 
-  /**
-   * fflate 0.8.3's streaming Deflate starts with 32 KiB of zeros before the data and lets a match reach back into
-   * them, so data with zero bytes near its start can be written with distances past its beginning, which readers
-   * refuse ("invalid distance too far back"; about 1 in 30 PNGs of rows of two values at level 1, found at stage 2).
-   * So the first `windowBytes` are written as one stored block of our own, and fflate packs the rest with them as its
-   * dictionary: any match it makes into them reaches real data. The stored block ends on a byte, where fflate's
-   * output begins.
-   */
   private push(final: boolean): void {
     const piece = this.gather.subarray(0, this.gathered);
-    this.adler.update(piece);
     this.gathered = 0;
-    if (this.deflater) {
-      this.deflater.push(piece, final);
-      return;
-    }
-    // Every push but the last holds at least `gatherBytes`, more than `windowBytes`, so only a last push is shorter.
-    const stored = piece.subarray(0, Math.min(windowBytes, piece.length));
-    const rest = piece.subarray(stored.length);
-    const last = final && rest.length === 0;
-    const block = new Uint8Array(5 + stored.length);
-    block[0] = last ? 1 : 0;
-    block[1] = stored.length & 0xff;
-    block[2] = stored.length >> 8;
-    block[3] = ~stored.length & 0xff;
-    block[4] = (~stored.length >> 8) & 0xff;
-    block.set(stored, 5);
-    this.idat(block);
-    if (last) return;
-    this.deflater = new this.Deflate({ level: 1, dictionary: stored.slice() }, (data) => this.idat(data));
-    this.deflater.push(rest, final);
+    this.zlib.push(piece, final);
   }
 
   /** One row of `rowBytes` samples, with PNG filter `filter` (0 unless the row is already filtered). */
@@ -242,11 +205,8 @@ export class PngWriter {
   finish(): Uint8Array {
     if (this.rows !== this.shape.height) throw new Error(sentences.rows);
     this.push(true);
-    if (this.first) this.idat(new Uint8Array(0));
-    const sum = new Uint8Array(4);
-    new DataView(sum.buffer).setUint32(0, this.adler.value());
-    this.grew(12 + 4 + 12);
-    this.parts.push(chunk('IDAT', sum), chunk('IEND', new Uint8Array(0)));
+    this.grew(12);
+    this.parts.push(chunk('IEND', new Uint8Array(0)));
     const out = join(this.parts);
     this.parts.length = 0;
     return out;
@@ -297,9 +257,9 @@ class Refused extends Error {}
  * unfiltered against the previous row first. Undefined when the data is damaged, holds more than its rows, or
  * fewer (left out).
  */
-export function rowsPng(raw: Uint8Array, shape: RowsShape, fflate: { Inflate: InflateClass; Deflate: DeflateClass }, room = Infinity): Uint8Array | undefined {
+export function rowsPng(raw: Uint8Array, shape: RowsShape, fflate: Fflate, room = Infinity): Uint8Array | undefined {
   if (!isZlib(raw)) return undefined;
-  const writer = new PngWriter(shape, fflate.Deflate, room);
+  const writer = new PngWriter(shape, fflate, room);
   const rowBytes = writer.rowBytes;
   const lineBytes = rowBytes + (shape.predicted ? 1 : 0);
   const expected = lineBytes * shape.height;
@@ -377,7 +337,7 @@ function streamEnd(inflater: unknown): { ended: boolean; left: number } | undefi
  * again, straight into rows (`rowsPng`, no piece of the first pass kept), which leaves out damaged data. Data that
  * holds more than its rows gives undefined (left out).
  */
-export function storedPng(raw: Uint8Array, shape: PngShape, fflate: { Inflate: InflateClass; Deflate: DeflateClass }, room = Infinity): Uint8Array | undefined {
+export function storedPng(raw: Uint8Array, shape: PngShape, fflate: Fflate, room = Infinity): Uint8Array | undefined {
   checkShape(shape);
   const lineBytes = rowBytesOf(shape) + 1;
   const expected = lineBytes * shape.height;
@@ -449,9 +409,9 @@ export type FaxShape = { width: number; height: number; mode: CcittMode; blackIs
  * with /BlackIs1 false a PDF sample 0 is black, as PNG's is) and inverted again for an inverted /Decode. Once the
  * data ends, the rest of the rows are one row made once. Undefined when the data is damaged (left out).
  */
-export function faxPng(raw: Uint8Array, shape: FaxShape, Deflate: DeflateClass, room = Infinity): Uint8Array | undefined {
+export function faxPng(raw: Uint8Array, shape: FaxShape, fflate: Fflate, room = Infinity): Uint8Array | undefined {
   const png: PngShape = { width: shape.width, height: shape.height, depth: 1, colour: 'grey' };
-  const writer = new PngWriter(png, Deflate, room);
+  const writer = new PngWriter(png, fflate, room);
   const rowBytes = writer.rowBytes;
   const flip = (shape.blackIs1 ? 0 : 0xff) ^ (shape.invert ? 0xff : 0);
   const row = new Uint8Array(rowBytes);

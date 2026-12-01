@@ -52,7 +52,8 @@ const lateSources = [
   // shrink.ts's one sentence moved to picture.ts with encodeJpeg, so qpdf's lossless options it alone holds stand in.
   { what: 'the picture steps that make pictures smaller (shrink.ts)', path: join('src', 'engines', 'shrink.ts'), markers: ['--recompress-flate', '--remove-unreferenced-resources=yes'] },
   { what: 'the content reader (content.ts)', path: join('src', 'engines', 'content.ts') },
-  { what: 'the shared zlib steps (zlib.ts)', path: join('src', 'engines', 'zlib.ts') },
+  // The shared zlib writer's fixed sentences (fix-zlib-writer) are named too, so the check fails if they are reworded away.
+  { what: 'the shared zlib steps (zlib.ts)', path: join('src', 'engines', 'zlib.ts'), markers: ['A zlib stream was not the length it was given.', 'A zlib stream was given more data after its end.'] },
   { what: "Repair PDF's pre-pass (rebuild.ts)", path: join('src', 'engines', 'rebuild.ts') },
 ];
 for (const { what, path, markers } of lateSources) {

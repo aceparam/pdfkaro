@@ -15,6 +15,7 @@ import { workBudget } from '../../src/widget/budget';
 import { OutputTooLarge } from '../../src/widget/zip-limits';
 import { detailTexts, holds, jpegProblems, pictureKind } from './extract-helpers';
 import { readPng } from './png-helpers';
+import { strictPng } from './strict-flate';
 import { fixture, jsonOf, makeQpdf, password, rawJsonOf } from './stamp-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
 
@@ -189,7 +190,11 @@ describe('every fixture through the real qpdf', () => {
       for (const output of (await resultOf(name)).outputs) {
         for (const text of detailTexts) expect(holds(output, text), `${name}: ${text}`).toBe(false);
         if (pictureKind(output) === 'jpg') expect(jpegProblems(output), name).toEqual([]);
-        else readPng(output);
+        else {
+          readPng(output);
+          // The IDAT data read by Node's strict zlib to exactly its rows' length (fix-zlib-writer).
+          expect(strictPng(output), name).toMatchObject({ ok: true });
+        }
       }
     }
   });

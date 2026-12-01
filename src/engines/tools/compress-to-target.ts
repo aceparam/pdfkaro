@@ -349,7 +349,7 @@ export async function shrinkToBytes(
       }
       const size = sizeAt(picture, step);
       const key = `${size.width}x${size.height}`;
-      if (!bySize.has(key)) bySize.set(key, lossless.encode(decoded, size, fflate!.Deflate).length);
+      if (!bySize.has(key)) bySize.set(key, lossless.encode(decoded, size, fflate!).length);
       sizes[step] = Math.min(raw.length, bySize.get(key)!);
     }
     return sizes;
@@ -435,7 +435,7 @@ export async function shrinkToBytes(
     const decoded = lossless.decode(raw, picture.candidate, fflate!.Inflate);
     if (!decoded) return undefined;
     const size = sizeAt(picture, step);
-    const data = lossless.encode(decoded, size, fflate!.Deflate);
+    const data = lossless.encode(decoded, size, fflate!);
     if (data.length >= raw.length) return undefined;
     return { dict: newDictionary(picture.dict, size, '/FlateDecode'), data };
   }

@@ -7,7 +7,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import { walkJpeg } from '../../src/engines/picture';
 import { zlibDeflate } from '../../src/engines/zlib';
 import type { JpegCanvasMaker } from '../../src/engines/thumbnail';
-import { Deflate } from 'fflate';
+import { Deflate, Inflate } from 'fflate';
 
 /** A PDF of these objects, numbered from 1 in order, with object 1 its catalog, and a plain cross-reference table. */
 export function rawPdf(objects: readonly Buffer[]): Uint8Array {
@@ -201,7 +201,7 @@ export function countingLossless(counts: Counts, decode: typeof import('../../sr
     }) as typeof decode,
     encode: (decoded: { components: number }, size: { width: number; height: number }) => {
       counts.losslessEncodedPixels += size.width * size.height;
-      return zlibDeflate(new Uint8Array(size.width * size.height * decoded.components), Deflate);
+      return zlibDeflate(new Uint8Array(size.width * size.height * decoded.components), { Inflate, Deflate });
     },
   };
 }

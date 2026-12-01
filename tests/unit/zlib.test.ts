@@ -1,14 +1,16 @@
 // The shared zlib steps (src/engines/zlib.ts): inflating with a cap and deflating framed as zlib data, moved
-// unchanged from picture.test.ts and compress-pdf.test.ts with the helpers, and the first bytes of zlib data
-// (`inflatePrefix`). No request may be made: `fetch` is replaced by one that throws and records.
+// unchanged from picture.test.ts and compress-pdf.test.ts with the helpers, the first bytes of zlib data
+// (`inflatePrefix`), and the one streaming zlib writer (`ZlibWriter`, fix-zlib-writer). No request may be made: `fetch` is replaced by one that throws and records.
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { Deflate, Inflate } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { maxProfileBytes } from '../../src/engines/picture';
-import { inflateLimited, inflatePrefix, inflateReadable, pushPieces, quietInput, zlibDeflate } from '../../src/engines/zlib';
+import { inflateLimited, inflatePrefix, inflateReadable, pushPieces, quietInput, windowBytes, ZlibWriter, zlibDeflate, type DeflateClass, type InflateClass } from '../../src/engines/zlib';
+import { fflateZlib } from './strict-flate';
 import { alignedQuietStream } from './content-helpers';
 
 const fetched: unknown[] = [];
@@ -48,10 +50,10 @@ describe('inflating with a cap (moved from picture.test.ts)', () => {
 describe('data stored without loss (moved from compress-pdf.test.ts)', () => {
   it('is deflated by fflate and framed as zlib data', () => {
     const data = Uint8Array.from({ length: 300_000 }, (_, index) => (index * 31) & 0xff);
-    const framed = zlibDeflate(data, Deflate);
+    const framed = zlibDeflate(data, { Inflate, Deflate });
     expect([framed[0], framed[1]]).toEqual([0x78, 0xda]);
     expect(new Uint8Array(inflateSync(framed))).toEqual(data);
-    expect(new Uint8Array(inflateSync(zlibDeflate(new Uint8Array(0), Deflate)))).toEqual(new Uint8Array(0));
+    expect(new Uint8Array(inflateSync(zlibDeflate(new Uint8Array(0), { Inflate, Deflate })))).toEqual(new Uint8Array(0));
   });
 });
 
@@ -313,5 +315,438 @@ describe('the rolling Adler-32 (add-extract-images, for the PNG writer)', () => 
     sum.update(ones.subarray(0, 333_333));
     sum.update(ones.subarray(333_333));
     expect(sum.value()).toBe(nodeAdler(ones));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The shared streaming writer (fix-zlib-writer, design decisions 2, 3 and 6).
+
+/**
+ * Data two-valued (0 or 255) from its first byte, the shape fflate 0.8.3's streaming Deflate writes refused, in runs of
+ * `run` bytes for the first `shaped` bytes, then zeros to `length`. Runs keep level 9 affordable over many seeds while
+ * still faulting most of the time (runs of 8 at level 9: 74 of 100 refused before the fix); every fault lies in the
+ * first 32 KiB, so the zeros after only make the stream long enough to cross the writer's tries.
+ */
+function faultShaped(seed: number, length: number, run: number, shaped = 40_000): Uint8Array {
+  let state = seed >>> 0 || 1;
+  const out = new Uint8Array(length);
+  let value = 0;
+  for (let index = 0; index < Math.min(length, shaped); index++) {
+    if (index % run === 0) {
+      state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+      value = state & 0x10000 ? 255 : 0;
+    }
+    out[index] = value;
+  }
+  return out;
+}
+
+/** Bytes 1 to 255 by a seeded walk: photo-like data with no zero byte. */
+function noZero(seed: number, length: number): Uint8Array {
+  let state = seed >>> 0 || 1;
+  let value = 128;
+  const out = new Uint8Array(length);
+  for (let index = 0; index < length; index++) {
+    state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+    value = Math.max(1, Math.min(255, value + ((state >>> 16) % 9) - 4));
+    out[index] = value;
+  }
+  return out;
+}
+
+const { Deflate: RealDeflate, Inflate: RealInflate } = { Deflate, Inflate };
+const levels = [1, 6, 9] as const;
+/** Each level's run, chosen so many seeds fault before the fix (design "Measured fault rates"). */
+const runFor = { 1: 4, 6: 1, 9: 8 } as const;
+
+/** Writes `data` through the writer in pushes of `size` bytes (the whole at once for `Infinity`). */
+function written(data: Uint8Array, level: 1 | 6 | 9, size: number, fflate: { Inflate: InflateClass; Deflate: DeflateClass } = { Inflate, Deflate }) {
+  const pieces: Uint8Array[] = [];
+  const writer = new ZlibWriter(fflate, level, (piece) => pieces.push(piece));
+  if (size === Infinity || data.length === 0) writer.push(data, true);
+  else for (let at = 0; at < data.length; at += size) writer.push(data.subarray(at, at + size), at + size >= data.length);
+  return { out: new Uint8Array(Buffer.concat(pieces)), pieces, writer };
+}
+
+/** fflate's own output for the same pushes, framed with the header and Adler-32 the writer adds. */
+function fflateOwn(data: Uint8Array, level: 1 | 6 | 9, size: number): Uint8Array {
+  if (size === Infinity) return fflateZlib(data, level, Deflate);
+  const whole = fflateZlib(data, level, Deflate);
+  const parts: Uint8Array[] = [whole.subarray(0, 2)];
+  const deflater = new Deflate({ level }, (chunk) => parts.push(chunk));
+  for (let at = 0; at < data.length; at += size) deflater.push(data.subarray(at, at + size), at + size >= data.length);
+  parts.push(whole.subarray(whole.length - 4));
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+/** fflate's classes, each counting what it is given and makes, per instance, in the order made. */
+function counting() {
+  const deflaters: { given: number; made: number; givenAtFirstMade: number }[] = [];
+  const inflaters: { made: number }[] = [];
+  class CountingDeflate {
+    private readonly inner: InstanceType<typeof RealDeflate>;
+    private readonly count = { given: 0, made: 0, givenAtFirstMade: -1 };
+    constructor(options: { level: 1 | 6 | 9; dictionary?: Uint8Array }, ondata: (chunk: Uint8Array, final: boolean) => void) {
+      deflaters.push(this.count);
+      this.inner = new RealDeflate(options, (chunk, final) => {
+        if (this.count.givenAtFirstMade < 0) this.count.givenAtFirstMade = this.count.given;
+        this.count.made += chunk.length;
+        ondata(chunk, final);
+      });
+    }
+    push(chunk: Uint8Array, final?: boolean) {
+      this.count.given += chunk.length;
+      this.inner.push(chunk, final);
+    }
+  }
+  class CountingInflate {
+    private readonly inner: InstanceType<typeof RealInflate>;
+    constructor(ondata: (chunk: Uint8Array, final: boolean) => void) {
+      const count = { made: 0 };
+      inflaters.push(count);
+      this.inner = new RealInflate((chunk, final) => {
+        count.made += chunk.length;
+        ondata(chunk, final);
+      });
+    }
+    push(chunk: Uint8Array, final?: boolean) {
+      this.inner.push(chunk, final);
+    }
+  }
+  return { fflate: { Inflate: CountingInflate as InflateClass, Deflate: CountingDeflate as DeflateClass }, deflaters, inflaters };
+}
+
+/** The first deflate block of a zlib stream, when it is a stored block: whether it is the last, and its length. */
+function storedHead(stream: Uint8Array): { last: boolean; length: number } | undefined {
+  if ((stream[2]! & 0x06) !== 0) return undefined;
+  const length = stream[3]! | (stream[4]! << 8);
+  expect(length ^ 0xffff).toBe(stream[5]! | (stream[6]! << 8));
+  return { last: (stream[2]! & 1) === 1, length };
+}
+
+describe('the shared streaming writer', () => {
+  // The trials the version pin names: 300 seeds, levels 1, 6 and 9, nine push sizes.
+  const pushSizes = [1, 1_000, 8_193, 32_768, 65_536, 70_000, 163_841, 1024 * 1024, Infinity];
+  for (const level of levels) {
+    it(`writes 300 seeds of two-valued data at level ${level} that a strict reader reads, for every push size`, { timeout: 300_000 }, () => {
+      const refused: string[] = [];
+      let fellBack = 0;
+      for (const size of pushSizes) {
+        // Long enough to cross the push size twice (and the 64 KiB try), shortest for single-byte pushes.
+        const length = size === 1 ? 40_000 : size === Infinity ? 200_000 : Math.max(70_000, 2 * size + 1);
+        for (let seed = 1; seed <= 300; seed++) {
+          const data = faultShaped(seed, length, runFor[level], size === 1 ? 33_000 : 40_000);
+          const { out, writer } = written(data, level, size);
+          if (writer.fellBack) fellBack++;
+          try {
+            if (Buffer.compare(inflateSync(out), Buffer.from(data)) !== 0) refused.push(`push ${size}, seed ${seed}: different data`);
+          } catch (caught) {
+            refused.push(`push ${size}, seed ${seed}: ${(caught as Error).message}`);
+          }
+        }
+      }
+      expect(refused, refused.slice(0, 10).join('\n')).toEqual([]);
+      // The trials did reach the fault: many streams fell back.
+      expect(fellBack).toBeGreaterThan(level === 1 ? 50 : 500);
+    });
+  }
+
+  it('never falls back on data two-valued only after its first 40,000 bytes', { timeout: 120_000 }, () => {
+    for (const level of levels) {
+      for (let seed = 1; seed <= 100; seed++) {
+        const data = new Uint8Array(120_000);
+        data.set(noZero(seed, 40_000));
+        data.set(faultShaped(seed, 80_000, runFor[level]), 40_000);
+        for (const size of [1_000, Infinity]) {
+          const { out, writer } = written(data, level, size);
+          expect(writer.fellBack, `level ${level}, seed ${seed}, push ${size}`).toBe(false);
+          expect(new Uint8Array(inflateSync(out))).toEqual(data);
+        }
+      }
+    }
+  });
+
+  it('gives fflate’s own output, header and Adler-32 added, when fflate did not fault and the first push is at most 64 KiB', { timeout: 120_000 }, () => {
+    let same = 0;
+    for (const level of levels) {
+      for (let seed = 1; seed <= 50; seed++) {
+        for (const data of [faultShaped(seed, 60_000, runFor[level]), noZero(seed, 65_536), faultShaped(seed, 20_000, 2)]) {
+          const own = fflateZlib(data, level, Deflate);
+          let readable = true;
+          try {
+            inflateSync(own);
+          } catch {
+            readable = false;
+          }
+          const { out, writer } = written(data, level, Infinity);
+          expect(writer.fellBack).toBe(!readable);
+          if (readable) {
+            expect(Buffer.from(out).equals(Buffer.from(own)), `level ${level}, seed ${seed}`).toBe(true);
+            same++;
+          }
+        }
+      }
+    }
+    expect(same).toBeGreaterThan(200);
+  });
+
+  it('gives a full 32 KiB stored block when the fault is found before 32 KiB came', () => {
+    let found = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const data = faultShaped(seed, 100_000, 1);
+      const pieces: Uint8Array[] = [];
+      const writer = new ZlibWriter({ Inflate, Deflate }, 9, (piece) => pieces.push(piece));
+      let at = 0;
+      let foundAt = -1;
+      for (; at < data.length; at += 1_000) {
+        writer.push(data.subarray(at, at + 1_000), at + 1_000 >= data.length);
+        if (writer.fellBack && foundAt < 0) foundAt = at + 1_000;
+      }
+      if (foundAt < 0 || foundAt >= windowBytes) continue;
+      found++;
+      const out = new Uint8Array(Buffer.concat(pieces));
+      expect(storedHead(out)).toEqual({ last: false, length: windowBytes });
+      expect(Buffer.from(out.subarray(7, 7 + windowBytes)).equals(Buffer.from(data.subarray(0, windowBytes)))).toBe(true);
+      expect(new Uint8Array(inflateSync(out))).toEqual(data);
+    }
+    expect(found).toBeGreaterThan(5);
+  });
+
+  it('never makes a checker for data with no zero byte in its first 32 KiB, and gives fflate’s own output', { timeout: 60_000 }, () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      for (const level of levels) {
+        // Zeros after the window do not matter (design decision 2).
+        const data = new Uint8Array(200_000);
+        data.set(noZero(seed, windowBytes));
+        data.set(faultShaped(seed, 200_000 - windowBytes, runFor[level]), windowBytes);
+        for (const size of [1_000, 32_768, Infinity]) {
+          const { fflate, inflaters } = counting();
+          const { out, writer } = written(data, level, size, fflate);
+          expect(inflaters).toHaveLength(0);
+          expect(writer.fellBack).toBe(false);
+          expect(Buffer.from(out).equals(Buffer.from(fflateOwn(data, level, size))), `level ${level}, seed ${seed}, push ${size}`).toBe(true);
+          expect(new Uint8Array(inflateSync(out))).toEqual(data);
+        }
+      }
+    }
+  });
+
+  it('gives fflate at most 64 KiB in all before the check closes, on 1 KiB then 4 MiB of data with zeros', { timeout: 60_000 }, () => {
+    for (let seed = 1; seed <= 3; seed++) {
+      const data = new Uint8Array(1024 + 4 * 1024 * 1024);
+      data.set(noZero(seed, data.length));
+      for (let index = 500; index < data.length; index += 997) data[index] = 0;
+      const { fflate, deflaters, inflaters } = counting();
+      const pieces: Uint8Array[] = [];
+      let givenAtFirstPiece = -1;
+      const writer = new ZlibWriter(fflate, 6, (piece) => {
+        if (givenAtFirstPiece < 0) givenAtFirstPiece = deflaters[0]!.given;
+        pieces.push(piece);
+      });
+      writer.push(data.subarray(0, 1024));
+      expect(pieces).toHaveLength(0);
+      writer.push(data.subarray(1024), true);
+      expect(writer.fellBack).toBe(false);
+      expect(givenAtFirstPiece).toBeGreaterThan(0);
+      expect(givenAtFirstPiece).toBeLessThanOrEqual(64 * 1024);
+      // The checker inflated no more than what fflate made from those 64 KiB.
+      expect(inflaters).toHaveLength(1);
+      expect(inflaters[0]!.made).toBeLessThanOrEqual(64 * 1024);
+      expect(new Uint8Array(inflateSync(Buffer.concat(pieces)))).toEqual(data);
+    }
+  });
+
+  it('hands nothing on before the check is confirmed', () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const data = faultShaped(seed, 100_000, 1);
+      let given = 0;
+      const pieces: Uint8Array[] = [];
+      const writer = new ZlibWriter({ Inflate, Deflate }, 6, (piece) => pieces.push(piece));
+      for (let at = 0; at < data.length; at += 1_000) {
+        writer.push(data.subarray(at, at + 1_000), at + 1_000 >= data.length);
+        given += Math.min(1_000, data.length - at);
+        // While the window is not complete, the check cannot close.
+        if (given < windowBytes) expect(pieces).toHaveLength(0);
+      }
+      expect(new Uint8Array(inflateSync(Buffer.concat(pieces)))).toEqual(data);
+    }
+  });
+
+  it('copies a push it is still holding, so a caller may reuse its buffer after each push', { timeout: 60_000 }, () => {
+    // A caller (the band writer, the PNG writer) may fill one buffer again after each push. Pushes the writer holds for a
+    // possible write-again must be its own copies, or a fallback writes the later bytes in their place.
+    let fellBack = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const data = faultShaped(seed, 100_000, runFor[6]);
+      const buffer = new Uint8Array(1_000);
+      const pieces: Uint8Array[] = [];
+      const writer = new ZlibWriter({ Inflate, Deflate }, 6, (piece) => pieces.push(piece));
+      for (let at = 0; at < data.length; at += buffer.length) {
+        const part = data.subarray(at, at + buffer.length);
+        buffer.set(part);
+        writer.push(buffer.subarray(0, part.length), at + buffer.length >= data.length);
+        buffer.fill(7);
+      }
+      if (writer.fellBack) fellBack++;
+      expect(new Uint8Array(inflateSync(Buffer.concat(pieces))), `seed ${seed}`).toEqual(data);
+    }
+    // The held pushes were used: 21 of these 40 streams fell back when measured, and without the copy all 21 read wrong.
+    expect(fellBack).toBeGreaterThan(5);
+  });
+
+  it('writes a known size of at most 32 KiB as one stored block, and refuses data that does not match the size', () => {
+    for (const length of [0, 1, 1_000, windowBytes]) {
+      const data = faultShaped(3, length, 1);
+      const pieces: Uint8Array[] = [];
+      const { fflate, deflaters } = counting();
+      const writer = new ZlibWriter(fflate, 1, (piece) => pieces.push(piece), { size: length });
+      for (let at = 0; at < length; at += 700) writer.push(data.subarray(at, at + 700), at + 700 >= length);
+      if (length === 0) writer.finish();
+      const out = new Uint8Array(Buffer.concat(pieces));
+      expect([out[0], out[1]]).toEqual([0x78, 0x01]);
+      expect(storedHead(out)).toEqual({ last: true, length });
+      expect(out.length).toBe(2 + 5 + length + 4);
+      expect(deflaters).toHaveLength(0);
+      expect(new Uint8Array(inflateSync(out))).toEqual(data);
+    }
+    const wrong = 'A zlib stream was not the length it was given.';
+    for (const size of [100, 100_000]) {
+      const past = new ZlibWriter({ Inflate, Deflate }, 1, () => {}, { size });
+      expect(() => past.push(new Uint8Array(size + 1))).toThrow(new Error(wrong));
+      const short = new ZlibWriter({ Inflate, Deflate }, 1, () => {}, { size });
+      short.push(new Uint8Array(size - 1));
+      expect(() => short.finish()).toThrow(new Error(wrong));
+      const exact = new ZlibWriter({ Inflate, Deflate }, 1, () => {}, { size });
+      exact.push(new Uint8Array(size), true);
+    }
+  });
+
+  it('writes empty data as fflate does, and refuses a push after the end with its fixed sentence', () => {
+    for (const level of levels) {
+      const { out } = written(new Uint8Array(0), level, Infinity);
+      expect(Buffer.from(out).equals(Buffer.from(fflateZlib(new Uint8Array(0), level, Deflate)))).toBe(true);
+      expect(inflateSync(out).length).toBe(0);
+    }
+    const writer = new ZlibWriter({ Inflate, Deflate }, 9, () => {});
+    writer.push(new Uint8Array(10), true);
+    expect(() => writer.push(new Uint8Array(1))).toThrow(new Error('A zlib stream was given more data after its end.'));
+    expect(() => writer.finish()).toThrow(new Error('A zlib stream was given more data after its end.'));
+  });
+
+  describe('the zero rule (design decision 2)', () => {
+    it('writes a stream with no zero byte in its first 32 KiB unchecked, holding nothing once the window is full', () => {
+      for (const level of levels) {
+        const data = new Uint8Array(150_000);
+        data.set(noZero(7, data.length));
+        const { fflate, deflaters, inflaters } = counting();
+        let handed = 0;
+        const writer = new ZlibWriter(fflate, level, (piece) => (handed += piece.length));
+        for (let at = 0; at < data.length; at += 4_096) {
+          writer.push(data.subarray(at, at + 4_096), at + 4_096 >= data.length);
+          // Once 32 KiB have come, everything fflate made has been handed on (with the 2-byte header).
+          if (at + 4_096 >= windowBytes && at + 4_096 < data.length) expect(handed).toBe(deflaters[0]!.made + (deflaters[0]!.made ? 2 : 0));
+        }
+        expect(inflaters).toHaveLength(0);
+        expect(writer.fellBack).toBe(false);
+      }
+    });
+
+    it('opens the check when a zero first arrives in a later small push, and still falls back on a fault there', { timeout: 60_000 }, () => {
+      // A first push of 100 bytes of 255 (no zero), then two-valued data in pushes of 1,000: before the fix fflate wrote
+      // about 1 in 3 of these refused at level 6 (18 of 60 measured), with no zero byte in its first push.
+      let fellBack = 0;
+      for (let seed = 1; seed <= 100; seed++) {
+        const data = new Uint8Array(60_000);
+        data.fill(255, 0, 100);
+        data.set(faultShaped(seed, 59_900, 1), 100);
+        const { fflate, inflaters } = counting();
+        const pieces: Uint8Array[] = [];
+        const writer = new ZlibWriter(fflate, 6, (piece) => pieces.push(piece));
+        writer.push(data.subarray(0, 100));
+        expect(inflaters).toHaveLength(0);
+        for (let at = 100; at < data.length; at += 1_000) writer.push(data.subarray(at, at + 1_000), at + 1_000 >= data.length);
+        expect(inflaters.length).toBeGreaterThan(0);
+        if (writer.fellBack) fellBack++;
+        expect(new Uint8Array(inflateSync(Buffer.concat(pieces)))).toEqual(data);
+      }
+      expect(fellBack).toBeGreaterThan(5);
+    });
+
+    it('checks data whose only zero bytes sit near byte 32,766, and it reads strictly', () => {
+      for (const level of levels) {
+        for (const zeros of [[32_766], [32_765, 32_766], [32_767]]) {
+          const data = noZero(11, 100_000);
+          for (const at of zeros) data[at] = 0;
+          const { fflate, inflaters } = counting();
+          const { out } = written(data, level, 8_192, fflate);
+          expect(inflaters).toHaveLength(1);
+          expect(new Uint8Array(inflateSync(out))).toEqual(data);
+        }
+      }
+    });
+  });
+
+  it('holds no switch that turns the check off: no environment read and no shared meter', () => {
+    const source = readFileSync(join(__dirname, '../../src/engines/zlib.ts'), 'utf8');
+    // Member access on process (process.env, process.argv…) or any use of globalThis; the word "process" in prose is fine.
+    expect(source).not.toMatch(/\bprocess\s*(\?\.|\.|\[)|\bglobalThis\b/);
+  });
+
+  it('is pinned to fflate 0.8.3, whose streaming Deflate the writer was measured on', () => {
+    const version = (JSON.parse(readFileSync(createRequire(import.meta.url).resolve('fflate/package.json'), 'utf8')) as { version: string }).version;
+    expect(
+      version,
+      'fflate changed. Before changing this pin, re-read fix-zlib-writer design decision 2: the writer checks only data with a zero byte ' +
+        'in its first 32 KiB, because fflate 0.8.3\'s dflt accepts a match only when nl > l with l >= 2, nl counted from the match\'s first byte, ' +
+        'so a match reaching before the data starts on a zero byte. Confirm that reading in the new esm/index.mjs, then run the trials in ' +
+        '"the shared streaming writer" (300 seeds at levels 1, 6 and 9 for every push size) and the strict checks in zlib-callers*.test.ts.',
+    ).toBe('0.8.3');
+  });
+});
+
+describe('one writer (spec scenario "One writer")', () => {
+  /** Every .ts file under src/engines/, its comments removed. */
+  function engineSources(): { path: string; code: string }[] {
+    const root = join(__dirname, '../../src/engines');
+    return (readdirSync(root, { recursive: true }) as string[])
+      .filter((name) => name.endsWith('.ts'))
+      .map((name) => ({
+        path: name.split('\\').join('/'),
+        code: readFileSync(join(root, name), 'utf8')
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .replace(/(^|[^:'"`])\/\/.*$/gm, '$1'),
+      }));
+  }
+  /** Repair PDF's constant empty Flate stream: a zlib header, an empty final block and the Adler-32 of nothing. */
+  const repairEmpty = 'Uint8Array.of(0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01)';
+
+  it('only zlib.ts makes fflate’s Deflate, or writes a zlib header or an Adler-32 after deflated data', () => {
+    const problems: string[] = [];
+    for (const { path, code } of engineSources()) {
+      if (path === 'zlib.ts') continue;
+      // fflate's classes are passed on whole, as the object `need` gives; no engine names Deflate.
+      const deflate = code.match(/\bDeflate\b/g);
+      if (deflate) problems.push(`${path}: uses fflate's Deflate`);
+      const rest = path === 'tools/repair-pdf.ts' ? code.replace(repairEmpty, '') : code;
+      if (/\b0x78\b/.test(rest)) problems.push(`${path}: writes a zlib header`);
+      if (/\b65521\b/.test(rest)) problems.push(`${path}: counts an Adler-32`);
+      if (/new\s+Adler32\b/.test(rest) && path !== 'png.ts') problems.push(`${path}: counts an Adler-32`);
+    }
+    expect(problems).toEqual([]);
+    // png.ts keeps its Adler32 only to check data already stored (storedPng), never to write after deflated data.
+    const png = engineSources().find(({ path }) => path === 'png.ts')!.code;
+    expect(png.match(/new\s+Adler32\b/g)).toHaveLength(1);
+    expect(png).toMatch(/new ZlibWriter\(fflate, 1,/);
+  });
+
+  it('is the way every tool that writes Flate data writes it', () => {
+    const sources = new Map(engineSources().map(({ path, code }) => [path, code]));
+    // Compress PDF, Compress to a target size: shrink.ts's encodeLossless; Grayscale PDF and WebP and TIFF to PDF:
+    // zlibDeflate or the band writer; Extract images: the PNG writer.
+    expect(sources.get('shrink.ts')).toMatch(/return zlibDeflate\(/);
+    expect(sources.get('tools/grayscale-pdf.ts')).toMatch(/zlibDeflate\(result\.data, fflate\)/);
+    expect(sources.get('tools/webp-tiff-to-pdf.ts')).toMatch(/new ZlibWriter\(fflate, 6,/);
+    expect(sources.get('tools/extract-images.ts')).toMatch(/faxPng\(raw, planned, fflate, room\)/);
+    expect(sources.get('zlib.ts')).toMatch(/export function zlibDeflate\(data: Uint8Array, fflate: Fflate\): Uint8Array \{\n\s+const parts: Uint8Array\[\] = \[\];\n\s+const writer = new ZlibWriter\(fflate, 9,/);
   });
 });

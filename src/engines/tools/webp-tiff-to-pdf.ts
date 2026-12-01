@@ -18,7 +18,7 @@ import type { CanvasMaker, JpegCanvasMaker } from '../thumbnail';
 import { componentsOf, deflateFits, frameFits, jpegPiece, piecesOf, readTiff, storedBits, tiffBounds, TiffDamaged, unpackPage, type TiffPage } from '../tiff';
 import type { DeclaredOutcome, Engine, EngineModule, EngineTools, FileCost, InspectOutcome, Inspector } from '../types';
 import { probeWebp, readWebp, type WebpPicture } from '../webp';
-import { zlibDeflate, type DeflateClass, type InflateClass } from '../zlib';
+import { ZlibWriter, zlibDeflate, type Fflate } from '../zlib';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
 export const loads: EngineModule['loads'] = { read: ['fflate'], job: ['fflate', 'pdflib'] };
@@ -55,7 +55,6 @@ async function need<T>(tools: EngineTools, name: string): Promise<T> {
 
 /** The browser's image decoder, with the options this tool asks for. */
 type Decoder = { decode(bytes: Uint8Array, width: number, height: number, options?: { colours?: 'none'; orientation?: 'none' }): Promise<Decoded> };
-type Fflate = { Inflate: InflateClass; Deflate: DeflateClass };
 type Drawing2d = {
   drawImage(image: unknown, x: number, y: number, width: number, height: number): void;
   fillStyle: unknown;
@@ -186,37 +185,21 @@ export class OutputLimit extends Error {
  * come, never joined into one buffer (they are written one after another by `piecesStream`). What it makes is counted
  * against `limit` as it comes; passing it throws the shared `OutputLimit`.
  */
-export function deflateBands(Deflate: DeflateClass, limit: number): { push(band: Uint8Array): void; finish(): { pieces: Uint8Array[]; size: number } } {
-  const pieces: Uint8Array[] = [Uint8Array.of(0x78, 0x9c)];
-  let size = 2;
-  let a = 1;
-  let b = 0;
-  // fflate's Deflate takes any level; the shared type names the 9 that zlibDeflate uses.
-  const Level6 = Deflate as unknown as new (options: { level: 6 }, ondata: (chunk: Uint8Array) => void) => { push(data: Uint8Array, final?: boolean): void };
-  const deflater = new Level6({ level: 6 }, (chunk) => {
-    size += chunk.length;
-    if (size + 4 > limit) throw new OutputLimit();
-    pieces.push(chunk);
+export function deflateBands(fflate: Fflate, limit: number): { push(band: Uint8Array): void; finish(): { pieces: Uint8Array[]; size: number } } {
+  const pieces: Uint8Array[] = [];
+  let size = 0;
+  // The shared writer adds the header and the Adler-32 and checks the start (fix-zlib-writer); every piece is counted.
+  const writer = new ZlibWriter(fflate, 6, (piece) => {
+    size += piece.length;
+    if (size > limit) throw new OutputLimit();
+    pieces.push(piece);
   });
   return {
     push(band) {
-      for (let at = 0; at < band.length; ) {
-        const end = Math.min(band.length, at + 5552);
-        for (; at < end; at++) {
-          a += band[at] ?? 0;
-          b += a;
-        }
-        a %= 65521;
-        b %= 65521;
-      }
-      deflater.push(band, false);
+      writer.push(band);
     },
     finish() {
-      deflater.push(new Uint8Array(0), true);
-      const adler = new Uint8Array(4);
-      new DataView(adler.buffer).setUint32(0, ((b << 16) | a) >>> 0);
-      pieces.push(adler);
-      size += 4;
+      writer.finish();
       return { pieces, size };
     },
   };
@@ -280,7 +263,7 @@ function colourSpace(writer: Writer, components: number, profile: Uint8Array | u
   if (profile && profileFits(profile, components)) {
     const colourOnly = profileColourOnly(profile);
     if (colourOnly) {
-      const data = zlibDeflate(colourOnly, writer.fflate.Deflate);
+      const data = zlibDeflate(colourOnly, writer.fflate);
       const ref = stream(writer, data, { Filter: 'FlateDecode', N: components, Alternate: device });
       return writer.doc.context.obj([PDFName.of('ICCBased'), ref]);
     }
@@ -342,7 +325,7 @@ function softMask(writer: Writer, rgba: Uint8ClampedArray, width: number, height
     if (alpha[index] !== 255) any = true;
   }
   if (!any) return undefined;
-  const data = zlibDeflate(alpha, writer.fflate.Deflate);
+  const data = zlibDeflate(alpha, writer.fflate);
   return stream(writer, data, {
     Type: 'XObject',
     Subtype: 'Image',
@@ -383,7 +366,7 @@ async function addWebp(writer: Writer, file: Uint8Array, tools: EngineTools): Pr
         rgb[out++] = rgba[index + 2]!;
       }
       const mask = picture.alpha ? softMask(writer, rgba, size.width, size.height, false) : undefined;
-      const data = zlibDeflate(rgb, writer.fflate.Deflate);
+      const data = zlibDeflate(rgb, writer.fflate);
       ref = stream(writer, data, { Type: 'XObject', Subtype: 'Image', Width: size.width, Height: size.height, ColorSpace: space, BitsPerComponent: 8, Filter: 'FlateDecode', ...(mask ? { SMask: mask } : {}) });
     } else {
       // See-through parts: colours blended over white, the alpha a soft mask marked /Matte [1 1 1], so no dark fringe.
@@ -471,8 +454,8 @@ async function addTiffPage(writer: Writer, file: Uint8Array, page: TiffPage, too
     return;
   }
   // Without loss: colour rows and alpha rows deflated band by band, never held whole.
-  const colour = deflateBands(writer.fflate.Deflate, writer.room());
-  const alpha = page.alpha ? deflateBands(writer.fflate.Deflate, writer.room()) : undefined;
+  const colour = deflateBands(writer.fflate, writer.room());
+  const alpha = page.alpha ? deflateBands(writer.fflate, writer.room()) : undefined;
   unpackPage(file, page, writer.fflate, (band) => {
     colour.push(band.colour);
     if (alpha && band.alpha) alpha.push(band.alpha);
