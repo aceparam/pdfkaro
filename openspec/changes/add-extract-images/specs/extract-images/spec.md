@@ -77,7 +77,7 @@ Where a page's or a form's drawing cannot be read with certainty (the reader is 
 
 ### Requirement: JPG pictures come out with the same picture data
 
-A JPG picture SHALL come out as a `.jpg` holding the same picture data byte for byte, with only the parts needed to draw it: no camera details, places, comments, thumbnails, colour profile, second picture or trailing data. A JPG that does not match the PDF's description, that the tool cannot read, of more than 1,000 scans, or CMYK read differently by viewers than by the PDF, SHALL be left out. (CLAUDE.md: owner decisions B3 and B5; owner question N13)
+A JPG picture SHALL come out as a `.jpg` holding the same picture data byte for byte, with only the parts needed to draw it: no camera details, places, comments, thumbnails, colour profile, second picture or trailing data. A JPG that does not match the PDF's description, that the tool cannot read, of more than 1,000 scans, or CMYK read differently by viewers than by the PDF, SHALL be left out. (CLAUDE.md: owner decision B3; owner questions N13 and N15)
 
 #### Scenario: A JPG with camera details
 
@@ -281,6 +281,11 @@ Before reading picture data, the job SHALL check the described work, with a cost
 
 - **WHEN** 20,000 pages, each with its own resources pointing at one shared list of a thousand forms and pictures, are extracted
 - **THEN** each list, stream and object is read once, and the work grows linearly with the file
+
+#### Scenario: One drawing read with many resources
+
+- **WHEN** many pages, each with its own resources, draw forms that have no resources of their own and draw each other across several rounds
+- **THEN** each (drawing, resources) pair is charged the drawing's decoded bytes again plus a fixed cost, even where one decode serves several pairs, and once a million pairs are read the rest are found from their resource lists, so the job either finishes or stops with the work sentence, within the work budget
 
 #### Scenario: A stored check that fails late
 
