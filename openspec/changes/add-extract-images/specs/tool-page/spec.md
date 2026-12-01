@@ -27,7 +27,7 @@ Output names SHALL be built from the input name, so that `report.pdf` becomes `r
 #### Scenario: Outputs that are pictures of two kinds
 
 - **WHEN** the pictures inside `report.pdf` are extracted, a JPG, a PNG and a JPG in that order
-- **THEN** the zip is `report.zip` and holds `report-picture-1.jpg`, `report-picture-2.png` and `report-picture-3.jpg`; a file with one PNG picture gives `report.png`, downloaded as a PNG
+- **THEN** the zip is `report.zip` and holds `report-picture-1.jpg`, `report-picture-2.png` and `report-picture-3.jpg`, numbered in order, padded to the width of the total (twelve give `report-picture-01` to `report-picture-12`); a file with one PNG picture gives `report.png`, downloaded as a PNG
 - **AND** an output of such a tool that is neither a JPG nor a PNG fails the job instead of being named
 
 #### Scenario: An output that is text
