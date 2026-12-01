@@ -454,7 +454,7 @@ Each file in `webp-tiff/` was read and converted in Node (`tests/unit/webp-tiff-
 | `jpeg-strips.tif` | Redrawn once by the browser into one JPG, 64 by 256 |
 | `three-pages.tif` | Three pages |
 | `p3.tif`, `p3.webp` | `/ICCBased` holding only the profile's colour tags |
-| `rgba-*.tif`, `alpha-lossless.webp` | RGB and a soft mask; over white within 1 of the source |
+| `rgba-*.tif`, `alpha-lossless.webp` | RGB and a soft mask; over white within 1 of the source. `rgba-associated.tif`'s soft mask was written refused by strict zlib readers until `fix-zlib-writer` (PDF.js drew it; Node's zlib and qpdf said "invalid distance too far back"); it is now read by them, the file 3,885 → 12,868 bytes, as the mask's first 32 KiB are stored |
 | `alpha-lossy.webp` | A JPG over white with a soft mask carrying `/Matte [1 1 1]`, no dark fringe |
 | `lossy.webp`, `small-300x200.webp` | A JPG at quality 0.92 |
 | `lossless.webp` | Flate RGB, exact |
@@ -1242,6 +1242,8 @@ Each file was put through the engine with the real qpdf in Node (`tests/unit/ext
 | `compress-json-bomb.pdf` | `OutputTooLarge` with no limit ("This file has too much in it to copy its pictures out at once. …") when its dictionaries pass the 64 MB the listing reads, after about 12 s |
 | `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` | Read as damaged before the job (qpdf), so the page never runs it; the engine alone fails at the plain copy |
 | Every other fixture (`text.pdf`, `password.pdf`, `restricted.pdf`, `warning.pdf`, `pages-500.pdf`, `form.pdf`, `mixed.pdf`, `rich.pdf`, `tagged.pdf`, `multilingual.pdf`, `chinese-unembedded.pdf`, `compress-bomb-attachment.pdf`, `compress-packed.pdf`, `compress-text.pdf`, `flatten-kinds.pdf`, `flatten-cannot-draw.pdf`) | No file: no picture is drawn |
+
+**PNG sizes since `fix-zlib-writer`.** Every PNG's data goes through the shared zlib writer: a picture of at most 32 KiB of rows is one stored block, byte for byte as before; a larger one is no longer given a stored first 32 KiB unless fflate wrote its start refused. Over the fixtures, 31 of 41 pictures are byte for byte as before and 10 PNGs hold exactly the same rows in fewer bytes (`compress-kinds.pdf` 33,036 → 435, 66,764 → 39,135, 34,001 → 1,634, 69,864 → 42,118 and 46,208 → 13,598; `compress-lossless.pdf` 58,644 → 26,024; `extract-kinds.pdf` 33,132 → 643 and 33,067 → 465; `scanned.pdf` 35,246 → 2,480 and 35,247 → 2,484): 1,198,208 → 882,015 bytes for all 41.
 
 **The drawing scan.** On every fixture but `grey-only.pdf` every drawn name resolved and no page or form fell back to its resource list (no stream in doubt, not decoded or too large; `extract-kinds.pdf` took 2 rounds, for its form). `grey-only.pdf`: 4 unresolved names, 2 fallbacks (above).
 
