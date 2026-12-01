@@ -40,7 +40,7 @@
 ## 7. No-upload and uniform-requests tests
 
 - [x] 7.1 The tool's no-upload test: its exact allowlist from the build, with positive checks that qpdf (pick and job), PDF.js (pick), `fflate`, the engine and its static imports were fetched and pdf-lib was not; runs on `compress-scans.pdf` under a telling name, `extract-kinds.pdf` and `compress-password.pdf` with its password; no request, header, console line, title or address holds the name, stem, password or any `SECRET-` marker; every downloaded PNG holds only the four chunk types and every JPG only the allowed markers
-- [ ] 7.2 `/extract-images-from-pdf` in `uniform-requests.spec.ts` and `tool-files.ts`: the same files after picks of `text.pdf`, `damaged-xref.pdf`, `password.pdf`, `not-a-pdf.pdf` and `multilingual.pdf`, and after jobs that give files (`compress-scans.pdf`, `extract-kinds.pdf`) and no file (`text.pdf`, `images.pdf`), with the qpdf instance count named as the file-dependent exception; WebP and TIFF to PDF's no-upload and uniform-requests lists updated for `ccitt-*.js`; `csp.spec.ts` and `performance.spec.ts` run a job on the page
+- [x] 7.2 `/extract-images-from-pdf` in `uniform-requests.spec.ts` and `tool-files.ts`: the same files after picks of `text.pdf`, `damaged-xref.pdf`, `password.pdf`, `not-a-pdf.pdf` and `multilingual.pdf`, and after jobs that give files (`compress-scans.pdf`, `extract-kinds.pdf`) and no file (`text.pdf`, `images.pdf`), with the qpdf instance count named as the file-dependent exception; WebP and TIFF to PDF's no-upload and uniform-requests lists updated for `ccitt-*.js`; `csp.spec.ts` and `performance.spec.ts` run a job on the page
 
 ## 8. Screenshots
 

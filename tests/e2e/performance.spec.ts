@@ -9,6 +9,7 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { damagedCopy } from '../unit/repair-helpers';
 import { fieldsFile } from '../unit/flatten-files';
+import { sharedXObjectPdf } from '../unit/extract-hostile-helpers';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
@@ -111,6 +112,30 @@ test('PDF to PNG: listing and converting the 500-page file blocks the page for n
   await page.getByRole('button', { name: 'Convert to PNG and download' }).click();
   await expect(page.getByRole('heading', { name: 'Your download is ready' })).toBeFocused({ timeout: 200000 });
   await expect(page.locator('astro-island section')).toContainText('500 files');
+  await page.waitForTimeout(500);
+  const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks);
+  expect(long.filter((duration) => duration > 100)).toEqual([]);
+});
+
+test('Extract images: 1,000 pictures on 10,000 pages, extracted and zipped, block the page for no more than 100 ms at a time', async ({ page }) => {
+  test.setTimeout(240_000);
+  const path = join(tmpdir(), 'pdfkaro-extract-1000-pictures.pdf');
+  if (!existsSync(path)) writeFileSync(path, sharedXObjectPdf(10_000, 1000, 1000, { listed: false }));
+  await page.goto('/extract-images-from-pdf');
+  await page.waitForLoadState('networkidle');
+  await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+  await page.evaluate(() => {
+    const long: number[] = [];
+    (window as unknown as { longTasks: number[] }).longTasks = long;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) long.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+  });
+  await page.locator('input[type=file]').first().setInputFiles(path);
+  await expect(page.getByRole('button', { name: 'Extract images and download' })).not.toHaveAttribute('aria-disabled', 'true', { timeout: 60000 });
+  await page.getByRole('button', { name: 'Extract images and download' }).click();
+  await expect(page.getByRole('heading', { name: 'Your download is ready' })).toBeFocused({ timeout: 200000 });
+  await expect(page.locator('astro-island section')).toContainText('1000 files');
   await page.waitForTimeout(500);
   const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks);
   expect(long.filter((duration) => duration > 100)).toEqual([]);

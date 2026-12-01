@@ -206,6 +206,16 @@ test.describe('real jobs run under the policy, with no violation', () => {
     expect(workers.every((url) => url.startsWith('blob:'))).toBe(true);
   });
 
+  test('Extract images (qpdf, the content reader, the PNG writer, a zip made)', async ({ page }) => {
+    const workers = startedWorkers(page);
+    await open(page, '/extract-images-from-pdf');
+    await page.locator('input[type=file]').first().setInputFiles(fixture('compress-scans.pdf'));
+    await page.getByRole('button', { name: 'Extract images and download' }).click();
+    await expect(page.getByRole('heading', { name: 'Your download is ready' })).toBeVisible({ timeout: 90000 });
+    expect(workers.length).toBeGreaterThanOrEqual(2);
+    expect(workers.every((url) => url.startsWith('blob:'))).toBe(true);
+  });
+
   test('Sign PDF (pdf-lib)', async ({ page }) => {
     await open(page, '/sign-pdf');
     await page.locator('input[type=file]').first().setInputFiles(fixture('text.pdf'));
