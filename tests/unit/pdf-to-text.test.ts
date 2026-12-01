@@ -318,6 +318,7 @@ const expected: Record<string, { outcome: 'text' | 'none' | 'fails'; pages?: num
   // PDF.js alone repairs it; the page never runs it, as qpdf cannot read it (inspect below).
   'damaged-xref.pdf': { outcome: 'text', pages: 3 },
   'damaged-cut.pdf': { outcome: 'fails' },
+  'extract-kinds.pdf': { outcome: 'none' },
   'flatten-cannot-draw.pdf': { outcome: 'none' },
   'flatten-kinds.pdf': { outcome: 'text', pages: 2 },
   'form.pdf': { outcome: 'text', pages: 1 },

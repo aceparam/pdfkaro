@@ -630,6 +630,7 @@ Each file was converted in Node through the real PDF.js and the same fixed helpe
 | `multilingual.pdf` | 5, 1239 by 1754 (Chromium's A4 is 594.96 points wide) | 216,348 | 173,636 | Every page drawn with its text in every script; each picture holds at least half the dark pixels measured, and on the mixed page each script's line shows ink in its own band |
 | `chinese-unembedded.pdf` | 1, A4 | 12,322 | 13,628 | Drawn without failing, blank: no Chinese drawn (no character map). The fixed data's refusal is in memory; on `/pdf-to-jpg` the end-to-end test finds the same requests as for `text.pdf` |
 | `grey-only.pdf` | 2, 625 by 625 | 25,126 | 18,753 | Drawn, in grey (27 Nov 2026) |
+| `extract-kinds.pdf` | 25, each its picture's size (page 16 cropped to 50 by 50 points) | | | Drawn (1 Dec 2026; sizes not recorded) |
 
 Files made in the test:
 
@@ -667,6 +668,7 @@ Each file was numbered in Node with the same qpdf and pdf-lib the browser gets (
 | `multilingual.pdf` | 48,414 | 39,248 | Numbered; each page reads its text as before followed by its number, and its own content streams are unchanged between the added `q` and `Q` |
 | `chinese-unembedded.pdf` | 1,693 | 1,796 | Numbered; its text operators and font reference kept |
 | `grey-only.pdf` | 3,603 | 3,660 | Numbered (27 Nov 2026) |
+| `extract-kinds.pdf` | 38,174 | | Numbered and checked (1 Dec 2026; size not recorded) |
 | `compress-scans.pdf`, `compress-lossless.pdf`, `compress-kinds.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf`, `compress-packed.pdf`, `compress-flate-bomb.pdf`, `compress-jpeg-mismatch.pdf` | | | Numbered; pictures are not read. `compress-text.pdf` (21,019 to 3,694) and `compress-small-jpg.pdf` (12,852 to 9,404) come out smaller, as qpdf compresses their uncompressed streams |
 | `compress-bomb-attachment.pdf` | 1,045,278 | 1,045,480 | Numbered in about 0.3 seconds; the 1 GB attachment is copied as stored and never inflated |
 | `compress-password.pdf` | 36,730 | 36,569 | With `open-sesame`: numbered, with no password |
@@ -716,6 +718,7 @@ Each file was watermarked in Node with the same qpdf and pdf-lib the browser get
 | `multilingual.pdf` | 48,414 | 39,843 | Watermarked; each page's text as before followed by the watermark, its own content streams unchanged |
 | `chinese-unembedded.pdf` | 1,693 | 1,919 | Watermarked; its text operators and font reference kept |
 | `grey-only.pdf` | 3,603 | 3,905 | Watermarked (27 Nov 2026) |
+| `extract-kinds.pdf` | 38,174 | | Watermarked and checked (1 Dec 2026; size not recorded) |
 | `compress-scans.pdf`, `compress-lossless.pdf`, `compress-kinds.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf`, `compress-packed.pdf`, `compress-flate-bomb.pdf`, `compress-jpeg-mismatch.pdf` | | | Watermarked; pictures are not read. `compress-text.pdf` (21,019 to 4,056) and `compress-small-jpg.pdf` (12,852 to 9,529) come out smaller, as qpdf compresses their uncompressed streams |
 | `compress-bomb-attachment.pdf` | 1,045,278 | 1,045,606 | Watermarked in about 0.2 seconds; the 1 GB attachment is copied as stored and never inflated |
 | `compress-password.pdf` | 36,730 | 36,695 | With `open-sesame`: watermarked, with no password |
@@ -759,6 +762,7 @@ Each file was signed in Node with the same qpdf and pdf-lib the browser gets (`t
 | `multilingual.pdf` | 48,414 | 38,049 | 38,006 | 41,154 | 39,092 | Signed; every page's text as before, the name after the last page's, and each page's own content streams unchanged |
 | `chinese-unembedded.pdf` | 1,693 | 1,947 | 1,908 | 5,044 | 1,947 | Signed; its text operators and font reference kept |
 | `grey-only.pdf` | 3,603 | 3,508 | 3,484 | 6,620 | 3,746 | Signed (27 Nov 2026) |
+| `extract-kinds.pdf` | 38,174 | | | | | Signed and checked (1 Dec 2026; sizes not recorded) |
 | `compress-scans.pdf`, `compress-lossless.pdf`, `compress-kinds.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf`, `compress-packed.pdf`, `compress-flate-bomb.pdf`, `compress-jpeg-mismatch.pdf` | | | | | | Signed on the last page; pictures are not read. `compress-text.pdf` (21,019 to 3,209) and `compress-small-jpg.pdf` (12,852 to 9,582) come out smaller, as qpdf compresses their uncompressed streams |
 | `compress-bomb-attachment.pdf` | 1,045,278 | 1,045,654 | 1,045,613 | 1,048,758 | 1,045,654 | Signed in about 0.3 seconds; the 1 GB attachment is copied as stored and never inflated |
 | `compress-password.pdf` | 36,730 | 36,730 | 36,669 | 39,809 | 36,730 | With `open-sesame`: signed, with no password |
@@ -936,6 +940,7 @@ Each file was run in Node with the same qpdf, PDF.js and helper data the browser
 | `multilingual.pdf` | 48,414 | 37,264 | 5 of 5 | Cut; every page's text read by PDF.js as before, and its ink inside the new boxes |
 | `compress-bomb-attachment.pdf` | 1,045,278 | 1,044,877 | 1 of 1 | Cut; the attachment is never inflated |
 | `grey-only.pdf` | 3,603 | 2,739 | 2 of 2 | Cut (27 Nov 2026) |
+| `extract-kinds.pdf` | 38,174 | | | Cut (1 Dec 2026; sizes and pages cut not recorded) |
 | `compress-lossless.pdf`, `compress-packed.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf` | | | every page | Cut |
 | `chinese-unembedded.pdf` | | | 0 | No page cut, so no file ("No pages were cropped."): PDF.js is refused the character map `UniGB-UCS2-H`, so the page is not measured, though its text is not drawn. It is the one page left as it is only because a helper-data request was refused |
 | `scanned.pdf`, `compress-kinds.pdf`, `compress-jpeg-mismatch.pdf`, `compress-password.pdf` (with `open-sesame`) | | | 0 | No page cut: their pictures reach the edges of each page |
@@ -976,6 +981,7 @@ Each file was run in Node with the same qpdf the browser uses (`tests/unit/resiz
 | `rich.pdf` | 2,064 | No page changed | 2 of 2 resized, 1,939; bookmarks, the link and `note.txt` kept |
 | `tagged.pdf` (Letter) | 5,118 | 2 of 2 resized, 2,837 | 2 of 2 resized, 2,746; tags, named destination, thread, note, link, fields and text kept |
 | `grey-only.pdf` (300 by 300 points) | 3,603 | 2 of 2 resized, 2,798 | 2 of 2 resized, 2,770 (27 Nov 2026) |
+| `extract-kinds.pdf` | 38,174 | 25 of 25 resized | 25 of 25 resized (1 Dec 2026; sizes not recorded) |
 | `multilingual.pdf` (594.96 points wide) | 48,414 | No page changed: within a point of A4 | 5 of 5 resized, 37,446; every page's text read by PDF.js as before, and ink in every script band of page 5, scaled |
 | `images.pdf`, `scanned.pdf`, `chinese-unembedded.pdf`, `compress-bomb-attachment.pdf`, `compress-lossless.pdf`, `compress-packed.pdf`, `compress-scans.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf` | | No page changed | Every page resized; the 1 GB attachment is never inflated |
 | `compress-flate-bomb.pdf`, `compress-jpeg-mismatch.pdf`, `compress-kinds.pdf`, `compress-password.pdf` (with `open-sesame`) | | Every page resized (1, 2, 7 and 1) | Every page resized |
@@ -1037,6 +1043,7 @@ Each file was run in Node with the same qpdf and fflate the browser uses (`tests
 | `compress-bomb-attachment.pdf`, `compress-flate-bomb.pdf` | | | Converted; the attachment and the picture's data never inflated |
 | `compress-text.pdf`, `chinese-unembedded.pdf` | | | Nothing turned grey: no file ("Nothing in this file was turned grey.") |
 | `grey-only.pdf` | 3,603 | | Nothing turned grey: no file; its RGB groups, soft mask backdrop, `/DefaultRGB`, output intent and colour stored thumbnail do not count |
+| `extract-kinds.pdf` | 38,174 | | Turned grey (1 Dec 2026; size not recorded) |
 | `compress-json-bomb.pdf` | 140,759 | | Fails with "The pages could not be read." after about 15 seconds: its JSON of dictionaries passes the page-reading cap. The page gives the shared failure |
 | `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` | | | Read as damaged before any job; a run fails with "qpdf could not read the file." |
 
@@ -1171,6 +1178,7 @@ Each file was converted in Node through the real PDF.js 6.5.438 and the same fix
 | `compress-password.pdf` | No file with `open-sesame`: a photo only |
 | `compress-json-bomb.pdf` | No file, in under 0.1 s |
 | `compress-bomb-attachment.pdf`, `compress-small-jpg.pdf`, `compress-text.pdf`, `compress-packed.pdf`, `grey-only.pdf`, `images.pdf` | A file of the pages' text; the attachment is never read |
+| `extract-kinds.pdf` | No file: pictures only |
 | `form.pdf` | "Name" and "Agree"; not the field's value "Sample text" |
 | `flatten-kinds.pdf` | Both "SECRET-UNDER the black box" and "SECRET-UNDER the redaction mark" |
 | `tagged.pdf` | "SECRET-PAGE-TWO-TEXT"; none of `SECRET-ALT-TEXT`, `SECRET-ACTUAL-TEXT`, `SECRET-TAGGED-VALUE`, `SECRET-TAGGED-FIELD`, `SECRET-NOTE`, `SECRET-LINK`, `SECRET-DEST-NAME`, `SECRET-THREAD-TITLE` |
@@ -1287,6 +1295,7 @@ No stream of any fixture is left as "not decoded" or "too large", and none is do
 | `compress-text.pdf` | 3 | 0 | 3 | 0 | 3 | 0 | 0 |
 | `form.pdf` (the forms are its fields' appearance streams) | 1 | 5 | 6 | 5 | 1 | 0 | 0 |
 | `grey-only.pdf` (a drawn form and a soft mask's group) | 2 | 2 | 4 | 4 | 0 | 0 | 0 |
+| `extract-kinds.pdf` (one form) | 25 | 1 | 27 | 27 | 0 | 0 | 0 |
 | `images.pdf` | 1 | 0 | 1 | 1 | 0 | 0 | 0 |
 | `mixed.pdf` | 4 | 0 | 4 | 0 | 4 | 0 | 0 |
 | `multilingual.pdf` | 5 | 0 | 5 | 5 | 0 | 0 | 0 |
