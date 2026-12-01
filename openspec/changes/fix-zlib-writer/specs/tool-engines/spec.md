@@ -55,12 +55,12 @@ An engine SHALL never hand out any part of a stream that its own check found a s
 
 ### Requirement: Readable outputs keep their bytes or their data
 
-Fixing refused streams SHALL change no output's decoded data, and SHALL change its bytes only where a stream was refused, where a stream's data first came in a piece of more than 64 KiB (compressed in two pieces, the same data), or for Extract images' PNGs holding more than 32 KiB of rows (which no longer begin with a stored block). (SPEC.md: Definition of done, "Each tool": "Leaves alone what it was not asked to change")
+Fixing refused streams SHALL change no output's decoded data, and SHALL change its bytes only where a stream was refused, where a stream holding a zero byte in its first 32 KiB first came in pieces of more than 64 KiB (compressed in two pieces, the same data), or for Extract images' PNGs holding more than 32 KiB of rows (which no longer begin with a stored block). (SPEC.md: Definition of done, "Each tool": "Leaves alone what it was not asked to change")
 
 #### Scenario: Readable outputs do not change
 
 - **WHEN** Compress PDF, Compress to a target size (all five targets), Grayscale PDF and WebP and TIFF to PDF run on every file in `tests/fixtures/` before and after this change
-- **THEN** Compress PDF, Compress to a target size and Grayscale PDF give every output byte for byte as before (encrypted outputs compared after decrypting, the trailer `/ID` aside); WebP and TIFF to PDF gives every output byte for byte as before except `rgba-associated.tif`'s, whose refused mask is now readable, and outputs with a picture of more than 64 KiB, which hold the same decoded data within 1% of their size
+- **THEN** Compress PDF, Compress to a target size and Grayscale PDF give every output byte for byte as before (encrypted outputs compared after decrypting, the trailer `/ID` aside); WebP and TIFF to PDF gives every output byte for byte as before except `rgba-associated.tif`'s, whose refused mask is now readable, and outputs with a picture of more than 64 KiB holding zero bytes near its start, which hold the same decoded data within 1% of their size
 
 #### Scenario: Extract images' PNGs hold the same rows
 
@@ -87,6 +87,21 @@ Deflating and inflating with a cap SHALL live in one shared engine file. Every z
 
 - **WHEN** the shared writer is given seeded two-valued data whole, in pieces of 1 byte, 1,000, 8,193, 32,768, 65,536, 70,000 and 163,841 bytes and 1 MiB, data two-valued only after its first 40,000 bytes, and empty data, at each level it is used at
 - **THEN** Node's zlib inflates every result to the data, the writer hands on no piece of a first attempt before the start of the data has been checked, it checks no more than the first 32 KiB, and data two-valued only after 40,000 bytes is never written again
+
+#### Scenario: Data with no zero byte at its start
+
+- **WHEN** the shared writer is given data with no zero byte in its first 32 KiB, such as drawing instructions or a document scan with no pure black
+- **THEN** it writes exactly what the compressor writes, with no check and nothing held back
+
+#### Scenario: A first try of at most 64 KiB
+
+- **WHEN** the shared writer is given 1 KiB and then 4 MiB of data holding zero bytes near its start
+- **THEN** the compressor is given at most 64 KiB in all before the start has been checked, and the rest only after
+
+#### Scenario: A stream given a known length
+
+- **WHEN** a caller tells the shared writer the stream's length, and then pushes more data than that, or ends it short of that
+- **THEN** the writer throws a fixed sentence that holds nothing of the data; a known length of at most 32 KiB gives one stored block
 
 #### Scenario: More data after the end
 
