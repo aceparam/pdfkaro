@@ -315,6 +315,17 @@ describe('the drawing scan (design decision 3)', () => {
     expect(stats.fallbacks['not-decoded']).toBe(1);
   });
 
+  it('charges a stream whose raw data arrives but cannot be decoded its raw bytes, once however many pairs read it (stage 2)', async () => {
+    const file = crafted();
+    const raw = new Uint8Array(5000);
+    const lzw = file.add({ stream: { dict: { '/Filter': '/LZWDecode', '/Length': raw.length } } }, raw);
+    const pages = [1, 2, 3].map(() => ({ contents: [lzw], xobjects: { '/A': file.image() } }));
+    const work = new WorkCount(2 ** 40);
+    const { stats } = await scan(file, pages, work);
+    expect(stats.fallbacks['not-decoded']).toBe(3);
+    expect(work.used).toBe(3 * pairCost + raw.length);
+  });
+
   it('counts a Do name the resources do not hold as unresolved, and falls back for that drawing only', async () => {
     const file = crafted();
     const [a, b, c] = [file.image(), file.image(), file.image()];

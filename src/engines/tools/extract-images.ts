@@ -352,6 +352,8 @@ export async function findDrawn(
         }
         const decoded = decodeContent(raw, resolve.stream(id)!, resolve.value, Inflate, work.spend);
         if (decoded.kind !== 'decoded') {
+          // Raw data that came but could not be decoded is charged its bytes, once for the stream (stage 2).
+          work.spend(raw.length);
           for (const index of reading) fallBack(nodes[index]!, decoded.kind);
           continue;
         }
