@@ -1262,6 +1262,8 @@ Hostile and large files (`tests/unit/extract-images-hostile.test.ts` at small li
 | `make-large.mjs` default (110 MB) | No file, 1.2 s at 1.04 GB |
 | `make-many-pages.mjs`' 120,000-page file | No file, 13.4 s at 0.66 GB |
 
+**In Chromium** (the built page, from the press to the download link, the zip made in the worker; every browser process sampled over its level before the press): the 106 MB scans file 3.4 s at +0.76 GB; the 106 MB lossless file 32.2 s at +0.64 GB; the 154 MB file of two-value rows 79.5 s at +0.91 GB (181.6 MB of PNGs).
+
 **The 256 MiB stop.** Planned as PDF to JPG's 1 GiB. The outputs and the zip made from them are held together, so at 1 GiB they alone would pass 2 GB; with the 106 MB scans file at 0.92 GB, the stop was lowered to 256 MiB. A file of about 110 MB whose pictures came out 2.4 times larger than it would reach about 1.25 GB at the stop (estimated from the runs above; owner question N7).
 
 ### Content reader (`src/engines/content.ts`, no tool yet)
