@@ -16,7 +16,13 @@ const fflate = { Inflate, Deflate };
 
 // A full collection before each reading, so what is measured is what is held, not garbage not yet collected.
 setFlagsFromString('--expose_gc');
-const collect = runInNewContext('gc') as () => void;
+const gc = runInNewContext('gc') as () => void;
+// Twice: V8 frees array buffers on a helper thread after a collection and finishes that work when the next one starts,
+// so after one collection a sample could still count memory already let go (seen at 20 to 34 MB, against 3.4 MB).
+const collect = () => {
+  gc();
+  gc();
+};
 /** The most array-buffer memory held at any of the samples `step` gives, above what was held when it was made. */
 function holding() {
   collect();
@@ -299,7 +305,8 @@ describe('fax pictures', () => {
     expect(faxPng(damaged, { ...shape, blackIs1: false, invert: false }, Deflate)).toBeUndefined();
   });
 
-  it('decodes a fax picture 65,535 pixels wide with working memory the size of its rows', () => {
+  // A full collection at every 64th of 4,000 rows takes a few seconds, more under a full parallel run (over 5 s once).
+  it('decodes a fax picture 65,535 pixels wide with working memory the size of its rows', { timeout: 30_000 }, () => {
     // An all-white Group 4 picture: one V0 code ('1') a row, against the imaginary white reference row.
     // 4,000 rows of 65,535 pixels: 32 MiB unpacked, so holding the picture could not pass for holding rows.
     const width = 65_535;
