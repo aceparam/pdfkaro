@@ -28,7 +28,7 @@ What is not in the repo: any way for a file's own data (its fields) to reach the
 
 - Drawing several-line, comb, centred or right-aligned text and list boxes: the owner's "list, leave for now"; the next change.
 - Filling on the page picture (owner); other scripts (issue #20); running scripts; signing; importing or exporting form data; changing tags.
-- Changing Flatten PDF's behaviour: its font lookup differs from the measured order (decision 4); that is its own fix.
+- Changing Flatten PDF's behaviour: its font lookup differs from the measured order (decision 4); that is its own OpenSpec change, `fix-flatten-font-lookup`, after this tool and the drawing change.
 
 ## Measurements
 
@@ -42,7 +42,7 @@ Made on 1 Dec 2026 in a separate worktree with its own `npm ci`, Node 22, our qp
 | `form.pdf` plain copy: `/V` "Hello Zoë €", `/NeedAppearances` true, `--generate-appearances` | the field's `/Tx BMC … EMC` part redrawn as `(Hello Zoë \200)` (WinAnsi, exact), border and background kept; `/NeedAppearances` removed; form kept; `--check` passes | the drawing step (decision 5) |
 | the same without `--generate-appearances` | values set, old drawing left | rejected |
 | `/DA` font not in `/DR` but in the drawing's own `/Resources` | drawn with that font | font looked up in the drawing's resources, then `/DR` (decision 4) |
-| drop-down `/Opt [[IN India] [FR France] …]`, `/V` `FR` | draws "FR" | O1 (c) |
+| drop-down `/Opt [[IN India] [FR France] …]`, `/V` `FR` | draws "FR" | left (O1c, default) |
 | list box, one or several choices | new highlight drawn while the old one stays, a row lost; several choices: one row | left (owner) |
 | comb; centred (`/Q 1`) | plain text at 32 pt; left-aligned | left (owner) |
 | every widget but the changed one moved off `/Annots` to a private page key for the call, then put back | only the changed field redrawn; the others byte for byte; the private array comes back in order through renumbering; `--check` passes | set-aside (decision 5) |
@@ -50,6 +50,7 @@ Made on 1 Dec 2026 in a separate worktree with its own `npm ci`, Node 22, our qp
 | **(security, reproduced)** a changed field's widget sharing its `/AP /N` stream with a set-aside field | qpdf edits the shared stream in place, so the other field shows the answer | each changed widget gets its own copy of its drawing in update 1 (decision 5); measured: with the copy, only the copy holds the answer |
 | **(privacy, reproduced by the reviewer)** a drawing with no `/Tx BMC` | qpdf appends the new text after the old drawing, so the old value stays drawn | left unless every widget's drawing is absent or holds exactly one `/Tx BMC … EMC` and shows no text outside it (decision 4) |
 | **(privacy, reproduced by the reviewer)** a `/V` on the widget or a node below the field | that `/V` wins in qpdf | left (decision 4); none on the real forms |
+| **(security, reproduced: `sec-test/repeat.mjs`)** one changed widget listed many times on `/Annots` | qpdf redraws its one drawing once per listing, stacking text on the single copy; at 300 and 1,000 listings its WebAssembly fails ("null function or function signature mismatch") | each changed widget listed once across the whole file for the call (decision 5); a test with one widget listed 300 times |
 | 20 pages × 100 one-line text fields, generate call | 1 changed: 0.26 s, 208 MB RSS; 2,000 changed: 0.65 s, 218 MB | timed again at the bounds in task 3.4 |
 
 ### qpdf and the rules on five real forms
@@ -72,7 +73,7 @@ IRS Form 1040, W-9, W-4 and 8822 (Adobe forms, also made with XFA) and US OPM SF
 - **Drop-downs:** none on the five forms. **`/V` below the field:** none. **Drawings shared across fields:** none. **`/NeedAppearances`:** absent on all five.
 - **qpdf's warnings:** on the IRS and OPM forms the generate call exits 3 with "ignoring attempt to set a checkbox field to a value whose type is not name" for set-aside buttons with no value; the file is written and unchanged there (exit 3 counts as finished).
 
-So the measured safe ground is: no drawing (qpdf makes one) or exactly one `/Tx` part with no other text; a font in the drawing's resources or `/DR`, Type 1 or TrueType, not embedded or embedded whole; WinAnsi for the Western European set, other simple encodings for plain ASCII (owner question O1). Centred and right-aligned fields are the largest group left (145 of 361), which the next change answers.
+So the measured safe ground is: no drawing (qpdf makes one) or exactly one `/Tx` part with no other text; a font in the drawing's resources or `/DR`, Type 1 or TrueType, not embedded or embedded whole; WinAnsi for the Western European set, other simple encodings for plain ASCII. Centred and right-aligned fields are the largest group left (145 of 361), which the next change answers. The owner, shown these figures, chose "Ship now, draw next", "English characters only" and "Remove the XFA part" (`CLAUDE.md: Owner decisions, 1 Dec 2026`).
 
 Flatten PDF's measurements of qpdf's field drawing hold here too (`add-flatten-pdf` design): a widget reached through another field's `/Kids` whose `/Parent` is a third is drawn with the third's settings; a 100 KB `/DA` shared by 1,000 widgets took 39 s; qpdf reads each redrawn field's old drawing decoded (a 31 KB drawing unpacking to 32.5 MB took 8.8 s); from about 200 entries redrawn over one drawing qpdf's WebAssembly fails; drawing is about 0.11 ms a field, linear.
 
@@ -98,7 +99,7 @@ The list of a file's fields is data found when the file is read, unlike the regi
 - from `flatten-pdf.ts` into `fields.ts`: `daFont`, the `/DA` grammar, the flag bits, the font and encoding check, `drawable`, `textOf`, `resolverFor`, and `measureDrawings` (which takes the `tools` it calls qpdf through, as now, so no qpdf code enters `qpdf-json.ts` or `plain-*.js`);
 - from `pdf-to-text.ts` into `src/widget/marks.ts`: `toMark`, `hasToMark`, `markUnnamed`, so the engine, the worker message guard and the page share one rule.
 
-Flatten PDF and PDF to text byte-identical on every fixture; their tests change only in import lines. `fields.ts` becomes its own built file once two engines import it (`fields-*.js`, also fetched by Flatten PDF's job); named in that pull request.
+The pull request is titled for both tools (Flatten PDF and PDF to text), and both are checked byte-identical on every fixture; their tests change only in import lines. `fields.ts` imports no tokenizer. With two importers each, `fields.ts` (`fields-*.js`, then fetched by Flatten PDF's job) and possibly `marks.ts` (`marks-*.js`, fetched by PDF to text) become built files of their own; whichever appear are named in that pull request.
 
 **(b) `add-form-fields`, a shared change merged first,** proposed after this plan passes stage 1. What this change relies on it to give (if it settles anything differently, this change is updated before the build):
 
@@ -149,16 +150,16 @@ A field is `left` with the first reason that applies, judged once per field at r
 | cannot-fill-yet | text: several lines (bit 13), comb (bit 25), `/Q` 1 or 2; drop-down: a list box (bit 18 clear) | owner, 1 Dec 2026, "list, leave for now" |
 | read-only | `/Ff` bit 1 | default (question 1) |
 | cannot-check | text: password (bit 14), file select (bit 21), `/RV`; a current `/V` that is not a text string, is `b:`, is longer than the field's limit (checked by length before any copy), or holds a line break or a character `marks.ts` would replace | default (question 1) |
-| cannot-check | any widget's `/AP /N` present but not one stream with no filter or Flate, or whose decoded drawing (decision 7) does not hold exactly one `/Tx BMC … EMC`, or shows text (`Tj`, `TJ`, `'`, `"`, or `Do` of a form) outside it, read with `content.ts`' strict tokenizer, any doubt counting; the drawings too large to read | default (question 1) |
+| cannot-check | any widget's `/AP /N` present but not one stream with no filter or Flate, or whose decoded drawing (decision 7) does not hold exactly one `/Tx BMC … EMC`, or holds outside it anything that can show text or a picture (`Tj`, `TJ`, `'`, `"`, any `Do`, or an inline picture `BI … EI`), read with `content.ts`' strict tokenizer in the engine's own file, any doubt counting; the drawings too large to read | default (question 1) |
 | cannot-check | a `/V` on the widget or on any node between the widget and the field | default (question 1) |
 | cannot-check | `/Ff` not a whole number from 0 to 2³² − 1; a looping, too-deep or unreached chain; more than 1,000 widget entries for the field; Flatten's `/DA` rule fails (256 bytes; numbers, one `/Name size Tf`, at most one colour) | default (question 1) |
-| cannot-check | the font, found in the widget's own `/AP /N` `/Resources /Font`, else `/AcroForm /DR /Font` (the measured order): missing; not `/Type1` or `/TrueType`; `/Symbol` or `/ZapfDingbats`; embedded as a subset (a `/BaseFont` or `/FontName` with a six-letter prefix and "+"); an encoding dictionary whose `/Differences` give any code from 32 to 126 a glyph other than its standard one | O1 (b) |
-| cannot-check | a drop-down: several choices (bit 22); any `/Opt` entry `b:`, longer than 200 characters, or outside the field's character rule; more than 500 entries; a pair whose stored and shown words differ | O1 (c) for the pair; default for the rest |
+| cannot-check | the font, found in the widget's own `/AP /N` `/Resources /Font`, else `/AcroForm /DR /Font` (the measured order): missing; not `/Type1` or `/TrueType`; `/Symbol` or `/ZapfDingbats`; embedded as a subset (a `/BaseFont` or `/FontName` with a six-letter prefix and "+"); an encoding dictionary whose `/Differences` give any code from 32 to 126 a glyph other than its standard one | O1b (default: a font embedded whole is accepted) |
+| cannot-check | a drop-down: several choices (bit 22); any `/Opt` entry `b:`, longer than 200 characters, or outside the field's character rule; more than 500 entries; a pair whose stored and shown words differ | O1c (default) for the pair; default for the rest |
 | cannot-check | check box or radio: a widget with no `/AP /N` dictionary of states, or no state other than `/Off`; a check box widget with more than one on state | default (question 1) |
 
-**Characters:** a text or drop-down field whose font has `/WinAnsiEncoding` takes `'standard-font'`; any other simple encoding that passes the rule above (none, `/StandardEncoding`, `/MacRomanEncoding`, or a dictionary on either) takes `'plain-ascii'`, printable ASCII, without `'` and `` ` `` when the base is none or `/StandardEncoding` (qpdf draws them as ’ and ‘ there, measured by Flatten) (O1 (a)).
+**Characters:** a text or drop-down field whose font has `/WinAnsiEncoding` takes `'standard-font'`; any other simple encoding that passes the rule above (none, `/StandardEncoding`, `/MacRomanEncoding`, or a dictionary on either) takes `'plain-ascii'`, printable ASCII, without `'` and `` ` `` when the base is none or `/StandardEncoding` (qpdf draws them as ’ and ‘ there, measured by Flatten), by the owner's "English characters only" (`CLAUDE.md: Owner decisions, 1 Dec 2026`).
 
-**One shared font lookup.** The lookup above, in the measured order, is a new function in `fields.ts` (task 2.1). Flatten PDF looks only in `/DR`; moving it onto the shared lookup changes its behaviour, so it is its own fix, not task 0.1, and is left to that fix.
+**One shared font lookup.** The lookup above, in the measured order, is a new function in `fields.ts` (task 2.1). Flatten PDF looks only in `/DR`; moving it onto the shared lookup changes its behaviour, so it is its own OpenSpec change, `fix-flatten-font-lookup`, not task 0.1; it comes after this tool and after the owner's "straight after" drawing change.
 
 A text field whose current value holds letters outside its rule is still fillable: listed with its value; unchanged, set aside and kept as drawn; changed, the new answer must pass the rule.
 
@@ -167,17 +168,17 @@ A text field whose current value holds letters outside its rule is still fillabl
 1. `plainCopy(tools, file, password)` (two instances); the input is not held after.
 2. `readPages(tools, plain, { objects: true })` (one; the plain copy goes to qpdf through `PlainSource`); the drawings call of decision 7 (one, always started, with the list empty when there is nothing to read); the plan of decisions 3 and 4. `fieldCount` and `formKey` must equal the plan's, else the job fails as `engine` with a fixed sentence ("The form was read differently from before."). Every answer is checked (decision 6); any problem throws `AnswerRefused`. The text-work sum (decision 7) must fit, else `OutputLimit`.
 3. One fresh qpdf, through `writePageUpdate` with `intermediate: true` and flags `--generate-appearances`, `--object-streams=disable`, at the budget of decision 8. The update:
-   - `/AcroForm /NeedAppearances true`; `/XFA` deleted when present (O2);
+   - `/AcroForm /NeedAppearances true`; `/XFA` deleted when present (owner, "Remove the XFA part");
    - each changed text field's node: `/V` as a `u:` string; each changed drop-down's node: `/V` its stored word for the choice;
    - each changed text or drop-down widget: `/AP /N` pointing to a new stream, a copy of its decoded drawing from step 2 with its dictionary (no `/Filter`, `/DecodeParms` or `/Length`), or no `/AP` when it had none, so qpdf never edits a drawing another box uses;
    - each changed check box's node: `/V` the widget's on state or `/Off`, each of its widgets' `/AS` the same where the widget has it, else `/Off`; each changed radio group's node: `/V` the chosen state, each kid widget's `/AS` that state where it has it, else `/Off`;
-   - every page holding `/PDFkaroAll` has it deleted; every page whose `/Annots` holds anything but widgets of changed text and drop-down fields (one pair per distinct `/Annots` array): `/Annots` those widgets in order, `/PDFkaroAll` the whole original array. Buttons are never left on `/Annots`, so qpdf never sets a state.
+   - every page holding `/PDFkaroAll` has it deleted; every page whose `/Annots` holds anything but first listings of changed text and drop-down widgets gets, for this call, a new direct `/Annots` array of the changed text and drop-down widgets first listed there (in page order, then position, across the whole file; later listings of the same widget, on any page or the same one, are left off), and `/PDFkaroAll` its original `/Annots` value as it was (a reference stays a reference, so pages that shared one array share it again). Each changed widget is therefore redrawn once, on its own copy, and every page listing it shows the answer once `/Annots` is put back. Buttons are never left on `/Annots`, so qpdf never sets a state.
    - With nothing to redraw (only ticks), the call still runs with those `/Annots` emptied, so every job runs the same steps.
    The plain copy, the first read and the drawings' data are let go once the update is written into qpdf's memory.
 4. `readPages` on the result (one).
 5. One fresh qpdf, through `writePageUpdate`, `--object-streams=generate`, with `--check`: on the pages recorded in step 3 only, `/Annots` set to `/PDFkaroAll` and the key deleted; each set-aside button widget's `/AS` put back as read where it differs (matched by page and position in `/PDFkaroAll`); `/NeedAppearances true` put back if the file had it. The second read is let go once the update is written.
 
-Each qpdf lives only inside its step. Seven instances in every job that writes; four in a job refused at step 2. At read time `inspect` runs `readPdf` (one; a damaged file or one waiting for its password stops here), `plainCopy` (two), `readPages` (one) and the drawings call (one, always started, also when `readPages` passes its caps or the plan turns the file away or finds no fields): five for every file qpdf opens. Progress: "Reading the file" through steps 1, 2 and 4; step 3 writes 0 to 45%, step 5 50 to 90%, the check to 100%. Imports: `plain`, `pages`, `fields`, `content`, `qpdf`, `qpdf-json`, `inspect`, `src/widget/option-values`, `src/widget/form-limits`, `src/widget/marks`. Every thrown message is a fixed sentence; qpdf's printed text never enters an `Error`.
+Each qpdf lives only inside its step. Seven instances in every job that writes; four in a job refused at step 2. At read time `inspect` runs `readPdf` (one; a damaged file or one waiting for its password stops here), `plainCopy` (two), `readPages` (one) and the drawings call (one, always started, also when `readPages` passes its caps or the plan turns the file away or finds no fields): five for every file qpdf opens. Progress: "Reading the file" through steps 1, 2 and 4; step 3 writes 0 to 45%, step 5 50 to 90%, the check to 100%. Imports: `plain`, `pages`, `fields`, `content` (only here: the `/Tx` check of decision 7 lives in this file), `qpdf`, `qpdf-json`, `inspect`, `src/widget/option-values`, `src/widget/form-limits`, `src/widget/marks`. Every thrown message is a fixed sentence; qpdf's printed text never enters an `Error`.
 
 ### 6. Answers
 
@@ -187,14 +188,14 @@ Each qpdf lives only inside its step. Seven instances in every job that writes; 
 
 ### 7. Reading the drawings qpdf will edit
 
-A new `readDrawings` in `fields.ts`, beside the moved `measureDrawings`, names every fillable text and drop-down widget's `/AP /N` stream in one qpdf call, decoded, into a JSON file capped as Flatten caps its measurement (32 MiB of text work as base64, plus 1,024 bytes a drawing and 4 KiB). At read time it gives each drawing's decoded bytes for the check of decision 4 and its size; if the cap is passed, every fillable text and drop-down field with a drawing is `left` ("cannot-check"). In the job the same call runs on the same plain copy; the copies of decision 5 are made from it. **Text work** is counted per `/Annots` entry, at read time and in the job: for each entry of a changed field, its drawing's decoded size, its `/DA` and its value; the sum must stay within 32 MiB.
+A new `readDrawings` in `fields.ts`, beside the moved `measureDrawings`, names every fillable text and drop-down widget's `/AP /N` stream in one qpdf call, decoded, into a JSON file capped as Flatten caps its measurement (32 MiB of text work as base64, plus 1,024 bytes a drawing and 4 KiB), and gives each drawing's decoded bytes and size. The `/Tx` check of decision 4 runs on those bytes in `src/engines/tools/fill-pdf-form.ts` with `content.ts`' tokenizer, so `fields.ts` imports no tokenizer and Flatten PDF's job fetches no `content-*.js`; if the cap is passed, every fillable text and drop-down field with a drawing is `left` ("cannot-check"). In the job the same call runs on the same plain copy; the copies of decision 5 are made from it. **Text work** is counted per widget redrawn (each changed widget once, decision 5), at read time and in the job: its drawing's decoded size, its `/DA` and its value; the sum must stay within 32 MiB. Listings stay bounded by the 1,000 entries a field.
 
 ### 8. Bounds and size budget
 
 - **Whole file:** at most 100,000 `/Annots` entries read (counted on every page that lists them, repeats and non-dictionaries included); at most `maxFields` fields listed; dictionaries within `readPages`' 64 MB caps. Past any: `unsupported` with its reason.
 - **One field:** 1,000 widget entries; `maxChoices` and 200 characters a choice; `/DA` 256 bytes; its current value within its limit. Past any: `left`.
 - **All choices listed:** `maxAllChoices`; past it, the fields whose choices pass it are `left`.
-- **Job:** the text work of decision 7; entries left on `/Annots` for the call at most 1,000 a page and 100,000 in all.
+- **Job:** the text work of decision 7; each changed widget listed once for the call, so entries left on `/Annots` are at most the changed widgets, within 1,000 a page and 100,000 in all.
 - **Trees:** `/Parent` chains and `/Fields` as `fields.ts` walks them; full-name prefixes memoised per ancestor.
 - **Size budget** of each write: `oneFileLimit(plain) + the copied drawings' bytes + 2 KiB × redrawn entries + 64 B × pages with a set-aside pair`, each update written through `pageUpdateWriter` and counted piece by piece.
 
@@ -203,12 +204,12 @@ A new `readDrawings` in `fields.ts`, beside the moved `measureDrawings`, names e
 - **Passwords and restrictions:** dropped by the plain copy, as for the page tools; a restriction on filling in forms is not followed (question 2).
 - **Signed files:** signature fields `left`; the file is written afresh, so a digital signature stops being valid; `/Perms` and `/DSS` stay; earlier saved versions inside the file are not kept.
 - **Tags:** untouched; a value is drawn inside the field's `/Tx` marked content.
-- **XFA:** with widgets on pages, `/XFA` and the XFA data copy of the old answers it holds are removed (O2); with none, `unsupported` (`xfa-only`).
+- **XFA:** with widgets on pages, `/XFA` and the XFA data copy of the old answers it holds are removed; with none, `unsupported` (`xfa-only`); by the owner's "Remove the XFA part" (`CLAUDE.md: Owner decisions, 1 Dec 2026`).
 - **Scripts and submit buttons:** kept (question 12); a reader that runs them may send the form's answers where the form says.
 
 ### 10. Uniform requests
 
-`loads = { read: ['qpdf'], job: ['qpdf'] }`; PDF.js through the draw set; the engine chunk brings `fields-*.js` and `content-*.js` in both steps, whatever the file. At read time the instance count tells only damaged or waiting for a password (one to three) from every other file (five), as the drawings call always runs before the plan can turn a file away. Every job that writes starts seven; a job refused before writing four (only a page out of step with its file, or a file past the text work, reaches that). Starting a job tells GitHub the file was ready with a field to fill and that the visitor changed one. Named in the pull request, the Privacy draft and question 9.
+`loads = { read: ['qpdf'], job: ['qpdf'] }`; PDF.js through the draw set; the engine chunk brings `fields-*.js` and `content-*.js` in both steps, whatever the file; Flatten PDF's job gains `fields-*.js` only. At read time the instance count tells only damaged or waiting for a password (one to three) from every other file (five), as the drawings call always runs before the plan can turn a file away. Every job that writes starts seven; a job refused before writing four (only a page out of step with its file, or a file past the text work, reaches that). Starting a job tells GitHub the file was ready with a field to fill and that the visitor changed one. Named in the pull request, the Privacy draft and question 9.
 
 ### 11. The registry entry (words drafts for the owner's review)
 
@@ -263,6 +264,8 @@ The page is a tool page like the others, about 80 KB by gzip before a file is pi
 | Long or shared strings (values, names, tooltips) | values checked by length before copy; names cut to 400 units before joining or normalising, ancestors memoised; the guard checks lengths; test: a shared 60 MB string used by 2,000 fields |
 | Many widget entries, huge choice lists | bounds counted before qpdf (decision 8) |
 | Hostile labels and choice words | cleaned with `marks.ts`, cut, shown as text only; checked again by the guard |
+| A changed widget listed many times on `/Annots` (qpdf stacks drawings and crashes from about 300) | listed once across the file for the call; test with one widget listed 300 times |
+| A font embedded whole draws with the form author's glyphs, which may not look like the letters asked for | accepted risk (O1b, default); subset fonts left; `/Differences` that remap 32–126 left |
 | Answers forged around the page | checked again in the engine by field number against its own plan; `fieldCount` and `formKey` must match |
 | Our private key planted | deleted from every page in update 1; only recorded pages restored |
 | Updates silently not applied | updates only on the plain copy; a test pins it |
@@ -273,8 +276,8 @@ The page is a tool page like the others, about 80 KB by gzip before a file is pi
 
 ## Tests
 
-- `tests/unit/fields.test.ts` (added to): field identity, full names with cut prefixes, `actions`, the measured font lookup, the character rule by encoding, `readDrawings` and the `/Tx` check on drawings (one part, none, two, text outside, `Do` outside, doubt).
-- `tests/unit/fill-pdf-form.test.ts`: every row of decision 4 and every bound of decision 8 at its edge and one past it; labels (tooltip, full name, "Field N", 5,000 characters with controls and direction marks, a shared 60 MB string); radio words; the engine on `form.pdf`, `fill-kinds.pdf` (each fillable kind filled and read back; every untouched field's dictionary and drawing byte for byte; the two fields sharing a drawing: only the changed one shows the answer; `SECRET-OLD` and `SECRET-WIDGET` fields left and unchanged; `/Annots` order kept; set-aside buttons' `/AS` kept; the field on two pages drawn on both; the plain-ASCII field; no `?` in the output text; `SECRET-HIDDEN` kept as a value), `fill-xfa.pdf` (`/XFA` and `SECRET-XFA` gone), `tagged.pdf`, `rich.pdf`, a form with `/NeedAppearances` (restored), a protected form (no password after), an output with no earlier saved version; answers refused; `fieldCount` and `formKey` mismatches; the drawing bomb; five fields of forty entries over one drawing; a planted `/PDFkaroAll` on a recorded and an unrecorded page; the unplain-file update pinned; instances counted: seven in every writing job, four in a refused one, five at read for a ready form, no fields, an XFA-only form, 2,001 fields, 100,001 entries and a file past the reading caps; no thrown message holding a field name, label, value, answer, password or file name.
+- `tests/unit/fields.test.ts` (added to): field identity, full names with cut prefixes, `actions`, the measured font lookup, the character rule by encoding, `readDrawings`; and the `/Tx` check on drawings (one part, none, two; text, any `Do` or an inline picture outside; doubt), these in `fill-pdf-form.test.ts`, as the check lives in the engine.
+- `tests/unit/fill-pdf-form.test.ts`: every row of decision 4 and every bound of decision 8 at its edge and one past it; labels (tooltip, full name, "Field N", 5,000 characters with controls and direction marks, a shared 60 MB string); radio words; the engine on `form.pdf`, `fill-kinds.pdf` (each fillable kind filled and read back; every untouched field's dictionary and drawing byte for byte; the two fields sharing a drawing: only the changed one shows the answer; `SECRET-OLD` and `SECRET-WIDGET` fields left and unchanged; `/Annots` order kept; set-aside buttons' `/AS` kept; the field on two pages drawn on both; the plain-ASCII field; no `?` in the output text; `SECRET-HIDDEN` kept as a value), `fill-xfa.pdf` (`/XFA` and `SECRET-XFA` gone), `tagged.pdf`, `rich.pdf`, a form with `/NeedAppearances` (restored), a protected form (no password after), an output with no earlier saved version; answers refused; `fieldCount` and `formKey` mismatches; the drawing bomb; five fields of forty entries over one drawing; one widget listed 300 times on one page and across pages (no crash, every listing shows the answer once); a planted `/PDFkaroAll` on a recorded and an unrecorded page; the unplain-file update pinned; instances counted: seven in every writing job, four in a refused one, five at read for a ready form, no fields, an XFA-only form, 2,001 fields, 100,001 entries and a file past the reading caps; no thrown message holding a field name, label, value, answer, password or file name.
 - The multilingual file and `chinese-unembedded.pdf`: no fields.
 - `engine-loads` shard: `fill-pdf-form` asks for `qpdf` only.
 - `tests/e2e/fill-pdf-form.spec.ts` at 360 and 1280: every state of the spec; a filled download read back; the no-upload test; leaving the page by `pagehide` and Back, as `protect-pdf.spec.ts` does, with no answer kept; `uniform-requests.spec.ts` including an XFA-only form and a 2,001-field form; `performance.spec.ts` with a 2,000-field form at CPU ×4.
@@ -282,10 +285,10 @@ The page is a tool page like the others, about 80 KB by gzip before a file is pi
 ## Risks / Trade-offs
 
 - [The largest group of real fields, centred or right-aligned (145 of 361), is left] → the owner's "list, leave for now"; named on the page; the next change draws them.
-- [Fields with a Mac Roman or other font take only plain ASCII] → O1 (a); a sentence beside the field.
+- [Fields with a Mac Roman or other font take only plain ASCII] → the owner's "English characters only"; a sentence beside the field.
 - [qpdf's drawing of a filled value differs from a reader's in padding or auto size; a field with no drawing gets no border from `/MK`] → measured on the real forms, where borders are part of the page; hand checks in issue #7.
 - [Readers that honour `/NeedAppearances` redraw every field] → restored only when the file had it.
-- [Removing XFA changes how Adobe Reader shows a hybrid form] → O2; a result note.
+- [Removing XFA changes how Adobe Reader shows a hybrid form] → the owner's "Remove the XFA part"; a result note and the page say so.
 - [A long form on a slow phone] → 200 fields at a time, memoised rows; the performance test.
 - [Seven qpdf instances in a job] → measured in task 3.4.
 
@@ -295,12 +298,12 @@ None: a new page. Rollback is removing the registry entry. The task 0.1 move and
 
 ## Open Questions
 
-None that change the specs or the tasks. O1 and O2 have defaults the plan is built on; a "leave them" answer to O1 (a) or (b) moves those fields into the `cannot-check` row and drops the `'plain-ascii'` rule from `add-form-fields`.
+None. The owner's answers of 1 Dec 2026 settle the library, the hard kinds, plain-ASCII fonts and XFA; O1b and O1c go ahead on their defaults.
 
 ## Left for later
 
-- **The next change, before Edit PDF** (owner, 1 Dec 2026): drawing several-line, comb, centred and right-aligned text and list boxes. It must show that pdf-lib only measures text on a scratch document that never sees the visitor's file, while qpdf places the result through the update, or ask the owner.
-- Flatten PDF onto the shared font lookup (its own fix).
+- **The next change, straight after this one** (owner, 1 Dec 2026, "Ship now, draw next"): drawing several-line, comb, centred and right-aligned text and list boxes. It must show that pdf-lib only measures text on a scratch document that never sees the visitor's file, while qpdf places the result through the update, or ask the owner.
+- `fix-flatten-font-lookup`: Flatten PDF onto the shared font lookup, its own OpenSpec change after this tool and the drawing change.
 - Filling on top of the page picture (owner).
 - Other scripts in answers (issue #20).
 - Typing one's own words into an editable drop-down; clearing a radio group.

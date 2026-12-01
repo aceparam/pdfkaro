@@ -93,7 +93,7 @@ Each field that can be filled SHALL show what the file holds now, as an ordinary
 
 #### Scenario: A field whose font takes plain letters only
 
-- **WHEN** a text field's font is not a Windows Western one, such as an Arial with a Mac Roman base
+- **WHEN** a text field's font is not a Windows Western one, such as an Arial with a Mac Roman base (CLAUDE.md: Owner decisions, 1 Dec 2026, "English characters only")
 - **THEN** it says "This field takes English letters, numbers and common marks only.", and an answer with "é" is refused beside it
 
 #### Scenario: A radio group
@@ -113,7 +113,7 @@ Each field that can be filled SHALL show what the file holds now, as an ordinary
 
 ### Requirement: Fields listed but left as they are
 
-Signature fields, fields that run scripts, and text boxes of several lines, combs, centred or right-aligned text and list boxes SHALL be listed with their reason, as the owner decided. Fields set not to be changed and fields this tool cannot fill safely SHALL be listed the same way. Each SHALL be left exactly as it is in the new file. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices" and "List, leave for now")
+Signature fields, fields that run scripts, and text boxes of several lines, combs, centred or right-aligned text and list boxes SHALL be listed with their reason, as the owner decided ("Ship now, draw next"). Fields set not to be changed and fields this tool cannot fill safely SHALL be listed the same way. Each SHALL be left exactly as it is in the new file. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices", "List, leave for now" and "Ship now, draw next")
 
 #### Scenario: The owner's reasons
 
@@ -123,7 +123,7 @@ Signature fields, fields that run scripts, and text boxes of several lines, comb
 #### Scenario: This tool's reasons
 
 - **WHEN** `fill-kinds.pdf` is read
-- **THEN** its read-only field says "The form does not allow changes to this field.", and its password, rich-text, subset-font and differing-words drop-down fields, the field whose drawing shows `SECRET-OLD` outside its text part, and the field whose box holds its own value each say "This field cannot be filled here. Left as it is. You can fill it in a PDF reader afterwards."
+- **THEN** its read-only field says "The form does not allow changes to this field.", and its password, rich-text, subset-font and differing-words drop-down fields, the field whose drawing shows `SECRET-OLD`, a picture or an inline picture outside its text part, and the field whose box holds its own value each say "This field cannot be filled here. Left as it is. You can fill it in a PDF reader afterwards."
 
 #### Scenario: Left exactly as they were
 
@@ -137,7 +137,7 @@ Signature fields, fields that run scripts, and text boxes of several lines, comb
 
 ### Requirement: The answers it takes
 
-A typed answer SHALL take only its field's characters (the standard font's Western European set, or plain ASCII where the field's font draws only that), on one line, up to the field's limit and at most 1,000 characters; anything else SHALL be refused beside the field, and the engine SHALL check every answer again. A check box SHALL be ticked or not; a radio group or drop-down SHALL take one of its listed choices. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Western European only")
+A typed answer SHALL take only its field's characters (the Western European set, or plain ASCII where the field's font draws only that), on one line, up to the field's limit and at most 1,000 characters; anything else SHALL be refused beside the field, and the engine SHALL check every answer again. A radio group or drop-down SHALL take one of its listed choices. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Western European only" and "English characters only")
 
 #### Scenario: Other letters are typed
 
@@ -209,7 +209,7 @@ The new file SHALL hold each changed answer as the field's value, drawn in its b
 
 #### Scenario: A form also made with XFA
 
-- **WHEN** `fill-xfa.pdf`, made with XFA and ordinary fields, is filled
+- **WHEN** `fill-xfa.pdf`, made with XFA and ordinary fields, is filled (CLAUDE.md: Owner decisions, 1 Dec 2026, "Remove the XFA part")
 - **THEN** its XFA part and its copy of the old answers are removed, its ordinary fields hold the answers, and the result notes say that a form also made with XFA has that part removed
 
 #### Scenario: The output name and check
@@ -242,7 +242,7 @@ A file with no field to list SHALL be shown as having no fields to fill, with "C
 
 #### Scenario: Turned away, each reason in its own words
 
-- **WHEN** a visitor chooses a form made with XFA alone, a form of 2,001 fields, or `compress-json-bomb.pdf`
+- **WHEN** a visitor chooses a form made with XFA alone (CLAUDE.md: Owner decisions, 1 Dec 2026, "Remove the XFA part"), a form of 2,001 fields, or `compress-json-bomb.pdf`
 - **THEN** the page says "<name> cannot be filled in by this tool." with, in turn, "It is a form made with Adobe's XFA alone, which this tool cannot read. …", "It has more than 2,000 fields, more than this tool can list. …" or "Its parts take more than 64 MB to read, too much to check here. …", and "Choose another file"
 
 #### Scenario: A damaged file
@@ -276,7 +276,12 @@ Before qpdf draws anything, the engine SHALL count each bound and stop at the fi
 #### Scenario: Many entries over one drawing
 
 - **WHEN** five fields of forty box entries each share one drawing and all five are changed
-- **THEN** each entry is drawn on its own copy, the text work is counted per entry, and the job finishes or stops with the shared output-limit sentence, never with a crash
+- **THEN** each changed box is drawn once on its own copy, the text work is counted per box drawn, and the job gives the file or stops with the shared output-limit sentence
+
+#### Scenario: One box listed many times
+
+- **WHEN** one changed box is listed 300 times on its page's list of boxes, or on several pages
+- **THEN** it is drawn once, every listing in the new file shows the answer once, and the job gives the file
 
 #### Scenario: Answers past the text work
 
