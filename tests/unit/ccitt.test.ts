@@ -191,3 +191,78 @@ describe('CCITT work per strip (stage 2, security S3)', () => {
     expect(made).toBeLessThanOrEqual(2);
   });
 });
+
+describe('rows into one buffer, and where the data ends (add-extract-images, design decision 7)', () => {
+  const pack = (bits: string) => {
+    const out = new Uint8Array(Math.ceil(bits.length / 8));
+    for (let i = 0; i < bits.length; i++) if (bits[i] === '1') out[i >> 3]! |= 0x80 >> (i & 7);
+    return out;
+  };
+  // One-dimensional runs for width 8: a black row (W0 B8) and a white row (W8).
+  const W0 = '00110101';
+  const B8 = '000101';
+  const W8 = '10011';
+
+  it('clears the reused row before painting each row: a black row followed by a white row', () => {
+    const row = new Uint8Array(1);
+    const seen: number[] = [];
+    decodeCcitt(pack(W0 + B8 + W8), 8, 2, { kind: 't4' }, (given) => seen.push(given[0]!), undefined, { row, ended: () => {} });
+    expect(seen).toEqual([0xff, 0x00]);
+  });
+
+  it('decodes every row into the caller’s one buffer, the same rows as without it', () => {
+    const { data, width, height, rows: alone } = ours('g4.tif');
+    const row = new Uint8Array((width + 7) >> 3);
+    let index = 0;
+    let differ = 0;
+    let ended = -1;
+    decodeCcitt(data, width, height, { kind: 't6' }, (given) => {
+      expect(given).toBe(row);
+      if (given.some((byte, at) => byte !== alone[index]![at])) differ++;
+      index++;
+    }, undefined, { row, ended: (rows) => (ended = rows) });
+    expect(index).toBe(height);
+    expect(differ).toBe(0);
+    expect(ended).toBe(-1);
+  });
+
+  it('says where the data ended and stops, where the plain call gives white rows itself', () => {
+    const { data, width, height } = ours('g4.tif');
+    const cut = data.subarray(0, Math.floor(data.length / 3));
+    const plain: Uint8Array[] = [];
+    decodeCcitt(cut, width, height, { kind: 't6' }, (given) => plain.push(given));
+    expect(plain).toHaveLength(height);
+    const row = new Uint8Array((width + 7) >> 3);
+    let given = 0;
+    let endedAt = -1;
+    decodeCcitt(cut, width, height, { kind: 't6' }, (each) => {
+      expect([...each]).toEqual([...plain[given]!]);
+      given++;
+    }, undefined, { row, ended: (rows) => (endedAt = rows) });
+    expect(endedAt).toBe(given);
+    expect(given).toBeLessThan(height);
+    for (const white of plain.slice(given)) expect(white.every((byte) => byte === 0)).toBe(true);
+  });
+
+  it('with endOfBlock, ends at a Group 4 end-of-block before the last row, as PDF.js does; without it, the end-of-block is damage', () => {
+    // Width 8: row 1 all white (V0 against the white reference: '1'), then EOFB (two EOLs).
+    const stream = '1' + '000000000001' + '000000000001';
+    const row = new Uint8Array(1);
+    let endedAt = -1;
+    let rows = 0;
+    decodeCcitt(pack(stream), 8, 5, { kind: 't6' }, () => rows++, undefined, { row, ended: (n) => (endedAt = n), endOfBlock: true });
+    expect([rows, endedAt]).toEqual([1, 1]);
+    expect(() => decodeCcitt(pack(stream), 8, 5, { kind: 't6' }, () => {}, undefined, { row, ended: () => {} })).toThrow(CcittDamaged);
+  });
+
+  it('with endOfBlock, ends at a one-dimensional Group 3 return to control', () => {
+    const EOL = '000000000001';
+    const stream = EOL + W0 + B8 + EOL + W8 + EOL.repeat(6);
+    const row = new Uint8Array(1);
+    const seen: number[] = [];
+    let endedAt = -1;
+    decodeCcitt(pack(stream), 8, 6, { kind: 't4' }, (given) => seen.push(given[0]!), undefined, { row, ended: (n) => (endedAt = n), endOfBlock: true });
+    expect(seen).toEqual([0xff, 0x00]);
+    expect(endedAt).toBe(2);
+  });
+});

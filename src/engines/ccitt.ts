@@ -183,13 +183,28 @@ export function ccittScratch(width: number): CcittScratch {
 }
 
 /**
- * Decodes one strip of `rows` rows of `width` pixels into packed rows (1 is black, rows padded to whole bytes),
- * calling `onRow` with each. Rows the data does not reach are given white. Throws `CcittDamaged` on damage.
- * A row has at most `width + 1` changes; one more is damage (stage 2, code C2).
+ * For a caller that keeps memory the size of one row (Extract images, add-extract-images design decision 7): each row
+ * is decoded into `row` (at least a row's bytes, cleared before each row is painted), and once the data ends,
+ * `ended` is called with the number of rows already given and decoding stops, so the caller makes the white rows
+ * itself. With `endOfBlock`, as /CCITTFaxDecode's /EndOfBlock true asks, an end-of-block (two end-of-line codes) at
+ * the start of a Group 4 row, or a return to control (two end-of-line codes in a row) at the start of a Group 3
+ * row, ends the data there, as PDF.js reads it; without it either is damage, as before.
  */
-export function decodeCcitt(data: Uint8Array, width: number, rows: number, mode: CcittMode, onRow: (row: Uint8Array) => void, scratch?: CcittScratch): void {
+export type CcittRows = { row: Uint8Array; ended: (rows: number) => void; endOfBlock?: true };
+
+/** Twelve bits of an end-of-line code, then twelve more: a Group 4 end-of-block. */
+const endOfBlockBits = 0x001001;
+
+/**
+ * Decodes one strip of `rows` rows of `width` pixels into packed rows (1 is black, rows padded to whole bytes),
+ * calling `onRow` with each. Rows the data does not reach are given white, or, with `into`, left to the caller
+ * (`CcittRows`). Throws `CcittDamaged` on damage. A row has at most `width + 1` changes; one more is damage
+ * (stage 2, code C2). Without `into`, a new array is given for each row, as before.
+ */
+export function decodeCcitt(data: Uint8Array, width: number, rows: number, mode: CcittMode, onRow: (row: Uint8Array) => void, scratch?: CcittScratch, into?: CcittRows): void {
   if (width < 1 || rows < 1) return;
   const rowBytes = (width + 7) >> 3;
+  if (into && into.row.length < rowBytes) throw new Error('A fax row buffer is shorter than a row.');
   const bits = new Bits(data, mode.reversed === true);
   const arrays = scratch && scratch.width >= width ? scratch : ccittScratch(width);
   // Changing elements: positions where the colour changes, white to black at even indexes. Ended by two `width`s.
@@ -201,19 +216,40 @@ export function decodeCcitt(data: Uint8Array, width: number, rows: number, mode:
   const most = width + 2;
   let ended = false;
   for (let y = 0; y < rows; y++) {
-    const row = new Uint8Array(rowBytes);
+    if (ended && into) {
+      into.ended(y);
+      return;
+    }
+    let row: Uint8Array;
+    if (into) {
+      row = into.row;
+      row.fill(0, 0, rowBytes);
+    } else row = new Uint8Array(rowBytes);
     if (ended) {
       onRow(row);
       continue;
     }
     let twoD = mode.kind === 't6';
+    if (into?.endOfBlock && mode.kind === 't6' && bits.peek(24) === endOfBlockBits) {
+      into.ended(y);
+      return;
+    }
     if (mode.kind === 'mh') {
       if (y > 0) bits.align();
     } else if (mode.kind === 't4') {
-      skipEol(bits);
+      const sawEol = skipEol(bits);
+      // A return to control: an end-of-line code straight after one (with its one-bit tag in two-dimensional coding).
+      if (into?.endOfBlock && sawEol && (mode.twoD ? bits.peek(13) === 0x1001 : bits.peek(12) === 0x001)) {
+        into.ended(y);
+        return;
+      }
       if (mode.twoD) {
         if (bits.ended) {
           ended = true;
+          if (into) {
+            into.ended(y);
+            return;
+          }
           onRow(row);
           continue;
         }
@@ -299,6 +335,10 @@ export function decodeCcitt(data: Uint8Array, width: number, rows: number, mode:
     }
     if (black) paint(row, from, width);
     onRow(row);
+    if (ended && into) {
+      into.ended(y + 1);
+      return;
+    }
     // This row becomes the reference for the next, ended by two `width`s.
     const swap = reference;
     reference = coding;
