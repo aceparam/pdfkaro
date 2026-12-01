@@ -889,7 +889,7 @@ async function changesFor(
     const result = editContent(decoded.data, colourEditor(names, eligibleFor(drawing), uses), drawing.place, spend);
     if (result.kind === 'doubt') return { status: 'left' };
     if (result.kind === 'unchanged') return { status: 'unchanged' };
-    const data = zlibDeflate(result.data, Deflate);
+    const data = zlibDeflate(result.data, { Inflate, Deflate });
     count(data.length);
     dataBytes += data.length;
     return { status: 'edited', data, counts: result.edits > 0, uses };

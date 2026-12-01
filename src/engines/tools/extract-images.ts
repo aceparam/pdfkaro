@@ -787,7 +787,7 @@ export function extractWith(limits: ExtractLimits): Engine<Options> {
         const room = limits.maxOutput - given;
         try {
           if (planned.kind === 'jpeg') bytes = writeJpeg(raw, planned);
-          else if (planned.kind === 'fax') bytes = faxPng(raw, planned, fflate.Deflate, room);
+          else if (planned.kind === 'fax') bytes = faxPng(raw, planned, fflate, room);
           else {
             let shape = planned.shape;
             if (planned.palette) {

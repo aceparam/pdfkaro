@@ -14,7 +14,7 @@ import { isDict, isRef, type Dict, type ObjectEntry, type StreamReplacement } fr
 import { fittedSize, scaleDown, unpredict } from './resample';
 import type { JpegCanvasMaker } from './thumbnail';
 import type { EngineTools } from './types';
-import { inflateLimited, isZlib, zlibDeflate, type DeflateClass, type Fflate, type InflateClass } from './zlib';
+import { inflateLimited, isZlib, zlibDeflate, type Fflate, type InflateClass } from './zlib';
 
 /** How sharp a picture may be, in pixels to the inch across the file's largest page. */
 export const pixelsPerInch = 150;
@@ -298,10 +298,10 @@ export function decodeLossless(raw: Uint8Array, candidate: Candidate, Inflate: I
  * without loss again, as zlib data /FlateDecode reads. `size` is never larger
  * than the picture.
  */
-export function encodeLossless(decoded: DecodedLossless, size: { width: number; height: number }, Deflate: DeflateClass): Uint8Array {
+export function encodeLossless(decoded: DecodedLossless, size: { width: number; height: number }, fflate: Fflate): Uint8Array {
   const { samples, width, height, components } = decoded;
   if (!isWhole(size.width, 1) || !isWhole(size.height, 1) || size.width > width || size.height > height) throw new Error(cannotRedo);
-  return zlibDeflate(scaleDown(samples, width, height, components, size.width, size.height), Deflate);
+  return zlibDeflate(scaleDown(samples, width, height, components, size.width, size.height), fflate);
 }
 
 /**
@@ -316,7 +316,7 @@ export function shrinkLossless(raw: Uint8Array, dict: Dict, candidate: Candidate
   const decoded = decodeLossless(raw, candidate, fflate.Inflate);
   if (!decoded) return undefined;
   const size = fittedSize(width, height, limit);
-  const data = encodeLossless(decoded, size, fflate.Deflate);
+  const data = encodeLossless(decoded, size, fflate);
   if (data.length >= raw.length) return undefined;
   return { dict: newDictionary(dict, size, '/FlateDecode'), data };
 }

@@ -9,7 +9,7 @@ import { deflateSync } from 'node:zlib';
 import { Deflate, Inflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { decodeCcitt } from '../../src/engines/ccitt';
-import { faxPng, gatherBytes, paletteBytes, PngTooLarge, PngWriter, rowBytesOf, rowsPng, storedPng, windowBytes, type PngShape } from '../../src/engines/png';
+import { faxPng, gatherBytes, paletteBytes, PngTooLarge, PngWriter, rowBytesOf, rowsPng, storedPng, type PngShape } from '../../src/engines/png';
 import { readTiff } from '../../src/engines/tiff';
 import { readPng } from './png-helpers';
 
@@ -84,7 +84,7 @@ describe('the writer', () => {
   for (const shape of shapes) {
     it(`writes ${shape.colour} at ${shape.depth} bits, chunk by chunk, with exactly the samples given`, () => {
       const rows = rowsOf(shape);
-      const writer = new PngWriter(shape, Deflate);
+      const writer = new PngWriter(shape, fflate);
       for (const row of rows) writer.row(row);
       const read = readPng(writer.finish());
       expect([read.width, read.height, read.depth, read.colourType]).toEqual([shape.width, shape.height, shape.depth, shape.colour === 'rgb' ? 2 : 0]);
@@ -102,7 +102,7 @@ describe('the writer', () => {
       for (let index = hival + 1; index < 2 ** depth; index++) expect([...palette.subarray(3 * index, 3 * index + 3)]).toEqual([...lookup.subarray(3 * hival, 3 * hival + 3)]);
       const shape: PngShape = { width: 13, height: 4, depth, colour: 'palette', palette };
       const rows = rowsOf(shape);
-      const writer = new PngWriter(shape, Deflate);
+      const writer = new PngWriter(shape, fflate);
       for (const row of rows) writer.row(row);
       const read = readPng(writer.finish());
       expect(read.colourType).toBe(3);
@@ -125,27 +125,31 @@ describe('the writer', () => {
       }
     }
     const small: PngShape = { width: 100, height: 3000, depth: 8, colour: 'grey' };
-    const writer = new PngWriter(small, Counting);
+    const writer = new PngWriter(small, { Inflate, Deflate: Counting });
     for (let y = 0; y < 3000; y++) writer.row(new Uint8Array(100));
     writer.finish();
-    // The first piece's first 32 KiB are stored by the writer itself (see the next test), so fflate gets the rest.
-    expect(pushes[0]).toBeGreaterThanOrEqual(gatherBytes - windowBytes);
-    expect(pushes.slice(1, -1).every((size) => size >= gatherBytes)).toBe(true);
+    // Every row starts with its filter byte 0, so the shared writer checks the start (fix-zlib-writer): fflate is given
+    // the first gathered piece's first 64 KiB, then its rest once the check closes; every later push but the last is a
+    // whole gathered piece.
+    expect(pushes[0]).toBe(64 * 1024);
+    expect(pushes[0]! + pushes[1]!).toBeGreaterThanOrEqual(gatherBytes);
+    expect(pushes.slice(2, -1).every((size) => size >= gatherBytes)).toBe(true);
     pushes.length = 0;
     const wide: PngShape = { width: 65_535, height: 3, depth: 16, colour: 'rgb' };
-    const wideWriter = new PngWriter(wide, Counting);
+    const wideWriter = new PngWriter(wide, { Inflate, Deflate: Counting });
     for (let y = 0; y < 3; y++) wideWriter.row(new Uint8Array(rowBytesOf(wide)));
     readPng(wideWriter.finish());
-    expect(pushes.slice(0, 3)).toEqual([393_211 - windowBytes, 393_211, 393_211]);
+    expect(pushes.slice(0, 4)).toEqual([64 * 1024, 393_211 - 64 * 1024, 393_211, 393_211]);
   });
 
   it('writes data every strict reader can unpack: no match reaches back before the start (stage 2)', () => {
-    // fflate 0.8.3's streaming Deflate alone gave about 1 in 18 of these an "invalid distance too far back".
+    // fflate 0.8.3's streaming Deflate alone gave about 1 in 18 of these an "invalid distance too far back"; the shared
+    // writer (fix-zlib-writer) now checks and rewrites such a start.
     const shape: PngShape = { width: 256, height: 256, depth: 8, colour: 'grey' };
     let bad = 0;
     for (let run = 0; run < 300; run++) {
       const rows = randomBytes(256 * 256).map((byte) => (byte & 1) * 255);
-      const writer = new PngWriter(shape, Deflate);
+      const writer = new PngWriter(shape, fflate);
       for (let y = 0; y < 256; y++) writer.row(rows.subarray(y * 256, (y + 1) * 256));
       try {
         const read = readPng(writer.finish());
@@ -159,7 +163,7 @@ describe('the writer', () => {
 
   it('stores a picture of fewer than 32 KiB of rows in one final stored block', () => {
     const shape: PngShape = { width: 10, height: 10, depth: 8, colour: 'grey' };
-    const writer = new PngWriter(shape, Deflate);
+    const writer = new PngWriter(shape, fflate);
     const rows = rowsOf(shape);
     for (const row of rows) writer.row(row);
     const read = readPng(writer.finish());
@@ -169,7 +173,7 @@ describe('the writer', () => {
 
   it('refuses more rows than its height, and a picture finished short', () => {
     const shape: PngShape = { width: 2, height: 1, depth: 8, colour: 'grey' };
-    const writer = new PngWriter(shape, Deflate);
+    const writer = new PngWriter(shape, fflate);
     expect(() => writer.finish()).toThrow();
     writer.row(new Uint8Array(2));
     expect(() => writer.row(new Uint8Array(2))).toThrow();
@@ -279,11 +283,12 @@ describe('the stored path', () => {
     data[data.length - 1]! ^= 1;
     zeros.fill(0);
     const memory = holding();
-    let inflaters = 0;
+    const made: number[] = [];
     class Watching extends Inflate {
       constructor(ondata: (chunk: Uint8Array, final: boolean) => void) {
-        inflaters++;
+        const at = made.push(0) - 1;
         super((chunk, final) => {
+          made[at]! += chunk.length;
           memory.sample(64);
           ondata(chunk, final);
         });
@@ -291,8 +296,11 @@ describe('the stored path', () => {
     }
     const read = storedPng(data, big, { Inflate: Watching, Deflate });
     expect(read).toBeDefined();
-    // The check, then the rows path: inflated twice, the second time into rows.
-    expect(inflaters).toBe(2);
+    // The check, then the rows path: inflated twice whole, the second time into rows; the third Inflate is the shared
+    // zlib writer's check of the new PNG's start (fix-zlib-writer), which inflates no more than fflate made from 64 KiB.
+    expect(made).toHaveLength(3);
+    expect(made.filter((bytes) => bytes === zeros.length)).toHaveLength(2);
+    expect(made.filter((bytes) => bytes <= 64 * 1024)).toHaveLength(1);
     expect(Buffer.from(read!).includes(Buffer.from(data.subarray(2, 2 + 64)))).toBe(false);
     // Far below the 64 MiB the picture unpacks to: a row buffer, a gathered piece, fflate's own windows and output
     // pieces, and its hash table for packing (3.4 MB measured at level 9; level 1 holds less).
@@ -311,21 +319,21 @@ describe('fax pictures', () => {
   const shape = { width: page.width, height: page.height, mode: { kind: 't6' as const }, endOfBlock: true };
 
   it('gives a one-bit grey PNG, black where the decoder says black (1 there, 0 in the PNG), for /BlackIs1 false', () => {
-    const read = readPng(faxPng(data, { ...shape, blackIs1: false, invert: false }, Deflate)!);
+    const read = readPng(faxPng(data, { ...shape, blackIs1: false, invert: false }, fflate)!);
     expect([read.depth, read.colourType, read.width, read.height]).toEqual([1, 0, page.width, page.height]);
     read.rows.forEach((row, y) => expect(masked(row, { width: page.width, depth: 1, colour: 'grey' })).toEqual(masked(decoded[y]!.map((byte) => byte ^ 0xff), { width: page.width, depth: 1, colour: 'grey' })));
   });
 
   it('keeps the decoder’s bits for /BlackIs1 true, and flips them again for an inverted /Decode', () => {
-    const blackIs1 = readPng(faxPng(data, { ...shape, blackIs1: true, invert: false }, Deflate)!);
+    const blackIs1 = readPng(faxPng(data, { ...shape, blackIs1: true, invert: false }, fflate)!);
     blackIs1.rows.forEach((row, y) => expect([...row]).toEqual([...decoded[y]!]));
-    const both = readPng(faxPng(data, { ...shape, blackIs1: true, invert: true }, Deflate)!);
+    const both = readPng(faxPng(data, { ...shape, blackIs1: true, invert: true }, fflate)!);
     both.rows.forEach((row, y) => expect(masked(row, { width: page.width, depth: 1, colour: 'grey' })).toEqual(masked(decoded[y]!.map((byte) => byte ^ 0xff), { width: page.width, depth: 1, colour: 'grey' })));
   });
 
   it('makes the rows after the data ends from one row, white as the PDF shows them', () => {
     const cut = data.subarray(0, Math.floor(data.length / 4));
-    const read = readPng(faxPng(cut, { ...shape, blackIs1: false, invert: false }, Deflate)!);
+    const read = readPng(faxPng(cut, { ...shape, blackIs1: false, invert: false }, fflate)!);
     expect(read.rows).toHaveLength(page.height);
     expect(read.rows.at(-1)!.every((byte) => byte === 0xff)).toBe(true);
   });
@@ -333,7 +341,7 @@ describe('fax pictures', () => {
   it('leaves out damaged fax data', () => {
     const damaged = data.slice();
     damaged.fill(0, 20, 60);
-    expect(faxPng(damaged, { ...shape, blackIs1: false, invert: false }, Deflate)).toBeUndefined();
+    expect(faxPng(damaged, { ...shape, blackIs1: false, invert: false }, fflate)).toBeUndefined();
   });
 
   // A full collection at every 64th of 4,000 rows takes a few seconds, more under a full parallel run (over 5 s once).
@@ -350,7 +358,7 @@ describe('fax pictures', () => {
         super.push(chunk, final);
       }
     }
-    const png = faxPng(white, { width, height, mode: { kind: 't6' }, blackIs1: false, invert: false, endOfBlock: true }, Watching)!;
+    const png = faxPng(white, { width, height, mode: { kind: 't6' }, blackIs1: false, invert: false, endOfBlock: true }, { Inflate, Deflate: Watching })!;
     // A scratch of 8 bytes a pixel of width (512 KiB), a row, a gathered piece and fflate's buffers (2.87 MB in all,
     // measured at level 9; level 1 holds less): a constant, never the 32 MiB picture, so a quarter of it is the bound,
     // leaving room for memory the process counts outside this test.
@@ -376,7 +384,7 @@ describe('the room a PNG is given (stage 2)', () => {
     const ways: ((room?: number) => Uint8Array | undefined)[] = [
       (room) => rowsPng(plain, { ...shape, predicted: false, invert: false }, fflate, room),
       (room) => storedPng(stored, shape, fflate, room),
-      (room) => faxPng(fax, faxShape, Deflate, room),
+      (room) => faxPng(fax, faxShape, fflate, room),
     ];
     for (const [index, way] of ways.entries()) {
       const whole = way()!;
@@ -388,7 +396,7 @@ describe('the room a PNG is given (stage 2)', () => {
   it('stops packing as soon as the parts pass the room, holding no more than the room and one piece', () => {
     const shape: PngShape = { width: 4096, height: 1024, depth: 8, colour: 'grey' };
     const room = 200_000;
-    const writer = new PngWriter(shape, Deflate, room);
+    const writer = new PngWriter(shape, fflate, room);
     let rows = 0;
     expect(() => {
       for (; rows < shape.height; rows++) writer.row(randomBytes(4096));

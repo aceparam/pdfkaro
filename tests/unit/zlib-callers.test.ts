@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { createCanvas } from '@napi-rs/canvas';
-import { Deflate } from 'fflate';
+import { Deflate, Inflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { createQpdf } from '../../src/engines/qpdf';
 import { run as extract } from '../../src/engines/tools/extract-images';
@@ -117,12 +117,12 @@ describe('WebP and TIFF to PDF writes only streams a strict reader reads', () =>
 });
 
 describe('the shared deflate steps alone', () => {
-  it('zlibDeflate at level 9 on two-valued data', () => {
+  it('zlibDeflate at level 9 on two-valued data', { timeout: 60_000 }, () => {
     const refused: string[] = [];
     for (let seed = 1; seed <= 30; seed++) {
       const data = twoValued(seed, 64 * 1024);
       try {
-        expect(new Uint8Array(inflateSync(zlibDeflate(data, Deflate)))).toEqual(data);
+        expect(new Uint8Array(inflateSync(zlibDeflate(data, { Inflate, Deflate })))).toEqual(data);
       } catch (caught) {
         refused.push(`seed ${seed}: ${(caught as Error).message}`);
       }
@@ -130,11 +130,11 @@ describe('the shared deflate steps alone', () => {
     expect(refused, `${refused.length} of 30 refused:\n${refused.join('\n')}`).toEqual([]);
   });
 
-  it('a level-6 band writer as deflateBands uses it, on two-valued bands', () => {
+  it('a level-6 band writer as deflateBands uses it, on two-valued bands', { timeout: 60_000 }, () => {
     const refused: string[] = [];
     for (let seed = 1; seed <= 100; seed++) {
       const data = twoValued(seed, 100_000);
-      const bands = deflateBands(Deflate, 10_000_000);
+      const bands = deflateBands({ Inflate, Deflate }, 10_000_000);
       for (let at = 0; at < data.length; at += 20_000) bands.push(data.subarray(at, at + 20_000));
       const { pieces } = bands.finish();
       try {
