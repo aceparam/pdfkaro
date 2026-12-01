@@ -2,6 +2,7 @@
 // A tool's own words come from the registry, not from here.
 
 import type { Progress } from '../engines/types';
+import { isJpeg, isPng } from './accept';
 
 export function pageCount(pages: number): string {
   return pages === 1 ? '1 page' : `${pages} pages`;
@@ -119,12 +120,10 @@ export type OutputExtension = (typeof outputExtensions)[number];
  */
 export type NamedExtension = OutputExtension | 'picture';
 
-const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-/** A picture output's extension from its first bytes: `FF D8 FF` a JPG, the PNG signature a PNG, anything else none. */
+/** A picture output's extension from its first bytes, by the same checks a pick is judged by (accept.ts). */
 export function pictureExtension(bytes: Uint8Array): 'jpg' | 'png' | undefined {
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg';
-  if (bytes.length >= 8 && pngSignature.every((byte, index) => bytes[index] === byte)) return 'png';
+  if (isJpeg(bytes)) return 'jpg';
+  if (isPng(bytes)) return 'png';
   return undefined;
 }
 

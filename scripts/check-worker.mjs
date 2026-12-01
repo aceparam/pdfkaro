@@ -283,14 +283,15 @@ for (const [what, marker] of [
   if (worker.includes(marker)) problems.push(`The worker file holds ${what} ("${marker}").`);
 }
 // The fax decoder (ccitt.ts) has two importers, WebP and TIFF to PDF and Extract images (add-extract-images), so it is
-// one shared file of its own, whatever the build names it: found by its marker in exactly one built file, never in
-// the worker file or an engine's file.
+// one shared file of its own, named ccitt-[hash].js in astro.config.mjs: found by its marker in exactly one built
+// file, that one, never in the worker file or an engine's file.
 const faxMarker = 'The fax data is damaged.';
 if (!readFileSync(join('src', 'engines', 'ccitt.ts'), 'utf8').includes(faxMarker)) problems.push(`src/engines/ccitt.ts no longer holds "${faxMarker}", so this check would find nothing.`);
 const faxHolders = files.filter((name) => /\.js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(faxMarker));
 const engineFile = (name) => engineIds.some((id) => new RegExp(`^${id}-[A-Za-z0-9_-]{8}\\.js$`).test(name));
 if (faxHolders.length !== 1) problems.push(`Expected the fax decoder (ccitt.ts) in one built file, found ${faxHolders.length}.`);
 for (const name of faxHolders) {
+  if (!/^ccitt-[A-Za-z0-9_-]{8}\.js$/.test(name)) problems.push(`The fax decoder (ccitt.ts) is in ${name}, not in ccitt-[hash].js.`);
   if (name === workers[0]) problems.push('The worker file holds the fax decoder (ccitt.ts).');
   if (engineFile(name)) problems.push(`The engine file ${name} holds the fax decoder (ccitt.ts); with two importers it is a shared file of its own.`);
 }

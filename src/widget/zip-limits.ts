@@ -51,7 +51,7 @@ export class TooManyPictures extends Error {
 
 /**
  * Thrown by an engine when its output would pass what the tool makes at once (`limit` set, in bytes, the only number
- * sent to the page: PDF to text's 256 MB, Extract images' `maxOutputBytes`) or its work would pass what one job does
+ * sent to the page: PDF to text's 256 MB, Extract images' `maxPictureBytes`) or its work would pass what one job does
  * (no `limit`). The worker recognises it by name, as it does TooBigForZip. Moved whole from text-limits.ts with its
  * second caller (add-extract-images, design decision 9).
  */
