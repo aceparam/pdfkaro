@@ -33,6 +33,7 @@ import { progressFraction } from '../../src/widget/format';
 import { sizeTargets } from '../../src/widget/option-values';
 import { watchFetch } from './resize-helpers';
 import { fixture, makeQpdf, pageStreams, password, qpdfOn, texts } from './stamp-helpers';
+import { strictPdf } from './strict-flate';
 import { countingLossless, countingStandIns, flatJpeg, frameOnlyJpeg, losslessData, paddedJpeg, photoJpeg, picturePdf, rawPdf, streamObject, type Placed } from './target-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
 
@@ -630,6 +631,9 @@ describe('every file in the test set', () => {
         if (!fits) expect(trace.output.length).toBe(Math.min(...trace.passes.map((pass) => pass.length), trace.output.length));
         const check = await qpdfOn(trace.output, [...argsFor(given), '--check']);
         expect(check.code, `${name} at ${goal}`).toBe(0);
+        // Every Flate stream, the new pictures included, read by a strict reader (fix-zlib-writer).
+        const strict = await strictPdf(trace.output, given);
+        expect(strict.refused, `${name} at ${goal}: ${strict.first}`).toBe(0);
       }
       expectExactEstimates(trace);
     }

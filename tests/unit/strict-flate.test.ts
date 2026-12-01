@@ -4,7 +4,8 @@
 import { deflateSync, inflateSync } from 'node:zlib';
 import { Deflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { fflateZlib, strictPdf, strictPng, twoValued } from './strict-flate';
+import { fflateZlib, maxCheckedBytes, strictPdf, strictPng, twoValued } from './strict-flate';
+import { fixture } from './thumbnail-helpers';
 import { picturePdf } from './target-helpers';
 import { crc32 } from 'node:zlib';
 
@@ -67,5 +68,19 @@ describe('the strict zlib helpers', () => {
     expect(strictPng(good, rows)).toEqual({ ok: true, data: rows });
     expect(strictPng(good, new Uint8Array(rows.length))).toEqual({ ok: false, message: 'The rows are not the rows written.' });
     expect(strictPng(png(width, height, new Uint8Array(deflateSync(Buffer.alloc(10)))))).toMatchObject({ ok: false });
+  });
+
+  it('decrypts an encrypted PDF first, with its password or the empty one, and stops a bomb at its cap unrefused', { timeout: 60_000 }, async () => {
+    const withPassword = await strictPdf(fixture('password.pdf'), 'open-sesame');
+    expect(withPassword.streams).toBeGreaterThan(0);
+    expect(withPassword.refused).toBe(0);
+    const restricted = await strictPdf(fixture('restricted.pdf'));
+    expect(restricted.streams).toBeGreaterThan(0);
+    expect(restricted.refused).toBe(0);
+    await expect(strictPdf(fixture('password.pdf'))).rejects.toThrow(/could not decrypt/);
+    const bomb = await strictPdf(fixture('compress-flate-bomb.pdf'));
+    expect(maxCheckedBytes).toBe(64 * 1024 * 1024);
+    expect(bomb.large).toBeGreaterThan(0);
+    expect(bomb.refused).toBe(0);
   });
 });

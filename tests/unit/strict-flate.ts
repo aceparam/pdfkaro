@@ -18,23 +18,35 @@ export type StrictReport = {
   refused: number;
   /** The first refusal: the object and zlib's message. */
   first?: string;
+  /** Streams that inflated past `maxCheckedBytes` with no refusal (the test set's bombs), not inflated further. */
+  large?: number;
 };
 
+/** The most one stream is inflated to: the bombs in the test set unpack to gigabytes, and every fault lies at the start. */
+export const maxCheckedBytes = 64 * 1024 * 1024;
+
+/** The PDF with its encryption removed by qpdf, every stream's data kept as stored (`--stream-data=preserve`). */
+async function decrypted(pdf: Uint8Array, password: string): Promise<Uint8Array> {
+  const qpdf = await createQpdf(async () => require('@neslinesli93/qpdf-wasm'), wasm);
+  qpdf.write('/in.pdf', pdf);
+  const { code, out } = qpdf.call([`--password=${password}`, '--decrypt', '--stream-data=preserve', '/in.pdf', '/out.pdf']);
+  if (code !== 0 && code !== 3) throw new Error(`qpdf could not decrypt the PDF to check it (exit ${code}): ${out}`);
+  return qpdf.read('/out.pdf');
+}
+
 /**
- * Every /FlateDecode stream of a PDF inflated by Node's zlib. An encrypted PDF is decrypted first with `password` by
- * qpdf, which keeps every stream's data as stored (`--stream-data=preserve`), so nothing is decoded on the way.
+ * Every /FlateDecode stream of a PDF inflated by Node's zlib. An encrypted PDF (Compress PDF keeps passwords and
+ * restrictions) is decrypted first by qpdf with `password`, or the empty password, so nothing is decoded on the way.
  */
 export async function strictPdf(pdf: Uint8Array, password?: string): Promise<StrictReport> {
-  let bytes = pdf;
-  if (password !== undefined) {
-    const qpdf = await createQpdf(async () => require('@neslinesli93/qpdf-wasm'), wasm);
-    qpdf.write('/in.pdf', pdf);
-    const { code, out } = qpdf.call([`--password=${password}`, '--decrypt', '--stream-data=preserve', '/in.pdf', '/out.pdf']);
-    if (code !== 0 && code !== 3) throw new Error(`qpdf could not decrypt the PDF to check it (exit ${code}): ${out}`);
-    bytes = qpdf.read('/out.pdf');
+  const load = (bytes: Uint8Array) => PDFDocument.load(bytes, { updateMetadata: false });
+  let doc: PDFDocument;
+  try {
+    doc = await load(pdf);
+  } catch (caught) {
+    if (!/is encrypted/.test((caught as Error).message)) throw caught;
+    doc = await load(await decrypted(pdf, password ?? ''));
   }
-  // An encrypted PDF given no password stops here (pdf-lib refuses it), rather than every stream counting as refused.
-  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   const report: StrictReport = { streams: 0, refused: 0 };
   for (const [ref, object] of doc.context.enumerateIndirectObjects()) {
     if (!(object instanceof PDFRawStream)) continue;
@@ -43,8 +55,12 @@ export async function strictPdf(pdf: Uint8Array, password?: string): Promise<Str
     if (first !== PDFName.of('FlateDecode')) continue;
     report.streams++;
     try {
-      inflateSync(object.contents);
+      inflateSync(object.contents, { maxOutputLength: maxCheckedBytes });
     } catch (caught) {
+      if ((caught as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') {
+        report.large = (report.large ?? 0) + 1;
+        continue;
+      }
       report.refused++;
       report.first ??= `${ref.toString()}: ${(caught as Error).message}`;
     }

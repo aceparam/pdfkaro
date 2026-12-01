@@ -15,6 +15,7 @@ import { readTiff } from '../../src/engines/tiff';
 import { canvasPixels, deflateBands, drawThumbnail, inspect, outcomes, outputLimit, run, thumbnails } from '../../src/engines/tools/webp-tiff-to-pdf';
 import type { EngineTools } from '../../src/engines/types';
 import { looksAccepted, sniffLength } from '../../src/widget/accept';
+import { strictPdf } from './strict-flate';
 import { ascii, buildTiff, plainEntries } from './tiff-helpers';
 import { pictureDecoder, tools as drawingTools } from './thumbnail-helpers';
 import { webpWithDetails } from './webp-helpers';
@@ -125,6 +126,9 @@ describe('every fixture, read and converted', () => {
     const output = await convert([file]);
     expect(output.length, name).toBeLessThanOrEqual(outputLimit([file]));
     expect((await qpdfOn(output, ['--check'])).code, name).toBe(0);
+    // Every Flate stream read by a strict reader: rgba-associated.tif's soft mask was refused before fix-zlib-writer.
+    const strict = await strictPdf(output);
+    expect(strict.refused, `${name}: ${strict.first}`).toBe(0);
     const shape = await shapeOf(output);
     expect(shape.trailer['/Info']).toBeUndefined();
     expect(shape.root['/Metadata']).toBeUndefined();
@@ -377,9 +381,9 @@ describe('damage found while converting (stage 2, code C1)', () => {
 
 describe('the band deflate (decisions 11 and 16)', () => {
   it('inflates back to exactly the bands pushed, at level 6, its pieces kept apart', async () => {
-    const { Deflate } = await import('fflate');
+    const { Deflate, Inflate } = await import('fflate');
     const data = new Uint8Array(3_000_000).map((_, index) => (index * 7) % 251 ^ (index >> 12));
-    const bands = deflateBands(Deflate, 10_000_000);
+    const bands = deflateBands({ Inflate, Deflate }, 10_000_000);
     for (let at = 0; at < data.length; at += 700_000) bands.push(data.subarray(at, at + 700_000));
     const { pieces, size } = bands.finish();
     expect(pieces.reduce((sum, piece) => sum + piece.length, 0)).toBe(size);
@@ -390,9 +394,9 @@ describe('the band deflate (decisions 11 and 16)', () => {
   });
 
   it('throws the shared output limit as soon as what it makes passes its limit', async () => {
-    const { Deflate } = await import('fflate');
+    const { Deflate, Inflate } = await import('fflate');
     const { OutputLimit } = await import('../../src/engines/tools/webp-tiff-to-pdf');
-    const tight = deflateBands(Deflate, 100);
+    const tight = deflateBands({ Inflate, Deflate }, 100);
     expect(() => {
       tight.push(new Uint8Array(100_000).map(() => Math.floor(Math.random() * 256)));
       tight.finish();

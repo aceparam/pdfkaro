@@ -30,6 +30,7 @@ import {
   textItems,
   tools,
 } from './grayscale-helpers';
+import { strictPdf } from './strict-flate';
 import { pageStreams, qpdfOn } from './stamp-helpers';
 
 const fixtureDir = join(__dirname, '../fixtures');
@@ -134,6 +135,9 @@ describe('Grayscale PDF on every file in the test set', () => {
         return;
       }
       expect(outputs).toHaveLength(1);
+      // Every Flate stream, the edited drawings included, read by a strict reader (fix-zlib-writer).
+      const strict = await strictPdf(output!);
+      expect(strict.refused, strict.first).toBe(0);
       // The bombs are never decoded: their content is checked by their own tests (Compress PDF's).
       if (name === 'compress-bomb-attachment.pdf' || name === 'compress-flate-bomb.pdf' || name === 'pages-500.pdf') {
         expect((await qpdfOn(output!, ['--check'])).code).toBe(0);

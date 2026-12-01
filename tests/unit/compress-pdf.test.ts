@@ -21,6 +21,7 @@ import { openDocument } from '../../src/engines/thumbnail';
 import { inspect, run } from '../../src/engines/tools/compress-pdf';
 import type { EngineTools, Progress } from '../../src/engines/types';
 import { progressFraction, progressLine } from '../../src/widget/format';
+import { strictPdf } from './strict-flate';
 import { jpegCanvasMaker, pictureDecoder, tools as drawingTools } from './thumbnail-helpers';
 
 const require = createRequire(import.meta.url);
@@ -367,6 +368,9 @@ describe('compressing every file in the test set', () => {
     expect(output.length).toBeLessThanOrEqual(file.length * keepBelow);
     const check = await qpdfOn(output, [...passwordArgs(given), '--check']);
     expect(check.code, check.printed).toBe(0);
+    // Every Flate stream, the new pictures included, read by a strict reader (fix-zlib-writer).
+    const strict = await strictPdf(output, given);
+    expect(strict.refused, strict.first).toBe(0);
     const pages = async (bytes: Uint8Array) => (await qpdfOn(bytes, [...passwordArgs(given), '--show-npages'])).out.trim();
     expect(await pages(output)).toBe(await pages(file));
   }, 60_000);
