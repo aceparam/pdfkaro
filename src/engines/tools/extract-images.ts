@@ -59,7 +59,10 @@ export const maxPairs = 1_000_000;
 export const eventCost = 64;
 /**
  * The most names all pairs together may store; a pair that would pass it is found from its resource list instead
- * ('too-many'), so the scan's own memory stays bounded (about 32 MB) whatever the names × pairs.
+ * ('too-many'). The stored entries are numbers, about 32 MB at the limit, whatever the names × pairs. While one
+ * stream is read its distinct names are held as strings, at most the room left (`doEditor`), so up to this many at
+ * once: measured at round 2 stage 2, one 64 MiB stream of 6.5 million distinct names stops at 4 million held,
+ * 13.1 s and 0.64 GB peak in Node (0.27 GB for the same stream of 1,000 repeated names).
  */
 export const maxEvents = 4_000_000;
 /** The deepest forms are followed by drawing; deeper ones are found from their resource lists. */
@@ -100,7 +103,16 @@ export type ExtractLimits = {
 const defaults: ExtractLimits = { work: workBudget, maxOutput: maxPictureBytes, maxPairs, maxRounds, batchIds };
 
 /** What the drawing scan found: pairs read, drawings found from their resource lists and why, names not resolved, names stored. */
-export type ScanStats = { pairs: number; rounds: number; fallbacks: Record<FallbackReason, number>; unresolved: number; pictures: number; events: number };
+export type ScanStats = {
+  pairs: number;
+  rounds: number;
+  fallbacks: Record<FallbackReason, number>;
+  unresolved: number;
+  pictures: number;
+  events: number;
+  /** The most distinct names one stream's reading held at once (round 2 stage 2 security). */
+  heldNames: number;
+};
 export type FallbackReason = 'doubt' | 'not-decoded' | 'too-large' | 'not-read' | 'unknown-name' | 'too-deep' | 'too-many';
 
 /** One work count, never given back; past the budget, `OutputTooLarge()` (decision 9). */
@@ -159,8 +171,13 @@ type Node = {
   events: number[] | null;
 };
 
-/** The `Do`-only editor: records each name once, in first-drawn order, and makes no edit. */
-function doEditor(names: string[], seen: Set<string>): Editor {
+/**
+ * The `Do`-only editor: records each name once, in first-drawn order, and makes no edit. It holds at most `room`
+ * names: the next new name sets `full` and stops the read as in doubt, so a stream of millions of distinct names is
+ * never held whole (round 2 stage 2 security: 6.5 million names in one stream took 21.6 s at 0.81 GB).
+ */
+function doEditor(names: string[], room: number, state: { full: boolean }): Editor {
+  const seen = new Set<string>();
   return {
     operators: new Set(['Do']),
     edit(_operator, run, data) {
@@ -169,6 +186,10 @@ function doEditor(names: string[], seen: Set<string>): Editor {
       const name = nameValue(data, last);
       if (name === undefined) return 'doubt';
       if (!seen.has(name)) {
+        if (names.length >= room) {
+          state.full = true;
+          return 'doubt';
+        }
         seen.add(name);
         names.push(name);
       }
@@ -197,6 +218,7 @@ export async function findDrawn(
     unresolved: 0,
     pictures: 0,
     events: 0,
+    heldNames: 0,
   };
   const nodes: Node[] = [];
   const eventLimit = limits.maxEvents ?? maxEvents;
@@ -361,7 +383,14 @@ export async function findDrawn(
         work.spend(decoded.data.length * (reading.length - 1));
         const place = reading.reduce<Place>((strictest, index) => (strictness[nodes[index]!.place] > strictness[strictest] ? nodes[index]!.place : strictest), 'alone');
         const names: string[] = [];
-        const read = editContent(decoded.data, doEditor(names, new Set()), place, work.spend);
+        // No pair may store more names than the room left, so none are held past it.
+        const full = { full: false };
+        const read = editContent(decoded.data, doEditor(names, eventLimit - storedEvents, full), place, work.spend);
+        stats.heldNames = Math.max(stats.heldNames, names.length);
+        if (full.full) {
+          for (const index of reading) fallBack(nodes[index]!, 'too-many');
+          continue;
+        }
         if (read.kind !== 'unchanged') {
           for (const index of reading) fallBack(nodes[index]!, 'doubt');
           continue;

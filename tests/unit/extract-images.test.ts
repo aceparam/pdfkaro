@@ -382,6 +382,26 @@ describe('the drawing scan (design decision 3)', () => {
     expect(work.used).toBe(3 * decoded + 3 * pairCost + 20 * eventCost);
   });
 
+  it('stops holding a stream’s names once they would pass the room left, and finds its pairs from their resource lists (round 2 stage 2)', async () => {
+    const file = crafted();
+    const names = Array.from({ length: 100 }, (_, index) => `/N${index}`);
+    const big = file.drawing(names.map((name) => `${name} Do`).join(' '));
+    const small = file.drawing('/N0 Do /N1 Do /N2 Do /N3 Do /N4 Do');
+    const xobjects = () => Object.fromEntries(names.map((name) => [name, file.image()]));
+    const pages = [
+      { contents: [small], xobjects: xobjects() },
+      { contents: [big], xobjects: xobjects() },
+    ];
+    const { pictures, stats } = await findDrawn(pages, file.objects, file.readRaw, Inflate, new WorkCount(2 ** 40), { maxPairs: 1_000_000, maxRounds: 32, batchIds: 2000, maxEvents: 25 });
+    // The small stream stores its five names; the large one stops on its 21st new name, holding the 20 left.
+    expect(stats.events).toBe(5);
+    expect(stats.heldNames).toBe(20);
+    expect(stats.fallbacks['too-many']).toBe(1);
+    expect(stats.fallbacks.doubt).toBe(0);
+    // The first page draws five; the second is found from its resource list, all 100.
+    expect(pictures).toHaveLength(5 + 100);
+  });
+
   it('keeps names × pairs bounded: 40 streams of 20,000 names with 100 /XObject dictionaries fall back quickly (stage 2)', async () => {
     // The reviewer's crafted case: 4,000 pairs of 20,000 names each would store 80 million names (1.31 GB, 36 s).
     const file = crafted();
