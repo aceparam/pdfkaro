@@ -10,7 +10,7 @@ import { batchIds, extractWith, maxPairs, maxPictureBytes, maxRounds, pairCost, 
 import { workBudget } from '../../src/widget/budget';
 import { OutputTooLarge, TooBigForZip, zipMaxFiles } from '../../src/widget/zip-limits';
 import { drawingPdf, formChainsPdf, greyRows, resourcelessFormsPdf, sharedXObjectPdf, tallFax, tallRows, type Picture } from './extract-hostile-helpers';
-import { frameOnlyJpeg } from './target-helpers';
+import { frameOnlyJpeg, rawPdf, streamObject } from './target-helpers';
 import { pictureKind } from './extract-helpers';
 import { readPng } from './png-helpers';
 import { makeQpdf } from './stamp-helpers';
@@ -209,5 +209,25 @@ describe('palette lookups qpdf writes as text', () => {
     expect(hex.outputs).toHaveLength(1);
     // Padded to 2^8 entries with its one colour.
     expect([...readPng(hex.outputs[0]!).palette!]).toEqual(Array.from({ length: 256 }, () => [0xfe, 0x01, 0x02]).flat());
+  });
+});
+
+describe('palette lookups shared by pictures of different sizes', () => {
+  it('gives each picture sharing one lookup stream by its own need: the one it holds enough for, not the one it does not (stage 2)', { timeout: 60_000 }, async () => {
+    const picture = (hival: number) => streamObject(`/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace [/Indexed /DeviceRGB ${hival} 7 0 R] /BitsPerComponent 8 /Filter /FlateDecode`, deflateSync(Buffer.of(0)));
+    const pdf = rawPdf([
+      Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
+      Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+      Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /XObject << /A 5 0 R /B 6 0 R >> >> /Contents 4 0 R >>'),
+      streamObject('', Buffer.from('q 100 0 0 100 0 0 cm /A Do /B Do Q', 'latin1')),
+      // A needs two colours (6 bytes), B four (12); the lookup holds two.
+      picture(1),
+      picture(3),
+      streamObject('/Filter /FlateDecode', deflateSync(Buffer.from([10, 20, 30, 40, 50, 60]))),
+    ]);
+    const result = await run(pdf);
+    expect(result.error).toBeUndefined();
+    expect(result.written.map((bytes) => bytes !== undefined)).toEqual([true, false]);
+    expect([...readPng(result.outputs[0]!).palette!.subarray(0, 6)]).toEqual([10, 20, 30, 40, 50, 60]);
   });
 });
