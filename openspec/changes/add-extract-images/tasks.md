@@ -29,8 +29,8 @@
 
 ## 5. Page and page text
 
-- [ ] 5.1 Check `/extract-images-from-pdf` renders its heading, sentence, title, description and, once a file is listed, its main button; the home page and the "Convert from PDF" hub list it after PDF to text; `npm run check:seo` and `check:csp` pass
-- [ ] 5.2 Write `src/content/tools/extract-images-from-pdf.md` as design decision 14 lists, 250 to 500 words, marked as a draft; a guard checks it names redaction marks not yet applied, every kind in result note 3, ends the kinds list with "and pictures stored in other unusual ways", and says "in page order"; checked against "Banned patterns"
+- [x] 5.1 Check `/extract-images-from-pdf` renders its heading, sentence, title, description and, once a file is listed, its main button; the home page and the "Convert from PDF" hub list it after PDF to text; `npm run check:seo` and `check:csp` pass
+- [x] 5.2 Write `src/content/tools/extract-images-from-pdf.md` as design decision 14 lists, 250 to 500 words, marked as a draft; a guard checks it names redaction marks not yet applied, every kind in result note 3, ends the kinds list with "and pictures stored in other unusual ways", and says "in page order"; checked against "Banned patterns"
 - [ ] 5.3 Add the Privacy draft paragraph and requests sentence of design decision 10, each sentence with a guard in `tests/unit/privacy-page.test.ts`; `check-seo` still finds the draft line on the unwritten page
 
 ## 6. End-to-end test
