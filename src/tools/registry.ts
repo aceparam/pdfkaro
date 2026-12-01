@@ -1500,7 +1500,7 @@ export const tools: Tool[] = [
       resultNotes: [
         'The pictures hold the same picture data as in the PDF: JPGs without camera details, other pictures as PNG without loss. Neither keeps a colour profile. The PDF itself was not changed.',
         'Each picture comes out once and whole, at its stored size, possibly sideways. That includes parts a page hides: outside a crop, under a box or a redaction mark not yet applied, or in a hidden layer. Where a page’s drawing could not be read, every picture the page lists comes out, even one it may not show.',
-        'These kinds of pictures are not copied out: JPEG 2000, JBIG2, CMYK stored without loss, spot colours, Lab, damaged pictures, very large pictures and small pictures written inside a page’s drawing. The full list is below the tool.',
+        'Some kinds of pictures are not copied out. The list is below the tool.',
         'Transparency is not kept: see-through parts may show black, white or whatever the file stores there, which can be part of the picture the PDF hides.',
       ],
     },

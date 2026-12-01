@@ -25,7 +25,7 @@ The text below the tool SHALL be 250 to 500 words, marked as a draft for the own
 #### Scenario: The page text is read
 
 - **WHEN** the text below the tool is read
-- **THEN** it says, in plain words: that pictures come out in page order, JPGs with the same picture data and other pictures as PNG without loss; that drawn shapes and text are not pictures and PDF to JPG makes a picture of each whole page; the kinds not copied out (JPEG 2000, JBIG2, CMYK stored without loss, spot colours, Lab, damaged pictures, very large pictures, small pictures written inside a page's drawing, pictures inside comments, stamps, form fields, patterns and fonts), ending "and pictures stored in other unusual ways"; that see-through parts may show black, white or whatever the file stores there, which can be part of the picture the PDF hides; that a picture comes out whole, at its stored size and possibly sideways, including parts outside a crop, under a box or a redaction mark not yet applied, or in a hidden layer; that where a page's drawing cannot be read every picture it lists comes out; that camera details inside JPGs are left out; that the tool copies pictures even from a file set to forbid copying, and only pictures one is allowed to copy should be copied; and that the file is not uploaded
+- **THEN** it says, in plain words: that pictures come out in page order, JPGs with the same picture data and other pictures as PNG without loss; that drawn shapes and text are not pictures and PDF to JPG makes a picture of each whole page; the kinds not copied out (JPEG 2000, JBIG2, CMYK stored without loss, spot colours, Lab, damaged pictures, very large pictures, small pictures written inside a page's drawing, pictures inside comments, stamps, form fields, patterns and fonts), its last item pictures stored in other unusual ways; that see-through parts may show black, white or whatever the file stores there, which can be part of the picture the PDF hides; that a picture comes out whole, at its stored size and possibly sideways, including parts outside a crop, under a box or a redaction mark not yet applied, or in a hidden layer; that where a page's drawing cannot be read every picture it lists comes out; that camera details inside JPGs are left out; that the tool copies pictures even from a file set to forbid copying, and only pictures one is allowed to copy should be copied; and that the file is not uploaded
 - **AND** it has no exclamation mark and no banned word
 
 ### Requirement: Choosing one file
@@ -125,7 +125,7 @@ A picture stored without loss, at 1, 2, 4, 8 or 16 bits, in grey, RGB or a palet
 
 ### Requirement: Kinds not copied out are said so
 
-JPEG 2000, JBIG2, CMYK stored without loss, spot colours, Lab, damaged pictures, very large pictures, small pictures written inside a page's drawing, and pictures stored in other unusual ways SHALL be left out and named in the text below the tool and in a result note, which SHALL say the full list is below the tool. The page SHALL never claim every picture was copied out. (CLAUDE.md: owner decisions B2 and B5)
+JPEG 2000, JBIG2, CMYK stored without loss, spot colours, Lab, damaged pictures, very large pictures, small pictures written inside a page's drawing, and pictures stored in other unusual ways SHALL be left out and named in the text below the tool, and a result note SHALL say some kinds are not copied out and the list is below the tool. The page SHALL never claim every picture was copied out. (CLAUDE.md: owner decisions B2 and B5)
 
 #### Scenario: A JPEG 2000 picture
 
@@ -140,7 +140,7 @@ JPEG 2000, JBIG2, CMYK stored without loss, spot colours, Lab, damaged pictures,
 #### Scenario: The note and the page agree
 
 - **WHEN** result note 3 and the text below the tool are read
-- **THEN** both name JPEG 2000, JBIG2, CMYK stored without loss, spot colours, Lab, damaged pictures, very large pictures and small pictures written inside a page's drawing, and neither says the list is complete
+- **THEN** the note says some kinds of pictures are not copied out and the list is below the tool, the text names JPEG 2000, JBIG2, CMYK stored without loss, spot colours, Lab, damaged pictures, very large pictures and small pictures written inside a page's drawing, and neither says every picture was copied out
 
 ### Requirement: Very large pictures are left out
 

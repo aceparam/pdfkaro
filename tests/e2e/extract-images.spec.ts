@@ -34,7 +34,7 @@ const words = {
 };
 const notes = [
   'The pictures hold the same picture data as in the PDF: JPGs without camera details, other pictures as PNG without loss. Neither keeps a colour profile. The PDF itself was not changed.',
-  'These kinds of pictures are not copied out: JPEG 2000, JBIG2, CMYK stored without loss, spot colours, Lab, damaged pictures, very large pictures and small pictures written inside a page’s drawing. The full list is below the tool.',
+  'Some kinds of pictures are not copied out. The list is below the tool.',
   'Transparency is not kept: see-through parts may show black, white or whatever the file stores there, which can be part of the picture the PDF hides.',
 ];
 
@@ -203,13 +203,13 @@ test.describe('extracting', () => {
     picturesIn(name, bytes);
   });
 
-  test('extract-kinds.pdf: 23 pictures, every JPG with only the allowed parts and every PNG with only its four chunk types', async ({ page }) => {
+  test('extract-kinds.pdf: 25 pictures, every JPG with only the allowed parts and every PNG with only its four chunk types', async ({ page }) => {
     await open(page);
     await pickReady(page, 'extract-kinds.pdf');
     const { name, bytes } = await extractAndDownload(page);
     expect(name).toBe('extract-kinds.zip');
     const pictures = picturesIn(name, bytes);
-    expect(Object.keys(pictures)).toHaveLength(23);
+    expect(Object.keys(pictures)).toHaveLength(25);
     expect(Object.keys(pictures).sort()[0]).toBe('extract-kinds-picture-01.jpg');
   });
 
@@ -405,7 +405,7 @@ test.describe('nothing is uploaded', () => {
     await page.getByRole('button', { name: 'Start again' }).click();
     await watchedRun(page, 'extract-kinds.pdf');
     const kinds = await download(page);
-    expect(Object.keys(picturesIn(kinds.name, kinds.bytes))).toHaveLength(23);
+    expect(Object.keys(picturesIn(kinds.name, kinds.bytes))).toHaveLength(25);
     await page.getByRole('button', { name: 'Start again' }).click();
     await watchedRun(page, { name: 'qz7photo.pdf', mimeType: 'application/pdf', buffer: readFileSync(fixture('compress-password.pdf')) }, password);
     const photo = await download(page);
@@ -417,9 +417,12 @@ test.describe('nothing is uploaded', () => {
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // qpdf (pick and job), PDF.js with its worker and data (pick), fflate, the engine and its static imports were fetched; pdf-lib was not.
-    for (const name of [/\/qpdf-[A-Za-z0-9_-]{8}\.wasm$/, /\/extract-images-/, /\/pdf-[A-Za-z0-9_-]{8}\.js$/, /\/pdf\.worker\.min-/, /\/pdfjs-data-/, /\/thumbnail-/, /\/fflate-/, /\/content-/, /\/picture-[A-Za-z0-9_-]{8}\.js$/, /\/pages-/, /\/plain-/, /\/zlib-/, /\/budget-/]) {
+    for (const name of [/\/qpdf-[A-Za-z0-9_-]{8}\.wasm$/, /\/extract-images-/, /\/pdf-[A-Za-z0-9_-]{8}\.js$/, /\/pdf\.worker\.min-/, /\/pdfjs-data-/, /\/thumbnail-/, /\/fflate-/, /\/content-/, /\/picture-[A-Za-z0-9_-]{8}\.js$/, /\/pages-/, /\/plain-/, /\/zlib-/, /\/ccitt-[A-Za-z0-9_-]{8}\.js$/]) {
       expect(fetched.some((each) => name.test(each)), String(name)).toBe(true);
     }
+    // The fax decoder is the file fetched under that name: its marker is in it.
+    const ccitt = fetched.find((each) => /\/ccitt-[A-Za-z0-9_-]{8}\.js$/.test(each))!;
+    expect(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../dist/_astro', ccitt.split('/').pop()!), 'utf8')).toContain('The fax data is damaged.');
     for (const other of [/\/pdflib-/, /\/stamp-/, /\/shrink-/, /\/picture-pages-/, /\/pdf-to-images-/, /\/webp-tiff-to-pdf-/]) {
       expect(fetched.some((each) => other.test(each)), String(other)).toBe(false);
     }

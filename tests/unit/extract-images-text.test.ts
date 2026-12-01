@@ -1,7 +1,7 @@
 // The text below Extract images' page (add-extract-images, design decision 14): a draft of 250 to 500 words that
-// names redaction marks not yet applied, lists every kind of picture result note 3 names among those not copied out,
-// ends that list with "and pictures stored in other unusual ways", says pictures come in page order, and holds none of
-// the banned words.
+// names redaction marks not yet applied, lists every kind of picture not copied out (result note 3 points to the list),
+// ending with pictures stored in other unusual ways, says pictures come in page order, and holds none of the banned
+// words.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,14 +21,23 @@ describe('Extract images’ page text', () => {
     expect(count).toBeLessThanOrEqual(500);
   });
 
-  it('names every kind result note 3 leaves out, in the same list, ending with pictures stored in other unusual ways', () => {
-    const note = tool.widget!.resultNotes!.find((each) => each.startsWith('These kinds of pictures are not copied out:'))!.replace(/’/g, "'");
-    const kinds = /not copied out: (.*)\. The full list/.exec(note)![1]!.split(/, | and /);
-    expect(kinds).toHaveLength(8);
-    const list = /These kinds of pictures are not copied out either: ([^\n]*)/.exec(plain)![1]!;
-    for (const kind of kinds) expect(list, kind).toContain(kind.replace(/^very large pictures$/, 'very large pictures ('));
-    expect(list.endsWith('and pictures stored in other unusual ways.')).toBe(true);
-    for (const more of ['pictures inside comments, stamps, form fields, patterns and fonts', 'over 100 million pixels or 65,535 pixels a side', 'more than 1,000 scans']) expect(list).toContain(more);
+  it('lists every kind not copied out, one a line, ending with pictures stored in other unusual ways, as result note 3 points to', () => {
+    expect(tool.widget!.resultNotes).toContain('Some kinds of pictures are not copied out. The list is below the tool.');
+    const section = /### Why were some pictures not found\?\n\n([\s\S]*?)\n### /.exec(plain)![1]!;
+    expect(section).toContain('These kinds of pictures are not copied out either:');
+    const items = [...section.matchAll(/^- (.*)$/gm)].map((match) => match[1]!);
+    expect(items).toEqual([
+      'JPEG 2000 and JBIG2 pictures.',
+      'CMYK pictures stored without loss.',
+      'Pictures in spot colours or Lab.',
+      'Damaged pictures.',
+      'Very large pictures: over 100 million pixels or 65,535 pixels a side, or JPGs of more than 1,000 scans.',
+      "Small pictures written inside a page's drawing.",
+      'Pictures inside comments, stamps, form fields, patterns and fonts.',
+      'Pictures stored in other unusual ways.',
+    ]);
+    // No list item runs past a short sentence.
+    for (const item of items) expect(item.split(' ').length, item).toBeLessThanOrEqual(20);
   });
 
   it('says what a picture can show that a page hides, redaction marks not yet applied included', () => {

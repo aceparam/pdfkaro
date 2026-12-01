@@ -20,7 +20,16 @@ A photo stored as a JPG comes out as the same JPG data. Other pictures are store
 
 ### Why were some pictures not found?
 
-Drawn shapes, charts and text are not pictures, so they are not copied. These kinds of pictures are not copied out either: JPEG 2000, JBIG2, CMYK stored without loss, spot colours, Lab, damaged pictures, very large pictures (over 100 million pixels or 65,535 pixels a side, or JPGs of more than 1,000 scans), small pictures written inside a page’s drawing, pictures inside comments, stamps, form fields, patterns and fonts, and pictures stored in other unusual ways.
+Drawn shapes, charts and text are not pictures, so they are not copied. These kinds of pictures are not copied out either:
+
+- JPEG 2000 and JBIG2 pictures.
+- CMYK pictures stored without loss.
+- Pictures in spot colours or Lab.
+- Damaged pictures.
+- Very large pictures: over 100 million pixels or 65,535 pixels a side, or JPGs of more than 1,000 scans.
+- Small pictures written inside a page’s drawing.
+- Pictures inside comments, stamps, form fields, patterns and fonts.
+- Pictures stored in other unusual ways.
 
 To get a picture of each whole page instead, use PDF to JPG.
 
