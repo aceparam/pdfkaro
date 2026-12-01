@@ -13,6 +13,7 @@ import { expect, test } from './fixtures';
 import { createQpdf } from '../../src/engines/qpdf';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
+import { strictPdf } from '../unit/strict-flate';
 import { buildTiff, plainEntries } from '../unit/tiff-helpers';
 import { webpWithDetails } from '../unit/webp-helpers';
 
@@ -158,6 +159,17 @@ test.describe('converting', () => {
     expect(name).toBe('scan.pdf');
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(4);
     expect(await checked(bytes)).toBe(0);
+  });
+
+  test('rgba-associated.tif gives a PDF whose every Flate stream a strict zlib reader reads (fix-zlib-writer)', async ({ page }) => {
+    // Before fix-zlib-writer, the built worker wrote this file's soft mask with a distance past the data's start: PDF.js
+    // drew it, Node's zlib (as qpdf, Adobe Reader and Preview) refused it, "invalid distance too far back".
+    await open(page);
+    await pick(page, [named('rgba-associated.tif', 'rgba-associated.tif')]);
+    const { bytes } = await convertAndDownload(page);
+    const strict = await strictPdf(bytes);
+    expect(strict.streams).toBeGreaterThanOrEqual(2);
+    expect(strict.refused, strict.first).toBe(0);
   });
 
   test('takes a JPG on the WebP page', async ({ page }) => {

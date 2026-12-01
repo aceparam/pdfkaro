@@ -34,11 +34,11 @@ A fix to shared engine code, not a tool: no registry entry, page, page text, com
 
 ## 7. End-to-end test
 
-- [ ] 7.1 In `tests/e2e/webp-tiff-to-pdf.spec.ts`, convert `rgba-associated.tif` on `/tiff-to-pdf` at 360px and 1280px, download, and inflate every `/FlateDecode` stream with Node's zlib. Verify it fails on a build of `main` and passes on this branch (`npm run build`, then `npm run e2e -- tests/e2e/webp-tiff-to-pdf.spec.ts --trace off`).
+- [x] 7.1 In `tests/e2e/webp-tiff-to-pdf.spec.ts`, convert `rgba-associated.tif` on `/tiff-to-pdf` at 360px and 1280px, download, and inflate every `/FlateDecode` stream with Node's zlib. Verify it fails on a build of `main` and passes on this branch (`npm run build`, then `npm run e2e -- tests/e2e/webp-tiff-to-pdf.spec.ts --trace off`).
 
 ## 8. No-upload tests
 
-- [ ] 8.1 Run the existing no-upload tests of Compress PDF, Compress to a target size, Grayscale PDF, WebP and TIFF to PDF and Extract images, and `tests/e2e/uniform-requests.spec.ts`, unchanged. Verify they pass with the same file lists.
+- [x] 8.1 Run the existing no-upload tests of Compress PDF, Compress to a target size, Grayscale PDF, WebP and TIFF to PDF and Extract images, and `tests/e2e/uniform-requests.spec.ts`, unchanged. Verify they pass with the same file lists.
 
 ## 9. Screenshots
 
