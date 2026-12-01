@@ -255,7 +255,7 @@ The page is a tool page like the others, about 80 KB by gzip before a file is pi
 | --- | --- |
 | Settings reached through a widget's own `/Parent`, orphan widgets | judged up the widget's own chain; unreached, looping or too deep is `left`; tests P1, P2 |
 | A `/V` below the field winning in qpdf | `left` (decision 4) |
-| A shared drawing edited in place, showing the answer in another field; qpdf's crash on many entries over one drawing | each changed widget drawn on its own copy; text work counted per entry; tests: two fields sharing a drawing, five fields of forty entries over one drawing |
+| A shared drawing edited in place, showing the answer in another field; qpdf's crash on many entries over one drawing | each changed widget drawn on its own copy and listed once on the drawing call; text work counted per widget redrawn; tests: two fields sharing a drawing, five fields of forty entries over one drawing |
 | An old value left beside the new one | `left` unless no drawing or exactly one `/Tx` part with no text outside; test `SECRET-OLD` absent |
 | Letters replaced silently by qpdf | answers held to the field's character rule; WinAnsi for the Western European set, plain ASCII otherwise; subset fonts left; tests search the output text |
 | Password fields drawn in clear | `left` |

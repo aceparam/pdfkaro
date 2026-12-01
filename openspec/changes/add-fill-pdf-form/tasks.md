@@ -28,7 +28,7 @@
 ## 4. Worker wiring
 
 - [ ] 4.1 Confirm the worker gives the engine `qpdf` in both steps; that a ready outcome with fields and `formKey` passes the guard; `fields: []` shows the no-fields notice; each `unsupported` reason its own advice with "Choose another file"; `AnswerRefused` as `answer-refused`; `OutputLimit` as `output-limit`. Verify: `tests/unit/engines-match-registry.test.ts`, `client.test.ts` and the e2e test of 6.1 pass.
-- [ ] 4.2 Build, then confirm with `npm run check:worker` that `fill-pdf-form-*.js` is its own file loaded late, and record which shared built files its reading and job fetch (`fields-*.js`, `content-*.js`), that Flatten PDF's job fetches no `content-*.js`, and the workspace chunk's size beside the last build's; name each in the pull request and in the other tools' expectations. Verify: `check:worker` and `weigh` pass.
+- [ ] 4.2 Build, then confirm with `npm run check:worker` that `fill-pdf-form-*.js` is its own file loaded late, and record which shared built files its reading and job fetch (`fields-*.js`, `content-*.js`), that Flatten PDF's job fetches no `content-*.js`, with a `check:worker` rule that `src/engines/fields.ts` imports no `content.ts`, and the workspace chunk's size beside the last build's; name each in the pull request and in the other tools' expectations. Verify: `check:worker` and `weigh` pass.
 
 ## 5. Page and page text
 
