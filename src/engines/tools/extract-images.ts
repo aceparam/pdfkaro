@@ -30,7 +30,7 @@ import { faxPng, paletteBytes, PngTooLarge, rowBytesOf, rowsPng, storedPng, type
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { isDict, isRef, rawBatches, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, Inspector } from '../types';
-import { isZlib, pushPieces, type Fflate } from '../zlib';
+import { inflatePrefix, type Fflate } from '../zlib';
 import { pixelBudget, workBudget } from '../../widget/budget';
 import { OutputTooLarge, outputTally, TooBigForZip, zipMaxFiles } from '../../widget/zip-limits';
 
@@ -661,9 +661,6 @@ export function writeJpeg(raw: Uint8Array, planned: Extract<Planned, { kind: 'jp
   return rebuilt.bytes;
 }
 
-/** Thrown to stop unpacking a lookup once it has every byte any picture needs. */
-class LookupRead extends Error {}
-
 /**
  * A palette lookup's bytes from a stream: as stored, or a lone Flate unpacked, up to `needed` bytes (the most any
  * picture sharing it needs); fewer when the stream holds fewer, so `paletteBytes` judges each picture by its own
@@ -673,21 +670,8 @@ function lookupFromStream(raw: Uint8Array, dict: Dict, resolve: ReturnType<typeo
   if (Object.hasOwn(dict, '/DecodeParms') || Object.hasOwn(dict, '/DP') || Object.hasOwn(dict, '/F')) return undefined;
   const filter = filterOf(dict, resolve);
   if (filter === null) return raw.subarray(0, Math.min(needed, raw.length));
-  if (filter !== '/FlateDecode' || !isZlib(raw)) return undefined;
-  const out = new Uint8Array(needed);
-  let size = 0;
-  const inflater = new fflate.Inflate((chunk) => {
-    const take = Math.min(chunk.length, needed - size);
-    out.set(chunk.subarray(0, take), size);
-    size += take;
-    if (size >= needed) throw new LookupRead();
-  });
-  try {
-    pushPieces(inflater, raw.subarray(2), () => size);
-  } catch (error) {
-    if (!(error instanceof LookupRead)) return undefined;
-  }
-  return out.subarray(0, size);
+  if (filter !== '/FlateDecode') return undefined;
+  return inflatePrefix(raw, fflate.Inflate, needed, { partial: true });
 }
 
 // ---------------------------------------------------------------------------

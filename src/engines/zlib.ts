@@ -214,8 +214,13 @@ class Enough extends Error {}
  * or when the data ends, or fails, before `bytes` bytes. It ignores predictors
  * and every other filter key: its caller must refuse a stream with
  * /DecodeParms, /DP, /F or any filter but a lone /FlateDecode.
+ *
+ * With `partial`, data that ends before `bytes` bytes gives what it made
+ * (perhaps nothing) instead of undefined; data that fails still gives
+ * undefined (Extract images' palette lookups, which judge each picture by its
+ * own need).
  */
-export function inflatePrefix(data: Uint8Array, Inflate: InflateClass, bytes: number): Uint8Array | undefined {
+export function inflatePrefix(data: Uint8Array, Inflate: InflateClass, bytes: number, options: { partial?: boolean } = {}): Uint8Array | undefined {
   if (!Number.isInteger(bytes) || bytes < 1 || bytes > maxPrefix) throw new Error(impossiblePrefix);
   if (!isZlib(data)) return undefined;
   const out = new Uint8Array(bytes);
@@ -231,5 +236,6 @@ export function inflatePrefix(data: Uint8Array, Inflate: InflateClass, bytes: nu
   } catch (error) {
     if (!(error instanceof Enough)) return undefined;
   }
-  return size >= bytes ? out : undefined;
+  if (size >= bytes) return out;
+  return options.partial ? out.subarray(0, size) : undefined;
 }

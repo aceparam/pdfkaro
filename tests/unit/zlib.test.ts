@@ -94,6 +94,27 @@ describe('the first bytes of zlib data', () => {
     expect(inflatePrefix(new Uint8Array([0x78, 0x9c, 0xff, 0xff, 0xff, 0xff]), Inflate, 20)).toBeUndefined();
   });
 
+  it('with partial, gives what short data made instead of nothing, and still nothing for damage', () => {
+    const short = new Uint8Array(deflateSync(Buffer.alloc(12, 1)));
+    expect(inflatePrefix(short, Inflate, 20, { partial: true })).toEqual(new Uint8Array(12).fill(1));
+    // Enough data gives exactly the bytes asked for, as without the option.
+    expect(inflatePrefix(new Uint8Array(deflateSync(Buffer.alloc(100, 2))), Inflate, 20, { partial: true })).toEqual(new Uint8Array(20).fill(2));
+    // Empty zlib data gives an empty array, not undefined.
+    expect(inflatePrefix(new Uint8Array(deflateSync(Buffer.alloc(0))), Inflate, 20, { partial: true })).toEqual(new Uint8Array(0));
+    // No header, and damage after a good header, still give undefined.
+    expect(inflatePrefix(new Uint8Array(deflateSync(Buffer.alloc(100, 1))).subarray(2), Inflate, 20, { partial: true })).toBeUndefined();
+    expect(inflatePrefix(new Uint8Array([0x78, 0x9c, 0xff, 0xff, 0xff, 0xff]), Inflate, 20, { partial: true })).toBeUndefined();
+    // The bound on the length asked for holds with the option.
+    expect(() => inflatePrefix(short, Inflate, 65_537, { partial: true })).toThrow(new Error('The start of zlib data was asked for an impossible length.'));
+  });
+
+  it('with partial, stops once the bytes are made on data that inflates past 256 MiB', () => {
+    const data = new Uint8Array(deflateSync(Buffer.alloc(257 * 1024 * 1024, 7), { level: 9 }));
+    counted.bytes = 0;
+    expect(inflatePrefix(data, CountingInflate, 768, { partial: true })).toEqual(new Uint8Array(768).fill(7));
+    expect(counted.bytes).toBeLessThan(2 * 1024 * 1024);
+  }, 30_000);
+
   it('refuses an impossible length with its fixed sentence', () => {
     const data = new Uint8Array(deflateSync(Buffer.alloc(100)));
     for (const bytes of [0, 65_537, 1.5, Number.NaN, -1]) expect(() => inflatePrefix(data, Inflate, bytes)).toThrow(new Error('The start of zlib data was asked for an impossible length.'));
