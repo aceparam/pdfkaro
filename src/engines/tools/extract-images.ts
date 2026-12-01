@@ -18,7 +18,7 @@
 //
 // Limits (decision 9): one work count, never given back, of the drawing bytes decoded and every planned picture's
 // unpacking and packing, checked before any picture data is read; past it, `OutputTooLarge()`. A plan past one zip's
-// files stops before reading. What is given stops at 1 GiB (`OutputTooLarge(maxOutputBytes)`). The PDF is only read.
+// files stops before reading. What is given stops at 256 MiB (`OutputTooLarge(maxPictureBytes)`). The PDF is only read.
 // Errors are fixed sentences; nothing of the file goes into one.
 
 import { decodeContent, editContent, nameValue, type Editor, type Place, type Spend } from '../content';
@@ -32,7 +32,7 @@ import { isDict, isRef, rawBatches, readRawStreams, type Dict, type ObjectEntry 
 import type { Engine, EngineModule, EngineTools, Inspector } from '../types';
 import { inflatePrefix, type Fflate } from '../zlib';
 import { pixelBudget, workBudget } from '../../widget/budget';
-import { maxOutputBytes, OutputTooLarge, outputTally, TooBigForZip, zipMaxFiles } from '../../widget/zip-limits';
+import { OutputTooLarge, outputTally, TooBigForZip, zipMaxFiles } from '../../widget/zip-limits';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
 export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['qpdf', 'fflate'] };
@@ -54,14 +54,24 @@ export const pairCost = 4 * 1024;
 export const maxPairs = 1_000_000;
 /** The deepest forms are followed by drawing; deeper ones are found from their resource lists. */
 export const maxRounds = 32;
-/** How many streams one qpdf reads raw at once; the ids go in an argument file. */
-export const batchIds = 2000;
+/**
+ * How many streams one qpdf reads raw at once; the ids go in an argument file. Planned as 2,000; raised at task 3.3,
+ * because every batch is a fresh qpdf that reads the whole file again: 124,000 tiny drawing streams took 254 s in
+ * batches of 2,000 and 141 s in batches of 20,000 (one a round).
+ */
+export const batchIds = 20_000;
 /** The fixed cost of every row a planned picture has, whatever its width. */
 export const rowCost = 64;
 /** The most scans a JPG may have; more is left out as hostile (owner question N15, the agent's choice). */
 export const maxJpegScans = 1000;
 /** The longest side a picture may have (owner decision B5). */
 export const maxSide = 65_535;
+/**
+ * The most this tool gives in one job. Planned as PDF to JPG's 1 GiB; lowered at task 3.3, because the outputs and
+ * the zip made from them are held together (1 GiB would be over 2 GB at once), and a 106 MB file of scans already
+ * peaks at 0.92 GB in Node. Owner question N7.
+ */
+export const maxPictureBytes = 256 * 1024 * 1024;
 
 /** The limits a job keeps to; tests pass small ones. `onScan` hears what the drawing scan found (tests only). */
 export type ExtractLimits = {
@@ -75,7 +85,7 @@ export type ExtractLimits = {
   onWritten?: (id: string, bytes: Uint8Array | undefined) => void;
 };
 
-const defaults: ExtractLimits = { work: workBudget, maxOutput: maxOutputBytes, maxPairs, maxRounds, batchIds };
+const defaults: ExtractLimits = { work: workBudget, maxOutput: maxPictureBytes, maxPairs, maxRounds, batchIds };
 
 /** What the drawing scan found: pairs read, drawings found from their resource lists and why, names not resolved. */
 export type ScanStats = { pairs: number; rounds: number; fallbacks: Record<FallbackReason, number>; unresolved: number; pictures: number };

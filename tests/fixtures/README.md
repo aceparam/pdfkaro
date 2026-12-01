@@ -1239,6 +1239,31 @@ Each file was put through the engine with the real qpdf in Node (`tests/unit/ext
 
 **Filters after the plain copy** (measured on `extract-kinds.pdf`): LZW, ASCII85, ASCIIHex alone and no filter reach the engine as `/FlateDecode`; `/RunLengthDecode` stays and is left out, as design decision 4 expected.
 
+Hostile and large files (`tests/unit/extract-images-hostile.test.ts` at small limits; the measurements at the real limits by hand, each in a Node process of its own through the real qpdf, `maxRSS` of that process, the zip made as the worker makes it; files written by `tests/unit/extract-hostile-helpers.ts`, `make-large.mjs` and `make-many-pages.mjs`):
+
+| File | Outcome |
+| --- | --- |
+| 4 pictures described as 65,535 by 1,525 RGB at 16 bits, 1.4 KB | Stopped before any picture data with "This file has too much in it to copy its pictures out at once. …" in 0.1 s |
+| 481 fax pictures 1 wide and 65,535 tall with no data (the most the 2 GiB work budget holds, charged by their rows); 482 | 481 one-bit PNGs of white rows in 2.8 s at 0.13 GB; 482 stopped before any picture data in 0.3 s |
+| 481 grey Flate pictures 1 by 65,535 | 481 PNGs in 4.5 s at 0.16 GB |
+| 10 grey pictures of 8,192 by 12,000, rows of two values in random order (983 MB of rows, 154 MB file; the slowest rows to pack, at the budget) | 10 PNGs of 190 MB in 64 s at 1.29 GB (the file is 154 MB). At the planned level 9, 4 MiB of such rows took 17.8 s (about 0.2 MB/s, so hours at the budget); PNGs are now packed at level 1, never slower than about 19 MB/s on any rows measured |
+| 65,536 drawn pictures of 1 by 1 | Stopped before any picture data with the zip's "more than 65,535 files" sentence, in 15.8 s |
+| A Flate bomb: 100 by 100 grey unpacking to 64 MiB | Left out, unpacked only to its 10,000 bytes, the picture beside it given |
+| A fax picture 65,536 wide; damaged fax data; a JPG of 1,001 scans (one of 1,000 is given) | Left out (the wide one unread) |
+| 20,000 pages, each with its own resources sharing one `/XObject` dictionary of 1,000 forms, each form drawing its own picture | 1,000 PNGs in 11.6 s at 0.26 GB (10,000 pages: 6.0 s); 1,001 pairs, each stream read once |
+| The same with the pictures also named in the shared dictionary (500 forms and 500 pictures) | Stopped at the listing with "too much in it" in 9.2 s: qpdf's page listing names every picture a page's `/XObject` holds, once for every page, which passes its 64 MB cap (also from 2,000 pages of 500 pictures). The pages' listing is shared with every page tool |
+| `make-many-pages.mjs`' 5,000-page file sharing one picture | 1 PNG in 1.7 s at 0.21 GB |
+| 2,000 pages, each its own `/XObject` dictionary naming 500 resource-less forms in chains of 32 | Stopped by the work count (every pair costs 4 KiB) after 65.5 s at 0.61 GB; at 4 KiB a pair the 2 GiB budget ends before the million-pair limit |
+| 2,000 chains of 31 forms, each with its own resources (62,000 tiny streams over 32 rounds, 10.5 MB) | 1 PNG in 72 s at 0.68 GB, 36 qpdf instances |
+| 4,000 chains of 31 forms (124,000 streams, 21 MB) | 1 PNG in 141 s at 0.94 GB with batches of 20,000 streams; 254 s with the planned 2,000, as each batch's qpdf reads the whole file again |
+| 5,000 and 10,000 chains of 31 forms (26 MB, 53 MB) | Stopped at the listing in 17.7 s and 31.9 s. The 10,000-chain file peaks at **1.26 GB** while qpdf's dictionaries are listed and parsed (`readPages`, shared with every page tool), past the 1.19 GB ceiling: a crafted file only, recorded for the owner |
+| `make-large.mjs --scans` (106 MB, 25 JPGs) | 25 JPGs, 106 MB, in 2.3 s at 0.92 GB (the zip included) |
+| `make-large.mjs --lossless` (106 MB, 12 scans with `/Predictor 15`) | 12 PNGs through the stored path, 106 MB, in 15.9 s at 0.93 GB |
+| `make-large.mjs` default (110 MB) | No file, 1.2 s at 1.04 GB |
+| `make-many-pages.mjs`' 120,000-page file | No file, 13.4 s at 0.66 GB |
+
+**The 256 MiB stop.** Planned as PDF to JPG's 1 GiB. The outputs and the zip made from them are held together, so at 1 GiB they alone would pass 2 GB; with the 106 MB scans file at 0.92 GB, the stop was lowered to 256 MiB. A file of about 110 MB whose pictures came out 2.4 times larger than it would reach about 1.25 GB at the stop (estimated from the runs above; owner question N7).
+
 ### Content reader (`src/engines/content.ts`, no tool yet)
 
 Each file was put through the real plain copy (`plainCopy`, the encrypted ones with `open-sesame`), then every page's content streams and every form XObject were read raw with `readRawStreams`, decoded with `decodeContent` and read with `editContent` and the test-only editor (`tests/unit/content.test.ts`, "every fixture through the reader"; a page's streams as `not-last` and `last`, forms `alone`, a shared stream once at its strictest place), with a budget that records. The test asserts each file's counts below, and fails for a fixture with none, so a new fixture must be given them. No run made a request, passed the 64 MiB cap or threw. From a run on 24 Nov 2026.

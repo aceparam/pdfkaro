@@ -10,9 +10,9 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
 import { plainCopy } from '../../src/engines/plain';
 import { openDocument } from '../../src/engines/thumbnail';
-import { batchIds, extractWith, maxPairs, maxRounds, type ExtractLimits, type ScanStats } from '../../src/engines/tools/extract-images';
+import { batchIds, extractWith, maxPairs, maxPictureBytes, maxRounds, type ExtractLimits, type ScanStats } from '../../src/engines/tools/extract-images';
 import { workBudget } from '../../src/widget/budget';
-import { maxOutputBytes, OutputTooLarge } from '../../src/widget/zip-limits';
+import { OutputTooLarge } from '../../src/widget/zip-limits';
 import { detailTexts, holds, jpegProblems, pictureKind } from './extract-helpers';
 import { readPng } from './png-helpers';
 import { fixture, jsonOf, makeQpdf, password, rawJsonOf } from './stamp-helpers';
@@ -33,7 +33,7 @@ async function extract(name: string, limits: Partial<ExtractLimits> = {}): Promi
   try {
     const outputs = await extractWith({
       work: workBudget,
-      maxOutput: maxOutputBytes,
+      maxOutput: maxPictureBytes,
       maxPairs,
       maxRounds,
       batchIds,

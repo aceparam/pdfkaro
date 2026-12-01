@@ -258,7 +258,7 @@ describe('the stored path', () => {
     expect(inflaters).toBe(2);
     expect(Buffer.from(read!).includes(Buffer.from(data.subarray(2, 2 + 64)))).toBe(false);
     // Far below the 64 MiB the picture unpacks to: a row buffer, a gathered piece, fflate's own windows and output
-    // pieces, and its 2 MiB hash table for packing (3.4 MB measured).
+    // pieces, and its hash table for packing (3.4 MB measured at level 9; level 1 holds less).
     expect(memory.most).toBeLessThan(8 * 1024 * 1024);
   });
 });
@@ -313,9 +313,9 @@ describe('fax pictures', () => {
       }
     }
     const png = faxPng(white, { width, height, mode: { kind: 't6' }, blackIs1: false, invert: false, endOfBlock: true }, Watching)!;
-    // A scratch of 8 bytes a pixel of width (512 KiB), a row, a gathered piece and fflate's buffers (at level 9 its hash
-    // table alone is 2 MiB, measured at 2.87 MB in all): a constant, never the 32 MiB picture, so a quarter of it is the
-    // bound, leaving room for memory the process counts outside this test.
+    // A scratch of 8 bytes a pixel of width (512 KiB), a row, a gathered piece and fflate's buffers (2.87 MB in all,
+    // measured at level 9; level 1 holds less): a constant, never the 32 MiB picture, so a quarter of it is the bound,
+    // leaving room for memory the process counts outside this test.
     expect(memory.most).toBeLessThan(8 * 1024 * 1024);
     const read = readPng(png);
     expect([read.width, read.height]).toEqual([width, height]);

@@ -122,8 +122,10 @@ export function paletteBytes(lookup: Uint8Array, hival: number, base: 1 | 3, dep
 
 /**
  * Writes rows into a PNG as they come: each row with its filter byte gathered into pieces of at least `gatherBytes`
- * (a longer row alone) and pushed to fflate's Deflate at level 9; each part fflate gives becomes an IDAT. Only the
- * rows still being gathered and the packed parts are held.
+ * (a longer row alone) and pushed to fflate's Deflate at level 1; each part fflate gives becomes an IDAT. Only the
+ * rows still being gathered and the packed parts are held. Level 1, not 9: fflate's level 9 packs rows of two
+ * values in random order at about 0.2 MB/s (level 6 at 3.5 MB/s), so a hostile picture within the work budget
+ * would take hours; level 1 is never slower than about 19 MB/s (add-extract-images task 3.3).
  */
 export class PngWriter {
   private readonly parts: Uint8Array[];
@@ -144,17 +146,17 @@ export class PngWriter {
     this.parts = head(shape);
     // Room for a gathered piece and one more row, so every push but the last holds at least `gatherBytes`.
     this.gather = new Uint8Array(gatherBytes + this.rowBytes + 1);
-    this.deflater = new Deflate({ level: 9 }, (data) => this.idat(data));
+    this.deflater = new Deflate({ level: 1 }, (data) => this.idat(data));
   }
 
   private idat(data: Uint8Array): void {
     if (data.length === 0) return;
     if (this.first) {
-      // The zlib header: deflate with a 32 KB window, best compression; checks as a multiple of 31.
+      // The zlib header: deflate with a 32 KB window, fastest compression; checks as a multiple of 31.
       this.first = false;
       const framed = new Uint8Array(2 + data.length);
       framed[0] = 0x78;
-      framed[1] = 0xda;
+      framed[1] = 0x01;
       framed.set(data, 2);
       this.parts.push(chunk('IDAT', framed));
     } else this.parts.push(chunk('IDAT', data));

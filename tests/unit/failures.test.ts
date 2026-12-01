@@ -61,7 +61,7 @@ describe('the sentence for an output past what a tool makes at once (PDF to text
     expect(outputTooLargeSentence(0)).toBe('The new file would be too large at once. Try a smaller file.');
   });
 
-  it('names a whole number of GiB in GB (Extract images’ 1 GiB stop), and 256 MiB still in MB', () => {
+  it('names a whole number of GiB in GB, and 256 MiB still in MB', () => {
     const pictures = { outputTooLarge: { problem: 'This file has too much in it to copy its pictures out', advice: 'Use Split PDF first, then extract images from the parts.' } };
     expect(failureSentence('output-too-large', pictures, {}, {}, null, 1024 * 1024 * 1024)).toBe(
       'This file has too much in it to copy its pictures out, more than the 1 GB this tool makes at once. Use Split PDF first, then extract images from the parts.',

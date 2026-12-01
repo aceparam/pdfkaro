@@ -255,7 +255,7 @@ When reading fails, the engine cannot be fetched or memory runs out, the page SH
 
 ### Requirement: Work and memory are bounded against hostile files
 
-Before reading picture data, the job SHALL check the described work, with a cost for every row, against the shared work budget, and the count against one zip. Drawing SHALL be read within caps; data SHALL be unpacked with a cap at the described size and never held whole; what is given SHALL stop at 1 GiB; each stream and object SHALL be read once. Past a limit the job SHALL stop with one sentence. (SPEC.md: Privacy, limits and security; CLAUDE.md: owner question N7)
+Before reading picture data, the job SHALL check the described work, with a cost for every row, against the shared work budget, and the count against one zip. Drawing SHALL be read within caps; data SHALL be unpacked with a cap at the described size and never held whole; what is given SHALL stop at 256 MiB; each stream and object SHALL be read once. Past a limit the job SHALL stop with one sentence. (SPEC.md: Privacy, limits and security; CLAUDE.md: owner question N7)
 
 #### Scenario: A small file that unpacks to huge pictures
 
@@ -267,10 +267,10 @@ Before reading picture data, the job SHALL check the described work, with a cost
 - **WHEN** a fax picture with no data is 1 pixel wide and 65,535 rows tall, many times over
 - **THEN** each row is charged its fixed cost in the plan, and the white rows after the data ends are made once
 
-#### Scenario: Pictures past 1 GiB
+#### Scenario: Pictures past 256 MiB
 
-- **WHEN** the pictures given would pass 1 GiB
-- **THEN** the job stops saying "This file has too much in it to copy its pictures out, more than the 1 GB this tool makes at once. Use Split PDF first, then extract images from the parts.", and nothing is downloaded
+- **WHEN** the pictures given would pass 256 MiB
+- **THEN** the job stops saying "This file has too much in it to copy its pictures out, more than the 256 MB this tool makes at once. Use Split PDF first, then extract images from the parts.", and nothing is downloaded
 
 #### Scenario: More pictures than one zip holds
 
