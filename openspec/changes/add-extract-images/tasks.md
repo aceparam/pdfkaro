@@ -44,11 +44,11 @@
 
 ## 8. Screenshots
 
-- [ ] 8.1 Screenshots of `/extract-images-from-pdf` at 360px and 1280px, light and dark: empty, getting ready, listed, the 100 MB notice, working, result (zip and one picture), no pictures, password, damaged with the Repair link, failed with each `output-too-large` sentence; each checked against "Banned patterns"
+- [x] 8.1 Screenshots of `/extract-images-from-pdf` at 360px and 1280px, light and dark: empty, getting ready, listed, the 100 MB notice, working, result (zip and one picture), no pictures, password, damaged with the Repair link, failed with each `output-too-large` sentence; each checked against "Banned patterns"
 
 ## 9. Checks and review
 
-- [ ] 9.1 No `LICENSES.md` line: no dependency or shipped data added (`git diff package.json package-lock.json` shows no change)
+- [x] 9.1 No `LICENSES.md` line: no dependency or shipped data added (`git diff package.json package-lock.json` shows no change)
 - [ ] 9.2 Run `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run e2e -- --trace off`, `npm audit` and `npm run spec`; all pass, with their real output in the pull request
 - [ ] 9.3 Add the tool's hand checks to issue #7: pictures opened in Windows Photos, macOS Preview and the Android and iOS galleries and files apps; a real print PDF's CMYK JPG against Adobe Reader; a real fax-scan PDF; browsers and phones; keyboard and screen reader; the page text and Privacy sentence review
 - [ ] 9.4 Run the review panel (see the review-panel skill), stage 2, and resolve its findings; the pull request names the non-blocking owner questions N1 to N15 (N15: JPGs of more than 1,000 scans left out, the agent's choice) and the shared pieces that rode along (picture outputs, `OutputTooLarge` into `zip-limits.ts`, the GB wording, `Adler32`, the `ccitt-*.js` split)
