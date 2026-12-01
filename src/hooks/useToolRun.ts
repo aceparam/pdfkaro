@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { Progress } from '../engines/types';
 import type { ToolWidgetWords } from '../tools/registry';
 import { chooseFiles, isHeic, looksAccepted, sniffLength } from '../widget/accept';
-import { outputName, outputType, stem } from '../widget/format';
+import { downloadExtension, outputName, outputType, stem } from '../widget/format';
 import { initialState, reducer, totals, type State } from '../widget/state';
 import { browserPace, carriedFiles, commitInBatches, readHeads } from '../widget/listing';
 import { shownItems } from '../widget/items';
@@ -583,8 +583,10 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       const { output, parts } = outcome;
       const inputSize = inputs.reduce((sum, file) => sum + file.size, 0);
       const zipped = parts !== undefined && parts > 1;
-      // The download's type follows its extension: a zip, or one output of the tool's own kind.
-      const named = zipped ? 'zip' : extension;
+      // The download's type follows its extension: a zip, or one output of the tool's own kind, or for a tool whose
+      // outputs are pictures of either kind, what the one picture holds (the worker has checked it is one).
+      const named = downloadExtension(extension, output, zipped);
+      if (named === undefined) throw new ToolError('engine');
       const blob = new Blob([output as BlobPart], { type: outputType(named) });
       const name = outputName(inputs[0]!.name, words.outputSuffix, named);
       const url = URL.createObjectURL(blob);

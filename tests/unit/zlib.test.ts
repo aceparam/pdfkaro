@@ -262,3 +262,35 @@ describe('inflating what can still be read (Repair PDF)', () => {
     ).toThrow(Over);
   });
 });
+
+describe('the rolling Adler-32 (add-extract-images, for the PNG writer)', () => {
+  it('gives Node zlib’s Adler-32 for any split of the input, and 1 for none', async () => {
+    // Node's zlib has no Adler-32 of its own to call; the last four bytes of its zlib data are that checksum.
+    const nodeAdler = (bytes: Uint8Array) => {
+      const framed = deflateSync(bytes, { level: 1 });
+      return framed.readUInt32BE(framed.length - 4);
+    };
+    const { Adler32 } = await import('../../src/engines/zlib');
+    expect(new Adler32().value()).toBe(1);
+    let seed = 7;
+    const data = new Uint8Array(200_000).map(() => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) & 0xff);
+    data.fill(0xff, 50_000, 70_000);
+    const expected = nodeAdler(data);
+    for (const pieces of [[data.length], [1, 5551, 5552, 5553], [0, 3, 0, 65_536, 100_000], Array.from({ length: 400 }, () => 500)]) {
+      const sum = new Adler32();
+      let at = 0;
+      for (const size of pieces) {
+        sum.update(data.subarray(at, at + size));
+        at += size;
+      }
+      sum.update(data.subarray(at));
+      expect(sum.value(), JSON.stringify(pieces.slice(0, 4))).toBe(expected);
+    }
+    // All 0xFF bytes, the case where the running sums grow fastest before each reduction.
+    const ones = new Uint8Array(1_000_000).fill(0xff);
+    const sum = new Adler32();
+    sum.update(ones.subarray(0, 333_333));
+    sum.update(ones.subarray(333_333));
+    expect(sum.value()).toBe(nodeAdler(ones));
+  });
+});

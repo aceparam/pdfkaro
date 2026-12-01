@@ -24,7 +24,8 @@
 import { inspectPdf } from '../inspect';
 import { openDocument, type TextPiece } from '../thumbnail';
 import type { Engine, EngineModule, Inspector } from '../types';
-import { chunkWork, documentRunPages, heldLineBytes, heldLinePieces, maxTextBytes, maxTextWork, OutputTooLarge, pageCost, pieceWork, tidyEvery } from '../../widget/text-limits';
+import { chunkWork, documentRunPages, heldLineBytes, heldLinePieces, maxTextBytes, maxTextWork, pageCost, pieceWork, tidyEvery } from '../../widget/text-limits';
+import { OutputTooLarge } from '../../widget/zip-limits';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
 export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['pdfjs'] };

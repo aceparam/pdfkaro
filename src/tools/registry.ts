@@ -7,7 +7,7 @@
 // straight into Node, with no build step, to read the registry with its own code.
 
 import type { CatalogueSlug } from './catalogue';
-import type { OutputExtension } from '../widget/format';
+import type { NamedExtension } from '../widget/format';
 
 export type GroupId = 'organise' | 'smaller' | 'to-pdf' | 'from-pdf' | 'edit' | 'protect' | 'read';
 
@@ -294,9 +294,10 @@ export type ToolWidgetWords = {
   outputSuffix: string;
   /**
    * The extension of each output, alone or inside a zip, which the download's type follows.
-   * Left out, `pdf`. A page whose preset sets the format says it in its own words (PDF to JPG).
+   * Left out, `pdf`. A page whose preset sets the format says it in its own words (PDF to JPG). `'picture'`: each output
+   * is a JPG or a PNG, named by its first bytes, alone or inside the zip (Extract images); anything else fails the job.
    */
-  outputExtension?: OutputExtension;
+  outputExtension?: NamedExtension;
   /** How many files the tool needs before it can run. */
   minFiles: number;
   /** Whether the picker takes several files at once. */
@@ -1427,7 +1428,7 @@ export const tools: Tool[] = [
       multiple: false,
       resultPages: 'none',
       memoryAdvice: 'Try on a computer, or split the file first and convert the parts.',
-      // The engine's OutputTooLarge (src/widget/text-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
+      // The engine's OutputTooLarge (src/widget/zip-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
       outputTooLarge: { problem: 'This file has too much text to copy', advice: 'Use Split PDF first, then convert the parts.' },
       items: 'files',
       itemControls: false,

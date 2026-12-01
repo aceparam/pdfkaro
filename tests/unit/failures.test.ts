@@ -61,6 +61,27 @@ describe('the sentence for an output past what a tool makes at once (PDF to text
     expect(outputTooLargeSentence(0)).toBe('The new file would be too large at once. Try a smaller file.');
   });
 
+  it('names a whole number of GiB in GB (Extract images’ 1 GiB stop), and 256 MiB still in MB', () => {
+    const pictures = { outputTooLarge: { problem: 'This file has too much in it to copy its pictures out', advice: 'Use Split PDF first, then extract images from the parts.' } };
+    expect(failureSentence('output-too-large', pictures, {}, {}, null, 1024 * 1024 * 1024)).toBe(
+      'This file has too much in it to copy its pictures out, more than the 1 GB this tool makes at once. Use Split PDF first, then extract images from the parts.',
+    );
+    expect(failureSentence('output-too-large', pictures)).toBe(
+      'This file has too much in it to copy its pictures out at once. Use Split PDF first, then extract images from the parts.',
+    );
+    expect(outputTooLargeSentence(2 * 1024 * 1024 * 1024)).toMatch(/the 2 GB this tool/);
+    expect(outputTooLargeSentence(1536 * 1024 * 1024)).toMatch(/the 1,536 MB this tool/);
+    expect(outputTooLargeSentence(256 * 1024 * 1024)).toMatch(/the 256 MB this tool/);
+  });
+
+  it('is thrown from one class, in zip-limits.ts, which text-limits.ts still gives', async () => {
+    const zipLimits = await import('../../src/widget/zip-limits');
+    const textLimits = await import('../../src/widget/text-limits');
+    expect(textLimits.OutputTooLarge).toBe(zipLimits.OutputTooLarge);
+    expect(new zipLimits.OutputTooLarge(5).name).toBe('OutputTooLarge');
+    expect(new zipLimits.OutputTooLarge().limit).toBeUndefined();
+  });
+
   it('leaves the other kinds’ sentences as they were, whatever limit is passed', () => {
     expect(failureSentence('too-many-pictures', words, {}, {}, null, 1024)).toBe(
       'The pictures would add up to more than 1 GB, the most this tool makes at once. Use Extract pages or Split PDF first, then convert the parts.',

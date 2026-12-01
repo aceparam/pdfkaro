@@ -53,14 +53,19 @@ export const overBudgetSentence = 'These files would take this tool past what it
 /** The words for an output past what a tool makes at once, for a tool with none of its own (never expected: the registry test requires them). */
 export const outputTooLargeWords = { problem: 'The new file would be too large', advice: 'Try a smaller file.' };
 
-/** A limit in the site's size words, given whole when it is a whole number of MB: 256 MiB is "256 MB", not "256.0 MB". */
+/**
+ * A limit in the site's size words, given whole when it is a whole number of GB or MB: 1 GiB is "1 GB" (not "1,024 MB"),
+ * 256 MiB "256 MB" (not "256.0 MB").
+ */
 function limitSize(bytes: number): string {
+  const gb = bytes / 1024 ** 3;
+  if (Number.isInteger(gb) && gb >= 1) return `${number(gb)} GB`;
   const mb = bytes / (1024 * 1024);
   return Number.isInteger(mb) && mb >= 1 ? `${number(mb)} MB` : formatSize(bytes);
 }
 
 /**
- * What the page says when a job's output would pass what the tool makes at once (text-limits.ts's `OutputTooLarge`): one
+ * What the page says when a job's output would pass what the tool makes at once (zip-limits.ts's `OutputTooLarge`): one
  * shared template filled with the tool's own words (`outputTooLarge`), as `pageTooLargeSentence` is. With `limit` (the
  * size stop, in bytes): "<problem>, more than the 256 MB this tool makes at once. <advice>". Without (the work stop, which
  * can come well before that size is held): "<problem> at once. <advice>". The limit is the only number in it.

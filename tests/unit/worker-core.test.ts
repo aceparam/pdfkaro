@@ -237,6 +237,60 @@ describe('several outputs, zipped in the worker', async () => {
     expect(names[11]).toBe('report-page-12.jpg');
   });
 
+  // Outputs of two kinds (add-extract-images, design decision 11): each named .jpg or .png by its first bytes.
+  const jpgBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1]);
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 2]);
+  function pictureSetup(outputs: Uint8Array[]) {
+    const posted: { message: FromWorker; transfer?: Transferable[] }[] = [];
+    const handle = createHandler({
+      loadEngine: async () => ({ loads: { read: [], job: ['fflate'] }, run: async () => outputs.map((output) => output.slice()) }),
+      libraries: { fflate: async () => ({ zipSync }) },
+      tools: {},
+      post: (message, transfer) => posted.push({ message, transfer }),
+    });
+    return { handle, posted };
+  }
+  const pictureZip = { stem: 'report', partSuffix: 'picture', extension: 'picture' as const };
+
+  it("names each picture .jpg or .png by what it holds, with 'picture' as the extension", async () => {
+    const { handle, posted } = pictureSetup([jpgBytes, pngBytes, jpgBytes]);
+    await handle({ type: 'run', requestId: 1, toolId: 'extract-images', files: [blob('x')], passwords: [undefined], options: {}, zip: pictureZip });
+    const done = posted.at(-1)!;
+    if (done.message.type !== 'done') throw new Error('expected done');
+    expect(done.message.parts).toBe(3);
+    const entries = unzipSync(done.message.outputs[0]!);
+    expect(Object.keys(entries)).toEqual(['report-picture-1.jpg', 'report-picture-2.png', 'report-picture-3.jpg']);
+    expect([...entries['report-picture-2.png']!]).toEqual([...pngBytes]);
+  });
+
+  it('pads twelve pictures to report-picture-01 to -12', async () => {
+    const { handle, posted } = pictureSetup(Array.from({ length: 12 }, (_, index) => (index % 2 ? pngBytes : jpgBytes)));
+    await handle({ type: 'run', requestId: 1, toolId: 'extract-images', files: [blob('x')], passwords: [undefined], options: {}, zip: pictureZip });
+    const done = posted.at(-1)!;
+    if (done.message.type !== 'done') throw new Error('expected done');
+    const names = Object.keys(unzipSync(done.message.outputs[0]!));
+    expect(names[0]).toBe('report-picture-01.jpg');
+    expect(names[1]).toBe('report-picture-02.png');
+    expect(names[11]).toBe('report-picture-12.png');
+  });
+
+  it('gives one picture back as it is, for the page to name', async () => {
+    const { handle, posted } = pictureSetup([pngBytes]);
+    await handle({ type: 'run', requestId: 1, toolId: 'extract-images', files: [blob('x')], passwords: [undefined], options: {}, zip: pictureZip });
+    const done = posted.at(-1)!;
+    if (done.message.type !== 'done') throw new Error('expected done');
+    expect(done.message.parts).toBeUndefined();
+    expect([...done.message.outputs[0]!]).toEqual([...pngBytes]);
+  });
+
+  it('fails the job as the engine\'s failure when an output is neither a JPG nor a PNG, alone or among others, before anything is zipped', async () => {
+    for (const outputs of [[jpgBytes, new TextEncoder().encode('%PDF-1.7')], [new TextEncoder().encode('GIF89a')]]) {
+      const { handle, posted } = pictureSetup(outputs);
+      await handle({ type: 'run', requestId: 5, toolId: 'extract-images', files: [blob('x')], passwords: [undefined], options: {}, zip: pictureZip });
+      expect(posted.map((each) => each.message)).toEqual([{ type: 'failed', requestId: 5, kind: 'engine' }]);
+    }
+  });
+
   it('ignores a run whose zip extension is not in the closed set', async () => {
     const { handle, posted, log } = zipSetup();
     await handle({ type: 'run', requestId: 1, toolId: 'pdf-to-images', files: [blob('3')], passwords: [undefined], options: {}, zip: { stem: 'report', partSuffix: 'page', extension: 'exe' } });

@@ -1,7 +1,7 @@
 // The zlib steps shared by engines: fflate's streaming inflater and deflater
 // as types, a zlib header check (`isZlib`), data deflated and framed as zlib
 // data (`zlibDeflate`), raw deflate inflated with a cap (`inflateLimited`),
-// and the first bytes of zlib data (`inflatePrefix`). Moved from `shrink.ts`
+// the first bytes of zlib data (`inflatePrefix`), and a rolling Adler-32 (`Adler32`). Moved from `shrink.ts`
 // and `picture.ts` with no change in behaviour. A pure module with no library:
 // fflate's classes come in as arguments, so no engine imports fflate as a value.
 
@@ -148,6 +148,33 @@ function adler32(data: Uint8Array): number {
     b %= 65521;
   }
   return ((b << 16) | a) >>> 0;
+}
+
+/**
+ * The Adler-32 checksum zlib puts after its data, counted piece by piece as data comes (the PNG writer's own zlib
+ * framing, add-extract-images): `update` with each piece, in order, then `value`. The same sum as `adler32` for any
+ * split of the data, reduced at most every 5,552 bytes as zlib does, so the sums never pass 2^53.
+ */
+export class Adler32 {
+  private a = 1;
+  private b = 0;
+  update(data: Uint8Array): void {
+    let { a, b } = this;
+    for (let at = 0; at < data.length; ) {
+      const end = Math.min(data.length, at + 5552);
+      for (; at < end; at++) {
+        a += data[at]!;
+        b += a;
+      }
+      a %= 65521;
+      b %= 65521;
+    }
+    this.a = a;
+    this.b = b;
+  }
+  value(): number {
+    return ((this.b << 16) | this.a) >>> 0;
+  }
 }
 
 /** Data deflated at level 9 by fflate, framed as zlib data, which /FlateDecode reads. */

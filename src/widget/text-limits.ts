@@ -45,12 +45,8 @@ export const tidyEvery = 50;
 export const documentRunPages = 2_000;
 
 /**
- * Thrown by an engine when its output would pass `maxTextBytes` (`limit` set, the only number sent to the page) or its
- * work would pass `maxTextWork` (no `limit`). The worker recognises it by name, as it does TooManyPictures.
+ * Thrown by an engine when its output would pass what it makes at once (`limit` set, the only number sent to the page)
+ * or its work would pass what it does (no `limit`). Moved whole into zip-limits.ts, already part of the tool worker's
+ * file, with its second caller (Extract images, add-extract-images); given here still, so PDF to text's tests keep it.
  */
-export class OutputTooLarge extends Error {
-  override name = 'OutputTooLarge';
-  constructor(readonly limit?: number) {
-    super(limit === undefined ? 'the work would pass the most one job does' : 'the output would pass the most one job makes');
-  }
-}
+export { OutputTooLarge } from './zip-limits';

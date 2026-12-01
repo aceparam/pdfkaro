@@ -50,6 +50,19 @@ export class TooManyPictures extends Error {
 }
 
 /**
+ * Thrown by an engine when its output would pass what the tool makes at once (`limit` set, in bytes, the only number
+ * sent to the page: PDF to text's 256 MB, Extract images' `maxOutputBytes`) or its work would pass what one job does
+ * (no `limit`). The worker recognises it by name, as it does TooBigForZip. Moved whole from text-limits.ts with its
+ * second caller (add-extract-images, design decision 9).
+ */
+export class OutputTooLarge extends Error {
+  override name = 'OutputTooLarge';
+  constructor(readonly limit?: number) {
+    super(limit === undefined ? 'the work would pass the most one job does' : 'the output would pass the most one job makes');
+  }
+}
+
+/**
  * A running count of an engine's outputs as they come, so a job stops before it builds more
  * than one zip can hold, or more than `most` bytes when the tool sets a cap of its own.
  * Made once the number of outputs is known, which it checks at once. `zipBytes` is the most
