@@ -268,6 +268,44 @@ describe('the Privacy page', () => {
     });
   });
 
+  describe('Extract images guard', () => {
+    // add-extract-images, design decision 10: each sentence of its paragraph, and the requests sentence.
+    const tool = registryTools.find((each) => each.id === 'extract-images');
+
+    it('names Extract images as the registry does, while it is published', () => {
+      expect(tool?.pages[0]?.name).toBe('Extract images');
+    });
+
+    it('says the pictures are made on the device and not sent, what they hold, what they can show and what is not followed', () => {
+      const paragraph = section('What happens to your file').paragraphs.find((each) => each.startsWith('Extract images'));
+      expect(paragraph).toBeDefined();
+      for (const words of [
+        'makes its picture files in the page and its workers',
+        'They are not sent anywhere',
+        'JPG pictures are copied without the camera details, dates, places, comments, thumbnails and colour profiles stored inside them',
+        'PNG pictures hold only the picture',
+        'A picture comes out whole, including parts a page hides',
+        'under a box or a redaction mark not yet applied',
+        'parts a mask makes see-through',
+        'Where a page’s drawing cannot be read, every picture the page lists comes out, even one it may not show',
+        'A file’s setting that forbids copying is not followed',
+        'The zip file records the time of the job',
+      ])
+        expect(paragraph).toContain(words);
+      // As the tool page says.
+      const toolText = readFileSync(new URL('../../src/content/tools/extract-images-from-pdf.md', import.meta.url), 'utf8');
+      for (const words of ['under a box or a redaction mark not yet applied', 'every picture the page lists comes out, even one it may not show', 'This tool copies pictures even from a file that is set to forbid copying.'])
+        expect(toolText).toContain(words);
+    });
+
+    it('says what the number of requests during a job can tell GitHub, and that nothing of the file is sent', () => {
+      const paragraph = section('Who serves the site').paragraphs.find((each) => each.startsWith('On the Extract images page'));
+      expect(paragraph).toBeDefined();
+      for (const words of ['whether your file had pictures this tool copies', 'roughly how much picture data and how many pictures it holds', 'how deeply its drawings nest', 'whether a limit stopped the job', 'Nothing of your file is sent'])
+        expect(paragraph).toContain(words);
+    });
+  });
+
   describe('target size guard', () => {
     // add-compress-to-target, design decision 11: a file at or under a target page's size starts no job, so whether a
     // job's programs are fetched there depends on the file's size, and the page says so in both places.
