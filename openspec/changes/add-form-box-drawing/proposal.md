@@ -59,7 +59,7 @@ None.
 - Where the file is processed: in the browser, in the tool worker, as now. No network request is added and no request carries file contents, file names, field data, answers or passwords. No built file is added or removed: both new modules have one importer and are inlined into `fill-pdf-form-*.js`, which grows by about 3 KB by gzip (measured in task 2.6).
 - Page budget: unchanged before a pick (the engine loads late). WebAssembly: fetched after a pick, as now.
 - Dependencies: none added. The widths are Adobe's Core 14 AFM metrics, under Adobe's own terms (the ReadMe shipped beside them in `@cantoo/pdf-lib`: use, copy and distribute with or without changes, keeping every copyright notice, noting changes in the changed file, keeping Adobe's paragraph unmodified, and never distributing the AFM files without the ReadMe; no AFM file is shipped). `LICENSES.md` gains one line naming "Adobe Core 14 AFM licence (permissive, keep notices, note changes)"; the generated file carries Adobe's paragraph verbatim, Adobe's copyright notice and a line saying how it was derived.
-- Order: planned on `claude/fervent-curie-3if62o` at c5dac24 (PR #56 merged and archived, the owner's "Yes, build it now" recorded); rebased on `main` before the build (task 0.1). `add-thumbnail-cap` touches none of these files and may land before or after, by the owner's answer.
+- Order: planned on `claude/box-drawing-plan`, rebased onto c5dac24 of `claude/fervent-curie-3if62o` (PR #56 merged and archived, the owner's "Yes, build it now" recorded); rebased on `main` before the build (task 0.1). `add-thumbnail-cap` touches none of these files and may land before or after, by the owner's answer.
 
 ## Decided by the owner
 
