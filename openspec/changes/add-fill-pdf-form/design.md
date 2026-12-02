@@ -327,6 +327,8 @@ None. The owner's answers of 1 Dec 2026 settle the library, the hard kinds, plai
 
 ## Left for later
 
+- **A field drawing that unpacks to 1 GiB costs every PDF tool page about 2 GB in Chromium,** from PDF.js drawing it for the thumbnail (measured on Merge PDF and Flatten PDF in task 3.4). Fill a form adds about 1 GB from qpdf (proposal O1d). Needs its own shared change: a cap on what PDF.js may unpack for a thumbnail.
+
 - **Flatten PDF has the same exposure** (stage 1 security, reproduced: one ordinary field and a 512 KB `/T` over 2,000 non-widget kids took 80 s and 2.2 GB, then qpdf exit 2). Its plan needs `fullNameWork` with the depth and loop turn-away; its own change straight after this tool, and a follow-up line for `CLAUDE.md`. Flatten PDF is not changed here.
 
 - **The next change, straight after this one** (owner, 1 Dec 2026, "Ship now, draw next"): drawing several-line, comb, centred and right-aligned text and list boxes. It must show that pdf-lib only measures text on a scratch document that never sees the visitor's file, while qpdf places the result through the update, or ask the owner.
@@ -470,3 +472,66 @@ Results:
 - **Performance tests (CPU ×4, Chromium):** both pass five runs in five, with the paste and the return to a short answer set by the field's setter with one input event. Playwright's `fill` of the megabyte measured 1,070–1,202 ms and then 394–428 ms of the browser's own text insertion, which the owner's "Our code only" (30 Nov 2026) leaves out.
 - **End-to-end:** `fill-pdf-form.spec.ts` 32/32, and uniform-requests for `/fill-pdf-form` passes.
 - **Unit tests:** components 96, state 53, form-fields 19, format 23, listing 10, client 38, messages 45, worker-core 74, fill-pdf-form 29, fields 14.
+
+### Chromium measurements (task 3.4)
+
+Read time, and the browser's peak memory over its baseline after the page loaded (every Chromium process, sampled every 100 ms), against a preview on port 4392. The job's peak is over the baseline after the read, so it excludes the workers kept from the read.
+
+| File | Read | Job (one change) |
+| --- | --- | --- |
+| `form.pdf` | 0.9 s, +0.08 GB | 0.3 s |
+| `fill-kinds.pdf` | 0.9 s, +0.09 GB | 0.4 s |
+| 2,000 fields | 1.7 s, +0.15 GB | 1.4 s |
+| f1040 | 0.9 s, +0.10 GB | 0.9 s |
+| SF 2809 | 1.1 s, +0.11 GB | 1.4 s, +0.05 GB |
+| 110 MB form (`form.pdf`'s page added to the 110 MB file by qpdf, scratch only) | 1.8 s, +1.03 GB | 2.9 s, +0.05 GB; longest page task 83 ms |
+| the form at the outcome check's limits, all emoji (52.9 MB) | 5.8 s, +0.66 GB | 11.5 s, +0.11 GB |
+| 60 MB shared name | turned away, 6.7 s, +1.30 GB | — |
+| a drawing unpacking to 1 GiB (1 MB file) | stopped by the 3.5 GB watchdog | — |
+
+In Node the 110 MB form reads in 0.93 s at 1.04 GB and its job takes 1.92 s at 1.14 GB, under the 1.19 GB ceiling, so task 3.4's stop rule is not met.
+
+The drawing bomb was picked on three pages, measuring the browser's peak over 40 s: Merge PDF +2.08 GB, Flatten PDF +2.08 GB, Fill a form +3.09 GB. The 2.08 GB comes from PDF.js drawing the widget's 1 GiB drawing for the thumbnail, a shared exposure on every PDF tool page. Fill a form adds about 1 GB more from qpdf unpacking the same drawing in `readDrawings`. That is proposal O1d (default: accept for now); the PDF.js thumbnail exposure is under "Left for later".
+
+### Checks on the final build (task 9.2)
+
+On a build with `SITE_ORIGIN=http://localhost:4392`:
+- `weigh`, `check:worker`, `check:csp`, `check:seo` and `check:base` pass. `/fill-pdf-form` 80.2 KB; most fetched after a pick 2,100.2 KB.
+- Lint, the type check and `openspec validate --strict` pass.
+- `npm audit`: the same 11 development-only findings recorded in `add-form-fields` (2 critical, 9 high; `--omit=dev` finds 0).
+
+Unit files, each alone with two workers, after the stage 1 and slicing changes:
+
+| File | Tests |
+| --- | --- |
+| registry | 139 |
+| engines-match-registry | 7 |
+| privacy-page | 36 |
+| content | 298 |
+| crop-pdf | 62 |
+| extract-images-fixtures | 17 |
+| grayscale-pdf | 120 |
+| pdf-to-images | 77 |
+| pdf-to-text | 77 |
+| resize-pdf | 106 |
+| add-page-numbers | 15 |
+| sign-pdf | 47 |
+| watermark-pdf | 24 |
+| flatten-pdf | 27 |
+| flatten-stage2 | 23 |
+| engine-loads a, b, c, d | 7 each |
+| components | 96 |
+| state | 53 |
+| form-fields | 19 |
+| format | 23 |
+| listing | 10 |
+| client | 38 |
+| messages | 45 |
+| worker-core | 74 |
+| fill-pdf-form | 29 |
+| fields | 14 |
+
+End-to-end, on port 4392:
+- **This tool:** 32/32.
+- **A sample of the specs whose forbidden lists or shared components changed:** merge-pdf, flatten-pdf, sign-pdf, protect-pdf and fill-pdf-form, 230 passed. The 4 that failed are Sign PDF's two no-upload tests at both widths, which name port 4321 (`page.goto` and a worker-address pattern), an artefact of the required port.
+- **Left for CI:** the rest of the end-to-end suite, including the other forbidden-list specs and the full uniform-requests and Firefox runs.
