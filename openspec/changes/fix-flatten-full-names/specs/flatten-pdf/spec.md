@@ -31,5 +31,5 @@ Before any flattening call, at read time and in the job, the engine SHALL count 
 
 #### Scenario: Ordinary forms still flatten
 
-- **WHEN** `form.pdf`, `flatten-kinds.pdf`, every other fixture that flattens today, a form of 20 pages of 1,000 fields, or a form of 100,000 widgets with names of 3 to 4 levels of about 35 units is flattened
+- **WHEN** `form.pdf`, `flatten-kinds.pdf`, every other fixture that flattens today, a form of 20 pages of 1,000 fields, or a form of 100,000 widgets with full names of about 35 units over 3 to 4 levels is flattened
 - **THEN** none is turned away by this bound, and each fixture gives the same file, byte for byte, as before it
