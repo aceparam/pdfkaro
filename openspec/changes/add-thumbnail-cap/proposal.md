@@ -90,4 +90,5 @@ Questions for the owner, for the pull request:
 
 - **What the cap reaches: "Thumbnails and jobs".** The bounds (asked as 256 MiB unpacked, 16,000,000 drawing units with 500 per form drawn, 8 MiB of field-name units, per page drawn; revised after stage 1, question 2) apply to thumbnails, PDF to JPG and PNG, PDF to text and Crop PDF: thumbnails show no picture, the two conversions stop with `page-too-large` naming the page, Crop PDF leaves that page uncut.
 - **Order: "Box drawing next".** After this change comes the drawing of several-line, comb, centred and right-aligned boxes; `fix-field-drawing-reads` waits until after it.
-- **Still waiting, and blocking the build (task 0.1 does not start):** whether a modified PDF.js worker may be shipped. The owner was asked on 2 Dec 2026 and did not answer. If the answer is no, this plan needs another route.
+- **A modified PDF.js worker: "Yes, modify it"** (asked again on 2 Dec 2026). The site may ship PDF.js's worker with our limits added at build time, with notices in the file and `LICENSES.md`, accepting that each PDF.js upgrade needs the insertions re-checked. This no longer blocks the build.
+- **Order: "Yes, build it now"** (2 Dec 2026): the box drawing may be built and merged before this change if this change is still waiting.

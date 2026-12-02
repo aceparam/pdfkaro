@@ -4,7 +4,7 @@ A shared fix, not a new tool: no new registry entry, page text or component. Run
 
 ## 0. Order
 
-- [ ] 0.1 Start only when the owner has answered proposal question 1 (a changed PDF.js) with yes; if no, stop and update this change. Then start only after `fix-flatten-full-names` (PR #56) is merged and archived; rebase this branch on that `main`. Verify the owner's answer is recorded under "Decided by the owner", `git merge-base --is-ancestor <PR #56 merge commit> HEAD` holds, and `openspec/changes/archive/` holds `fix-flatten-full-names`. Every "before" figure and output in tasks 2.2, 3.4, 4.3, 5.2 and 6.1 is taken on that `main`.
+- [ ] 0.1 The owner answered proposal question 1 (a changed PDF.js) "Yes, modify it" on 2 Dec 2026. Start only after `fix-flatten-full-names` (PR #56) is merged and archived; rebase this branch on that `main`. Verify the owner's answer is recorded under "Decided by the owner", `git merge-base --is-ancestor <PR #56 merge commit> HEAD` holds, and `openspec/changes/archive/` holds `fix-flatten-full-names`. Every "before" figure and output in tasks 2.2, 3.4, 4.3, 5.2 and 6.1 is taken on that `main`.
 
 ## 1. Registry entry
 
