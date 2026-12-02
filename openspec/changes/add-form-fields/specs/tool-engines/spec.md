@@ -27,7 +27,17 @@ The limits SHALL be written once, in one plain module. The worker, before it pos
 
 #### Scenario: Characters the mark cleaning replaces
 
-- **WHEN** a label or a choice word is empty, or a label, a current value or a choice word holds a control character, a character that changes text direction, a line or paragraph separator or an unpaired surrogate
+- **WHEN** a label or a choice word is empty, or a label, a current value or a choice word holds any character the shared mark cleaning replaces (U+0000 to U+0008, U+000B, U+000C, U+000E to U+001F, U+007F to U+009F, U+2028 to U+202E, U+2066 to U+2069, U+FFFE, U+FFFF, or an unpaired surrogate), or a tab, line feed or carriage return
+- **THEN** the outcome is refused on both sides, and the same outcome checked twice in a row is refused both times
+
+#### Scenario: Direction marks are accepted
+
+- **WHEN** a label, a current value or a choice word holds U+200E, U+200F or U+061C
+- **THEN** the outcome is accepted on both sides
+
+#### Scenario: Holes and undefined keys
+
+- **WHEN** the field list, an "also on" list or a choice list has a hole, or a field has an optional key present with the value `undefined`
 - **THEN** the outcome is refused on both sides
 
 #### Scenario: An extra key
@@ -39,6 +49,11 @@ The limits SHALL be written once, in one plain module. The worker, before it pos
 
 - **WHEN** an engine that does not declare form fields gives a ready outcome with fields, or a turned-away reason; or an engine that declares them gives a ready outcome without fields, or has no reader
 - **THEN** the read ends as the engine's failure
+
+#### Scenario: A several-line value
+
+- **WHEN** a form engine reads a field whose current value holds a line feed, carriage return or tab
+- **THEN** it gives that field as left as it is, never as a text box holding that value
 
 #### Scenario: Every other tool
 

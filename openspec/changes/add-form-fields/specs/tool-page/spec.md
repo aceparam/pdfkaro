@@ -9,7 +9,7 @@ A tool whose engine reads a file's form fields SHALL list them once the file has
 #### Scenario: A form has been read
 
 - **WHEN** a test entry whose engine declares form fields is given a ready outcome with a text box, a check box, a radio group and a drop-down on page 1 and a text box on page 2
-- **THEN** the list shows the tool's heading, the character note, "Page 1" with those four controls in order, then "Page 2" with its text box, each holding the file's current value, and focus moves to the list heading
+- **THEN** the list shows the tool's heading, the character note (shown because a standard-font text box is listed; a list whose only text boxes take plain letters has none), "Page 1" with those four controls in order, then "Page 2" with its text box, each holding the file's current value, and focus moves to the list heading
 
 ### Requirement: Each form field is an ordinary control
 
@@ -25,10 +25,20 @@ Each field SHALL show what the file holds now: a text box as a one-line text fie
 - **WHEN** a text box's rule is the plain-ASCII rule, or the plain-ASCII rule without quote marks
 - **THEN** its hint is followed by the tool's sentence for that rule, and an answer holding "é" is refused beside the field
 
+#### Scenario: Quote marks and long dashes in a plain-letter box
+
+- **WHEN** the visitor types "Don’t – “now”" into a plain-ASCII text box
+- **THEN** the field says "Curly quote marks and long dashes cannot be used. Type straight ones.", with no other advice
+
+#### Scenario: Apostrophes in a box without quote marks
+
+- **WHEN** the visitor types "O'Brien" or "O’Brien" into a plain-ASCII text box without quote marks
+- **THEN** the field says "Apostrophes cannot be used in this field.", with no other advice; an answer holding both an apostrophe and a long dash gets both sentences, apostrophes first; and the tool's sentence for that rule names apostrophes and the backtick in words
+
 #### Scenario: A radio group
 
 - **WHEN** a radio group labelled "Size" with the choices "Small" and "Large", "Small" chosen, is drawn
-- **THEN** it is a group named "Size" holding two radio buttons, "Small" (chosen) and "Large", which takes one Tab stop and is moved through with the arrow keys
+- **THEN** it is a group named "Size" holding two radio buttons, "Small" (chosen) and "Large", which takes one Tab stop and is moved through with the arrow keys; its buttons share a page-local name made from the widget id and the field number, and each button's value is its choice number
 
 #### Scenario: A drop-down
 
@@ -76,7 +86,7 @@ The list SHALL work with a keyboard alone and with a screen reader. Enter in a t
 #### Scenario: The controls' markup
 
 - **WHEN** the list is drawn
-- **THEN** no control has a `name` or sits in a form, every control has `autocomplete="off"`, text fields have `spellcheck="false"`, `enterkeyhint="next"` and no `maxlength`, and no control has `required` or `aria-required`
+- **THEN** no text field, check box or drop-down has a `name`; each radio group's buttons share only a name of the form `<widget id>-f<field number>`; no control sits in a form; every control has `autocomplete="off"`; text fields have `spellcheck="false"`, `enterkeyhint="next"`, no `maxlength` and no `value` attribute, even when they show the file's value or an answer; and no control has `required` or `aria-required`
 
 ### Requirement: Form answers are kept and cleared
 
@@ -109,7 +119,7 @@ In a tool that lists form fields, the main button SHALL wait while every field i
 #### Scenario: Other letters are typed
 
 - **WHEN** the visitor types "नमस्ते" into a standard-font text box labelled "Email address" on page 2, the first field with a problem
-- **THEN** the field says "Some characters cannot be used." followed by the tool's character advice, "“Email address” on page 2 needs a change." is tied to the main button, and the status line says the field's sentence once
+- **THEN** the field says "Some characters cannot be used." followed by the tool's character advice, "“Email address” on page 2 needs a change." is tied to the main button, and the status line says the field's sentence once, not again for each further character of the same kind of problem in that field
 
 #### Scenario: Named letters
 
@@ -119,7 +129,7 @@ In a tool that lists form fields, the main button SHALL wait while every field i
 #### Scenario: Too long
 
 - **WHEN** the visitor types 10 characters into a text box with the limit 9
-- **THEN** the field says "This answer is 10 characters long. It can be up to 9.", and the main button waits
+- **THEN** the field says "This answer has 10 characters. Use 9 or fewer.", the main button waits, the status line says it once, and typing an eleventh character changes the field's sentence but is not said again
 
 #### Scenario: A current value in another script
 
