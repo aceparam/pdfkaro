@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isFromWorker, isToWorker, zipExtensions } from '../../src/workers/messages';
+import { isFromWorker, isInspectOutcome, isToWorker, zipExtensions } from '../../src/workers/messages';
 
 const file = new Blob(['%PDF-1.7']);
 
@@ -315,5 +315,151 @@ describe('preparing a worker, and dropping a waiting thumbnail', () => {
     expect(isFromWorker({ type: 'prepared', requestId: 0 })).toBe(true);
     expect(isFromWorker({ type: 'prepared', requestId: 0, outcome: { kind: 'ready', pages: 1 } })).toBe(false);
     expect(isFromWorker({ type: 'prepared' })).toBe(false);
+  });
+});
+
+describe('a form outcome, in its exact shape and within the limits (add-form-fields)', () => {
+  // Imported here so the rest of the file needs nothing new.
+  const outcome = (fields: unknown[], changes: Record<string, unknown> = {}) => ({ kind: 'ready', pages: 3, fields, formKey: '0123456789abcdef', ...changes });
+  const ok = (value: unknown) => isInspectOutcome(value) && isFromWorker({ type: 'inspected', requestId: 1, outcome: value });
+  const refused = (value: unknown) => !isInspectOutcome(value) && !isFromWorker({ type: 'inspected', requestId: 1, outcome: value });
+  const text = (changes: Record<string, unknown> = {}) => ({ kind: 'text', label: 'Name', page: 1, value: 'Ann', maxLength: 9, characters: 'standard-font', ...changes });
+  const check = { kind: 'check', label: 'Agree', page: 1, checked: true };
+  const radio = (changes: Record<string, unknown> = {}) => ({ kind: 'radio', label: 'Size', page: 2, choices: ['Small', 'Large'], chosen: 0, ...changes });
+  const choice = { kind: 'choice', label: 'State', page: 2, choices: ['A', 'B', 'C'], chosen: null };
+  const left = { kind: 'left', label: 'Sign here', page: 3, why: 'signature' };
+
+  it('accepts one field of each kind within every limit, and no fields', () => {
+    expect(ok(outcome([text(), check, radio(), choice, left]))).toBe(true);
+    expect(ok(outcome([]))).toBe(true);
+    expect(ok(outcome([], { pages: 0 }))).toBe(true);
+    for (const why of ['signature', 'script', 'read-only', 'cannot-fill-yet', 'cannot-check']) expect(ok(outcome([{ ...left, why }])), why).toBe(true);
+    for (const characters of ['standard-font', 'plain-ascii', 'plain-ascii-no-quotes']) expect(ok(outcome([text({ characters })])), characters).toBe(true);
+    expect(ok(outcome([text({ value: '' })]))).toBe(true);
+    expect(ok(outcome([text({ required: true, alsoOn: [2, 3] })]))).toBe(true);
+  });
+
+  it('accepts every limit at its edge', () => {
+    expect(ok(outcome(Array.from({ length: 2000 }, () => check)))).toBe(true);
+    expect(ok(outcome([text({ label: 'L'.repeat(200) })]))).toBe(true);
+    expect(ok(outcome([text({ label: '\u{1D400}'.repeat(200) })]))).toBe(true);
+    expect(ok(outcome([text({ maxLength: 1 , value: 'a' })]))).toBe(true);
+    expect(ok(outcome([text({ maxLength: 1000, value: 'v'.repeat(1000) })]))).toBe(true);
+    expect(ok(outcome([radio({ choices: Array.from({ length: 500 }, (_, index) => `c${index}`), chosen: 499 })]))).toBe(true);
+    expect(ok(outcome(Array.from({ length: 40 }, () => radio({ choices: Array(500).fill('c') }))))).toBe(true);
+    const pages = Array.from({ length: 20 }, (_, index) => index + 2);
+    expect(ok(outcome([text({ alsoOn: pages, alsoOnMore: true })], { pages: 21 }))).toBe(true);
+    expect(ok(outcome([text({ alsoOn: pages })], { pages: 21 }))).toBe(true);
+    expect(ok(outcome([radio({ choices: ['C'.repeat(200)] })]))).toBe(true);
+  });
+
+  it('refuses each limit passed by one', () => {
+    expect(refused(outcome(Array.from({ length: 2001 }, () => check)))).toBe(true);
+    expect(refused(outcome([text({ label: 'L'.repeat(201) })]))).toBe(true);
+    expect(refused(outcome([text({ maxLength: 0, value: '' })]))).toBe(true);
+    expect(refused(outcome([text({ maxLength: 1001 })]))).toBe(true);
+    expect(refused(outcome([text({ maxLength: 2.5 })]))).toBe(true);
+    expect(refused(outcome([text({ maxLength: 3, value: 'abcd' })]))).toBe(true);
+    expect(refused(outcome([radio({ choices: Array(501).fill('c') })]))).toBe(true);
+    expect(refused(outcome([...Array.from({ length: 40 }, () => radio({ choices: Array(500).fill('c') })), radio({ choices: ['c'] })]))).toBe(true);
+    expect(refused(outcome([radio({ choices: ['C'.repeat(201)] })]))).toBe(true);
+    const pages = Array.from({ length: 21 }, (_, index) => index + 2);
+    expect(refused(outcome([text({ alsoOn: pages })], { pages: 30 }))).toBe(true);
+    expect(refused(outcome([text({ page: 2, alsoOn: [2] })]))).toBe(true); // not after its own page
+    expect(refused(outcome([text({ page: 2, alsoOn: [1] })]))).toBe(true);
+    expect(refused(outcome([text({ alsoOn: [4] })]))).toBe(true); // past the page count
+    expect(refused(outcome([text({ alsoOn: [3, 2] })]))).toBe(true); // out of order
+    expect(refused(outcome([text({ alsoOn: [2, 2] })]))).toBe(true);
+    expect(refused(outcome([text({ alsoOn: [] })]))).toBe(true);
+    expect(refused(outcome([text({ page: 2 }), text({ page: 1 })]))).toBe(true); // an earlier page than the one before
+    expect(refused(outcome([text({ page: 4 })]))).toBe(true);
+    expect(refused(outcome([text({ page: 0 })]))).toBe(true);
+    expect(refused(outcome([radio({ chosen: 2 })]))).toBe(true);
+    expect(refused(outcome([radio({ chosen: -1 })]))).toBe(true);
+    expect(refused(outcome([radio({ chosen: 0.5 })]))).toBe(true);
+    expect(refused(outcome([radio({ choices: [] , chosen: null })]))).toBe(true);
+    expect(refused(outcome([text({ required: false })]))).toBe(true);
+    expect(refused(outcome([text({ required: 'yes' })]))).toBe(true);
+    for (const formKey of ['0123456789ABCDEF', '0123456789abcde', '0123456789abcdef0', 7, undefined]) expect(refused(outcome([], { formKey })), String(formKey)).toBe(true);
+    expect(refused(outcome([check], { pages: 0 }))).toBe(true);
+  });
+
+  it('allows alsoOnMore only as true and only with exactly 20 pages', () => {
+    const twenty = Array.from({ length: 20 }, (_, index) => index + 2);
+    expect(refused(outcome([text({ alsoOn: twenty.slice(1), alsoOnMore: true })], { pages: 21 }))).toBe(true);
+    expect(refused(outcome([text({ alsoOn: twenty, alsoOnMore: false })], { pages: 21 }))).toBe(true);
+    expect(refused(outcome([text({ alsoOnMore: true })], { pages: 21 }))).toBe(true);
+  });
+
+  it('refuses an optional key present as undefined', () => {
+    for (const key of ['required', 'alsoOn', 'alsoOnMore']) expect(refused(outcome([text({ [key]: undefined })])), key).toBe(true);
+  });
+
+  it('refuses holes in the field, also-on and choice lists', () => {
+    // eslint-disable-next-line no-sparse-arrays -- a hole is the point
+    expect(refused(outcome([check, , check]))).toBe(true);
+    expect(refused(outcome(Array(3) as unknown[]))).toBe(true);
+    // eslint-disable-next-line no-sparse-arrays -- a hole is the point
+    expect(refused(outcome([text({ alsoOn: [2, , 3] })]))).toBe(true);
+    expect(refused(outcome([text({ alsoOn: Array(2) })]))).toBe(true);
+    // eslint-disable-next-line no-sparse-arrays -- a hole is the point
+    expect(refused(outcome([radio({ choices: ['a', , 'b'] })]))).toBe(true);
+    expect(refused(outcome([radio({ choices: Array(2), chosen: null })]))).toBe(true);
+  });
+
+  it('refuses extra keys, unknown kinds, rules and reasons, and missing keys', () => {
+    expect(refused(outcome([{ ...check, exportWord: 'Yes' }]))).toBe(true);
+    expect(refused(outcome([{ ...radio(), object: 12 }]))).toBe(true);
+    expect(refused(outcome([], { pixels: 3 }))).toBe(true);
+    expect(refused(outcome([], { name: 'x' }))).toBe(true);
+    expect(refused(outcome([{ ...check, kind: 'signature' }]))).toBe(true);
+    expect(refused(outcome([text({ characters: 'any' })]))).toBe(true);
+    expect(refused(outcome([text({ characters: 'toString' })]))).toBe(true);
+    expect(refused(outcome([{ ...left, why: 'other' }]))).toBe(true);
+    expect(refused(outcome([{ ...left, why: 'toString' }]))).toBe(true);
+    expect(refused(outcome([{ kind: 'check', label: 'Agree', page: 1 }]))).toBe(true);
+    expect(refused(outcome([{ kind: 'check', label: 'Agree', page: 1, checked: 'true' }]))).toBe(true);
+    expect(refused(outcome([text({ value: 7 })]))).toBe(true);
+    expect(refused({ kind: 'ready', pages: 1, fields: [] })).toBe(true);
+    expect(refused({ kind: 'ready', pages: 1, formKey: '0123456789abcdef' })).toBe(true);
+    expect(refused(outcome([null]))).toBe(true);
+    expect(refused(outcome([[]]))).toBe(true);
+  });
+
+  it('refuses empty labels and choice words, and accepts an empty value', () => {
+    expect(refused(outcome([text({ label: '' })]))).toBe(true);
+    expect(refused(outcome([radio({ choices: ['', 'B'] })]))).toBe(true);
+    expect(ok(outcome([text({ value: '' })]))).toBe(true);
+  });
+
+  it('refuses every character the mark cleaning replaces, and tab, LF and CR, twice in a row', () => {
+    const marked = ['\u0000', '\u0008', '\u000B', '\u000C', '\u000E', '\u001F', '\u007F', '\u0085', '\u009F', ' ', ' ', '‪', '‮', '⁦', '⁩', '￾', '￿', '\uD800', '\uDC00', 'a\uD800b', '\t', '\n', '\r'];
+    for (const character of marked) {
+      for (const field of [text({ label: `A${character}B` }), text({ value: `a${character}` }), radio({ choices: ['Small', `L${character}`] })]) {
+        const value = outcome([field]);
+        expect(refused(value), JSON.stringify(field)).toBe(true);
+        expect(refused(value), `again ${JSON.stringify(field)}`).toBe(true);
+      }
+    }
+  });
+
+  it('accepts the direction marks LRM, RLM and ALM, and an emoji (a paired surrogate)', () => {
+    for (const character of ['‎', '‏', '؜', '\u{1F600}']) {
+      expect(ok(outcome([text({ label: `A${character}`, value: `b${character}` }), radio({ choices: [`c${character}`] })])), character).toBe(true);
+    }
+  });
+
+  it('accepts the three turned-away reasons beside the browser reason, and refuses others', () => {
+    for (const reason of ['browser', 'xfa-only', 'too-many-fields', 'too-large-to-check']) {
+      expect(isInspectOutcome({ kind: 'unsupported', reason }), reason).toBe(true);
+      expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: { kind: 'unsupported', reason } }), reason).toBe(true);
+    }
+    for (const reason of ['xfa', 'toString', 7, null]) expect(isInspectOutcome({ kind: 'unsupported', reason }), String(reason)).toBe(false);
+  });
+
+  it('takes the answer-refused failure with nothing else', () => {
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'answer-refused' })).toBe(true);
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'answer-refused', page: 2 })).toBe(false);
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'answer-refused', message: 'Ann' })).toBe(false);
   });
 });

@@ -1081,3 +1081,68 @@ describe('declared outcomes and engine-drawn thumbnails (add-heic-webp-tiff-to-p
     expect(opened).toEqual([]);
   });
 });
+
+describe('a form engine and the worker\'s outcome check (add-form-fields)', () => {
+  const formKey = '0123456789abcdef';
+  const fields = [
+    { kind: 'text' as const, label: 'Name', page: 1, value: 'Ann', maxLength: 9, characters: 'standard-font' as const },
+    { kind: 'check' as const, label: 'Agree', page: 1, checked: false },
+    { kind: 'radio' as const, label: 'Size', page: 1, choices: ['Small', 'Large'], chosen: 0 },
+    { kind: 'choice' as const, label: 'State', page: 2, choices: ['A', 'B'], chosen: null },
+    { kind: 'left' as const, label: 'Sign here', page: 2, why: 'signature' as const },
+  ];
+  const form = { kind: 'ready' as const, pages: 2, fields, formKey };
+  const formEngine = (outcome: unknown): TestEngine => ({ run: async () => [], outcomes: ['form-fields'], inspect: async () => outcome as never });
+  const read = async (engine: TestEngine) => {
+    const { handle, replies } = setup(engine);
+    await handle({ type: 'inspect', requestId: 1, toolId: 'test-form', file: blob('a') });
+    return replies().map(({ message }) => message);
+  };
+
+  it('posts a well-formed form outcome exactly as given, and a turned-away reason', async () => {
+    expect(await read(formEngine(form))).toEqual([{ type: 'inspected', requestId: 1, outcome: form }]);
+    expect(await read(formEngine({ ...form, fields: [] }))).toEqual([{ type: 'inspected', requestId: 1, outcome: { ...form, fields: [] } }]);
+    for (const reason of ['xfa-only', 'too-many-fields', 'too-large-to-check']) {
+      expect(await read(formEngine({ kind: 'unsupported', reason }))).toEqual([{ type: 'inspected', requestId: 1, outcome: { kind: 'unsupported', reason } }]);
+    }
+    // The shared outcomes still pass for a form engine.
+    expect(await read(formEngine({ kind: 'needs-password' }))).toEqual([{ type: 'inspected', requestId: 1, outcome: { kind: 'needs-password' } }]);
+  });
+
+  it('fails as the engine when the outcome is malformed, ready without fields, or there is no reader', async () => {
+    const failed = [{ type: 'failed', requestId: 1, kind: 'engine' }];
+    expect(await read(formEngine({ ...form, fields: [{ ...fields[1], exportWord: 'Yes' }] }))).toEqual(failed);
+    expect(await read(formEngine({ ...form, fields: [{ ...fields[0], label: 'A‮b' }] }))).toEqual(failed);
+    expect(await read(formEngine({ ...form, formKey: 'nope' }))).toEqual(failed);
+    expect(await read(formEngine({ kind: 'ready', pages: 2 }))).toEqual(failed);
+    expect(await read({ run: async () => [], outcomes: ['form-fields'] })).toEqual(failed);
+    // A badly shaped outcome from any engine is now its failure, not a message the page drops.
+    expect(await read({ run: async () => [], inspect: async () => ({ kind: 'ready', pages: 1.5 }) })).toEqual(failed);
+    expect(await read({ run: async () => [], inspect: async () => ({ kind: 'ready', pages: 1, name: 'secret.pdf' }) as never })).toEqual(failed);
+  });
+
+  it('refuses fields or a turned-away reason from an engine that does not declare form fields', async () => {
+    const failed = [{ type: 'failed', requestId: 1, kind: 'engine' }];
+    expect(await read({ run: async () => [], inspect: async () => form })).toEqual(failed);
+    expect(await read({ run: async () => [], outcomes: ['too-large'], inspect: async () => form })).toEqual(failed);
+    expect(await read({ run: async () => [], inspect: async () => ({ kind: 'unsupported', reason: 'xfa-only' }) })).toEqual(failed);
+    // A tool with no reader is still ready with 0 pages.
+    expect(await read({ run: async () => [] })).toEqual([{ type: 'inspected', requestId: 1, outcome: { kind: 'ready', pages: 0 } }]);
+  });
+
+  it('maps AnswerRefused to answer-refused with nothing else on the message', async () => {
+    const { AnswerRefused } = await import('../../src/widget/form-answers');
+    expect(failureKind(new AnswerRefused())).toBe('answer-refused');
+    const { handle, posted } = setup({
+      run: async () => {
+        const error = new AnswerRefused();
+        Object.assign(error, { page: 3, file: 1, limit: 9, answer: 'Ann Lee' });
+        throw error;
+      },
+    });
+    await handle({ type: 'run', requestId: 5, toolId: 'test-form', files: [blob('a')], passwords: [undefined], options: { answers: [[0, 'Ann Lee']], fieldCount: 5, formKey } });
+    expect(posted).toEqual([{ message: { type: 'failed', requestId: 5, kind: 'answer-refused' }, transfer: undefined }]);
+    expect(isFromWorker(posted[0]!.message)).toBe(true);
+    expect(JSON.stringify(posted)).not.toContain('Ann');
+  });
+});

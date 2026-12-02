@@ -87,6 +87,9 @@ export const pictureRefusedSentence = 'The picture could not be used. Choose ano
 /** What the page says when the engine refuses a new password, for a tool with no words of its own for it. It never holds the password. */
 export const passwordRefusedSentence = 'The password could not be used. Go back to your file and type it again.';
 
+/** What the page says when a form engine refuses the job's answers (`AnswerRefused`). It holds nothing of any answer. A draft for the owner. */
+export const answerRefusedSentence = 'An answer could not be used. Go back to your file and check the fields.';
+
 /** The step after "… is too large to place on these pages.", for a tool with no words of its own for it. */
 export const pictureTooLargeAdvice = 'Choose a smaller picture.';
 
@@ -118,6 +121,7 @@ export function failureSentence(
   if (kind === 'over-budget') return overBudgetSentence;
   if (kind === 'file-damaged') return fileDamagedSentence;
   if (kind === 'output-too-large') return outputTooLargeSentence(limit ?? undefined, words.outputTooLarge);
+  if (kind === 'answer-refused') return answerRefusedSentence;
   // The page should never send a text the engine refuses; if the two disagree, the first shown text's own words, else the shared ones.
   // A hidden text is never sent, so its words never apply (shownOptions decides what is shown, in one place).
   if (kind === 'text-refused') {

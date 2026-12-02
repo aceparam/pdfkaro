@@ -69,7 +69,9 @@ export type FailureKind =
    * The job's output would pass what the tool makes at once, or its work count would (zip-limits.ts's `OutputTooLarge`,
    * PDF to text); the size limit comes with it as `failedLimit`, the work stop has none.
    */
-  | 'output-too-large';
+  | 'output-too-large'
+  /** A form engine refused the answers it was sent, before writing anything (form-answers.ts's `AnswerRefused`); the answers are kept. */
+  | 'answer-refused';
 
 /** What a picture option's chosen picture is: being read, ready, damaged, saved in a way the tool cannot read, or turned away by the page for its type. */
 export type PictureStatus = 'reading' | 'ready' | 'damaged' | 'unsupported' | 'refused';
