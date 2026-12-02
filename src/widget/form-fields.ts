@@ -201,7 +201,7 @@ export function problemSentence(problem: AnswerProblem, field: { maxLength: numb
 }
 
 /** How many rows of a batch are drawn at once, and added each frame after (Fill a form's task 6.3), so a batch of 200 never blocks the page for one long task. */
-export const rowSlice = 10;
+export const rowSlice = 5;
 
 /** "Show the next 200 fields", or fewer at the end, "Show the next field" for one. */
 export function showMoreFieldsLabel(shown: number, total: number): string {
