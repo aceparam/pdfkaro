@@ -124,7 +124,7 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
     const bytes = read(dir, name);
     const given = withPassword.has(name) ? password : undefined;
     let pages = 1;
-    let read: InspectOutcome | undefined;
+    let readOutcome: InspectOutcome | undefined;
     // Every reading outcome passes the worker's own check before it would be posted (add-form-fields, task 2.2): its
     // exact shape within the limits, and declared by the engine. A tool with no reader posts ready with 0 pages.
     const passesCheck = (outcome: InspectOutcome, input: string) => {
@@ -143,7 +143,7 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
           const outcome = await engine.inspect!(bytes.slice(), given, tools);
           passesCheck(outcome, `${name} with its password`);
           if (outcome.kind === 'ready') pages = Math.max(1, outcome.pages);
-          read = outcome;
+          readOutcome = outcome;
           return outcome.kind;
         })),
       );
@@ -152,7 +152,7 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
     }
     const files = id === 'merge-pdf' ? [bytes.slice(), read(fixtureDir, 'text.pdf')] : [bytes.slice()];
     const passwords = id === 'merge-pdf' ? [given, undefined] : [given];
-    problems.push(...(await step(rows, id, 'run', name, engine.loads.job, async (tools) => runOutcome(await engine.run(files, { ...options[id]!(pages, read), passwords }, () => {}, tools)))));
+    problems.push(...(await step(rows, id, 'run', name, engine.loads.job, async (tools) => runOutcome(await engine.run(files, { ...options[id]!(pages, readOutcome), passwords }, () => {}, tools)))));
   }
   if (engine.inspectPicture) {
     for (const { dir, name } of [...pictureFixtures.map((each) => ({ dir: pictureDir, name: each })), ...pdfFixtures.map((each) => ({ dir: fixtureDir, name: each }))]) {

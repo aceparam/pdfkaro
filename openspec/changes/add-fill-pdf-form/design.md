@@ -323,3 +323,48 @@ None. The owner's answers of 1 Dec 2026 settle the library, the hard kinds, plai
 - Other scripts in answers (issue #20).
 - Typing one's own words into an editable drop-down; clearing a radio group.
 - Next steps after the result, and carrying the file into Flatten PDF or Sign PDF.
+
+## As built (tasks 0.2 to 3.4; stopped at task 2.4's stop rule)
+
+Built on `add-form-fields` as built (b04ae8f, PR #54). Tasks 0.2, 1.1, 2.1 to 2.3, 3.1 to 3.3 and the page text and Privacy draft (5.2) are written and their unit tests pass; the end-to-end, performance and uniform-requests tests (6.1, 6.2, 7.1, 7.2) are written but **not yet run**, as the build stopped at task 2.4 (below).
+
+### Departures from the decisions above
+
+- **The `/Tx` check is stricter about inline pictures** (decision 4): the strict tokenizer handles `BI … EI` itself and tells the editor nothing, so the engine refuses any drawing holding `BI` as a word of its own anywhere, inside the `/Tx` part or not, and inside a string (any doubt counts). No change to `content.ts`.
+- **Past 100,000 `/Annots` entries the reason is `too-large-to-check`** (decision 8 names no reason). Its advice speaks of 64 MB; owner question 13 below.
+- **Labels cut to 400 units end with "…"** even when the cleaned label is shorter than 200 characters, so a name cut before cleaning always shows it was cut (`nameText` keeps 402 units for this).
+- **A drop-down with `/I`** (selected indices) is left as "cannot-check", like several choices; none on the real forms.
+- **Radio buttons must each have exactly one on state** (decision 4 names this for check boxes only), and every widget's `/AS` must agree with the field's `/V` (as Flatten PDF checks), so the page never shows a state a reader does not.
+- **The shared 60 MB string test** in `fill-pdf-form.test.ts` uses one 4 MB name shared by 2,000 fields, to keep the unit run inside the container's memory; the 60 MB case is measured below.
+- **`fields.ts`** gains `actions` and `maxLen` in `widgetSettingsReader` (Flatten PDF reads neither; its tests pass unchanged, and `fields.test.ts`'s one exact-shape expectation gains the two keys), and more `flag` bits.
+
+### Measured (Node, `maxRSS`, read and job in separate processes, our qpdf build)
+
+| File | Read | Job (one answer unless said) | Peak |
+| --- | --- | --- | --- |
+| `form.pdf` | 0.05 s, 2 fields | 0.08 s | 0.13 GB |
+| `fill-kinds.pdf` | 0.08 s, 33 fields | 0.19 s | 0.13 GB |
+| f1040 / f8822 / fw4 / fw9 | 0.26 / 0.09 / 0.26 / 0.15 s | 0.54 / 0.20 / 0.65 / 0.29 s | ≤ 0.17 GB |
+| SF 2809 (1.8 MB) | 0.63 s, 97 fields | 1.55 s | 0.22 GB |
+| 2,000 fields with drawings | 0.80 s | 1.47 s; all 2,000 answered 1.59 s | 0.20 GB |
+| 110 MB file (no fields) | 0.93 s | refused (no answer possible) | 1.04 GB |
+| `pdfkaro-many-pages.pdf` (no fields) | 14.1 s | refused | 0.68 GB |
+| 100,000 entries (100 pages sharing 1,000) | 0.15 s | 0.36 s | 0.16 GB |
+| one widget listed 1,000 times | 0.05 s | 0.10 s | 0.13 GB |
+| 5 fields × 40 widgets over one drawing | 0.08 s | 0.15 s; all 5 answered 0.21 s | 0.14 GB |
+| a drawing unpacking to 1 GiB | 2.19 s (left) | 1.71 s | **1.12 GB read, 1.25 GB job** |
+| one 60 MB name shared by 2,000 fields (63 MB) | 13.9 s | **qpdf exit 2 after 66 s** | **1.98 GB** |
+| one 2 MB name shared by 2,000 fields (2.5 MB) | 0.79 s | **qpdf exit 2 after 81 s** | **2.16 GB** |
+| one 6 MB name, 2,000 fields / 60 MB name, 200 fields | 1.65 / 12.7 s | qpdf exit 2 after 74 / 63 s | 2.14 / 1.97 GB |
+
+The 110 MB file holds no fields, so no job could be measured on it; its read peaks at 1.04 GB, under the 1.19 GB ceiling. The Chromium measurements were not made.
+
+The real-form survey is reproduced exactly: 34, 15, 4, 4 and 33 text fields filled; every button; the same left groups.
+
+### Stop (task 2.4): qpdf's work follows the fields' full names, not the file
+
+`qpdf --generate-appearances` works out every field's fully qualified name from `/Fields`, however few fields are on `/Annots` for the call. A file whose fields share one long ancestor name makes that work names × fields: 2,000 fields under one 2 MB name (a 2.5 MB file) take qpdf 81 s and 2.16 GB in Node, and it then fails (exit 2), so the visitor waits over a minute for the shared "could not write" failure. No bound in decision 8 counts this. The fix this plan would need, for the owner and the reviewers:
+
+- **A new bound, counted at read time:** the sum of every field node's full-name length over the `/Fields` tree (as qpdf builds them), turned away as `too-large-to-check` past a limit such as 1 MiB, with a test at the edge. It would also be the reason `fullNameReader` exists for labels, and costs nothing for ordinary forms (the IRS names are about 40 characters).
+
+The drawing bomb is a second, smaller exposure, shared with Flatten PDF's measuring call and every writer's `qpdf --check` (CLAUDE.md entry 34): qpdf decodes the whole stream in its own memory before the JSON cap refuses it, so the job peaks at 1.25 GB in Node, over the 1.19 GB ceiling. Reading raw data and inflating it ourselves would need `fflate` in this tool's `loads` (a change to decision 10).
