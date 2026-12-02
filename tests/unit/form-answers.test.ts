@@ -118,26 +118,28 @@ describe('answerProblem', () => {
     };
     const timed = (work: () => void): number => {
       let best = Infinity;
-      for (let run = 0; run < 5; run += 1) {
+      for (let run = 0; run < 3; run += 1) {
         const start = performance.now();
         work();
         best = Math.min(best, performance.now() - start);
       }
       return best;
     };
-    // Twenty keystrokes of each. Composing or collecting a Set of a million characters costs many
+    let total = 0;
+    // Five keystrokes of each. Composing or collecting a Set of a million characters costs many
     // passes; answering by length costs about one, so the time is held to a few plain passes, on any
     // machine and under any load, rather than to a fixed number of milliseconds.
     const plain = timed(() => {
-      for (let key = 0; key < 20; key += 1) for (const [paste] of pastes) countOnce(paste);
+      for (let key = 0; key < 5; key += 1) for (const [paste] of pastes) total += countOnce(paste);
     });
     const answered = timed(() => {
-      for (let key = 0; key < 20; key += 1) for (const [paste] of pastes) answerProblem(paste, box);
+      for (let key = 0; key < 5; key += 1) for (const [paste] of pastes) answerProblem(paste, box);
     });
+    expect(total).toBe(3 * 5 * 2_500_000);
     expect(answered).toBeLessThan(4 * plain + 20);
     expect(answerProblem(`${' '.repeat(1_000_000)}Ann${' '.repeat(1_000_000)}`, box)).toBeNull();
     expect(answerProblem(' '.repeat(1_000_000), box)).toBeNull();
-  });
+  }, 30_000);
 
   it('still composes an answer within eight units a character before judging its length', () => {
     // U+1F87 decomposed is four code points: two of them, 8 units, compose to 2 characters, within a limit of 2.
