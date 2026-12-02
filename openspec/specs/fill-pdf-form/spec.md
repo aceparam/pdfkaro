@@ -298,7 +298,7 @@ Before qpdf draws anything, the engine SHALL count each bound and stop at the fi
 
 #### Scenario: A field tree too deep to count, or a looping chain
 
-- **WHEN** a crafted file holds a `/Kids` tree that goes on more than 32 levels below `/Fields`, or a field whose `/Parent` chain is longer than 32 or loops, wherever it is entered
+- **WHEN** a crafted file holds a `/Kids` tree that goes on more than 32 levels below `/Fields`, or a field whose `/Parent` chain is longer than 32, loops, or holds a `/Parent` given inline rather than as a reference, wherever it is entered
 - **THEN** it is turned away when read as too large to check, with no qpdf drawing call, as the names qpdf would build cannot be counted
 
 #### Scenario: Past a field's bound
