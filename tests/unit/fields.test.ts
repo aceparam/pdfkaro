@@ -135,7 +135,9 @@ describe('full-name work (fix-flatten-full-names, decision 3)', () => {
     return total;
   }
 
-  it('given references only, returns what it returned before, on trees, loops, deep chains, binary and indirect names', () => {
+  // The equivalence holds for inputs whose every /Parent is a reference or absent: since stage 2, a /Parent given inline
+  // gives Infinity, where the old function stopped climbing there (the next test).
+  it('given references only, with no /Parent given inline, returns what it returned before, on trees, loops, deep chains, binary and indirect names', () => {
     // A seeded walk over random forests: each node's /Parent an earlier node, a later one (loops) or none.
     let seed = 7;
     const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
@@ -170,6 +172,15 @@ describe('full-name work (fix-flatten-full-names, decision 3)', () => {
     expect(fullNameWork(resolve, [{ '/T': 'u:alone' }], Infinity)).toBe(6);
     // Stops once past `most`.
     expect(fullNameWork(resolve, Array(1000).fill(widget), 10_000)).toBe(Infinity);
+  });
+
+  it('gives Infinity for a /Parent given inline (not a reference), from a reference or a direct widget, as qpdf climbs through it (stage 2, code)', () => {
+    const { resolve } = objects({ 1: { '/T': `u:${'n'.repeat(1000)}` }, 2: { '/T': 'u:k', '/Parent': { '/T': 'u:x', '/Parent': '1 0 R' } }, 3: { '/T': 'u:k', '/Parent': '2 0 R' } });
+    expect(fullNameWork(resolve, ['1 0 R'], Infinity)).toBe(1001);
+    expect(fullNameWork(resolve, ['2 0 R'], Infinity)).toBe(Infinity);
+    expect(fullNameWork(resolve, ['3 0 R'], Infinity)).toBe(Infinity);
+    expect(fullNameWork(resolve, [{ '/T': 'u:w', '/Parent': { '/Parent': '1 0 R' } }], Infinity)).toBe(Infinity);
+    expect(fullNameWork(resolve, [{ '/T': 'u:w', '/Parent': 7 }], Infinity)).toBe(Infinity);
   });
 
   it('gives Infinity for a direct widget whose parents loop or pass the depth limit, and counts one exactly at it', () => {

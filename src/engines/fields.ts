@@ -681,7 +681,10 @@ function nameLength(value: unknown): number {
  *
  * A node given as a reference is memoised and so counted as often as it is given, once per reference; a node given as
  * a dictionary (a direct widget in a page's /Annots) is never memoised and is counted every time it is given, from its
- * /Parent's memoised length and depth, with its own /T and one step (fix-flatten-full-names, decision 3).
+ * /Parent's memoised length and depth, with its own /T and one step (fix-flatten-full-names, decision 3). A /Parent
+ * present but not a reference (a dictionary given inline, or any other direct value) gives Infinity: qpdf climbs
+ * through an inline dictionary, which has no reference to memoise, and ISO 32000 requires /Parent to be indirect, as
+ * `widgetSettingsReader` already reads it (fix-flatten-full-names, stage 2).
  */
 export function fullNameWork(resolve: Resolve, nodes: Iterable<string | Dict>, most: number): number {
   const memo = new Map<string, { length: number; depth: number }>();
@@ -704,6 +707,8 @@ export function fullNameWork(resolve: Resolve, nodes: Iterable<string | Dict>, m
       chain.push(ref);
       const node = resolve(ref);
       ref = isDict(node) ? node['/Parent'] : undefined;
+      // qpdf climbs through a /Parent given inline; it has no reference to memoise, so it cannot be counted (stage 2).
+      if (ref !== undefined && !isRef(ref)) return null;
     }
     if (chain.length + depth > fieldDepthLimit) return null;
     for (let at = chain.length - 1; at >= 0; at -= 1) {
@@ -719,6 +724,7 @@ export function fullNameWork(resolve: Resolve, nodes: Iterable<string | Dict>, m
   for (const start of nodes) {
     let counted: { length: number; depth: number } | null;
     if (isDict(start)) {
+      if (start['/Parent'] !== undefined && !isRef(start['/Parent'])) return Infinity;
       const parent = climb(start['/Parent']);
       if (parent === null || parent.depth + 1 > fieldDepthLimit) return Infinity;
       const own = nameLength(resolve(start['/T']));

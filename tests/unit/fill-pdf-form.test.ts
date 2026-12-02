@@ -6,7 +6,7 @@
 import { deflateSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import { changedSentence, drawingTextPart, limits, makeInspect, makeRun, setAsideKey, type Limits } from '../../src/engines/tools/fill-pdf-form';
-import { OutputLimit } from '../../src/engines/qpdf';
+import { OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import { fullNameWork, reachedFieldsOf, resolverFor } from '../../src/engines/fields';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
@@ -339,6 +339,30 @@ describe('forms written by hand', { timeout: 120_000 }, () => {
     expect(Object.keys(ap)).toEqual(['/N']);
     expect(found[0]!.drawing).toContain('(NEW)');
     expect(JSON.stringify((await objectsOf(output)).objects)).not.toContain('SECRET-OLDV');
+  });
+
+  it('turns away fields whose /Parent is given inline above a long name, which qpdf names through it (fix-flatten-full-names, stage 2)', async () => {
+    const kids = Array.from({ length: 2000 }, (_, at) => `<< /T (k${at}) /Parent << /T (x) /Parent 7 0 R >> >>`);
+    const ids = Array.from({ length: 2000 }, (_, at) => `${8 + at} 0 R`).join(' ');
+    const bytes = formPdf([textField('ok'), `<< /T (${'n'.repeat(65_536)}) >>`, ...kids], { annots: ['6 0 R'], fields: `6 0 R ${ids}` });
+    expect((await fieldsOf(bytes)).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+    // The job judges again and refuses before any drawing call.
+    const drawing: string[][] = [];
+    const watched = {
+      qpdf: async () => {
+        const qpdf = (await tools.qpdf!()) as Qpdf;
+        const call = qpdf.call.bind(qpdf);
+        qpdf.call = (args: string[]) => {
+          if (args.includes('--generate-appearances')) drawing.push(args);
+          return call(args);
+        };
+        return qpdf;
+      },
+    };
+    const started = performance.now();
+    await expect(makeRun()([bytes], { answers: [[0, 'x']], fieldCount: 1, formKey: '0000000000000000' }, () => undefined, watched)).rejects.toThrow(changedSentence);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(drawing).toEqual([]);
   });
 
   it('turns away 2,000 fields under one 2 MB name at read, before any drawing call, the count itself under 100 ms', async () => {

@@ -2,7 +2,7 @@
 
 ### Requirement: Full field names counted before flattening
 
-Before any flattening call, at read time and in the job, the engine SHALL count the full field names qpdf will build: every node reached from `/Fields` and every widget on a page, each name's length plus its parent steps. Past the bound, with a field tree deeper than 32 levels, or a parent chain that loops or passes 32 steps, the file SHALL be turned away as too large to check. (SPEC.md: Definition of done, Each tool; Privacy, limits and security)
+Before any flattening call, at read time and in the job, the engine SHALL count the full field names qpdf will build: every node reached from `/Fields` and every widget on a page, each name's length plus its parent steps. Past the bound, with a field tree deeper than 32 levels, or a parent chain that loops, passes 32 steps or is given inline, the file SHALL be turned away as too large to check. (SPEC.md: Definition of done, Each tool; Privacy, limits and security)
 
 #### Scenario: A long name shared by many fields
 
@@ -28,6 +28,11 @@ Before any flattening call, at read time and in the job, the engine SHALL count 
 
 - **WHEN** a file's `/Kids` tree under `/Fields` holds anything more than 32 levels down, or a field node's `/Parent` chain loops or passes 32 steps, whether or not any widget is on a page
 - **THEN** it is turned away as too large to check, at read time and in the job, while a tree exactly 32 levels deep is not turned away for its depth
+
+#### Scenario: A parent given inline is turned away
+
+- **WHEN** a file's field nodes, or a widget on a page, have a `/Parent` that is a dictionary given inline rather than a reference, as above a long name shared by 2,000 kids
+- **THEN** it is turned away as too large to check, at read time and in the job, within 5 s and with no qpdf call asked to flatten annotations
 
 #### Scenario: Ordinary forms still flatten
 

@@ -15,6 +15,7 @@ import {
   directWidgets,
   fieldsFile,
   flatten,
+  inlineParents,
   form,
   holds,
   longParents,
@@ -458,6 +459,8 @@ describe('full field names qpdf builds, counted before flattening (fix-flatten-f
       longParents(40),
       directWidgets(3, 64),
       parentLoop(),
+      inlineParents(64, 20),
+      directWidgets(3, 64, true),
       nestedNamesForm(30),
     ];
     for (const bytes of files) expect((await qpdfOn(bytes, ['--check'])).code).toBe(0);
@@ -484,6 +487,15 @@ describe('full field names qpdf builds, counted before flattening (fix-flatten-f
   it('turns away a /Parent chain of 20,000 nodes, and two nodes whose parents loop', async () => {
     await turnedAway(longParents(20_000));
     await turnedAway(parentLoop());
+  });
+
+  it('turns away field nodes whose /Parent is given inline above a long name, as their names cannot be counted (stage 2, code)', async () => {
+    await turnedAway(inlineParents(65_536, 2000));
+    // Short names too: an inline /Parent is never climbed, so it is never counted.
+    await turnedAway(inlineParents(1, 1));
+    // A direct widget on a page whose /Parent is given inline (stage 2, security).
+    await turnedAway(directWidgets(20, 512 * 1024, true));
+    await turnedAway(directWidgets(1, 1, true));
   });
 
   it('counts a direct widget dictionary once for every page that lists it', async () => {

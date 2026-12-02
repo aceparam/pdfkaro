@@ -1,4 +1,5 @@
-// A field-heavy form written by hand, for Flatten PDF's timing test (tests/e2e/performance.spec.ts) and its measurements.
+// A field-heavy form written by hand, for Flatten PDF's timing test (tests/e2e/performance.spec.ts) and its measurements,
+// and the crafted files for the full names qpdf builds (fix-flatten-full-names), used by the unit and end-to-end tests.
 // Its own small writer, with no import that needs Node's module paths, so the end-to-end tests can load it.
 
 /** A stream object's body, with its content as it is. */
@@ -104,6 +105,17 @@ export function sharedLongName(units: number, kids: number, kind: FlattenedKind,
 }
 
 /**
+ * `kids` field nodes in /Fields (objects 9 on) that are not widgets, each with its own short /T and a /Parent given inline
+ * (a direct dictionary `<< /T (x) /Parent 8 0 R >>`), above which object 8 holds a /T of `units` characters. qpdf's
+ * naming climbs through the inline parent to the long name (stage 2, code review).
+ */
+export function inlineParents(units: number, kids: number): Uint8Array {
+  const objects = [`<< /T ${longString(units)} >>`];
+  for (let n = 0; n < kids; n++) objects.push(`<< /T (k${n}) /Parent << /T (x) /Parent 8 0 R >> >>`);
+  return crafted('drawn-widget', Array.from({ length: kids }, (_, n) => `${9 + n} 0 R`).join(' '), objects);
+}
+
+/**
  * `widgets` text widgets with their own drawing listed on the page (objects 9 on), not reached from /Fields, under one
  * parent (object 8) whose /T has `units` characters and which /Fields does not list.
  */
@@ -141,14 +153,15 @@ export function parentLoop(): Uint8Array {
 
 /**
  * One direct widget dictionary with its own drawing, under a node in /Fields whose /T has `units` characters, in one
- * /Annots array that `listings` pages share (one entry a page, so far under 1,000 entries a page).
+ * /Annots array that `listings` pages share (one entry a page, so far under 1,000 entries a page). `inlineParent`: the
+ * widget's /Parent is a dictionary given inline, whose own /Parent is the long-named node.
  */
-export function directWidgets(listings: number, units = 512 * 1024): Uint8Array {
+export function directWidgets(listings: number, units = 512 * 1024, inlineParent = false): Uint8Array {
   const pageIds = Array.from({ length: listings }, (_, n) => `${8 + n} 0 R`);
   const bodies = [
     '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) >> >>',
     `<< /Type /Pages /Kids [${pageIds.join(' ')}] /Count ${listings} >>`,
-    '[<< /Type /Annot /Subtype /Widget /Parent 6 0 R /FT /Tx /T (w) /DA (/Helv 12 Tf 0 g) /Rect [20 20 200 44] /F 4 /AP << /N 7 0 R >> >>]',
+    `[<< /Type /Annot /Subtype /Widget /Parent ${inlineParent ? '<< /T (x) /Parent 6 0 R >>' : '6 0 R'} /FT /Tx /T (w) /DA (/Helv 12 Tf 0 g) /Rect [20 20 200 44] /F 4 /AP << /N 7 0 R >> >>]`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     stream('BT /F1 12 Tf 20 270 Td (Page text) Tj ET'),
     `<< /T ${longString(units)} >>`,
