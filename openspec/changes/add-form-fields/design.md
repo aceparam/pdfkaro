@@ -253,3 +253,5 @@ Measured by gzip (level 9) against a build of the base, 6e5c54b, in the same tre
 ## Migration Plan
 
 None. No page uses it. Rollback is reverting the pull request; no tool depends on it until Fill a form.
+
+**Owner's answer (2 Dec 2026):** shown the 0.2 KB that `FormFieldList.module.css` adds before a pick to every tool and hub page (through `ToolWorkspace-*.css`, as every earlier option component's CSS already does; `/merge-pdf` 79.7 → 79.9 KB), the owner chose "Accept 0.2 KB". Task 5.2 is done on that answer.
