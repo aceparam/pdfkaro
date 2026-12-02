@@ -6,6 +6,8 @@ import { downloadExtension, outputName, outputType, stem } from '../widget/forma
 import { initialState, reducer, totals, type State } from '../widget/state';
 import { browserPace, carriedFiles, commitInBatches, readHeads } from '../widget/listing';
 import { shownItems } from '../widget/items';
+import type { Answer } from '../widget/form-answers';
+import { answersToSend } from '../widget/form-fields';
 import { jobOptions, picturesToReread, picturesToSend, rereadPicture, type NewPasswordField, type NewPasswords } from '../widget/options';
 import { pictureRule, type Drawing } from '../widget/option-values';
 import { orderToSend } from '../widget/order';
@@ -65,6 +67,10 @@ export type ToolRun = {
   turnAll(by: 1 | -1): void;
   /** Shows the next batch of pages. */
   showMore(): void;
+  /** Sets the visitor's answer for field `field` (from 0) of the listed form (add-form-fields). */
+  setAnswer(field: number, value: Answer): void;
+  /** Shows the next batch of the form's fields. */
+  showMoreFields(): void;
   /** Sets what one of the tool's options shows. */
   setOption(key: string, value: string): void;
   /** Sets a drawing's lines, once per finished line or on Clear. */
@@ -521,12 +527,14 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   // What the engine is sent besides the files: the toggle kind's option, or, for a tool whose pages
   // move, the order shown (every page in its place when none has moved).
   const jobOption = useCallback((): Record<string, unknown> => {
+    // A form tool's answers, the field count and the form key (add-form-fields): a form tool has no item option (the registry test).
+    if (words.formFields) return answersToSend(stateRef.current.form, stateRef.current.answers);
     // The toggle kind's option, from marks sorted as numbers: sorted as text, 10 would come before 9.
     if (words.itemToggle) return toggleRules[words.itemToggle.kind].option([...stateRef.current.marks].sort((a, b) => a - b));
     if (words.items === 'pages' && words.itemControls) return { order: orderToSend(stateRef.current.order, totals(stateRef.current).pages) };
     if (words.itemTurns) return turnRules.option(stateRef.current.turns, totals(stateRef.current).pages);
     return {};
-  }, [words.itemToggle, words.items, words.itemControls, words.itemTurns]);
+  }, [words.formFields, words.itemToggle, words.items, words.itemControls, words.itemTurns]);
 
   const start = useCallback(async () => {
     const listed = stateRef.current.files;
@@ -620,6 +628,8 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const turnPage = useCallback((page: number, by: 1 | -1) => dispatch({ type: 'page-turned', page, by }), []);
   const turnAll = useCallback((by: 1 | -1) => dispatch({ type: 'all-turned', by }), []);
   const showMore = useCallback(() => dispatch({ type: 'shown-more' }), []);
+  const setAnswer = useCallback((field: number, value: Answer) => dispatch({ type: 'answer-set', field, value }), []);
+  const showMoreFields = useCallback(() => dispatch({ type: 'fields-shown-more' }), []);
   const setOption = useCallback((key: string, value: string) => dispatch({ type: 'option-set', key, value }), []);
   const setDrawing = useCallback((key: string, drawing: Drawing) => dispatch({ type: 'drawing-set', key, drawing }), []);
 
@@ -696,5 +706,5 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     };
   }, [clear]);
 
-  return { state, result, thumbnails, showThumbnail, addFiles, waiting, removeWaiting, submitPassword, removeFile, moveFile, toggleMark, movePage, turnPage, turnAll, showMore, setOption, setDrawing, newPasswords, setNewPassword, pickPicture, start, cancel, backToFiles, clear };
+  return { state, result, thumbnails, showThumbnail, addFiles, waiting, removeWaiting, submitPassword, removeFile, moveFile, toggleMark, movePage, turnPage, turnAll, showMore, setAnswer, showMoreFields, setOption, setDrawing, newPasswords, setNewPassword, pickPicture, start, cancel, backToFiles, clear };
 }

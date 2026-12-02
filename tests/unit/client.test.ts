@@ -473,3 +473,48 @@ describe('a worker whose set is still loading', () => {
     expect(client.settled).toBe(false);
   });
 });
+
+describe('a form tool (add-form-fields)', () => {
+  const formKey = '0123456789abcdef';
+  const marked = 'MARKED-answer-7f3a';
+  const fields = [
+    { kind: 'text' as const, label: 'MARKED-label', page: 1, value: 'MARKED-value', maxLength: 50, characters: 'standard-font' as const },
+    { kind: 'check' as const, label: 'Agree', page: 1, checked: false },
+  ];
+
+  it('takes a form outcome through the real client, exactly as given', async () => {
+    const { client, workers } = setup();
+    const asked = client.inspect(file);
+    const { requestId } = workers[0]!.sent[0]!;
+    const outcome = { kind: 'ready', pages: 1, fields, formKey };
+    workers[0]!.reply({ type: 'inspected', requestId, outcome });
+    await expect(asked).resolves.toEqual(outcome);
+  });
+
+  it('sends the answers once, in the run options, and in no other message', async () => {
+    const { answersToSend, prepareForm } = await import('../../src/widget/form-fields');
+    const { jobOptions } = await import('../../src/widget/options');
+    const form = prepareForm('a', fields, formKey);
+    const options = jobOptions(undefined, answersToSend(form, { 0: `  ${marked}  `, 1: true }), undefined, {});
+    expect(options).toEqual({ answers: [[0, marked], [1, true]], fieldCount: 2, formKey });
+
+    const { client, workers } = setup();
+    void client.prepare();
+    const read = client.inspect(file);
+    workers[0]!.reply({ type: 'inspected', requestId: workers[0]!.sent.find((message) => message.type === 'inspect')!.requestId, outcome: { kind: 'ready', pages: 1, fields, formKey } });
+    await read;
+    void client.thumbnail(file, undefined, 1, { width: 104, height: 136 }, 'f1').catch(() => {});
+    client.closeDocument();
+    void client.run([file], [undefined], options, () => {}).catch(() => {});
+    const sent = workers.flatMap((worker) => worker.sent);
+    const runs = sent.filter((message) => message.type === 'run');
+    expect(runs).toHaveLength(1);
+    expect(JSON.stringify(runs[0]!.options).split(marked).length - 1).toBe(1);
+    for (const message of sent.filter((each) => each.type !== 'run')) expect(JSON.stringify(message), message.type).not.toContain('MARKED');
+    expect(sent.some((message) => message.type === 'thumbnail')).toBe(true);
+    expect(sent.some((message) => message.type === 'close')).toBe(true);
+    expect(sent.some((message) => message.type === 'prepare')).toBe(true);
+    expect(sent.some((message) => message.type === 'inspect')).toBe(true);
+    client.end();
+  });
+});
