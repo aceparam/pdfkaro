@@ -1,0 +1,20 @@
+## ADDED Requirements
+
+### Requirement: A page past PDF.js's bounds is left as it is
+
+A page whose measuring passes PDF.js's bounds for one drawing (256 MiB unpacked, 16,000,000 drawing units or 8 MiB of field-name units) SHALL be left as it is, like a page that cannot be measured safely, and every other page SHALL be measured on its own. (SPEC.md: What we are building, rule 4; Privacy, limits and security)
+
+#### Scenario: One page past the bounds
+
+- **WHEN** a three-page file with wide margins whose page 2 also holds a drawing that unpacks to 1 GiB is cropped
+- **THEN** pages 1 and 3 are cut as today, page 2 is left as it is, and the job ends within 10 seconds
+
+#### Scenario: Every page past the bounds
+
+- **WHEN** every page of a file passes the bounds
+- **THEN** no page is cut and the page says "No pages were cropped."
+
+#### Scenario: Ordinary files
+
+- **WHEN** every file in `tests/fixtures/` is cropped
+- **THEN** every output is byte for byte the same as before this change, apart from the trailer `/ID`
