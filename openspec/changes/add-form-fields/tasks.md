@@ -45,7 +45,7 @@ The contract is `add-fill-pdf-form` design decision 2b (60901d1). This change is
 ## 9. Checks and review
 
 - [ ] 9.1 Run the tools against every file in `tests/fixtures/`. Every reading outcome passes the worker's new check, and no tool's outcome changes (task 2.2). No form engine exists yet. Verify: the `engine-loads` shards and every tool's fixture loop pass, and `tests/fixtures/README.md` needs no change.
-- [ ] 9.2 `LICENSES.md`: no change, as no dependency is added. Verify: `git diff LICENSES.md` is empty.
+- [x] 9.2 `LICENSES.md`: no change, as no dependency is added. Verify: `git diff LICENSES.md` is empty.
 - [ ] 9.3 Run lint, the type check, unit tests (one file at a time, `--maxWorkers=2`), the build, `weigh`, `check:worker`, `check:base`, `check:csp`, `check:seo`, end-to-end tests, `npm audit` and `npm run spec`. Verify: each passes.
 - [ ] 9.4 Run the review panel (see the review-panel skill), stage 2, and resolve its findings. The pull request names: decision 2b as the contract; the table "What 2b left open" with each settlement; the dependency on `add-fill-pdf-form` task 0.1; that the worker's new check applies to every tool; the workspace chunk growth; the shared words as drafts for the owner's text review; and that it is merged before `add-fill-pdf-form`. Verify: the panel's verdicts are in the pull request description, using `.github/pull_request_template.md`.
 
