@@ -402,6 +402,9 @@ test.describe('the words below the tool', () => {
   test('the questions are in the served page with the draft mark and no banned word', async ({ request }) => {
     const html = await (await request.get('/fill-pdf-form')).text();
     expect(html).toContain('Why can some fields not be filled?');
+    expect(html).toContain('What if my answer is longer than its box?');
+    expect(html).toContain('type your answer on one line; it is split into lines to fit the box');
+    for (const gone of ['boxes with one letter in each square', 'centred or right-aligned text', 'cannot yet draw these']) expect(html).not.toContain(gone);
     expect(html).toContain('Are my answers sent anywhere?');
     for (const banned of ['seamless', 'effortless', 'powerful', 'unlock', '100%']) expect(html.toLowerCase()).not.toContain(banned);
   });
