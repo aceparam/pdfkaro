@@ -101,14 +101,40 @@ describe('answerProblem', () => {
 
   it('answers a pasted megabyte by its length, before composing or scanning it (stage 2)', () => {
     const box = { maxLength: 1000, characters: 'standard-font' as const };
-    const start = performance.now();
-    for (let key = 0; key < 20; key += 1) {
-      expect(answerProblem('x'.repeat(1_000_000), box)).toEqual({ kind: 'too-long', length: 1_000_000 });
-      expect(answerProblem('न'.repeat(1_000_000), box)).toEqual({ kind: 'too-long', length: 1_000_000 });
-      expect(answerProblem(astral.repeat(500_000), box)).toEqual({ kind: 'too-long', length: 500_000 });
-    }
-    // Twenty keystrokes of each: one count a keystroke, no composing and no Set of a million characters.
-    expect(performance.now() - start).toBeLessThan(1000);
+    const pastes: Array<[string, number]> = [
+      ['x'.repeat(1_000_000), 1_000_000],
+      ['न'.repeat(1_000_000), 1_000_000],
+      [astral.repeat(500_000), 500_000],
+    ];
+    for (const [paste, length] of pastes) expect(answerProblem(paste, box)).toEqual({ kind: 'too-long', length });
+    // One plain pass over each paste, counting code points: the least a length answer can cost.
+    const countOnce = (text: string): number => {
+      let count = 0;
+      for (let at = 0; at < text.length; at += 1) {
+        const unit = text.charCodeAt(at);
+        if (unit < 0xdc00 || unit > 0xdfff) count += 1;
+      }
+      return count;
+    };
+    const timed = (work: () => void): number => {
+      let best = Infinity;
+      for (let run = 0; run < 5; run += 1) {
+        const start = performance.now();
+        work();
+        best = Math.min(best, performance.now() - start);
+      }
+      return best;
+    };
+    // Twenty keystrokes of each. Composing or collecting a Set of a million characters costs many
+    // passes; answering by length costs about one, so the time is held to a few plain passes, on any
+    // machine and under any load, rather than to a fixed number of milliseconds.
+    const plain = timed(() => {
+      for (let key = 0; key < 20; key += 1) for (const [paste] of pastes) countOnce(paste);
+    });
+    const answered = timed(() => {
+      for (let key = 0; key < 20; key += 1) for (const [paste] of pastes) answerProblem(paste, box);
+    });
+    expect(answered).toBeLessThan(4 * plain + 20);
     expect(answerProblem(`${' '.repeat(1_000_000)}Ann${' '.repeat(1_000_000)}`, box)).toBeNull();
     expect(answerProblem(' '.repeat(1_000_000), box)).toBeNull();
   });
