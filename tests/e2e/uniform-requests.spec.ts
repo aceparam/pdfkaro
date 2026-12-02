@@ -50,6 +50,8 @@ type Input = {
   sign?: 'type' | 'draw' | 'picture';
   /** Resize pages: the paper chosen before the job; left out, the page's own first choice (A4). */
   paper?: 'letter';
+  /** Fill a form: the centred, letter and several-line boxes typed in instead, so the job draws them (add-form-box-drawing). */
+  boxes?: true;
   job: boolean;
   /**
    * How the job must end: `'done'` refuses the failed heading, so a failed job cannot pass as the same requests;
@@ -198,6 +200,7 @@ const inputs: Record<string, Input[]> = {
     { label: 'a form of 2,001 fields (turned away)', files: [fillTooMany], job: false },
     { label: 'form.pdf', files: ['form.pdf'], job: true, expect: 'done' },
     { label: 'fill-kinds.pdf', files: ['fill-kinds.pdf'], job: true, expect: 'done' },
+    { label: 'fill-kinds.pdf with its centred, letter and several-line boxes', files: ['fill-kinds.pdf'], job: true, expect: 'done', boxes: true },
     { label: 'fill-xfa.pdf, filled', files: ['fill-xfa.pdf'], job: true, expect: 'done' },
     { label: 'password.pdf with its password (no fields)', files: ['password.pdf'], password, job: false },
   ],
@@ -331,7 +334,11 @@ async function getReady(page: Page, slug: string, input: Input): Promise<void> {
   }
   if (slug === '/sign-pdf' && input.sign === 'type') await page.getByRole('textbox', { name: 'Your name' }).fill(typedName);
   // Fill a form: the first check box ticked, else the first text field typed in, the same for every form.
-  if (slug === '/fill-pdf-form') {
+  if (slug === '/fill-pdf-form' && input.boxes) {
+    await page.getByLabel('centred', { exact: true }).fill(typedText);
+    await page.getByLabel('comb', { exact: true }).fill('AB1');
+    await page.getByLabel('lines', { exact: true }).fill(`${typedText} ${typedText} ${typedText}`);
+  } else if (slug === '/fill-pdf-form') {
     const box = page.locator('astro-island input[type=checkbox]').first();
     if ((await box.count()) > 0) await box.check();
     else await page.locator('astro-island input[type=text]').first().fill(typedText);
