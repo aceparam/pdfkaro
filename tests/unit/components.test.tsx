@@ -1059,3 +1059,121 @@ describe('ToolShell', () => {
     expect(html).toMatch(/<ul[^>]* role="list"/);
   });
 });
+
+describe('FormFieldList, the fields of a test form (add-form-fields)', async () => {
+  const { FormFieldList, FieldRow, fieldId, focusTargetId, radioId } = await import('../../src/components/FormFieldList/FormFieldList');
+  const { prepareForm } = await import('../../src/widget/form-fields');
+  type Field = import('../../src/engines/types').FormField;
+  const words = {
+    listHeading: 'Fields in this form',
+    charactersNote: 'Text boxes take Western European letters.',
+    plainAscii: 'This box takes English letters without accents.',
+    plainAsciiNoQuotes: 'This box takes English letters without accents, but not apostrophes or the ` mark.',
+    charactersAdvice: 'Other letters cannot be put in this box yet.',
+    unchanged: 'Change at least one field first.',
+    nothingFillable: 'None of these fields can be filled here.',
+    noChoice: 'No choice',
+    reasons: { signature: 'A signature field.', script: 'Runs a script.', 'read-only': 'Cannot be changed.', 'cannot-fill-yet': 'Cannot be filled yet.', 'cannot-check': 'Could not be checked.' },
+    noFields: { heading: 'has no form fields.', advice: 'Choose another file.' },
+    turnedAway: { 'xfa-only': 'XFA alone.', 'too-many-fields': 'Too many.', 'too-large-to-check': 'Too large.' },
+  };
+  const base = 'fill-pdf-form-form';
+  const fields: Field[] = [
+    { kind: 'text', label: 'Name', page: 1, value: 'MARKED-value', maxLength: 9, characters: 'standard-font', required: true, alsoOn: [3, 5] },
+    { kind: 'check', label: 'Agree', page: 1, checked: true },
+    { kind: 'radio', label: 'Size', page: 1, choices: ['Small', 'Large'], chosen: 0 },
+    { kind: 'choice', label: 'State', page: 1, choices: ['A', 'B', 'C'], chosen: null },
+    { kind: 'choice', label: 'Country', page: 2, choices: ['X', 'Y'], chosen: 1 },
+    { kind: 'text', label: 'Email', page: 2, value: '', maxLength: 50, characters: 'plain-ascii' },
+    { kind: 'text', label: 'Surname', page: 2, value: '', maxLength: 50, characters: 'plain-ascii-no-quotes' },
+    { kind: 'left', label: '<b>Sign</b> here', page: 3, why: 'signature' },
+  ];
+  const form = prepareForm('a', fields, '0123456789abcdef');
+  const draw = (answers: Record<string, string | boolean | number | null> = {}, shown = 200, list = form) =>
+    renderToStaticMarkup(<FormFieldList base={base} form={list} shown={shown} answers={answers} words={words} onAnswer={noop} onEnter={noop} onShowMore={noop} />);
+  const html = draw({ 0: 'MARKED-a' });
+
+  it('opens with a focusable h2 and the character note, then an h3 per page', () => {
+    expect(html).toMatch(/^<div[^>]*><h2 tabindex="-1"[^>]*>Fields in this form<\/h2><p[^>]*>Text boxes take Western European letters\.<\/p>/);
+    expect([...html.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map((match) => match[1])).toEqual(['Page 1', 'Page 2', 'Page 3']);
+  });
+
+  it('keeps one heading for a page whose fields run past a batch', () => {
+    const many = prepareForm('a', Array.from({ length: 450 }, (_, index): Field => ({ kind: 'check', label: `C${index}`, page: 1, checked: false })), '0123456789abcdef');
+    const first = draw({}, 200, many);
+    expect(first.match(/<h3/g)).toHaveLength(1);
+    expect(first).toContain('Show the next 200 fields');
+    expect(first.match(/type="checkbox"/g)).toHaveLength(200);
+    expect(draw({}, 400, many).match(/<h3/g)).toHaveLength(1);
+    expect(draw({}, 400, many)).toContain('Show the next 50 fields');
+    expect(draw({}, 600, many)).not.toContain('Show the next');
+  });
+
+  it('shows the character note only when a standard-font text box is listed', () => {
+    const plainOnly = prepareForm('a', [fields[5]!, fields[6]!], '0123456789abcdef');
+    expect(draw({}, 200, plainOnly)).not.toContain(words.charactersNote);
+  });
+
+  it('draws each kind as an ordinary control', () => {
+    expect(html).toContain(`<label for="${fieldId(base, 0)}" class="`);
+    expect(html).toContain('Name (required)</label>');
+    expect(html).toMatch(new RegExp(`<input id="${fieldId(base, 1)}" type="checkbox" autoComplete="off" checked=""`));
+    expect(html).toMatch(/<fieldset id="[^"]*-f2"[^>]*><legend[^>]*>Size<\/legend>/);
+    expect(html).toContain(`<select id="${fieldId(base, 3)}"`);
+    expect(html).toMatch(/<option value="" selected="">No choice<\/option><option value="0">A<\/option>/);
+    // "No choice" only when nothing is chosen.
+    expect(html).toMatch(new RegExp(`<select id="${fieldId(base, 4)}"[^>]*><option value="0">X</option><option value="1" selected="">Y</option></select>`));
+    expect(html).toContain('This box takes English letters without accents.');
+    expect(html).toContain('but not apostrophes or the ` mark.');
+    expect(html).toContain('Up to 9 characters.');
+  });
+
+  it('gives no name but each radio group a page-local one, and every radio its choice number as value; no form', () => {
+    const names = [...html.matchAll(/ name="([^"]*)"/g)].map((match) => match[1]);
+    expect(names).toEqual([`${base}-f2`, `${base}-f2`]);
+    for (const name of names) expect(name).toMatch(new RegExp(`^${base}-f\\d+$`));
+    expect([...html.matchAll(/type="radio"[^>]* value="([^"]*)"/g)].map((match) => match[1])).toEqual(['0', '1']);
+    expect(html).not.toContain('<form');
+  });
+
+  it('puts autocomplete="off" on every input and select, and no value, maxlength or required on a text field', () => {
+    const controls = [...html.matchAll(/<(input|select)\b[^>]*>/g)].map((match) => match[0]);
+    expect(controls.length).toBe(8); // three text fields, a check box, two radio buttons, two drop-downs
+    for (const control of controls) expect(control).toContain('autoComplete="off"');
+    const texts = controls.filter((control) => control.includes('type="text"'));
+    expect(texts).toHaveLength(3);
+    for (const text of texts) {
+      expect(text).not.toMatch(/ value=/);
+      expect(text).not.toMatch(/maxlength/i);
+      expect(text).toContain('spellCheck="false"');
+      expect(text).toContain('enterKeyHint="next"');
+    }
+    expect(html).not.toContain('MARKED');
+    expect(html).not.toMatch(/required=|aria-required/);
+  });
+
+  it('describes a text field by its problem, then its hint, then its "Also on" words', () => {
+    const typed = draw({ 0: 'a'.repeat(10) });
+    const id = fieldId(base, 0);
+    expect(typed).toContain(`aria-describedby="${id}-error ${id}-hint ${id}-also"`);
+    expect(typed).toContain('This answer has 10 characters. Use 9 or fewer.');
+    expect(typed).toMatch(new RegExp(`<label for="${id}"[^>]*>Name \\(required\\)</label><p id="${id}-error"`));
+    expect(html).toContain(`aria-describedby="${id}-hint ${id}-also"`);
+    expect(html).toContain('Also on pages 3 and 5');
+  });
+
+  it('draws a left field as text with its reason, no control, and a hostile label as text', () => {
+    expect(html).toContain(`<p id="${fieldId(base, 7)}" tabindex="-1" class="`);
+    expect(html).toContain('&lt;b&gt;Sign&lt;/b&gt; here</p>');
+    expect(html).toContain('A signature field.');
+    expect(html).not.toContain('<b>Sign</b>');
+  });
+
+  it('memoises each row, and puts focus on a radio group by its chosen button', () => {
+    expect((FieldRow as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for('react.memo'));
+    expect(focusTargetId(base, form, 2, {})).toBe(radioId(base, 2, 0));
+    expect(focusTargetId(base, form, 2, { 2: 1 })).toBe(radioId(base, 2, 1));
+    expect(focusTargetId(base, form, 0, {})).toBe(fieldId(base, 0));
+    expect(focusTargetId(base, form, 7, {})).toBe(fieldId(base, 7));
+  });
+});
