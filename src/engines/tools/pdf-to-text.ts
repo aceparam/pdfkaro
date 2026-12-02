@@ -26,6 +26,7 @@ import { openDocument, type TextPiece } from '../thumbnail';
 import type { Engine, EngineModule, Inspector } from '../types';
 import { chunkWork, documentRunPages, heldLineBytes, heldLinePieces, maxTextBytes, maxTextWork, pageCost, pieceWork, tidyEvery } from '../../widget/text-limits';
 import { OutputTooLarge } from '../../widget/zip-limits';
+import { markUnnamed } from '../../widget/marks';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
 export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['pdfjs'] };
@@ -72,23 +73,6 @@ export function leastBytes(text: string): number {
     if (unit >= 0xfb50 && unit <= 0xfeff) bytes += growthOf(unit);
   }
   return bytes;
-}
-
-// Every control character but tab and the line ends, which are split first (C0, DEL, C1), U+FFFE and U+FFFF, the
-// direction controls U+202A-U+202E and U+2066-U+2069, the line and paragraph separators U+2028 and U+2029, and
-// unpaired surrogates.
-// eslint-disable-next-line no-control-regex -- marking control characters is the point
-const toMark = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u2028-\u202E\u2066-\u2069\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-// eslint-disable-next-line no-control-regex -- as above
-const hasToMark = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u2028-\u202E\u2066-\u2069\uFFFE\uFFFF\uD800-\uDFFF]/;
-
-/**
- * The text with every letter PDF.js could not name (U+0000), every other control character but tab, LF and CR (which
- * the engine splits into lines before this), the direction controls and the line and paragraph separators (so a file
- * cannot reorder or split what an editor shows), and every unpaired surrogate as U+FFFD.
- */
-export function markUnnamed(text: string): string {
-  return hasToMark.test(text) ? text.replace(toMark, '\uFFFD') : text;
 }
 
 /**
