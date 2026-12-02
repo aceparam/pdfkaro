@@ -506,6 +506,10 @@ else {
   const own = readFileSync(join(assets, fillEngine), 'utf8');
   if (!own.includes(textBoxSentence)) problems.push(`${fillEngine} does not hold the box layout (text-box.ts).`);
   if (!own.includes(widthsMarker)) problems.push(`${fillEngine} does not hold the width table (standard-widths.ts).`);
+  // Adobe's terms: the notices kept, and the paragraph unmodified, in the shipped file too (the header is a legal comment).
+  for (const kept of ['Adobe Systems Incorporated.  All Rights Reserved.Helvetica', 'Adobe Systems Incorporated.  All Rights Reserved.Times', 'and that this paragraph is not modified', "MODIFIED FROM ADOBE'S CORE 14 AFM FILES"]) {
+    if (!own.includes(kept)) problems.push(`${fillEngine} does not keep "${kept}" from the width table's header.`);
+  }
   for (const name of files) {
     if (name === fillEngine || !name.endsWith('.js')) continue;
     const text = readFileSync(join(assets, name), 'utf8');

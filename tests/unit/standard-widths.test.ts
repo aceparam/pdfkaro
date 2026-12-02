@@ -55,10 +55,11 @@ describe('the standard widths table', () => {
   });
 
   it('keeps every distinct copyright notice of the fonts read, and Adobe’s paragraph verbatim from the ReadMe', () => {
-    const header = committed
+    // The header is one legal comment (/*! … */), which the build keeps in the shipped file.
+    const block = /\/\*![\s\S]*?\*\//.exec(committed)?.[0] ?? '';
+    const header = block
       .split('\n')
-      .filter((line) => line.startsWith('//'))
-      .map((line) => line.replace(/^\/\/ ?/, '').trim())
+      .map((line) => line.replace(/^\s*(\/\*!|\*\/|\*) ?/, '').trim())
       .join(' ');
     const notices = new Set(fontNames.map((name) => Font.load(name as Parameters<typeof Font.load>[0]).Notice));
     expect(notices.size).toBeGreaterThan(0);
