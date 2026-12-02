@@ -33,6 +33,7 @@ import {
   tools,
 } from './flatten-helpers';
 import { qpdfOn } from './stamp-helpers';
+import type { Qpdf } from '../../src/engines/qpdf';
 import type { EngineTools } from '../../src/engines/types';
 
 describe('qpdf work bounded before it runs', { timeout: 300_000 }, () => {
@@ -415,9 +416,9 @@ describe('full field names qpdf builds, counted before flattening (fix-flatten-f
     const flattening: string[][] = [];
     const counting: EngineTools = {
       qpdf: async () => {
-        const qpdf = await tools.qpdf!();
+        const qpdf = (await tools.qpdf!()) as Qpdf;
         const call = qpdf.call.bind(qpdf);
-        qpdf.call = (args) => {
+        qpdf.call = (args: string[]) => {
           if (args.some((arg) => arg.startsWith('--flatten-annotations'))) flattening.push(args);
           return call(args);
         };

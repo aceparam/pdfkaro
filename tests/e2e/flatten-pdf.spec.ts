@@ -15,6 +15,7 @@ import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
+import { sharedLongName } from '../unit/flatten-files';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -37,6 +38,24 @@ const mainButton = (page: Page) => page.getByRole('button', { name: 'Flatten and
 const rows = (page: Page) => page.locator('astro-island ol > li');
 const status = (page: Page) => page.locator('[role=status]').first();
 const passwordField = (page: Page) => page.getByLabel(/^Password for /);
+test.describe('full field names past the bound (fix-flatten-full-names)', () => {
+  test('a 512 KB name shared by 2,000 kids that are not widgets is turned away as too large to check, with no main button', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openPage(page);
+    const name = 'long-names.pdf';
+    await pick(page, asFile(name, sharedLongName(512 * 1024, 2000, 'drawn-widget')));
+    const heading = `${name} cannot be flattened by this tool.`;
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible({ timeout: 60000 });
+    await expect(page.locator('astro-island')).toContainText('Cannot be flattened by this tool');
+    await expect(page.locator('p:not([role=status])', { hasText: awayAdvice })).toBeVisible();
+    await expect(page.locator('[role=status]', { hasText: heading })).toContainText(awayAdvice);
+    await expect(mainButton(page)).toHaveCount(0);
+    await noSidewaysScroll(page);
+    await page.getByRole('button', { name: 'Choose another file' }).click();
+    await expect(page.locator('label', { hasText: 'Choose a PDF file' })).toBeVisible();
+  });
+});
+
 const resultHeading = (page: Page) => page.getByRole('heading', { name: 'Your flattened file is ready' });
 const failedHeading = (page: Page) => page.getByRole('heading', { name: 'The file was not flattened.' });
 const anotherFile = (page: Page) => page.getByLabel('Choose another file');
