@@ -400,3 +400,16 @@ Measured with the bound (Node, `maxRSS`):
 | 60 MB name (63 MB) | turned away | read 13.5 s (13.9 s before the bound: qpdf reading and parsing a 63 MB file, which follows its size; the count itself adds next to nothing) | 0.90 GB |
 
 The `too-large-to-check` advice is now one sentence for every cause: "This form is too large for this tool to check. Open it in a PDF reader to fill it in." (proposal O1e). The drawing bomb's 1.25 GB job peak is proposal O1d. Neither is changed further here.
+
+### Stage 1 on the bound (task 2.6)
+
+Security showed two ways past the first count; both are reproduced and closed, with tests written first that failed (both outcomes `ready`):
+
+- **A `/Kids` tree deeper than 32 below `/Fields`:** `reachedFields` stopped there without saying so, while qpdf walks and names every level. A 0.6 MB file (one ordinary field and a 33-deep chain over a 512 KB `/T` with 2,000 kids that are not widgets) read `ready`, then the job ran 67 s at 2.1 GB and failed. Now `reachedFieldsOf` reports `cut` when a non-empty `/Kids` list lies past the limit, and the survey turns the file away. The reproduction is turned away at read in 0.23 s (five qpdf instances, no drawing call).
+- **A `/Parent` chain longer than 32, or a loop:** the count added only what it climbed. 2,000 fields under a 20,000-node chain of 9-byte names (1.7 MB) counted about 640,000 units, read `ready`, and qpdf then ran for more than 8 minutes. Now a climb that meets a node it already climbed, or reaches 32 steps, gives Infinity, so the file is turned away. The reproduction is turned away at read in 0.91 s; a loop entered from two points is turned away too.
+
+What changes for a field: decision 4's "a looping or too-deep chain" used to leave that one field as "cannot-check". It now turns the whole file away, as qpdf would name the whole chain. A widget not reached from `/Fields` is still left on its own (tested).
+
+Deepest `/Parent` chain, counting the node itself: f1040 6, f8822 3, fw4 4, fw9 4, SF 2809 2. Among the fixtures, `fill-kinds.pdf`, `form.pdf`, `tagged.pdf` and both Flatten files reach 2 and `fill-xfa.pdf` 1, so none comes near 32 or is cut. Full names in the fixtures: at most 263 units (`fill-kinds.pdf`).
+
+`limits.nameWork` is now `limits.fullNames` (Flatten PDF's `nameWork` counts resource names). The 2 MB test times the count alone (under 100 ms; it stops at the bound), while the spec gives the measured read times, which follow the file's size.

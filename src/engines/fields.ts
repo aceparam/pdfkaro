@@ -160,8 +160,17 @@ export function widgetSettingsReader(resolve: Resolve, acroForm: Dict | undefine
  * node once, each /Kids array held by reference listed once.
  */
 export function reachedFields(resolve: Resolve, acroForm: Dict | undefined): Set<string> {
+  return reachedFieldsOf(resolve, acroForm).reached;
+}
+
+/**
+ * `reachedFields`, and whether the walk was cut short: a /Kids list that holds anything was met below `fieldDepthLimit`
+ * levels. qpdf walks every level, so Fill a form cannot count the names it builds past that (its decision 8).
+ */
+export function reachedFieldsOf(resolve: Resolve, acroForm: Dict | undefined): { reached: Set<string>; cut: boolean } {
   const reached = new Set<string>();
-  if (!acroForm) return reached;
+  let cut = false;
+  if (!acroForm) return { reached, cut };
   const listedArrays = new Set<string>();
   const stack: { list: unknown; depth: number }[] = [{ list: acroForm['/Fields'], depth: 1 }];
   while (stack.length > 0) {
@@ -171,7 +180,11 @@ export function reachedFields(resolve: Resolve, acroForm: Dict | undefined): Set
       listedArrays.add(list);
     }
     const items = resolve(list);
-    if (!Array.isArray(items) || depth > fieldDepthLimit) continue;
+    if (!Array.isArray(items)) continue;
+    if (depth > fieldDepthLimit) {
+      if (items.length > 0) cut = true;
+      continue;
+    }
     for (const item of items) {
       if (!isRef(item) || reached.has(item)) continue;
       const node = resolve(item);
@@ -180,7 +193,7 @@ export function reachedFields(resolve: Resolve, acroForm: Dict | undefined): Set
       if (node['/Kids'] !== undefined) stack.push({ list: node['/Kids'], depth: depth + 1 });
     }
   }
-  return reached;
+  return { reached, cut };
 }
 
 // ---------------------------------------------------------------------------
@@ -645,9 +658,9 @@ function nameLength(value: unknown): number {
  * The work qpdf's drawing call does naming fields (task 2.4's stop of add-fill-pdf-form, decision 8): it works out the
  * fully qualified name of every field it knows, from /Fields and from each widget on a page, whether or not the field
  * is drawn, each by climbing its own /Parent chain. This adds, once for each node of `nodes`, the length of that name
- * (each ancestor's /T joined with "."), with each node's length memoised, so the walk is linear; a chain is climbed
- * at most `fieldDepthLimit` steps, and a loop or a deeper chain counts what was climbed. It stops once past `most` and
- * gives Infinity.
+ * (each ancestor's /T joined with "."), with each node's length memoised, so the walk is linear. qpdf climbs with no
+ * limit of its own, so a climb that meets a node it already climbed (a loop) or reaches `fieldDepthLimit` steps cannot
+ * be counted and gives Infinity (stage 1 of the bound, security). It stops once past `most` and gives Infinity.
  */
 export function fullNameWork(resolve: Resolve, nodes: Iterable<string>, most: number): number {
   const memo = new Map<string, number>();
@@ -663,7 +676,7 @@ export function fullNameWork(resolve: Resolve, nodes: Iterable<string>, most: nu
         above = known;
         break;
       }
-      if (seen.has(ref) || chain.length >= fieldDepthLimit) break;
+      if (seen.has(ref) || chain.length >= fieldDepthLimit) return Infinity;
       seen.add(ref);
       chain.push(ref);
       const node = resolve(ref);

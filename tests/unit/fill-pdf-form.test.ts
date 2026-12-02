@@ -7,6 +7,9 @@ import { deflateSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import { changedSentence, drawingTextPart, limits, makeInspect, makeRun, setAsideKey, type Limits } from '../../src/engines/tools/fill-pdf-form';
 import { OutputLimit } from '../../src/engines/qpdf';
+import { fullNameWork, reachedFieldsOf, resolverFor } from '../../src/engines/fields';
+import { readPages } from '../../src/engines/pages';
+import { plainCopy } from '../../src/engines/plain';
 import { AnswerRefused } from '../../src/widget/form-answers';
 import { hasRefusedCharacter } from '../../src/widget/form-limits';
 import { failureKind } from '../../src/workers/worker-core';
@@ -260,18 +263,57 @@ describe('forms written by hand', { timeout: 120_000 }, () => {
       ['<< /T (abcd) /FT /Tx /DA (/Helv 12 Tf 0 g) /Kids [7 0 R 8 0 R] >>', ...['k0', 'k1'].map((name) => `<< /Type /Annot /Subtype /Widget /T (${name}) /Parent 6 0 R /Rect [0 0 10 10] /P 5 0 R >>`)],
       { annots: ['7 0 R 8 0 R'], fields: '6 0 R' },
     );
-    expect((await fieldsOf(bytes, undefined, smaller({ nameWork: 18 }))).fields).toHaveLength(2);
-    expect((await fieldsOf(bytes, undefined, smaller({ nameWork: 17 }))).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+    expect((await fieldsOf(bytes, undefined, smaller({ fullNames: 18 }))).fields).toHaveLength(2);
+    expect((await fieldsOf(bytes, undefined, smaller({ fullNames: 17 }))).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
   });
 
-  it('turns away 2,000 fields under one 2 MB name at read, before any drawing call, quickly', async () => {
+  it('turns away a /Kids tree deeper than 32 below /Fields, which qpdf would still walk and name (stage 1, security)', async () => {
+    // 6 an ordinary field; 7 on, a /Kids chain `depth` deep; then a node with a long /T over 2,000 kids that are not widgets.
+    const deepKids = (depth: number) => {
+      const objects = [textField('ok')];
+      for (let at = 0; at < depth; at++) objects.push(`<< /Kids [${8 + at} 0 R] ${at > 0 ? `/Parent ${6 + at} 0 R` : ''} >>`);
+      const top = 7 + depth;
+      const kids = Array.from({ length: 2000 }, (_, at) => `${top + 1 + at} 0 R`).join(' ');
+      objects.push(`<< /T (${'n'.repeat(400)}) /Parent ${top - 1} 0 R /Kids [${kids}] >>`);
+      for (let at = 0; at < 2000; at++) objects.push(`<< /T (k${at}) /FT /Tx /Parent ${top} 0 R >>`);
+      return formPdf(objects, { annots: ['6 0 R'], fields: '6 0 R 7 0 R' });
+    };
+    expect((await fieldsOf(deepKids(33))).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+  });
+
+  it('turns away a /Parent chain longer than 32, and a loop entered from two points (stage 1, security)', async () => {
+    // 6 an ordinary field; 7 to 16 fields in /Fields climbing a chain of `chain` named nodes.
+    const longParents = (chain: number) => {
+      const objects = [textField('ok')];
+      const first = 17;
+      for (let at = 0; at < 10; at++) objects.push(`<< /T (k${at}) /FT /Tx /Parent ${first} 0 R >>`);
+      for (let at = 0; at < chain; at++) objects.push(`<< /T (ppppppppp) ${at + 1 < chain ? `/Parent ${first + at + 1} 0 R` : ''} >>`);
+      return formPdf(objects, { annots: ['6 0 R'], fields: `6 0 R ${Array.from({ length: 10 }, (_, at) => `${7 + at} 0 R`).join(' ')}` });
+    };
+    expect((await fieldsOf(longParents(30))).outcome.kind).toBe('ready');
+    expect((await fieldsOf(longParents(40))).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+    // 7 enters the loop 9 -> 10 -> 9 at 9, and 8 at 10.
+    const loop = formPdf([textField('ok'), '<< /T (a) /FT /Tx /Parent 9 0 R >>', '<< /T (b) /FT /Tx /Parent 10 0 R >>', '<< /T (p) /Parent 10 0 R >>', '<< /T (q) /Parent 9 0 R >>'], {
+      annots: ['6 0 R'],
+      fields: '6 0 R 7 0 R 8 0 R',
+    });
+    expect((await fieldsOf(loop)).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+  });
+
+  it('turns away 2,000 fields under one 2 MB name at read, before any drawing call, the count itself under 100 ms', async () => {
     const name = 'n'.repeat(2 * 1024 * 1024);
     const ids = Array.from({ length: 2000 }, (_, at) => `${7 + at} 0 R`).join(' ');
     const widgets = Array.from({ length: 2000 }, (_, at) => `<< /Type /Annot /Subtype /Widget /FT /Tx /T (k${at}) /Parent 6 0 R /Rect [0 0 10 10] /P 5 0 R /DA (/Helv 12 Tf 0 g) >>`);
     const bytes = formPdf([`<< /T (${name}) /Kids [${ids}] >>`, ...widgets], { annots: [ids], fields: '6 0 R' });
-    const started = performance.now();
     expect((await fieldsOf(bytes)).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
-    expect(performance.now() - started).toBeLessThan(5000);
+    // The count's own time, apart from qpdf's read (which follows the file's size): it stops once past the bound.
+    const { plain } = await plainCopy(tools, bytes, undefined);
+    const read = await readPages(tools, plain, { objects: true });
+    const { resolve } = resolverFor(read);
+    const nodes = new Set([...reachedFieldsOf(resolve, (resolve((resolve(read.trailer?.['/Root']) as Record<string, unknown>)['/AcroForm']) as Record<string, unknown>)).reached]);
+    const started = performance.now();
+    expect(fullNameWork(resolve, nodes, limits.fullNames)).toBe(Infinity);
+    expect(performance.now() - started).toBeLessThan(100);
   });
 
   it('leaves a field past its own bounds: 1,001 entries, a 257-byte /DA, 501 choices, a value past its limit', async () => {
@@ -303,7 +345,7 @@ describe('forms written by hand', { timeout: 120_000 }, () => {
     expect(shapes((await fieldsOf(repeated, undefined, smaller({ fieldEntries: 10 }))).fields)).toEqual(['many|left:cannot-check']);
   });
 
-  it('leaves fields whose chain loops, is deeper than 32 or is not reached from /Fields', async () => {
+  it('turns away a file whose chain loops or is deeper than 32, and leaves a field not reached from /Fields', async () => {
     // 6 a widget whose parent 7 has parent 6: a loop. 8 a widget not in /Fields. 9 a widget under a chain 33 deep.
     const deep = Array.from({ length: 33 }, (_, at) => `<< ${at === 32 ? '/T (top)' : `/Parent ${11 + at} 0 R`} /Kids [${9 + at} 0 R] >>`);
     const bytes = formPdf(
@@ -316,8 +358,11 @@ describe('forms written by hand', { timeout: 120_000 }, () => {
       ],
       { annots: ['6 0 R 8 0 R 9 0 R'], fields: '7 0 R 42 0 R' },
     );
-    const { fields } = await fieldsOf(bytes);
-    expect(fields.map((field) => field.kind)).toEqual(['left', 'left', 'left']);
+    // A loop or a chain deeper than 32 now turns the whole file away, as qpdf would name it all (stage 1 of the bound).
+    expect((await fieldsOf(bytes)).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+    // A widget not reached from /Fields, alone, is still left as it is.
+    const unreached = formPdf([textField('listed'), textField('unreached')], { annots: ['6 0 R 7 0 R'], fields: '6 0 R' });
+    expect((await fieldsOf(unreached)).fields.map((field) => field.kind)).toEqual(['text', 'left']);
   });
 
   it('reads labels: the tooltip, the full name, then "Field N", cleaned and cut', async () => {

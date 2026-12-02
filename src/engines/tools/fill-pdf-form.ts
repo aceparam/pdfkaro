@@ -31,7 +31,7 @@ import {
   fontRule,
   fullNameReader,
   nameText,
-  reachedFields,
+  reachedFieldsOf,
   readDrawings,
   resolverFor,
   stateWord,
@@ -70,7 +70,7 @@ export const limits = {
    * The most UTF-16 units of full field names qpdf's drawing call builds, one for every field it knows (task 2.4's
    * stop): its time and memory follow names × fields. 1 MiB; the real forms measured are far below (design, "As built").
    */
-  nameWork: 1024 * 1024,
+  fullNames: 1024 * 1024,
 } as const;
 
 export type Limits = { readonly [K in keyof typeof limits]: number };
@@ -263,9 +263,12 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
 
   // The names qpdf's drawing call builds, one for every node of /Fields and every widget on a page, counted before any
   // drawing call, so a long name shared by many fields turns the file away here (decision 8).
-  const reached = reachedFields(resolve, acroForm);
+  // A /Kids tree deeper than the walk goes, or a /Parent chain that loops or is too long, cannot be counted: qpdf would
+  // walk and name it all, so it counts as past the bound (stage 1, security).
+  const { reached, cut } = reachedFieldsOf(resolve, acroForm);
+  if (cut) return { kind: 'turned-away', reason: 'too-large-to-check' };
   for (const node of reached) allWidgets.add(node);
-  if (fullNameWork(resolve, allWidgets, bounds.nameWork) > bounds.nameWork) return { kind: 'turned-away', reason: 'too-large-to-check' };
+  if (fullNameWork(resolve, allWidgets, bounds.fullNames) > bounds.fullNames) return { kind: 'turned-away', reason: 'too-large-to-check' };
 
   // 2. Which are listed: a field with a visible box that is not a push button; in the order of their first visible box.
   const listed: Gathered[] = [];
