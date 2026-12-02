@@ -189,6 +189,61 @@ No change before a pick. After it, the same built files; `fill-pdf-form-*.js` gr
 - [No border from `/MK` for a box with no drawing] → as qpdf; none of the 167 real hard boxes has one; decision 11.
 - [Centred and right-aligned drop-downs stay drawn at the left by qpdf] → unchanged from `main`; left for later.
 
+## As built
+
+Built on `claude/box-drawing-plan` rebased on c5dac24 (PR #56's merge 2591677 an ancestor; `fix-flatten-full-names` archived; "Yes, build it now" in `CLAUDE.md`). Measured on 2 Dec 2026, Node 22, our qpdf build, poppler 24.02, Playwright's Chromium.
+
+### Task 3.1's gate
+
+A field with one centred widget and one left-aligned widget, the centred one set aside with its own `/AP` stream and the left one on `/Annots` for `--generate-appearances`: the set-aside stream came back with the same decoded bytes and dictionary, and qpdf's drawing of the left widget was byte for byte the drawing `main` gives when neither widget is centred. Decision 1 stands; the case is now a unit test.
+
+### The five real forms (scratch folder, never committed)
+
+| Form | Text boxes | Fillable on `main` | Fillable now | Hard boxes filled (kinds) | Still left |
+| --- | --- | --- | --- | --- | --- |
+| f1040 | 131 | 34 | 131 | 97 (21 centred, 63 right, 12 comb, 1 several-line) | none |
+| f8822 | 22 | 15 | 22 | 7 centred | none |
+| fw4 | 43 | 4 | 43 | 39 (4 centred, 34 right, 1 several-line) | none |
+| fw9 | 15 | 4 | 15 | 11 (5 centred, 5 comb, 1 several-line) | none |
+| SF 2809 | 59 | 33 | 46 | 13 (8 centred, 5 several-line) | 13 run scripts |
+| **All** | **270** | **90** | **257** | **167** | **13** |
+
+The three IRS comb boxes whose drawing is only a border and cell lines are filled by the appended case (decision 5). Every hard box filled with the planning samples ("Zoë 42", "12,345.67", digits to `/MaxLen`, an 82-character address; "Zoe" where the box takes plain letters) and compared with poppler drawing the same values itself (the same output with those widgets' `/AP` removed and `/NeedAppearances` set), `pdftotext -bbox` on both: 335 words; 326 on the same line in both, across at most 1.00 pt (median 0, the right inset 1 pt against poppler's 2), down at most 2.80 pt (later lines of several-line boxes); 9 words in three SF 2809 several-line boxes wrap one word earlier than poppler ("Somewhere"), from our 2 pt side padding, as the prototype found. Within the stop lines (2 pt across, 3 pt down). PDF.js's text positions (our output flattened by qpdf, so its page text extraction sees the drawn boxes) against poppler reading the same output: 191 words that start a run, across at most 0.001 pt. Comparison images (PDFkaro's drawing by PDF.js through the site's PDF to PNG in Chromium, and by poppler, beside poppler's own drawing) are in the scratch folder for the pull request; `fill-kinds.pdf`'s is committed under `.github/pr-screenshots/fill-pdf-form-boxes/`.
+
+### Cost (task 3.2), each job in its own process, the read in another
+
+| Job | Time | Node maxRSS |
+| --- | --- | --- |
+| 110 MB form, left box, `main`'s engine (3 runs) | 1.94–2.19 s | 1.144–1.145 GB |
+| 110 MB form, the same box centred, this engine (3 runs) | 2.04–2.12 s | 1.141–1.145 GB |
+| 3,000 several-line boxes at size 0, 999-character answers | 2.02 s, gives the file | 0.215 GB |
+| 5,000 such boxes | 0.83 s, stops (`OutputLimit`) | 0.170 GB |
+| 40,000 such boxes | 4.12 s, stops (`OutputLimit`) | 0.291 GB |
+| 1,000 boxes over one drawing whose direct resources hold 1,000,000 fonts (unit test) | gives the file, one resources object | (test) |
+
+The 110 MB peak is unchanged (stop line: +20 MB). In Chromium, through the built page at 1280 px, three runs each: the 110 MB form 2.9–3.0 s with the centred box changed and 2.9–3.0 s with the left box; 3,000 boxes 1.9 s; 40,000 boxes stop with "The form was not filled in." in 2.9–3.0 s.
+
+### Every fixture (task 4.1)
+
+`main`'s engine (a scratch copy) against this one on all 33 fixtures: every read outcome the same except `fill-kinds.pdf`'s (its four boxes now fillable, so its form key changes); every job output the same bytes apart from the trailer `/ID` (qpdf puts the time in it), including two `fill-kinds.pdf` jobs that leave the four boxes alone.
+
+### Built files
+
+The same 64 built files; once chunk hashes are masked, every one but `fill-pdf-form-*.js` is byte for byte as on c5dac24 (`content-*.js` and `fields-*.js` included; some chunk names change with the graph, not their bytes). `fill-pdf-form-*.js`: 6,740 → 12,512 B gzip (+5,772): the width table 1,110 B, Adobe's notices kept in the shipped file 711 B, the rest the engine's new code. The design's "about 3 KB" counted the table and layout only. Pages before a pick: unchanged apart from `/fill-pdf-form`'s new words (80.3 KB).
+
+### Departures from the plan
+
+1. **The /Tx part is replaced through marks.** `content.ts`' editor writes only whole tokens between spaces, never a string, so it cannot write the answer itself. `replacePart` uses it to remove every command inside the part and to write a mark after `/Tx BMC` and before its `EMC`; the bytes between the marks (whitespace and comments only by then) are replaced with the answer's drawing. A drawing that already holds the marks' bytes (`/PDFkaroTx`) anywhere is left (`cannot-check`). Comments inside the part go with it.
+2. **The 73 operators are written in the engine**, held equal to `content.ts`' `operandCounts` by a test: importing `operandCounts` changed how `content-*.js` (shared with Grayscale and Repair) was minified.
+3. **Direct resources are always shared:** a drawn widget whose drawing has direct `/Resources` points to one new resources object per (drawing stream, font) pair, even when the font is in those resources, so 1,000 widgets over one drawing never copy its resources 1,000 times. A `/Resources` reference that holds the font is kept as it is.
+4. **`/Q` other than 0, 1 or 2** (any widget of a text field) now leaves the field as `cannot-check`, where `main` said `cannot-fill-yet` for any non-zero `/Q`.
+5. **`BX`/`EX`** in a drawn box's old drawing leave the field (doubt).
+6. **A several-line line wider than the room** (one glyph) starts at 2 pt whatever its `/Q`.
+7. **Each key copied into a new resources object counts 32** in the text work (`keyWork`).
+8. **The width table's header is a legal comment** (`/*! … */`), which the build keeps, so the shipped engine file carries Adobe's notices and paragraph too; `check:worker` requires them there. Without it the minifier dropped them.
+9. **The several-line line-break rule needed no new code:** a current value holding LF or CR was already refused by the shared value check, so such a box is left with "This field cannot be filled here.", as decision 2 asks.
+10. The new keyboard e2e test sits in the same describe block as the existing keyboard test. `uniform-requests.spec.ts` gained one input (`boxes`: `fill-kinds.pdf` with the centred, letter and several-line boxes typed) with the same request set.
+
 ## Migration Plan
 
 None: rebuild and redeploy. Rollback is reverting the pull request; filled files already downloaded stay valid PDFs either way.
