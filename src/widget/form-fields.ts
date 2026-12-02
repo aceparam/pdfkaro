@@ -87,13 +87,17 @@ export function isChanged(form: PreparedForm, n: number, answer: Answer): boolea
 }
 
 /** A field's problem: only for a changed text answer, so a current value the box's rule does not take never holds the button. */
-export function fieldProblem(form: PreparedForm, n: number, answers: Answers): AnswerProblem | null {
+export function fieldProblem(form: PreparedForm, n: number, answers: Answers, lengths: AnswerLengths = noLengths): AnswerProblem | null {
   const field = form.fields[n];
   if (!field || field.kind !== 'text' || !isHeld(answers, n)) return null;
   const answer = answers[String(n)];
   if (typeof answer !== 'string' || !isChanged(form, n, answer)) return null;
-  return answerProblem(answer, field);
+  return answerProblem(answer, field, Object.hasOwn(lengths, String(n)) ? lengths[String(n)] : undefined);
 }
+
+/** Long text answers' code-point counts, by field number as an own key: `longAnswerLength`'s, kept beside the answers. */
+export type AnswerLengths = Readonly<Record<string, number>>;
+const noLengths: AnswerLengths = Object.freeze({});
 
 /** The held field numbers, as numbers, in field order. Only these are walked, so the cost follows what was typed, not the form. */
 function heldNumbers(form: PreparedForm, answers: Answers): number[] {
@@ -112,14 +116,14 @@ export type FormHold = { kind: 'no-fields' } | { kind: 'nothing-fillable' } | { 
  * What holds the main button: no fields; every field left as it is; the first held answer with a problem (named by its
  * field); or no held answer changed. Reads the field count and the cached `fillable`, then walks only the held answers.
  */
-export function formHold(form: PreparedForm, answers: Answers): FormHold | null {
+export function formHold(form: PreparedForm, answers: Answers, lengths: AnswerLengths = noLengths): FormHold | null {
   if (form.fields.length === 0) return { kind: 'no-fields' };
   if (!form.fillable) return { kind: 'nothing-fillable' };
   let changed = false;
   for (const n of heldNumbers(form, answers)) {
     if (!isChanged(form, n, answers[String(n)] ?? null)) continue;
     changed = true;
-    if (fieldProblem(form, n, answers) !== null) return { kind: 'answer', field: n };
+    if (fieldProblem(form, n, answers, lengths) !== null) return { kind: 'answer', field: n };
   }
   return changed ? null : { kind: 'unchanged' };
 }

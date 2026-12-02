@@ -281,13 +281,13 @@ export class ToolClient {
     worker?.terminate();
   }
 
-  /** Stops using the current worker, answering everything waiting on it: requests with `kind`, waits with `'ended'`. */
   /** A request is answered or ended: it is no longer waiting, and no part of a form is kept for it. */
   private settle(requestId: number): void {
     this.pending.delete(requestId);
     this.formParts.delete(requestId);
   }
 
+  /** Stops using the current worker, answering everything waiting on it: requests with `kind`, waits with `'ended'`. */
   private detach(kind: FailureKind | 'cancelled'): void {
     this.worker = null;
     this.jobWorker = false;
@@ -367,7 +367,6 @@ export class ToolClient {
         held.parts += 1;
         // More than any form can hold is the engine's failure, never a list that grows without end.
         if (held.parts > fieldMessages(maxFields)) {
-          this.formParts.delete(data.requestId);
           this.settle(data.requestId);
           request.reject(new ToolError('engine'));
           return;

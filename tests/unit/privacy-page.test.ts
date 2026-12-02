@@ -268,13 +268,15 @@ describe('the Privacy page', () => {
         'are not sent anywhere',
         'used only by the page and by the tool’s fresh worker that writes the new file, which gets them with the job; the second worker does not get them',
         'keeps your answers through Cancel, a failed job, “Go back to your file” and after the new file is made',
-        'It forgets them when you press “Start again”, when you remove or replace the file or it is read again as a different form, and when you leave the page',
+        'It forgets them when you press “Start again”, when you remove or replace the file, when the file is read again, and when you leave the page, with one exception: after the new file is made, if you go back to a file that has a password and type its password again, and it is the same form, your answers are kept',
         'asks your browser not to remember or suggest answers, but some browsers may still offer details they have saved, which may be copied to your browser account',
         'may name up to three of its characters, on the page only',
       ])
         expect(text).toContain(words);
       // It does not claim the answers are wiped at the exact moment the page is left.
       expect(text).not.toMatch(/as soon as you leave|the moment you leave|immediately/i);
+      // The old wording, which hid the exception, is gone.
+      expect(text).not.toContain('read again as a different form');
     });
 
     it('says what the number of requests for the PDF program can tell, and what starting a job tells', () => {

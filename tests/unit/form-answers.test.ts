@@ -29,13 +29,30 @@ describe('withinCodePoints', () => {
     for (const text of ['', 'abc', astral, `a${astral}b`, '\uD800a', 'a\uDC00', `${astral}${astral}`]) expect(codePointLength(text)).toBe([...text].length);
   });
 
-  it('counts long texts right when the remembered one is asked again or another of the same length follows', () => {
+  it('counts long texts right, the same one twice or another of the same length after it', () => {
     const letters = 'a'.repeat(10_000);
     const pairs = astral.repeat(5_000);
     const mixed = `${'b'.repeat(5_000)}${astral.repeat(2_500)}`;
     for (const text of [letters, letters, `${'a'.repeat(5_000)}${'a'.repeat(5_000)}`, pairs, pairs, mixed, letters, 'short', letters]) {
       expect(codePointLength(text)).toBe([...text].length);
     }
+  });
+
+  it('keeps no answer between calls: the counting and checking files hold no module-level variable (stage 2, round 2)', async () => {
+    const { readFileSync } = await import('node:fs');
+    for (const file of ['src/widget/form-limits.ts', 'src/widget/form-answers.ts', 'src/widget/form-fields.ts']) {
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/^(?:export\s+)?(?:let|var)\s/m);
+    }
+  });
+
+  it('counts a long answer once for every check: longAnswerLength, then answerProblem with the count', async () => {
+    const { answerProblem, longAnswerLength } = await import('../../src/widget/form-answers');
+    const rule = { maxLength: 10, characters: 'standard-font' as const };
+    expect(longAnswerLength(' short ', rule)).toBeUndefined();
+    expect(longAnswerLength(`  ${'a'.repeat(81)}  `, rule)).toBe(81);
+    expect(longAnswerLength(astral.repeat(41), rule)).toBe(41);
+    expect(answerProblem('a'.repeat(81), rule, 81)).toEqual({ kind: 'too-long', length: 81 });
+    expect(answerProblem('a'.repeat(81), rule)).toEqual({ kind: 'too-long', length: 81 });
   });
 
   it('names the same rules as characterRules', () => {

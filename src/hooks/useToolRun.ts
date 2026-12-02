@@ -68,7 +68,8 @@ export type ToolRun = {
   /** Shows the next batch of pages. */
   showMore(): void;
   /** Sets the visitor's answer for field `field` (from 0) of the listed form (add-form-fields). */
-  setAnswer(field: number, value: Answer): void;
+  /** `length`: the answer's `longAnswerLength`, when the page counted one, kept beside it so it is not counted again. */
+  setAnswer(field: number, value: Answer, length?: number): void;
   /** Shows the next batch of the form's fields. */
   showMoreFields(): void;
   /** Sets what one of the tool's options shows. */
@@ -636,7 +637,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const turnPage = useCallback((page: number, by: 1 | -1) => dispatch({ type: 'page-turned', page, by }), []);
   const turnAll = useCallback((by: 1 | -1) => dispatch({ type: 'all-turned', by }), []);
   const showMore = useCallback(() => dispatch({ type: 'shown-more' }), []);
-  const setAnswer = useCallback((field: number, value: Answer) => dispatch({ type: 'answer-set', field, value }), []);
+  const setAnswer = useCallback((field: number, value: Answer, length?: number) => dispatch({ type: 'answer-set', field, value, ...(length === undefined ? {} : { length }) }), []);
   const showMoreFields = useCallback(() => dispatch({ type: 'fields-shown-more' }), []);
   const setOption = useCallback((key: string, value: string) => dispatch({ type: 'option-set', key, value }), []);
   const setDrawing = useCallback((key: string, drawing: Drawing) => dispatch({ type: 'drawing-set', key, drawing }), []);

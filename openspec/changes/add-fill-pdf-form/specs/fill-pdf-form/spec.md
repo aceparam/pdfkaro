@@ -222,6 +222,25 @@ The new file SHALL hold each changed answer as the field's value, drawn in its b
 - **WHEN** `form.pdf` is filled
 - **THEN** the download is named `form-filled.pdf`, passes `qpdf --check`, has no password and no restrictions, and keeps no earlier saved version of the file
 
+### Requirement: Back to the file after the result
+
+The result SHALL offer "Go back to your file", which SHALL list the file again with the answers kept and move focus to the main button. A protected form SHALL ask for its password again first, with focus on the password field, and SHALL keep its answers only when the same form is read. (The agent's choice at stage 2, an owner question.)
+
+#### Scenario: Back to the file after the result
+
+- **WHEN** the visitor presses "Go back to your file" in the result
+- **THEN** the file and its fields are listed with the answers as typed, focus is on the main button, and a changed answer can be filled again
+
+#### Scenario: Back to a protected form after the result
+
+- **WHEN** the visitor presses "Go back to your file" in the result of a protected form
+- **THEN** its password is asked for again with focus on the password field; once typed, the same form is read and its answers are kept, and focus moves to the main button
+
+#### Scenario: A different form read after going back
+
+- **WHEN** the file is read again after going back and gives a different form (another field list)
+- **THEN** the answers are cleared, as for any new form
+
 ### Requirement: A file that needs a password
 
 When the file needs a password, the page SHALL ask for it in a labelled field naming the file, with the note that the password stays in the browser; a wrong one SHALL be reported and the field kept. A file with restrictions only SHALL ask for no password. The new file SHALL have no password and no restrictions. (SPEC.md: States every tool handles, Password needed)
@@ -325,7 +344,7 @@ While the job runs the page SHALL show "Reading the file", then the writing prog
 #### Scenario: Start again forgets the answers
 
 - **WHEN** the visitor presses "Start again" after the result
-- **THEN** the page is empty, and no answer is held in the page or a worker
+- **THEN** the page is empty, and no answer, nor any count kept of one, is held in the page or a worker
 
 #### Scenario: Leaving the page forgets the answers
 

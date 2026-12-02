@@ -55,17 +55,28 @@ const surelyTooLong = 8;
 const isTypingMark = (point: number) => curlyMarks.has(point) || apostropheMarks.has(point);
 
 /**
- * What is wrong with an answer typed into a text box, or null. Empty after trimming is no problem (it clears the field).
+ * The code points of an answer too long to be anything but refused (trimmed, over `surelyTooLong` units a character of
+ * the limit), counted once when it is typed and kept beside it in the widget state, so a pasted megabyte is counted once
+ * a keystroke, not once for each check (its row, the main button's hold, the sentence said). Undefined for any other
+ * answer, which is short enough to be counted where it is checked.
+ */
+export function longAnswerLength(raw: string, rule: AnswerRule): number | undefined {
+  const trimmed = raw.trim();
+  return trimmed.length > surelyTooLong * rule.maxLength ? codePointLength(trimmed) : undefined;
+}
+
+/**
+ * What is wrong with an answer typed into a text box, or null. `counted` is `longAnswerLength`'s count, when known. Empty after trimming is no problem (it clears the field).
  * A pasted answer longer than `surelyTooLong` units per character of the limit is too long at once, its length the code
  * points pasted, before it is composed or scanned, so a pasted megabyte costs one count per keystroke (stage 2).
  * Otherwise it is cleaned (composed and trimmed), then the characters the box's rule does not take are found by a plain
  * loop over code points, each once in typed order (a line break is refused like any other), stopping once four are
  * found and one is not a typing mark, since no sentence names more than three; then the length against the limit.
  */
-export function answerProblem(raw: string, rule: AnswerRule): AnswerProblem | null {
+export function answerProblem(raw: string, rule: AnswerRule, counted?: number): AnswerProblem | null {
   const trimmed = raw.trim();
   if (trimmed === '') return null;
-  if (trimmed.length > surelyTooLong * rule.maxLength) return { kind: 'too-long', length: codePointLength(trimmed) };
+  if (trimmed.length > surelyTooLong * rule.maxLength) return { kind: 'too-long', length: counted ?? codePointLength(trimmed) };
   const text = cleanText(trimmed);
   if (text === '') return null;
   const takes = Object.hasOwn(characterRules, rule.characters) ? characterRules[rule.characters] : undefined;

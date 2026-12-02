@@ -1,5 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MutableRefObject, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Progress } from '../../engines/types';
 import type { DrawingOption, ToolWidgetWords } from '../../tools/registry';
 import { createToolWorker } from '../../hooks/tool-worker';
@@ -37,11 +36,12 @@ import { allAnnouncement, turnAnnouncement, turnCaption, turnChunk, turnedAll, t
 import { toggledMarks, toggleRules } from '../../widget/toggles';
 import { allReady, canRun, currentProblem, hugeFiles, isLarge, isManyPages, isNoNewFile, isUnreadable, manyPages, manyPagesFiles, manyPagesHeading, pageBatch, totals, type FileEntry } from '../../widget/state';
 import { heldFile, heldSentence, overAdviceFor, overHeading, overResult, pageTarget, underHeading } from '../../widget/target';
-import type { Answer } from '../../widget/form-answers';
-import { fieldProblem, fieldToSay, firstAdded, formHold, needsChangeSentence, nextTarget, firstRowCost, firstRows, problemSentence, rowCostOf, rowsForFrame, shownFieldsAnnouncement, type FormHold, type PreparedForm, type SaidField } from '../../widget/form-fields';
+import { longAnswerLength, type Answer } from '../../widget/form-answers';
+import { fieldProblem, fieldToSay, firstAdded, formHold, needsChangeSentence, nextTarget, problemSentence, shownFieldsAnnouncement, type FormHold, type SaidField } from '../../widget/form-fields';
 import { fieldBatch } from '../../widget/form-limits';
 import { ChoiceGroup } from '../ChoiceGroup/ChoiceGroup';
-import { FormFieldList, focusTargetId, showMoreId } from '../FormFieldList/FormFieldList';
+import { focusTargetId, showMoreId } from '../FormFieldList/FormFieldList';
+import { PacedFormFields } from '../FormFieldList/PacedFormFields';
 import { DrawingPad } from '../DrawingPad/DrawingPad';
 import { FilePicker } from '../FilePicker/FilePicker';
 import { againPasswordErrorId, againPasswordId, firstPasswordErrorId, NewPasswordField } from '../NewPasswordField/NewPasswordField';
@@ -109,69 +109,6 @@ function detailFor(file: FileEntry, listPages: boolean | 'when-several' = true, 
 
 /** A tool's `unsupportedHeading` ("has form fields … flatten.") as a row's words: capitalised, with no full stop. */
 const rowWords = (heading: string) => `${heading.charAt(0).toUpperCase()}${heading.slice(1).replace(/\.$/, '')}`;
-
-/**
- * A form's rows, drawn over several frames and paced by time: each frame draws as many rows as about 8 ms of the page's
- * own work allows (render, commit and layout, measured on the frame before), at least one, so no batch blocks the page
- * for one long task however heavy its rows (Fill a form's task 6.3). A new form starts again from one row. The pacing
- * lives here, not in the workspace, so each frame renders only this and the list. Focus moves to the first added field
- * once it is drawn; the status line speaks once the whole batch is drawn.
- */
-type PacedProps = Omit<ComponentProps<typeof FormFieldList>, 'drawn'> & {
-  drawnRowsRef: MutableRefObject<number>;
-  pendingFocusRef: MutableRefObject<number | null>;
-  pendingWordsRef: MutableRefObject<string | null>;
-  announce(text: string): void;
-};
-
-const PacedFormFields = memo(function PacedFormFields({ drawnRowsRef, pendingFocusRef, pendingWordsRef, announce, ...list }: PacedProps) {
-  const { form, shown, answers, base } = list;
-  const batchEnd = Math.min(shown, form.fields.length);
-  const [rows, setRows] = useState<{ form: PreparedForm | null; drawn: number }>({ form: null, drawn: 0 });
-  let rowsNow = rows;
-  if (rows.form !== form) {
-    rowsNow = { form, drawn: Math.min(firstRows, batchEnd) };
-    setRows(rowsNow);
-  }
-  const drawn = Math.min(rowsNow.drawn, batchEnd);
-  // The form being paced, the measured cost per row, the frame being measured (when its rows were asked for, and how
-  // many) and the rows the frame before drew. A new form starts again from the first cost and one row.
-  const pace = useRef<{ form: PreparedForm | null; cost: number; started: number; added: number; last: number }>({ form: null, cost: firstRowCost, started: 0, added: 0, last: firstRows });
-  useEffect(() => {
-    if (rows.form !== form || rows.drawn >= batchEnd) return;
-    const frame = requestAnimationFrame(() => {
-      if (pace.current.form !== form) Object.assign(pace.current, { form, cost: firstRowCost, last: firstRows });
-      const count = rowsForFrame(pace.current.cost, pace.current.last);
-      pace.current.last = count;
-      pace.current.started = performance.now();
-      pace.current.added = count;
-      // Drawn inside this frame, not in a later task, so the time measured is the rows' work and no wait.
-      flushSync(() => setRows((now) => (now.form === form ? { ...now, drawn: Math.min(now.drawn + count, batchEnd) } : now)));
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [form, rows, batchEnd]);
-  // Once a frame's rows are committed, layout is done now (read once) so its cost is measured with the render's.
-  useLayoutEffect(() => {
-    const now = pace.current;
-    if (now.added === 0) return;
-    void document.body.offsetHeight;
-    now.cost = rowCostOf(performance.now() - now.started, now.added, now.cost);
-    now.added = 0;
-  }, [rows]);
-  useEffect(() => {
-    drawnRowsRef.current = drawn;
-    const n = pendingFocusRef.current;
-    if (n !== null && n < drawn) {
-      pendingFocusRef.current = null;
-      document.getElementById(focusTargetId(base, form, n, answers))?.focus();
-    }
-    if (pendingWordsRef.current !== null && drawn >= batchEnd) {
-      announce(pendingWordsRef.current);
-      pendingWordsRef.current = null;
-    }
-  }, [drawn, batchEnd, form, answers, base, announce, drawnRowsRef, pendingFocusRef, pendingWordsRef]);
-  return <FormFieldList {...list} drawn={drawn} />;
-});
 
 /** Everything after the first pick: the list, problems, progress, the result. */
 /**
@@ -287,6 +224,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
 
   // Focus follows the step: the summary, Cancel, the result, the failure, or back to the main button.
   const previousStep = useRef(state.step);
+  // A file asking for its password again, after "Go back to your file" from a result (Fill a form, stage 2 UX).
+  const askedAgainNow = state.files.some((file) => file.askedAgain && (file.status === 'needs-password' || file.status === 'wrong-password'));
   useEffect(() => {
     const from = previousStep.current;
     previousStep.current = state.step;
@@ -297,6 +236,9 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     // Back from a job: the main button, or, when a file the job found damaged holds it back (so it is not drawn), that
     // file's notice's own button, never the page body (stage 2, U2).
     if (state.step === 'listing' && (from === 'working' || from === 'failed')) (mainRef.current ?? leaveRef.current)?.focus();
+    // "Go back to your file" from a result: the main button, or, for a protected file asking for its password again,
+    // nothing here: the password field takes focus with its own notice, since the result held focus and is gone.
+    if (state.step === 'listing' && from === 'done' && !askedAgainNow) (mainRef.current ?? leaveRef.current)?.focus();
     // Cancel takes focus once the browser has drawn the working step, not in the same task: focus lays the page out at
     // once, and with a long form's rows just hidden that took 33 to 36 ms at CPU ×4 on top of the job's start (Fill a
     // form's task 6.3). Left undone if the step has moved on by then.
@@ -309,6 +251,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
       cancelAnimationFrame(frame);
       window.clearTimeout(later);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of step moves focus; `askedAgainNow` is read as it stood then
   }, [state.step]);
 
   // Problems, one at a time in list order. A file whose password is being tried
@@ -663,7 +606,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const blocked = rules && filePages > 0 ? rules.blocked(filePages, marks) : turnsBlocked;
   // A form tool's own hold: no fields, nothing to fill, an answer with a problem, or nothing changed. Until its file has
   // been read (no form yet), its main button waits as canRun says.
-  const formHoldNow: FormHold | null = formWords && state.form ? formHold(state.form, state.answers) : null;
+  const formHoldNow: FormHold | null = formWords && state.form ? formHold(state.form, state.answers, state.answerLengths) : null;
   const formTied =
     form && formWords && formHoldNow
       ? formHoldNow.kind === 'nothing-fillable'
@@ -733,7 +676,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // A form's handlers, kept the same between renders so only the row typed in is drawn again: they read the form, the
   // answers and how many fields are shown through refs.
   const formBase = `${toolId}-form`;
-  // How many rows the paced list has drawn so far (PacedFormFields below), read by Enter and "Show the next …".
+  // How many rows the paced list has drawn so far (PacedFormFields), read by Enter and "Show the next …".
   const drawnRows = useRef(0);
   const formNow = useRef({ form: state.form, answers: state.answers });
   const formWordsRef = useRef(formWords);
@@ -747,12 +690,14 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const runSetAnswer = run.setAnswer;
   const answerField = useCallback(
     (n: number, value: Answer) => {
-      runSetAnswer(n, value);
       const { form: current } = formNow.current;
       const field = current?.fields[n];
+      // A long text is counted here, once, and its count kept beside it in the state for every later check.
+      const length = field?.kind === 'text' && typeof value === 'string' ? longAnswerLength(value, field) : undefined;
+      runSetAnswer(n, value, length);
       const own = formWordsRef.current;
       if (!current || !field || field.kind !== 'text' || !own) return;
-      const problem = fieldProblem(current, n, { [String(n)]: value });
+      const problem = fieldProblem(current, n, { [String(n)]: value }, length === undefined ? undefined : { [String(n)]: length });
       const next = fieldToSay(saidField.current, current, n, problem);
       saidField.current = next.said;
       if (next.say && problem) setAnnouncement(problemSentence(problem, field, own));
@@ -1138,6 +1083,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
                 form={form}
                 shown={state.fieldsShown}
                 answers={state.answers}
+                lengths={state.answerLengths}
                 words={formWords}
                 headingRef={formHeadingRef}
                 onAnswer={answerField}

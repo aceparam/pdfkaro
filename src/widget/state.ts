@@ -5,7 +5,7 @@
 import type { FileCost, InspectOutcome, PictureOutcome, Progress, TurnedAwayReason } from '../engines/types';
 import { overSharedBudget } from './budget';
 import type { Answer } from './form-answers';
-import { prepareForm, type Answers, type PreparedForm } from './form-fields';
+import { prepareForm, type AnswerLengths, type Answers, type PreparedForm } from './form-fields';
 import { fieldBatch, isOneOf, turnedAwayReasons } from './form-limits';
 import { number, progressFraction } from './format';
 import type { Drawing } from './option-values';
@@ -174,6 +174,11 @@ export type State = {
    * file" and after the result; cleared with `form`. Never written to storage, the address or a `value` attribute.
    */
   answers: Answers;
+  /**
+   * The code points of each held text answer too long to be anything but refused (`longAnswerLength`), counted once when
+   * it was typed, so it is not counted again for each check. Kept and cleared with `answers`, never apart from them.
+   */
+  answerLengths: AnswerLengths;
   /** How many of the form's fields are shown; more are shown in batches of `fieldBatch`. */
   fieldsShown: number;
 };
@@ -212,7 +217,8 @@ export type Action =
   | { type: 'picture-chosen'; key: string; name: string; size: number; status: 'reading' | 'refused' }
   | { type: 'picture-read'; key: string; outcome: PictureOutcome }
   /** The visitor changed field `field` of the listed form (from 0). */
-  | { type: 'answer-set'; field: number; value: Answer }
+  /** `length`: the answer's `longAnswerLength`, counted once by the page, when it has one. */
+  | { type: 'answer-set'; field: number; value: Answer; length?: number }
   /** "Show the next … fields". */
   | { type: 'fields-shown-more' }
   | { type: 'reset' };
@@ -236,6 +242,7 @@ export const initialState: State = {
   pictures: {},
   form: null,
   answers: {},
+  answerLengths: {},
   fieldsShown: fieldBatch,
 };
 
@@ -313,10 +320,10 @@ export function reducer(state: State, action: Action): State {
       // Any other outcome for the file that held the form clears it: a new reading means a new form; but a wrong
       // password typed while it is asked for again after a result keeps it.
       if (outcome.kind === 'ready' && outcome.fields !== undefined && state.files.some((file) => file.id === action.id)) {
-        return { ...state, files: withBudget(files), form: action.form?.fileId === action.id && action.form.fields === outcome.fields ? action.form : prepareForm(action.id, outcome.fields, outcome.formKey), answers: {}, fieldsShown: fieldBatch };
+        return { ...state, files: withBudget(files), form: action.form?.fileId === action.id && action.form.fields === outcome.fields ? action.form : prepareForm(action.id, outcome.fields, outcome.formKey), answers: {}, answerLengths: {}, fieldsShown: fieldBatch };
       }
       if (state.form?.fileId === action.id && !(outcome.kind === 'wrong-password' && state.files.some((file) => file.id === action.id && file.askedAgain))) {
-        return { ...state, files: withBudget(files), form: null, answers: {}, fieldsShown: fieldBatch };
+        return { ...state, files: withBudget(files), form: null, answers: {}, answerLengths: {}, fieldsShown: fieldBatch };
       }
       return { ...state, files: withBudget(files) };
     }
@@ -344,7 +351,7 @@ export function reducer(state: State, action: Action): State {
       // A removed file gives its share of the budget back: the marks are worked out again, with no new reading.
       if (files.length === 0) return initialState;
       // Removing the file that held the form clears it and its answers.
-      if (state.form?.fileId === action.id) return { ...state, files: withBudget(files), form: null, answers: {}, fieldsShown: fieldBatch };
+      if (state.form?.fileId === action.id) return { ...state, files: withBudget(files), form: null, answers: {}, answerLengths: {}, fieldsShown: fieldBatch };
       return { ...state, files: withBudget(files) };
     }
     case 'started':
@@ -448,7 +455,12 @@ export function reducer(state: State, action: Action): State {
       if (!fits) return state;
       const key = String(action.field);
       if (Object.hasOwn(state.answers, key) && state.answers[key] === value) return state;
-      return { ...state, answers: { ...state.answers, [key]: value } };
+      // A long text's count is kept only with its own text; any other answer drops the field's count.
+      const lengths: Record<string, number> = { ...state.answerLengths };
+      delete lengths[key];
+      const length = action.length;
+      const counted = typeof value === 'string' && typeof length === 'number' && Number.isSafeInteger(length) && length > 0 && length <= value.length;
+      return { ...state, answers: { ...state.answers, [key]: value }, answerLengths: counted ? { ...lengths, [key]: length } : lengths };
     }
     case 'fields-shown-more':
       if (!state.form) return state;

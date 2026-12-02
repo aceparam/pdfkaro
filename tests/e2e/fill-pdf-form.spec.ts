@@ -232,6 +232,8 @@ test.describe('filling', () => {
     await page.getByLabel('agree', { exact: true }).check();
     await fillAndDownload(page);
     await page.getByRole('button', { name: 'Go back to your file' }).click();
+    // Focus lands on the main button, never the page body (stage 2, round 2).
+    await expect(page.getByRole('button', { name: 'Fill in and download' })).toBeFocused();
     await expect(page.getByLabel('name', { exact: true })).toHaveValue('First answer');
     await expect(page.getByLabel('agree', { exact: true })).toBeChecked();
     await page.getByLabel('name', { exact: true }).fill('Second answer');
@@ -252,9 +254,12 @@ test.describe('filling', () => {
     await fillAndDownload(page);
     await page.getByRole('button', { name: 'Go back to your file' }).click();
     await expect(passwordField(page)).toBeVisible({ timeout: 30000 });
-    await passwordField(page).fill(open);
+    // Focus lands on the password field asked for again, then on the main button once it opens (stage 2, round 2).
+    await expect(passwordField(page)).toBeFocused();
+    await page.keyboard.type(open);
     await page.keyboard.press('Enter');
     await expect(page.getByLabel('name', { exact: true })).toHaveValue('Kept answer', { timeout: 30000 });
+    await expect(page.getByRole('button', { name: 'Fill in and download' })).toBeFocused();
     const { bytes } = await fillAndDownload(page);
     expect((await readBack(bytes)).values.name).toBe('u:Kept answer');
   });

@@ -97,17 +97,11 @@ export function isCleanWithin(text: string, most: number): boolean {
 }
 
 
-// The last long text counted and its count: one answer is checked several times for one keystroke (its row, the main
-// button's hold, the sentence said), and a pasted megabyte counted each time made a 43 to 57 ms task at CPU ×4.
-let lastText = '';
-let lastCount = 0;
-
 /** How many code points `text` holds, counted by a plain loop, never by making an array of it. */
 export function codePointLength(text: string): number {
   // One plain pass with the pair test written in place: this runs on a whole paste of any size, so it is
-  // kept as cheap as a count can be (a pasted megabyte is answered by its length on every keystroke). The last text
-  // over 4,096 units is remembered, so the same answer checked again is not counted again.
-  if (text.length > 4096 && text === lastText) return lastCount;
+  // kept as cheap as a count can be. It keeps nothing: a long answer's count is kept beside the answer in the widget
+  // state (`answerLengths`), so the same answer is not counted again for one keystroke.
   const units = text.length;
   let count = 0;
   for (let index = 0; index < units; index += 1) {
@@ -117,10 +111,6 @@ export function codePointLength(text: string): number {
       if (next >= 0xdc00 && next <= 0xdfff) index += 1;
     }
     count += 1;
-  }
-  if (units > 4096) {
-    lastText = text;
-    lastCount = count;
   }
   return count;
 }

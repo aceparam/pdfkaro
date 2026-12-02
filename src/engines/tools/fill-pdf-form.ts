@@ -750,54 +750,66 @@ export function makeRun(bounds: Limits = limits): Engine<Options> {
   return async (files, options, onProgress, tools) => {
     const file = files[0];
     if (!file || files.length !== 1) throw new Error('Fill a form takes one file.');
-    onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
-    // The plain copy is handed over in an object and read only through it, so it can be let go once qpdf holds it.
-    const source: PlainSource = { plain: (await plainCopy(tools, file, passwordFrom(options))).plain };
-    const plainBytes = source.plain!.length;
-    const held: { read?: PagesRead; drawings?: ReadonlyMap<string, Uint8Array | undefined> | 'over' } = { read: await readPages(tools, source.plain!, { objects: true }) };
-    // The drawings are held only in `held`, so they can be let go once copied into the first update.
-    const formRead: { plan: FormPlan; drawings?: ReadonlyMap<string, Uint8Array | undefined> | 'over' } = await formOf(tools, source.plain!, held.read!, bounds);
-    held.drawings = formRead.drawings;
-    delete formRead.drawings;
-    const plan = formRead.plan;
-    if (plan.kind !== 'form') throw new Error(changedSentence);
-    const answers = acceptedAnswers(
-      plan.fields.map((field) => field.description),
-      plan.formKey,
-      options,
-    );
-    if (!answers) throw new AnswerRefused();
-    const catalog = resolverFor(held.read!).resolve(held.read!.trailer?.['/Root']);
-    const formValue = isDict(catalog) ? resolverFor(held.read!).resolve(catalog['/AcroForm']) : undefined;
-    const need = isDict(formValue) ? resolverFor(held.read!).resolve(formValue['/NeedAppearances']) : undefined;
-    const changes = changesFor(held.read!, plan, answers, held.drawings === 'over' || held.drawings === undefined ? new Map() : held.drawings, bounds);
-    const limit = budgetFor(plainBytes, changes);
-
-    // 3. The first update and qpdf's drawing, in one call, with no object streams and no check (the last write checks).
-    const drawn: PlainSource = {
-      plain: await drawStep(tools, source, held, changes, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(percent * 0.45, 45) })),
-    };
-    // Only what the second update needs of the first read is kept: each page's own /Annots list, as read. The read,
-    // its objects and the drawings are let go before the result is read again.
-    const first = held.read!;
-    const { resolve: firstResolve } = resolverFor(first);
-    const originalAnnots = first.pages.map((page) => firstResolve(page.dict['/Annots']));
-    delete held.read;
-    delete held.drawings;
+    // Steps 1 to 3 in their own function, which gives back only what the second update needs: the first read, its
+    // objects, its resolvers, the plan and the drawings go out of scope with it, before the result is read again.
+    const drawn = await firstStage(tools, file, options, bounds, onProgress);
 
     // 4 and 5. Read again, put back, write and check.
     onProgress({ stage: 'writing', percent: 45 });
-    const again = await readPages(tools, drawn.plain!, { objects: true });
+    const again = await readPages(tools, drawn.source.plain!, { objects: true });
     onProgress({ stage: 'writing', percent: 50 });
-    const writer = await freshQpdf(tools, drawn.plain!);
-    delete drawn.plain;
-    const second = pageUpdateWriter(writer, again.max, limit);
-    restore(again, originalAnnots, changes.buttonStates, need, second.entry);
+    const writer = await freshQpdf(tools, drawn.source.plain!);
+    delete drawn.source.plain;
+    const second = pageUpdateWriter(writer, again.max, drawn.limit);
+    restore(again, drawn.originalAnnots, drawn.buttonStates, drawn.need, second.entry);
     second.close();
-    const output = writePageUpdate(writer, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(50 + percent * 0.4, 90) }));
+    const output = writePageUpdate(writer, drawn.limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(50 + percent * 0.4, 90) }));
     onProgress({ stage: 'writing', percent: 100 });
     return [output];
   };
+}
+
+/** What the second update needs of the first stage, and nothing more: the drawn file, each page's own /Annots as read, the buttons' states, /NeedAppearances and the size limit. */
+type FirstStage = {
+  source: PlainSource;
+  originalAnnots: unknown[];
+  buttonStates: Changes['buttonStates'];
+  need: unknown;
+  limit: number;
+};
+
+/** Steps 1 to 3: the plain copy, the read, the plan, the answers checked and the first update drawn by qpdf. */
+async function firstStage(tools: EngineTools, file: Uint8Array, options: Options, bounds: Limits, onProgress: Parameters<Engine<Options>>[2]): Promise<FirstStage> {
+  onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
+  // The plain copy is handed over in an object and read only through it, so it can be let go once qpdf holds it.
+  const source: PlainSource = { plain: (await plainCopy(tools, file, passwordFrom(options))).plain };
+  const plainBytes = source.plain!.length;
+  const held: { read?: PagesRead; drawings?: ReadonlyMap<string, Uint8Array | undefined> | 'over' } = { read: await readPages(tools, source.plain!, { objects: true }) };
+  // The drawings are held only in `held`, so they can be let go once copied into the first update.
+  const formRead: { plan: FormPlan; drawings?: ReadonlyMap<string, Uint8Array | undefined> | 'over' } = await formOf(tools, source.plain!, held.read!, bounds);
+  held.drawings = formRead.drawings;
+  delete formRead.drawings;
+  const plan = formRead.plan;
+  if (plan.kind !== 'form') throw new Error(changedSentence);
+  const answers = acceptedAnswers(
+    plan.fields.map((field) => field.description),
+    plan.formKey,
+    options,
+  );
+  if (!answers) throw new AnswerRefused();
+  const { resolve } = resolverFor(held.read!);
+  const catalog = resolve(held.read!.trailer?.['/Root']);
+  const formValue = isDict(catalog) ? resolve(catalog['/AcroForm']) : undefined;
+  const need = isDict(formValue) ? resolve(formValue['/NeedAppearances']) : undefined;
+  const changes = changesFor(held.read!, plan, answers, held.drawings === 'over' || held.drawings === undefined ? new Map() : held.drawings, bounds);
+  const limit = budgetFor(plainBytes, changes);
+
+  // 3. The first update and qpdf's drawing, in one call, with no object streams and no check (the last write checks).
+  const drawn: PlainSource = {
+    plain: await drawStep(tools, source, held, changes, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(percent * 0.45, 45) })),
+  };
+  const originalAnnots = held.read!.pages.map((page) => resolve(page.dict['/Annots']));
+  return { source: drawn, originalAnnots, buttonStates: changes.buttonStates, need, limit };
 }
 
 /** Step 3: the first update and qpdf's drawing, on a qpdf made and let go here; the plain copy is let go once qpdf holds it. */
