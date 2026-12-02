@@ -2,6 +2,8 @@
 // bytes, never fetch, and never touch the page. What they need from outside,
 // such as a PDF library that has to be loaded, comes in through `tools`.
 
+import type { FieldCharacterRule } from '../widget/form-limits';
+
 /**
  * How far a job has got, in real units. A reading of `done: 0, total: 1` says one
  * file is being read, before the work starts (Compress PDF's "Reading the file").
@@ -50,6 +52,25 @@ export type LeftReason = 'signature' | 'script' | 'read-only' | 'cannot-fill-yet
  */
 export type TurnedAwayReason = 'xfa-only' | 'too-many-fields' | 'too-large-to-check';
 
+/**
+ * What every form field description has: its label (never empty), its page (from 1, in page order), optionally the later
+ * pages it also appears on (at most 20, rising; `alsoOnMore` only with exactly 20, when there are more), and whether
+ * the file marks it as required. Optional keys are left out, never present as `undefined`.
+ */
+type FieldBase = { label: string; page: number; alsoOn?: number[]; alsoOnMore?: true; required?: true };
+
+/**
+ * One form field as the page lists it (add-form-fields, design decision 1; the contract is add-fill-pdf-form decision
+ * 2b): a one-line text box with its current value, limit and character rule; a check box; a radio group or drop-down
+ * with its choice words and the one chosen (or none); or a field left as it is, with its reason. Nothing else of the
+ * file: no export word, state name, object number or field name beyond the label. Numbered from 0 in list order.
+ */
+export type FormField =
+  | (FieldBase & { kind: 'text'; value: string; maxLength: number; characters: FieldCharacterRule })
+  | (FieldBase & { kind: 'check'; checked: boolean })
+  | (FieldBase & { kind: 'radio' | 'choice'; choices: string[]; chosen: number | null })
+  | (FieldBase & { kind: 'left'; why: LeftReason });
+
 /** What reading one file before a job tells the page. */
 export type InspectOutcome =
   /**
@@ -57,16 +78,23 @@ export type InspectOutcome =
    * own decoding cost, which the page adds up over the listed files against the tool's shared budget (WebP and TIFF
    * to PDF, src/widget/budget.ts).
    */
-  | { kind: 'ready'; pages: number; pixels?: number; cost?: FileCost }
+  | { kind: 'ready'; pages: number; pixels?: number; cost?: FileCost; fields?: never; formKey?: never }
+  /**
+   * A form tool's ready outcome (an engine that declares `'form-fields'` gives it for every file it reads as ready): the
+   * file's fields, at most 2,000 in page order (none for a file with no field to list), and its form key, 16 lowercase
+   * hexadecimal characters (`formKeyOf` in src/widget/form-answers.ts). Limits in src/widget/form-limits.ts.
+   */
+  | { kind: 'ready'; pages: number; fields: FormField[]; formKey: string; pixels?: never; cost?: never }
   | { kind: 'needs-password' }
   | { kind: 'wrong-password' }
   | { kind: 'damaged' }
   /**
    * Not damaged, but saved in a way the tool cannot read, such as a JPG with arithmetic coding. With `reason:
    * 'browser'`, readable but not decodable by this browser's worker; only an engine that declares
-   * `'unsupported-browser'` in `outcomes` may give it.
+   * `'unsupported-browser'` in `outcomes` may give it. With a `TurnedAwayReason`, a form tool turns the file away; only
+   * an engine that declares `'form-fields'` may give one.
    */
-  | { kind: 'unsupported'; reason?: 'browser' }
+  | { kind: 'unsupported'; reason?: 'browser' | TurnedAwayReason }
   /** Too large to convert, found from headers before any decoding; only an engine that declares `'too-large'` may give it. */
   | TooLargeOutcome;
 
