@@ -95,4 +95,50 @@ No page changes; the page budget is untouched. `fields-*.js` changes by a few by
 
 ## As built
 
-To be filled during the work: the chosen `limits.fullNames` with qpdf's time and memory at it and one unit past it for each of the three shapes (Node and Chromium); the large file's peak at the bound; the read and job times and peaks on each crafted file after the fix; the largest full-name total and deepest chain among the fixtures and the test forms; whether qpdf names direct widgets; the PDF.js widget-name shape's time and memory on `/flatten-pdf`; `fields-*.js` and `flatten-pdf-*.js` sizes beside `main`.
+Measured on the agent's machine (4 cores), each Node figure in a process of its own (`process.resourceUsage().maxRSS` of the whole test process, the file built in that process), each Chromium figure on `/flatten-pdf` of the built site served on its own port (peak RSS of the browser and every process below it, sampled every 100 ms, over the page's baseline after load, about 402 MB).
+
+1. **Before (task 2.2).** On `main` (this branch before the engine change), Flatten PDF's job on `sharedLongName(512 KiB, 2000, 'drawn-widget')` ran 77.5 s at 2.02 GB Node maxRSS (2.22 GB for the process group), then failed with "qpdf could not write the new file (exit 2)." Every new turn-away test failed on that code (the plan was `flatten`); the guards of task 2.3 passed before and after.
+
+2. **The bound: `limits.fullNames` stays 8 MiB (8,388,608 units).** Three shapes, each tuned to a count of exactly 8,388,608 (flattened) and 8,388,609 (turned away, `full-names`); the "short" file is the same shape with one-unit names. Job time and Node maxRSS (two or three runs):
+
+   | Shape | Short names | At the bound | One unit past |
+   | --- | --- | --- | --- |
+   | plain: a 4,182-unit `/T` over 2,000 kids | 0.27 s, 157 MB | 1.67–1.95 s, 189 MB | turned away |
+   | UTF-16 Chinese `/T` (4,182 units) over 2,000 kids | 0.24 s, 173 MB | 2.84–3.32 s, 237–246 MB | turned away |
+   | 16 leaves of 524,222 units under 31 empty-named ancestors | 0.09–0.11 s, 228–236 MB | 3.56–4.08 s, 271–331 MB | turned away |
+
+   Every job at the bound stays within 5 s and within 100 MB of the same shape with short names (worst: the deep shape, 4.08 s and +95 MB, both near the rule; part of its memory is the 8 MB file itself, held as strings by the test). So the figure is kept. In Chromium, job after the button: plain 1.35 s (+130 MB; short +86 MB), UTF-16 1.88 s (+186 MB; short +87 MB), deep 2.36 s (+229 to +272 MB; short +69 MB); each "one past" file turned away 0.85–1.8 s after the pick. Stage 1 security's 0.65–1.0 s at 8 MiB was on another machine; the shapes here are slower but under the rule.
+
+3. **A large file with names at the bound.** No 110 MB form is committed; a padded equivalent was made: the plain shape (at the bound, and with short names) with a 105 MiB attached file of seeded random bytes added as an incremental update (110,264,534 bytes). Node, read and job each in its own process: read 5.42 s (short 5.45 s) at 1.195 GB; job 7.88–8.32 s at 1.30 GB (short 6.68–7.04 s at 1.30–1.31 GB). Chromium: ready after 17.9–18.7 s (short 18.2–19.4 s), job 6.9–7.9 s (short 6.9–7.4 s), +1.29 to +1.40 GB over the baseline (short +1.99 to +2.05 GB; the sampling is noisy at this size). Names at the bound add about 1 s to the job and nothing measurable to the peak. This padded file peaks above Flatten PDF's recorded 110 MB form (1.18 GB Node, +0.71 GB Chromium) with short names too, so the difference is the file's own (an incremental update holding 105 MiB of random data), not this change; recorded beside owner question (11).
+
+4. **Crafted files after the fix** (Node, read and job each in its own process; every one turned away, the job with `refusedSentence`, no flattening call):
+
+   | File | Size | Read | Job |
+   | --- | --- | --- | --- |
+   | 512 KiB `/T` over 2,000 kids, beside a drawn field | 678 KB | 0.30 s, 148 MB | 0.26 s, 145 MB |
+   | the same, beside a field asking to be drawn | 678 KB | 0.34 s, 149 MB | 0.25 s, 148 MB |
+   | the same, beside a drawn square (no widget) | 678 KB | 0.29 s, 148 MB | 0.24 s, 144 MB |
+   | one shared indirect 512 KiB string | 681 KB | 0.27 s, 150 MB | 0.25 s, 149 MB |
+   | UTF-16 512 KiB `/T` | 2.25 MB | 0.46 s, 172 MB | 0.37 s, 166 MB |
+   | 500 orphan widgets under a 512 KiB `/T` | 623 KB | 0.27 s, 144 MB | 0.22 s, 145 MB |
+   | `/Kids` 33 levels deep | 69 KB | 0.07 s, 126 MB | 0.07 s, 127 MB |
+   | a 20,000-node `/Parent` chain | 1.47 MB | 1.04 s, 212 MB | 0.89 s, 217 MB |
+   | two nodes whose parents loop | 1 KB | 0.04 s, 126 MB | 0.04 s, 126 MB |
+   | a direct widget listed on 20 pages under a 512 KiB `/T` | 529 KB | 0.17 s, 133 MB | 0.17 s, 138 MB |
+
+   The reproduced file now ends in 0.26 s at 145 MB in Node, against 77.5 s and 2.02 GB before; on `/flatten-pdf` in Chromium it is turned away (the new end-to-end case).
+
+5. **Direct widgets (task 3.4).** qpdf does not measurably name a direct widget dictionary once per listing: one direct widget in an `/Annots` array shared by 1,000 pages, under a parent with a 7,000-unit `/T` (count 7,011,001), flattened in 1.06–1.16 s at 179 MB, the same as with a one-unit parent name (1.03–1.06 s, 173–178 MB). With 10 listings under a 512 KiB parent, 0.47 s against 0.13 s, which is the one long name of the parent itself in `/Fields`. Direct widgets are counted once per listing all the same (decision 3), which can only turn away crafted files.
+
+6. **PDF.js's widget names on `/flatten-pdf` (task 3.4).** Stage 1 security's shape (200 and 800 drawn text widgets on one page under one parent in `/Fields` whose `/T` is 1 MiB): after this change the plan counts 200 MiB and 800 MiB of name units, so the row is turned away 0.89 s and 1.01 s after the pick, with "Cannot be flattened by this tool". No thumbnail appeared within 300 s and the browser's memory stayed at +93 and +94 MB over the baseline for those 300 s, against 20.7 s and +1.2 GB, and 89 s and +3.3 GB, measured at stage 1 on `main`: on this page the turned-away row stops the thumbnail work. Nothing was changed for PDF.js; every other PDF tool page (thumbnails, Crop PDF's measuring, PDF to JPG and PNG) still meets the shape, which stays handed to the shared thumbnail cap.
+
+7. **Every fixture (task 4.1).** Flatten PDF's read outcome and output for all 127 files under `tests/fixtures/` (pictures and the WebP/TIFF set included; 97 read as damaged or not a PDF, 3 turned away, 27 ready, 4 giving a file) are the same before and after. Departure: the four outputs are compared with the trailer `/ID` masked, because qpdf writes a fresh random `/ID` for each run on these inputs (two runs of the same code differ in both parts of `/ID` and nowhere else); apart from `/ID` they are byte for byte the same. Largest full-name total among the fixtures 314 (`fill-kinds.pdf`; `flatten-kinds.pdf` 154, `form.pdf` 24), deepest `/Kids` level 2 and longest `/Parent` chain 2. Among the test forms: `fieldsFile(20, 1000)` 147,800 (1 and 1), `drawnFieldsForm(80000, …, 20000)` 548,890 (1 and 1), `nestedNamesForm(100000)` 5,724,410 (4 and 4), `nestedNamesForm(2000)` under a 400-unit top name 1,261,893 (4 and 4).
+
+8. **Departures from the plan.**
+   - The 100,000-widget guard counts 5,724,410, not about 3.9 million: in the form built (`nestedNamesForm`), every other field is a field node with one widget kid, and qpdf names both the field and its widget, so both are counted (the design's estimate counted one name a field). It still passes with room (68% of the bound). Its plan is checked as `flatten`; the job itself is not run in the suite (100,000 widgets).
+   - The "2,000 fields under a parent with a 400-unit `/T`" guard is `nestedNamesForm(2000)` with a 400-unit top name over two page nodes; it flattens.
+   - A widget whose `/Parent` chain loops is now reported as `full-names` instead of `widget` (decision 1 placed the count before step 2). `flatten-pdf.test.ts`'s loop test was changed to expect `full-names` and to check the read is still `unsupported`; the file is turned away with the same words as before.
+   - qpdf's `--check` passes on the loop file too (it does not climb `/Parent`), so task 2.1's file check covers all the crafted files.
+   - End-to-end specs were run against a preview on another port (4327) with a configuration outside the repo, as port 4321 was not to be used.
+
+9. **Built files.** `fields-*.js` 3,987 → 4,022 B gzip (10,009 → 10,204 B); `flatten-pdf-*.js` 5,819 → 5,904 B gzip (15,163 → 15,490 B); `fill-pdf-form-*.js` the same size (6,746 → 6,741 B, its import name changes). No built file added or removed; `/flatten-pdf` 80.0 KB and `/fill-pdf-form` 80.2 KB (was 80.3); most fetched after a pick 2,102.2 → 2,102.3 KB.
