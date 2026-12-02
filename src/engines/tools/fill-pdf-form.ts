@@ -21,7 +21,7 @@
 //
 // Errors are fixed sentences; nothing of the file, its fields or the answers, and nothing qpdf printed, goes into one.
 
-import { editContent, nameValue, operandCounts, type Editor } from '../content';
+import { editContent, nameValue, type Editor } from '../content';
 import {
   cleanLabel,
   daFont,
@@ -238,7 +238,13 @@ export function drawnMode(data: Uint8Array): DrawnMode | undefined {
   return parts === 0 && !marked && saved === 0 ? 'append' : undefined;
 }
 
-const everyOperator: ReadonlySet<string> = new Set(Object.keys(operandCounts));
+/**
+ * The 73 operators of ISO 32000-2 Table A.1, as content.ts' `operandCounts` holds them (a test keeps the two equal).
+ * Written here, not imported, so content-*.js, shared with Grayscale PDF and Repair PDF, is built byte for byte as before.
+ */
+export const everyOperator: ReadonlySet<string> = new Set(
+  'w J j M d ri i gs q Q cm m l c v y h re S s f F f* B B* b b* n W W* BT ET Tc Tw Tz TL Tf Tr Ts Td TD Tm T* Tj TJ \' " d0 d1 CS cs SC SCN sc scn G g RG rg K k sh BI ID EI Do MP DP BMC BDC EMC BX EX'.split(' '),
+);
 const markSentence = 'A field drawing could not be edited.';
 
 /**

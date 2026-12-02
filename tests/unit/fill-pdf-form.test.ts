@@ -5,8 +5,9 @@
 
 import { deflateSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
-import { changedSentence, drawingTextPart, limits, makeInspect, makeRun, setAsideKey, type Limits } from '../../src/engines/tools/fill-pdf-form';
+import { changedSentence, drawingTextPart, everyOperator, limits, makeInspect, makeRun, setAsideKey, type Limits } from '../../src/engines/tools/fill-pdf-form';
 import { OutputLimit, type Qpdf } from '../../src/engines/qpdf';
+import { operandCounts } from '../../src/engines/content';
 import { fullNameWork, reachedFieldsOf, resolverFor } from '../../src/engines/fields';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
@@ -641,6 +642,10 @@ const drawn = (colour: string, font: string, size: number, runs: [number, number
   `/Tx BMC q BT 0 Tr 0 Tc 0 Tw 100 Tz 0 Ts ${colour} /${font} ${size} Tf${runs.map(([x, y, text]) => ` 1 0 0 1 ${x} ${y} Tm (${text}) Tj`).join('')} ET Q EMC`;
 
 describe('boxes this tool draws: which are filled and which are left (decision 2)', { timeout: 120_000 }, () => {
+  it('removes inside the /Tx part every operator the content reader knows, the same 73', () => {
+    expect([...everyOperator].sort()).toEqual(Object.keys(operandCounts).sort());
+  });
+
   it('fills the four kinds and leaves each new reason at its edge and one past it', async () => {
     const full = `/FirstChar 32 /Widths [${Array.from({ length: 224 }, () => 500).join(' ')}]`;
     const short = `/FirstChar 32 /Widths [${Array.from({ length: 95 }, () => 500).join(' ')}]`;

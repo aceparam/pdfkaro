@@ -470,7 +470,51 @@ if (pngUsers.length === 0) problems.push('No engine imports the PNG writer (png.
 for (const name of pngUsers) if (toolOf(name) !== 'extract-images') problems.push(`${name} imports the PNG writer (png.ts); only extract-images may.`);
 for (const name of files.filter((each) => /^(png|zip-limits|text-limits|output-limits)-[A-Za-z0-9_-]{8}\.js$/.test(each))) problems.push(`${name} is a file of its own; the PNG writer stays in Extract images' engine and the output limits in the worker's file.`);
 
+// Fill a form's own drawing of centred, right-aligned, comb and several-line boxes (add-form-box-drawing, decision 9):
+// only Fill a form imports the layout (text-box.ts), only the layout imports the width table (standard-widths.ts), and
+// neither brings qpdf, the content reader or page code with it, so both stay inside Fill a form's engine file. No file
+// under src/ imports pdf-lib's standard-fonts export, which would ship every metric file (stage 1 round 2, architect).
+const textBoxUsers = importersOf(join(enginesDir, 'text-box'));
+if (textBoxUsers.length === 0) problems.push('No engine imports the box layout (text-box.ts), so the rule on who may import it found nothing to check.');
+for (const name of textBoxUsers) if (toolOf(name) !== 'fill-pdf-form') problems.push(`${name} imports the box layout (text-box.ts); only fill-pdf-form may.`);
+const widthsUsers = importersOf(join(enginesDir, 'standard-widths'));
+if (widthsUsers.length === 0) problems.push('Nothing imports the width table (standard-widths.ts), so the rule on who may import it found nothing to check.');
+for (const name of widthsUsers) if (name !== join(enginesDir, 'text-box.ts')) problems.push(`${name} imports the width table (standard-widths.ts); only src/engines/text-box.ts may.`);
+for (const [file, allowed] of [
+  ['text-box.ts', new Set([join(enginesDir, 'standard-widths')])],
+  ['standard-widths.ts', new Set()],
+]) {
+  const path = join(enginesDir, file);
+  // Type-only imports are erased from the build; every other import must be one the rule allows.
+  const runtime = [...readFileSync(path, 'utf8').matchAll(/^import\s+(?!type\b)[^;]*?from\s+['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+  for (const specifier of runtime) {
+    if (!specifier.startsWith('.') || !allowed.has(targetOf(path, specifier))) problems.push(`src/engines/${file} imports ${specifier}; it may bring no qpdf, content reader, page code or library with it.`);
+  }
+}
+const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name)) : /\.(ts|tsx|mjs|js|astro)$/.test(entry.name) ? [join(dir, entry.name)] : []));
+for (const name of walk('src')) {
+  if (/['"`]@cantoo\/pdf-lib\/standard-fonts['"`]/.test(readFileSync(name, 'utf8'))) problems.push(`${name} imports @cantoo/pdf-lib/standard-fonts; only scripts/standard-widths.mjs and tests may.`);
+}
+const fillEngine = files.find((name) => /^fill-pdf-form-[A-Za-z0-9_-]{8}\.js$/.test(name));
+const textBoxSentence = 'An answer held a character this box cannot draw.';
+// The start of Times-Roman's row, as the minified build writes it.
+const widthsMarker = '[250,333,408,500,500,833,778,180,333,333,500,564,250,333,250,278,';
+if (!readFileSync(join(enginesDir, 'text-box.ts'), 'utf8').includes(textBoxSentence)) problems.push(`src/engines/text-box.ts no longer holds "${textBoxSentence}", so this check would find nothing.`);
+if (!readFileSync(join(enginesDir, 'standard-widths.ts'), 'utf8').replace(/, /g, ',').includes(widthsMarker)) problems.push(`src/engines/standard-widths.ts no longer holds Times-Roman's row as "${widthsMarker}", so this check would find nothing.`);
+if (!fillEngine) problems.push('Fill a form has no engine file of its own.');
+else {
+  const own = readFileSync(join(assets, fillEngine), 'utf8');
+  if (!own.includes(textBoxSentence)) problems.push(`${fillEngine} does not hold the box layout (text-box.ts).`);
+  if (!own.includes(widthsMarker)) problems.push(`${fillEngine} does not hold the width table (standard-widths.ts).`);
+  for (const name of files) {
+    if (name === fillEngine || !name.endsWith('.js')) continue;
+    const text = readFileSync(join(assets, name), 'utf8');
+    if (text.includes(textBoxSentence) || text.includes(widthsMarker)) problems.push(`${name} holds the box layout or the width table; only Fill a form's engine file may.`);
+  }
+}
+for (const name of files.filter((each) => /^(text-box|standard-widths)-[A-Za-z0-9_-]{8}\.js$/.test(each))) problems.push(`${name} is a file of its own; the box layout and the width table stay in Fill a form's engine file.`);
+
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts.`,
 );
