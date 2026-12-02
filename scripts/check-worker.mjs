@@ -486,7 +486,7 @@ for (const [file, allowed] of [
 ]) {
   const path = join(enginesDir, file);
   // Type-only imports are erased from the build; every other import must be one the rule allows.
-  const runtime = [...readFileSync(path, 'utf8').matchAll(/^import\s+(?!type\b)[^;]*?from\s+['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+  const runtime = [...readFileSync(path, 'utf8').matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
   for (const specifier of runtime) {
     if (!specifier.startsWith('.') || !allowed.has(targetOf(path, specifier))) problems.push(`src/engines/${file} imports ${specifier}; it may bring no qpdf, content reader, page code or library with it.`);
   }
