@@ -107,7 +107,7 @@ export function sharedList(pages: number, drawn: number, links: number): Uint8Ar
   return pdf(bodies);
 }
 
-export { fieldsFile } from './flatten-files';
+export { deepKids, directWidgets, fieldsFile, longParents, nestedNamesForm, orphanWidgets, parentLoop, sharedLongName, type FlattenedKind } from './flatten-files';
 
 /**
  * A hand-written PDF whose bodies may hold binary data (a compressed stream), as Buffers or Latin-1 strings:

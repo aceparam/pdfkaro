@@ -5,11 +5,35 @@
 
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { inspect, judgeFile, limits, makeInspect } from '../../src/engines/tools/flatten-pdf';
+import { inspect, judgeFile, limits, makeInspect, makeRun, refusedSentence } from '../../src/engines/tools/flatten-pdf';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
 import { dictionaries, pdf, picture, redPixels, stream } from './resize-helpers';
-import { decodedText, flatten, form, holds, look, namedResources, drawnFieldsForm, pdfBytes, planOf, radioFanOut, sharedList, textWidget, tools } from './flatten-helpers';
+import {
+  decodedText,
+  deepKids,
+  directWidgets,
+  fieldsFile,
+  flatten,
+  form,
+  holds,
+  longParents,
+  look,
+  namedResources,
+  nestedNamesForm,
+  drawnFieldsForm,
+  orphanWidgets,
+  parentLoop,
+  pdfBytes,
+  planOf,
+  radioFanOut,
+  sharedList,
+  sharedLongName,
+  textWidget,
+  tools,
+} from './flatten-helpers';
+import { qpdfOn } from './stamp-helpers';
+import type { EngineTools } from '../../src/engines/types';
 
 describe('qpdf work bounded before it runs', { timeout: 300_000 }, () => {
   it('counts resource names once per dictionary: entries × names on flattened pages at most 20,000,000', async () => {
@@ -382,5 +406,111 @@ describe('round 3: one drawing redrawn for many fields', { timeout: 120_000 }, (
     expect(await planOf(drawnFieldsForm(50, true))).toMatchObject({ kind: 'flatten' });
     expect(await planOf(drawnFieldsForm(51, true))).toEqual({ kind: 'doubt', doubt: 'widget' });
     expect(await inspect(drawnFieldsForm(200, true), undefined, tools)).toEqual({ kind: 'unsupported' });
+  });
+});
+
+describe('full field names qpdf builds, counted before flattening (fix-flatten-full-names)', { timeout: 300_000 }, () => {
+  /** Tools whose qpdf instances note every call asked to flatten annotations. */
+  const watched = () => {
+    const flattening: string[][] = [];
+    const counting: EngineTools = {
+      qpdf: async () => {
+        const qpdf = await tools.qpdf!();
+        const call = qpdf.call.bind(qpdf);
+        qpdf.call = (args) => {
+          if (args.some((arg) => arg.startsWith('--flatten-annotations'))) flattening.push(args);
+          return call(args);
+        };
+        return qpdf;
+      },
+    };
+    return { counting, flattening };
+  };
+
+  /** The plan, the read and the job on one file: each turns it away within 5 s, with no call asked to flatten. */
+  const turnedAway = async (bytes: Uint8Array) => {
+    const { counting, flattening } = watched();
+    let started = performance.now();
+    const { plain } = await plainCopy(counting, bytes, undefined);
+    expect(await judgeFile(counting, plain, await readPages(counting, plain, { objects: true }))).toEqual({ kind: 'doubt', doubt: 'full-names' });
+    expect(performance.now() - started).toBeLessThan(5_000);
+    started = performance.now();
+    expect(await makeInspect()(bytes, undefined, counting)).toEqual({ kind: 'unsupported' });
+    expect(performance.now() - started).toBeLessThan(5_000);
+    started = performance.now();
+    await expect(makeRun()([bytes], { passwords: [] }, () => {}, counting)).rejects.toThrow(refusedSentence);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(flattening).toEqual([]);
+  };
+
+  const half = 512 * 1024;
+
+  it('builds files qpdf opens: each passes qpdf --check (the loop file too: qpdf\'s check does not climb /Parent)', async () => {
+    const files = [
+      sharedLongName(64, 20, 'drawn-widget'),
+      sharedLongName(64, 20, 'asks-drawing'),
+      sharedLongName(64, 20, 'square'),
+      sharedLongName(64, 20, 'drawn-widget', { sharedString: true }),
+      sharedLongName(64, 20, 'drawn-widget', { utf16: true }),
+      orphanWidgets(64, 20),
+      deepKids(33, 64),
+      longParents(40),
+      directWidgets(3, 64),
+      parentLoop(),
+      nestedNamesForm(30),
+    ];
+    for (const bytes of files) expect((await qpdfOn(bytes, ['--check'])).code).toBe(0);
+  });
+
+  it('turns away a 512 KB name over 2,000 kids that are not widgets, beside a drawn field, a field to draw, or a drawn square', async () => {
+    for (const kind of ['drawn-widget', 'asks-drawing', 'square'] as const) await turnedAway(sharedLongName(half, 2000, kind));
+  });
+
+  it('turns away the same with one shared indirect string, and with a UTF-16 name', async () => {
+    await turnedAway(sharedLongName(half, 2000, 'drawn-widget', { sharedString: true }));
+    await turnedAway(sharedLongName(half, 2000, 'drawn-widget', { utf16: true }));
+  });
+
+  it('turns away widgets on the page that /Fields does not reach, under a long-named parent', async () => {
+    await turnedAway(orphanWidgets(half, 500));
+  });
+
+  it('turns away a /Kids tree holding anything past 32 levels, and does not turn away one exactly 32 deep', async () => {
+    await turnedAway(deepKids(33));
+    expect(await planOf(deepKids(32))).toMatchObject({ kind: 'flatten' });
+  });
+
+  it('turns away a /Parent chain of 20,000 nodes, and two nodes whose parents loop', async () => {
+    await turnedAway(longParents(20_000));
+    await turnedAway(parentLoop());
+  });
+
+  it('counts a direct widget dictionary once for every page that lists it', async () => {
+    await turnedAway(directWidgets(20));
+  });
+});
+
+describe('full field names: ordinary forms still flatten (fix-flatten-full-names)', { timeout: 600_000 }, () => {
+  it('does not turn away 20 pages of 1,000 fields, or 100,000 redrawn widget entries, for their names', async () => {
+    expect(await planOf(fieldsFile(20, 1000))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drawnFieldsForm(80_000, false, 1000, 20_000))).toMatchObject({ kind: 'flatten', drawnWidgets: 100_000 });
+  });
+
+  it('does not turn away 100,000 widgets with full names of about 35 units over 3 to 4 levels', async () => {
+    expect(await planOf(nestedNamesForm(100_000))).toMatchObject({ kind: 'flatten' });
+  });
+
+  it('flattens 2,000 fields under a parent with a 400-unit name', async () => {
+    const many = nestedNamesForm(2000, 'n'.repeat(400));
+    expect(await planOf(many)).toMatchObject({ kind: 'flatten' });
+    expect((await flatten(many)).outputs).toHaveLength(1);
+  });
+
+  it('flattens at the bound and turns away one unit past it', async () => {
+    // The field 6 (f): 1 + 1 step; the long node: 100 + 1; each kid k0 to k9: 100 + 1 + 2 + 2 steps.
+    const bytes = sharedLongName(100, 10, 'drawn-widget');
+    const exact = 2 + 101 + 10 * 105;
+    expect(await planOf(bytes, { ...limits, fullNames: exact })).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(bytes, { ...limits, fullNames: exact - 1 })).toEqual({ kind: 'doubt', doubt: 'full-names' });
   });
 });

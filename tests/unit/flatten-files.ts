@@ -48,3 +48,163 @@ export function fieldsFile(pages: number, perPage: number): Uint8Array {
   }
   return pdf(bodies);
 }
+
+// ---------------------------------------------------------------------------
+// Crafted files for the full names qpdf builds when it flattens (fix-flatten-full-names, task 2.1). Built in the test,
+// never committed as fixtures.
+
+/** What a crafted file gives qpdf to flatten beside its long-named node. */
+export type FlattenedKind = 'drawn-widget' | 'asks-drawing' | 'square';
+
+/** A filled box drawing, for a widget or a square. */
+const box = () => stream('1 0 0 rg 0 0 100 20 re f', '/Type /XObject /Subtype /Form /BBox [0 0 100 20]');
+
+/** A text string of `units` characters: Latin `n`s, or (`utf16`) UTF-16 with a byte order mark, 中 repeated. */
+const longString = (units: number, utf16 = false) => (utf16 ? `<FEFF${'4E2D'.repeat(units)}>` : `(${'n'.repeat(units)})`);
+
+/**
+ * One page: 1 catalog, 2 pages, 3 the page, 4 the font /Helv, 5 the page's text, 6 what qpdf flattens (`kind`: a text
+ * field with its own drawing, a text field with a value asking readers to draw it, or a drawn square that is not a
+ * field), 7 its drawing; `objects` are objects 8 on. `fields` are added to /AcroForm /Fields after the field 6 (when it is one).
+ */
+function crafted(kind: FlattenedKind, fields: string, objects: readonly string[], annots = '6 0 R'): Uint8Array {
+  const need = kind === 'asks-drawing' ? '/NeedAppearances true' : '';
+  const ownField = kind === 'square' ? '' : '6 0 R ';
+  const flattened =
+    kind === 'square'
+      ? '<< /Type /Annot /Subtype /Square /Rect [10 10 110 30] /F 4 /AP << /N 7 0 R >> >>'
+      : kind === 'drawn-widget'
+        ? '<< /Type /Annot /Subtype /Widget /FT /Tx /T (f) /V (v) /DA (/Helv 12 Tf 0 g) /Rect [20 20 200 44] /P 3 0 R /F 4 /AP << /N 7 0 R >> >>'
+        : '<< /Type /Annot /Subtype /Widget /FT /Tx /T (f) /V (v) /DA (/Helv 12 Tf 0 g) /Rect [20 20 200 44] /P 3 0 R /F 4 >>';
+  return pdf([
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${ownField}${fields}] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) ${need} >> >>`,
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> /Annots [${annots}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    stream('BT /F1 12 Tf 20 270 Td (Page text) Tj ET'),
+    flattened,
+    box(),
+    ...objects,
+  ]);
+}
+
+/**
+ * A node in /Fields (object 8) holding a /T of `units` characters over `kids` kids that are not widgets (objects 9 on,
+ * each with its own short /T), beside what qpdf flattens (`kind`). `sharedString`: the long /T is one indirect string,
+ * and each kid's own /T points to it too. `utf16`: the long /T is a UTF-16 string.
+ */
+export function sharedLongName(units: number, kids: number, kind: FlattenedKind, options: { sharedString?: boolean; utf16?: boolean } = {}): Uint8Array {
+  const { sharedString = false, utf16 = false } = options;
+  const stringId = 9 + kids;
+  const name = sharedString ? `${stringId} 0 R` : longString(units, utf16);
+  const objects = [`<< /T ${name} /Kids [${Array.from({ length: kids }, (_, n) => `${9 + n} 0 R`).join(' ')}] >>`];
+  for (let n = 0; n < kids; n++) objects.push(`<< /Parent 8 0 R /T ${sharedString ? `${stringId} 0 R` : `(k${n})`} >>`);
+  if (sharedString) objects.push(longString(units, utf16));
+  return crafted(kind, '8 0 R', objects);
+}
+
+/**
+ * `widgets` text widgets with their own drawing listed on the page (objects 9 on), not reached from /Fields, under one
+ * parent (object 8) whose /T has `units` characters and which /Fields does not list.
+ */
+export function orphanWidgets(units: number, widgets: number): Uint8Array {
+  const ids = Array.from({ length: widgets }, (_, n) => `${9 + n} 0 R`).join(' ');
+  const objects = [`<< /T ${longString(units)} /Kids [${ids}] >>`];
+  for (let n = 0; n < widgets; n++) objects.push(`<< /Type /Annot /Subtype /Widget /Parent 8 0 R /FT /Tx /T (w${n}) /DA (/Helv 12 Tf 0 g) /Rect [20 50 200 74] /P 3 0 R /F 4 /AP << /N 7 0 R >> >>`);
+  return crafted('drawn-widget', '', objects, `6 0 R ${ids}`);
+}
+
+/**
+ * A /Kids chain `depth` levels deep below /Fields (objects 8 on, the first listed in /Fields), with no /Parent keys, its
+ * deepest node holding a /T of `units` characters.
+ */
+export function deepKids(depth: number, units = 65_536): Uint8Array {
+  const objects: string[] = [];
+  for (let level = 1; level <= depth; level++) {
+    const own = level === depth ? longString(units) : `(d${level})`;
+    objects.push(level < depth ? `<< /T ${own} /Kids [${8 + level} 0 R] >>` : `<< /T ${own} >>`);
+  }
+  return crafted('drawn-widget', '8 0 R', objects);
+}
+
+/** A node in /Fields (object 8) whose /Parent chain is `nodes` nodes long (objects 9 on). */
+export function longParents(nodes: number): Uint8Array {
+  const objects = ['<< /T (leaf) /Parent 9 0 R >>'];
+  for (let n = 0; n < nodes; n++) objects.push(n < nodes - 1 ? `<< /T (p${n}) /Parent ${10 + n} 0 R >>` : `<< /T (p${n}) >>`);
+  return crafted('drawn-widget', '8 0 R', objects);
+}
+
+/** Two field nodes that are not widgets (objects 8 and 9), each the other's /Parent, both listed in /Fields. */
+export function parentLoop(): Uint8Array {
+  return crafted('drawn-widget', '8 0 R 9 0 R', ['<< /T (a) /Parent 9 0 R >>', '<< /T (b) /Parent 8 0 R >>']);
+}
+
+/**
+ * One direct widget dictionary with its own drawing, under a node in /Fields whose /T has `units` characters, in one
+ * /Annots array that `listings` pages share (one entry a page, so far under 1,000 entries a page).
+ */
+export function directWidgets(listings: number, units = 512 * 1024): Uint8Array {
+  const pageIds = Array.from({ length: listings }, (_, n) => `${8 + n} 0 R`);
+  const bodies = [
+    '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) >> >>',
+    `<< /Type /Pages /Kids [${pageIds.join(' ')}] /Count ${listings} >>`,
+    '[<< /Type /Annot /Subtype /Widget /Parent 6 0 R /FT /Tx /T (w) /DA (/Helv 12 Tf 0 g) /Rect [20 20 200 44] /F 4 /AP << /N 7 0 R >> >>]',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    stream('BT /F1 12 Tf 20 270 Td (Page text) Tj ET'),
+    `<< /T ${longString(units)} >>`,
+    box(),
+  ];
+  for (let n = 0; n < listings; n++) bodies.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> /Annots 3 0 R >>');
+  return pdf(bodies);
+}
+
+/**
+ * A form of `fields` text fields with their own (shared) drawing, 1,000 a page, named as an office form names them:
+ * `topmostSubform[0]` (or `top`), then `Page1[0]` and so on, then `f0[0]` and so on. Every other field is a field node
+ * with one widget kid (4 levels to the widget); the rest are widgets that are their own field (3 levels).
+ */
+export function nestedNamesForm(fields: number, top = 'topmostSubform[0]'): Uint8Array {
+  const perPage = 1000;
+  const pages = Math.ceil(fields / perPage);
+  const firstPageNode = 7;
+  const firstPage = firstPageNode + pages;
+  let next = firstPage + pages;
+  const pageBodies: string[] = [];
+  const nodeBodies: string[] = [];
+  const fieldBodies: string[] = [];
+  for (let p = 0; p < pages; p++) {
+    const count = Math.min(perPage, fields - p * perPage);
+    const kids: string[] = [];
+    const widgets: string[] = [];
+    for (let k = 0; k < count; k++) {
+      const x = 10 + (k % 10) * 58;
+      const y = 10 + Math.floor(k / 10) * 7.8;
+      const widget = (extra: string) => `<< /Type /Annot /Subtype /Widget ${extra} /DA (/Helv 6 Tf 0 g) /Rect [${x} ${y} ${x + 55} ${y + 7}] /P ${firstPage + p} 0 R /F 4 /AP << /N 5 0 R >> >>`;
+      if (k % 2 === 1) {
+        const field = next++;
+        const kid = next++;
+        kids.push(`${field} 0 R`);
+        widgets.push(`${kid} 0 R`);
+        fieldBodies.push(`<< /FT /Tx /T (f${k}[0]) /Parent ${firstPageNode + p} 0 R /Kids [${kid} 0 R] >>`, widget(`/Parent ${field} 0 R`));
+      } else {
+        const own = next++;
+        kids.push(`${own} 0 R`);
+        widgets.push(`${own} 0 R`);
+        fieldBodies.push(widget(`/FT /Tx /T (f${k}[0]) /Parent ${firstPageNode + p} 0 R`));
+      }
+    }
+    nodeBodies.push(`<< /T (Page${p + 1}[0]) /Parent 6 0 R /Kids [${kids.join(' ')}] >>`);
+    pageBodies.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Annots [${widgets.join(' ')}] >>`);
+  }
+  return pdf([
+    '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /DR << /Font << /Helv 3 0 R >> >> /DA (/Helv 0 Tf 0 g) >> >>',
+    `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, p) => `${firstPage + p} 0 R`).join(' ')}] /Count ${pages} >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    stream('BT ET'),
+    box(),
+    `<< /T (${top}) /Kids [${Array.from({ length: pages }, (_, p) => `${firstPageNode + p} 0 R`).join(' ')}] >>`,
+    ...nodeBodies,
+    ...pageBodies,
+    ...fieldBodies,
+  ]);
+}
