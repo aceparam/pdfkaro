@@ -600,7 +600,7 @@ test.describe('nothing is uploaded', () => {
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = [...new Set(seen.filter((request) => !request.url.startsWith('blob:')).map((request) => new URL(request.url).pathname))];
     for (const name of [/\/repair-pdf-/, /\/qpdf-/, /\/pdflib-/, /\/fflate-/, /\/zlib-/, /\/content-/, /\/inspect-/, /\/plain-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);
-    for (const other of [/\/stamp-/, /\/option-values-/, /\/picture-[A-Za-z0-9_-]{8}\.js/, /\/shrink-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/, /\/grayscale-pdf-/, /\/flatten-pdf-/, /\/crop-pdf-/, /\/merge-pdf-/]) {
+    for (const other of [/\/stamp-/, /\/option-values-/, /\/picture-[A-Za-z0-9_-]{8}\.js/, /\/shrink-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/, /\/grayscale-pdf-/, /\/flatten-pdf-/, /\/fill-pdf-form-/, /\/crop-pdf-/, /\/merge-pdf-/]) {
       expect(fetched.some((path) => other.test(path)), String(other)).toBe(false);
     }
     await expectNothingHeld(page, context, secrets, heard.said);

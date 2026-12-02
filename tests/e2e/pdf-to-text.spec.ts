@@ -468,7 +468,7 @@ test.describe('nothing is uploaded', () => {
     for (const name of [/\/qpdf-[A-Za-z0-9_-]{8}\.wasm$/, /\/pdf-to-text-/, /\/pdf-[A-Za-z0-9_-]{8}\.js$/, /\/pdf\.worker\.min-/, /\/pdfjs-data-/, /\/thumbnail-/]) {
       expect(fetched.some((each) => name.test(each)), String(name)).toBe(true);
     }
-    for (const other of [/\/fflate-/, /\/pdflib-/, /\/pdf-to-images-/, /\/repair-pdf-/, /\/picture-/, /\/plain-/, /\/stamp-/, /\/pages-/, /\/shrink-/, /\/content-/, /\/flatten-pdf-/]) {
+    for (const other of [/\/fflate-/, /\/pdflib-/, /\/pdf-to-images-/, /\/repair-pdf-/, /\/picture-/, /\/plain-/, /\/stamp-/, /\/pages-/, /\/shrink-/, /\/content-/, /\/flatten-pdf-/, /\/fill-pdf-form-/]) {
       expect(fetched.some((each) => other.test(each)), String(other)).toBe(false);
     }
     await page.getByRole('button', { name: 'Start again' }).click();

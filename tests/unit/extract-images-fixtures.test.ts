@@ -158,6 +158,8 @@ describe('every fixture through the real qpdf', () => {
       'damaged-cut.pdf': 'failed (Error)',
       'damaged-xref.pdf': 'failed (Error)',
       'extract-kinds.pdf': '25: jpg jpg png png png png png png png png png png png jpg png png png png png png png png png png png',
+      'fill-kinds.pdf': 'no file',
+      'fill-xfa.pdf': 'no file',
       'flatten-cannot-draw.pdf': 'no file',
       'flatten-kinds.pdf': 'no file',
       'form.pdf': 'no file',

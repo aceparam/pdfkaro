@@ -150,6 +150,8 @@ const expected: Record<string, 'cut' | 'none' | 'fails'> = {
   'damaged-cut.pdf': 'fails',
   'damaged-xref.pdf': 'fails',
   'extract-kinds.pdf': 'cut',
+  'fill-kinds.pdf': 'cut',
+  'fill-xfa.pdf': 'cut',
   'flatten-cannot-draw.pdf': 'cut',
   'flatten-kinds.pdf': 'cut',
   'form.pdf': 'cut',

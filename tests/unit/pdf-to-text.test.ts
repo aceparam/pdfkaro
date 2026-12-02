@@ -320,6 +320,8 @@ const expected: Record<string, { outcome: 'text' | 'none' | 'fails'; pages?: num
   'damaged-xref.pdf': { outcome: 'text', pages: 3 },
   'damaged-cut.pdf': { outcome: 'fails' },
   'extract-kinds.pdf': { outcome: 'none' },
+  'fill-kinds.pdf': { outcome: 'text', pages: 2 },
+  'fill-xfa.pdf': { outcome: 'none' },
   'flatten-cannot-draw.pdf': { outcome: 'none' },
   'flatten-kinds.pdf': { outcome: 'text', pages: 2 },
   'form.pdf': { outcome: 'text', pages: 1 },

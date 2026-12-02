@@ -234,6 +234,16 @@ for (const specifier of pictureImports) {
     problems.push(`src/engines/picture.ts imports the picture steps that make pictures smaller (${specifier}); the picture reader must never bring shrink.ts with it.`);
   }
 }
+// The form-field rules (fields.ts) never import the content reader (content.ts): Flatten PDF fetches fields.ts with its
+// job, and would then fetch content-*.js too. Fill a form's /Tx check lives in its own engine file for this
+// (add-fill-pdf-form, task 4.2).
+const fieldsImports = importsOf(join(enginesDir, 'fields.ts'));
+if (fieldsImports.length === 0) problems.push('No import was found in src/engines/fields.ts, so the rule that it never imports content.ts found nothing to check.');
+for (const specifier of fieldsImports) {
+  if (specifier.startsWith('.') && targetOf(join(enginesDir, 'fields.ts'), specifier) === join(enginesDir, 'content')) {
+    problems.push(`src/engines/fields.ts imports the content reader (${specifier}); the form-field rules must never bring content.ts with them.`);
+  }
+}
 /** Every engine source that imports `module` (a path under src/engines/, without extension), by file. */
 const importersOf = (module) => engineSources.filter((name) => importsOf(name).some((specifier) => specifier.startsWith('.') && targetOf(name, specifier) === module));
 const toolOf = (name) => (dirname(name) === toolsDir ? name.slice(toolsDir.length + 1, -3) : undefined);

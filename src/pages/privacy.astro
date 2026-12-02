@@ -17,7 +17,7 @@ import { draftSentence, footerPage, siteName } from '../site';
 
   <h2>In short</h2>
   <ul>
-    <li>Every tool on this site does its work inside your browser, on your device. Your files are not uploaded, and neither is any password, text, drawing or picture you give a tool.</li>
+    <li>Every tool on this site does its work inside your browser, on your device. Your files are not uploaded, and neither is any password, text, form answer, drawing or picture you give a tool.</li>
     <li>There are no accounts. The site sets no cookies and writes nothing to your browser’s storage.</li>
     <li>There are no adverts, and no analytics or tracking scripts.</li>
   </ul>
@@ -56,6 +56,12 @@ import { draftSentence, footerPage, siteName } from '../site';
     Flatten PDF makes filled-in form fields and comments with their own drawing part of the page, where their text can be found and copied, including the part of a long field value that its box
     hid. Text under a drawn mark, such as a black box, stays and can be found and copied. Redaction marks not yet applied are kept as marks; nothing under them is removed, and the text can still be found and copied. Comments with no drawing of their own stay as comments, with their words and author. What is in a hidden
     layer stays in the file. Scripts, the document’s details, attached files, links and bookmarks stay too. Earlier saved versions stored inside the file are not kept.
+  </p>
+  {/* Draft words for the owner (add-fill-pdf-form, design decision 13): tied to tests/unit/fill-pdf-form.test.ts (fill-kinds.pdf's and fill-xfa.pdf's markers). */}
+  <p>
+    Fill a form puts each answer you give into the new file, as the field’s value and drawn in its box. Every other field keeps its value as it was, including fields that are hidden. The new file
+    has no password and no restrictions. If the form was also made with Adobe’s XFA, that part is removed, with its copy of the old answers. Earlier saved versions stored inside the file are not
+    kept. Signature data stays in the file. Scripts and submit buttons stay too: opened in a PDF reader that runs them, the form can send its answers where it says.
   </p>
   <p>
     Pictures from PDF to JPG and PDF to PNG hold only the drawn page, with what was typed in its form fields as the page shows it, and no title, author or date. Image to PDF copies no details of your
@@ -134,6 +140,17 @@ import { draftSentence, footerPage, siteName } from '../site';
     press “Start again”, when you remove the file, and when you leave the page.
   </p>
 
+  {/* Draft words for the owner (add-fill-pdf-form, design decision 13, and add-form-fields' privacy facts): tied to src/widget/state.ts and form-fields.ts, tests/unit/state.test.ts, client.test.ts and components.test.tsx, and tests/e2e/fill-pdf-form.spec.ts (nothing sent, forgetting). */}
+  <p>
+    Fill a form shows your form’s own field names, tooltips, current values and choices on the page. They are read from your file in the tool’s worker, and are not sent anywhere. The answers you type
+    or choose are used only by the page and by the fresh tool’s worker that writes the new file, which gets them with the job; the second worker does not get them.
+  </p>
+  <p>
+    The page keeps your answers through Cancel, a failed job, “Go back to your file” and after the new file is made. It forgets them when you press “Start again”, when you remove or replace the file
+    or it is read again, and when you leave the page. The page asks your browser not to remember or suggest answers, but some browsers may still offer details they have saved, which may be copied to
+    your browser account. When an answer cannot be used, the page may name up to three of its characters, on the page only.
+  </p>
+
   <h2>Scripts and the home page</h2>
   <p>Every script on the site comes from the site itself. What you type in the box on the home page to find a tool stays on the page.</p>
 
@@ -183,6 +200,11 @@ import { draftSentence, footerPage, siteName } from '../site';
     On the Flatten PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file was damaged, waiting for its password or too large to check when you
     chose it, and whether a job’s file had anything to flatten. It does not depend on how many form fields or comments your file has. Starting a job tells GitHub that your file was not turned away.
     Nothing of your file is sent.
+  </p>
+  {/* Draft words for the owner (add-fill-pdf-form, design decisions 10 and 13, proposal question 9): five qpdf instances at read time for every file qpdf opens (one to three for a damaged file or one waiting for its password), seven in every job that writes, four in one refused before writing, and starting a job. */}
+  <p>
+    On the Fill a form page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file was damaged or waiting for its password when you chose it. It does not
+    depend on how many form fields your file has. Starting a job tells GitHub that your file had a field to fill and that you changed one. Nothing of your file or your answers is sent.
   </p>
   {/* Draft words for the owner (add-extract-images, design decision 10 and proposal question N11): the qpdf instance count in a job (drawing batches cut at 32 MiB or 20,000 streams for each level of forms, read even when there are no pictures; palette batches only for pictures whose colour table is a stream; picture batches cut the same way). */}
   <p>

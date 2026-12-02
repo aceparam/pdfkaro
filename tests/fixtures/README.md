@@ -32,6 +32,8 @@ The encrypted files (`password.pdf`, `restricted.pdf`, `compress-password.pdf`) 
 | `flatten-kinds.pdf` | For Flatten PDF (`make.mjs` section 19): page 1 holds a highlight, square and stamp with their own drawing; squares that are hidden, invisible, print-only and screen-only; a drawn note with a popup and a reply with no drawing (`/IRT`); a note and a free text with no drawing; links with and without a drawing, one with a hide action and one with a submit action naming a field; a file-attachment annotation with its popup; a drawn square in a layer that is off; a drawn black box and an unapplied redaction mark over `SECRET-UNDER` text; a filled text field, a field whose long value its box hides, a ticked check box, a signed signature field (signer, reason and certificate bytes, `/Perms /DocMDP`, `/DSS`) and an empty one; tags pointing at a field, the drawn note (with `/Alt`, `/ActualText`, `/E`) and the drawn link. Page 2 is turned a quarter, with a highlight and a note's icon that does not turn. Strings the flattened file must not keep start `SECRET-`; it keeps `SECRET-UNDER`, `SECRET-LONG-TAIL` (drawn), `SECRET-ATTACHED` and every `Kept …` string | 2 |
 | `flatten-cannot-draw.pdf` | For Flatten PDF: a form that asks readers to draw its fields, with `SECRET-` field names and values in Hindi, Telugu, Arabic and Chinese, which qpdf would draw as `?` | 1 |
 | `extract-kinds.pdf` | For Extract images (`make.mjs` section 20), one picture a page: `pictures/details.jpg` whole (EXIF with GPS, XMP, extended XMP, IPTC, a comment, APP11, APP15, JFIF and JFXX thumbnails, MPF, a second photo after its end and `SECRET-TRAILING-BYTES`); a JPG with an `ICC_PROFILE`; palettes of 4, 1 and 2 bits with fewer than 2^bits colours, in a lookup stream, a binary string and a string of plain letters (`0@p`, which qpdf writes as text); grey at 1, 2, 4 and 16 bits and RGB at 16; an 8-bit grey picture inverted by its `/Decode`; three fax pictures alone on a page of their size (`scan-g4.tif`'s strip with `/BlackIs1 true`, the same strip under `/Height 640` so its end-of-block comes 40 rows early, and a 32 by 8 one-dimensional Group 3 picture with end-of-line codes); `compress-kinds.pdf`'s CMYK JPG on a page of its size; a picture shown in part by its crop box and under a white box; one under an unapplied redaction mark; one whose soft mask hides a corner holding `SECRET-MASKED`; one drawn inside a form; a page listing a picture it never draws; the same 8 by 8 grey picture in LZW, ASCII85, ASCIIHex, RunLength and with no filter; and two pictures in a layer switched off when the file opens, one drawn inside `/OC … BDC … EMC` (6 by 8) and one naming the layer in its own `/OC` (8 by 6) | 27 |
+| `fill-kinds.pdf` | For Fill a form (`make.mjs` section 21): page 1 holds one-line text fields (with a tooltip, `Your full name`, holding `SECRET-VALUE-old name`; `line1` under a parent `address`; `/MaxLen 9`; with no name or tooltip; holding a Hindi value, drawn as a placeholder; one field with a box on each page; one with no drawing of its own; one in a Helvetica with a Mac Roman base encoding dictionary, which takes plain letters; one in a Helvetica with `/StandardEncoding`, which takes plain letters without `'` and `` ` ``); two fields sharing one drawing; a field whose drawing has no `/Tx` part and shows `SECRET-OLD`; a field whose box holds its own value `SECRET-WIDGET`; a field drawing a picture, and one drawing an inline picture, outside its text part; a check box; a radio group with `/Opt` words (`Small`, `Large`) and one named by its states (`Red`, `Dark#20blue`); a drop-down (`India`, `France`, `Peru`), one with a 200-character choice, and one whose stored and shown words differ; a list box; several-line, letter-box, centred, right-aligned, password, rich-text, subset-font and read-only fields; a field with a keystroke script; a signed signature field (`SECRET-SIGNER`, `SECRET-CERTIFICATE`); a push button that submits the form; a hidden field holding `SECRET-HIDDEN`; a link, a note, a bookmark and an attached file. Page 2 is turned a quarter, with a required field whose tooltip is `Email address`. `SECRET-NAME-full` is the first field's own name | 2 |
+| `fill-xfa.pdf` | For Fill a form: one ordinary text field, `answer`, holding `Old answer`, in a form also made with XFA, whose data holds `SECRET-XFA` | 1 |
 
 ### For Compress PDF
 
@@ -196,6 +198,8 @@ node tests/fixtures/make-large.mjs --hostile-lossless
 The files over each of Compress to a target size's targets are made by `tests/e2e/target-files.ts` into the temporary folder when its tests run.
 
 ## What each engine does with each file
+
+`fill-kinds.pdf` and `fill-xfa.pdf` (section 21) go through every tool's fixture loop. Where a section below does not list them, the tool treats them as it treats `form.pdf`, as the `engine-loads` report shows.
 
 ### Reading a file before the job (`src/engines/inspect.ts`)
 
@@ -1162,6 +1166,25 @@ Each file was run in Node with the same qpdf the browser uses (`tests/unit/flatt
 | `make-many-pages.mjs --coloured` (20,000 pages, nothing to flatten) | none | 4.5 s; 3.6 s; 0.33 GB | |
 | One drawn square listed 5,000 times (30,600 bytes) | turned away | 0.17 s | 0.7 s, 0.07 GB |
 | 120,000 pages sharing one list of one square and 500 links | turned away (set-aside bound) | 15.0 s | |
+
+### Fill a form (`src/engines/tools/fill-pdf-form.ts`, with `src/engines/fields.ts`)
+
+Each file was read as the page reads it (with `open-sesame` for the protected ones), then, where a field can be filled, the first one was filled (`tests/unit/fill-pdf-form.test.ts` and the survey of task 3.3). Every read starts five qpdf instances, a damaged file or one waiting for its password one to three.
+
+| File | Read | Filled, and the `SECRET-` markers in the new file |
+| --- | --- | --- |
+| `form.pdf` | 2 fields, both can be filled (`name`, `agree`) | `name` filled; the form kept |
+| `fill-kinds.pdf` | 33 fields: 17 can be filled; left: 8 "cannot-check" (`oldtext`, `ownvalue`, `picture`, `inline`, `codes`, `password`, `rich`, `subset`), 5 "cannot-fill-yet" (`list`, `lines`, `comb`, `centred`, `right`), 1 read-only, 1 script, 1 signature. The push button and the hidden field are not listed | `Your full name` filled: `SECRET-VALUE-old name` is gone (the answer replaced it); `SECRET-NAME-full` (its own name), `SECRET-HIDDEN` (the hidden field's value), `SECRET-OLD` and `SECRET-WIDGET` (fields left exactly as they were) and `SECRET-SIGNER` (signature data stays) are kept |
+| `fill-xfa.pdf` | 1 field, `answer` | filled; `SECRET-XFA` is gone with the XFA part |
+| `tagged.pdf` | 2 fields, both can be filled | filled; the tags, their alternate and actual text, the named destination, the thread and the note and link they point to are kept |
+| `flatten-kinds.pdf` | 5 fields: 3 can be filled, 2 signature fields left | filled; every other marker is kept (comments, signature data, tags, attachment) |
+| `flatten-cannot-draw.pdf` | 4 fields, all can be filled: their Hindi, Telugu, Arabic and Chinese values are listed as they are, kept unless changed | the first filled; the others kept |
+| `compress-json-bomb.pdf` | turned away, "too-large-to-check" (its dictionaries pass the 64 MB reading cap) | |
+| `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` | damaged | |
+| `password.pdf`, `compress-password.pdf` | ask for the password; with it, no fields | |
+| Every other file (`text.pdf`, `pages-500.pdf`, `scanned.pdf`, `restricted.pdf`, `warning.pdf`, `mixed.pdf`, `rich.pdf`, `images.pdf`, `multilingual.pdf`, `chinese-unembedded.pdf`, `grey-only.pdf`, `extract-kinds.pdf` and the other `compress-*.pdf`) | no fields: the no-fields notice, the main button waiting | |
+
+Flatten PDF turns `fill-kinds.pdf` away (a hidden field with a value and no drawing asks qpdf to draw fields, and the Hindi value then cannot be drawn) and flattens `fill-xfa.pdf`.
 
 ### PDF to text (`src/engines/tools/pdf-to-text.ts`, with `text` and `tidy` in `src/engines/thumbnail.ts`)
 

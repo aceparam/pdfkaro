@@ -506,7 +506,7 @@ test.describe('nothing is uploaded', () => {
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     for (const name of [/\/flatten-pdf-/, /\/qpdf-/, /\/inspect-/, /\/plain-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/, /\/option-values-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);
-    for (const other of [/\/repair-pdf-/, /\/grayscale-pdf-/, /\/content-/, /\/stamp-/, /\/pdflib-/, /\/fflate-/, /\/picture-/, /\/shrink-/, /\/crop-pdf-/, /\/resize-pdf-/, /\/protect-pdf-/, /\/compress-pdf-/, /\/merge-pdf-/, /\/sign-pdf-/]) {
+    for (const other of [/\/repair-pdf-/, /\/fill-pdf-form-/, /\/grayscale-pdf-/, /\/content-/, /\/stamp-/, /\/pdflib-/, /\/fflate-/, /\/picture-/, /\/shrink-/, /\/crop-pdf-/, /\/resize-pdf-/, /\/protect-pdf-/, /\/compress-pdf-/, /\/merge-pdf-/, /\/sign-pdf-/]) {
       expect(fetched.some((path) => other.test(path)), String(other)).toBe(false);
     }
     await expectNothingHeld(page, context, secrets, heard.said);

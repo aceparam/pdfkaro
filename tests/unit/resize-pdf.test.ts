@@ -128,6 +128,8 @@ const expected: Record<string, { a4: [number, number] | 'none' | 'fails'; letter
   'compress-text.pdf': { a4: 'none', letter: [3, 3] },
   'damaged-cut.pdf': { a4: 'fails', letter: 'fails' },
   'damaged-xref.pdf': { a4: 'fails', letter: 'fails' },
+  'fill-kinds.pdf': { a4: 'none', letter: [2, 2] },
+  'fill-xfa.pdf': { a4: 'none', letter: [1, 1] },
   'flatten-cannot-draw.pdf': { a4: 'none', letter: [1, 1] },
   'flatten-kinds.pdf': { a4: 'none', letter: [2, 2] },
   'form.pdf': { a4: 'none', letter: [1, 1] },

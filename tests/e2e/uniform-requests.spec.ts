@@ -21,6 +21,7 @@ import { widgetPages } from './pages';
 import { acrossInputs, recordProblems, type InputRecord } from './request-record';
 import { targetFiles, targetPassword } from './target-files';
 import { toolFiles } from './tool-files';
+import { madeFile, manyFields, xfaOnly } from './fill-files';
 import { hostile } from '../unit/repair-helpers';
 import { sizeTargets, type SizeTargetKey } from '../../src/widget/option-values';
 import { overHeading, pageTarget, underHeading } from '../../src/widget/target';
@@ -86,6 +87,10 @@ const asPicks = (inputs: Input[]) => inputs.map((input) => ({ ...input, job: fal
  */
 const repairFailing = join(tmpdir(), 'pdfkaro-repair-metadata-bomb-v1.pdf');
 if (!existsSync(repairFailing)) writeFileSync(repairFailing, hostile.metadataBomb(1024 * 1024 * 1024));
+
+/** Fill a form's turned-away forms, made once outside the repo: XFA alone, and 2,001 fields. */
+const fillXfaOnly = await madeFile('pdfkaro-fill-xfa-only-v1.pdf', xfaOnly);
+const fillTooMany = await madeFile('pdfkaro-fill-2001-fields-v1.pdf', () => manyFields(2001));
 
 /**
  * Each target page's inputs, over that page's target (target-files.ts): a file that fits once compressed, one still
@@ -181,6 +186,20 @@ const inputs: Record<string, Input[]> = {
     { label: 'flatten-kinds.pdf', files: ['flatten-kinds.pdf'], job: true, expect: 'done' },
     { label: 'text.pdf (nothing to flatten; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
     { label: 'password.pdf with its password (nothing to flatten; no new file)', files: ['password.pdf'], password, job: true, expect: 'no-file' },
+  ],
+  // Fill a form reads every file qpdf opens with five instances, whatever its fields (one to three for a damaged pick or
+  // one waiting for its password; named, add-fill-pdf-form question 9); the browser's cache answers the repeats. Forms
+  // read and filled, a file with no fields, and forms turned away for each reason it can be checked for in a browser.
+  '/fill-pdf-form': [
+    ...pdfPicks,
+    { label: 'text.pdf (no fields)', files: ['text.pdf'], job: false },
+    { label: 'fill-xfa.pdf (XFA and ordinary fields)', files: ['fill-xfa.pdf'], job: false },
+    { label: 'a form made with XFA alone (turned away)', files: [fillXfaOnly], job: false },
+    { label: 'a form of 2,001 fields (turned away)', files: [fillTooMany], job: false },
+    { label: 'form.pdf', files: ['form.pdf'], job: true, expect: 'done' },
+    { label: 'fill-kinds.pdf', files: ['fill-kinds.pdf'], job: true, expect: 'done' },
+    { label: 'fill-xfa.pdf, filled', files: ['fill-xfa.pdf'], job: true, expect: 'done' },
+    { label: 'password.pdf with its password (no fields)', files: ['password.pdf'], password, job: false },
   ],
   '/compress-pdf': [
     ...pdfPicks,
@@ -311,6 +330,12 @@ async function getReady(page: Page, slug: string, input: Input): Promise<void> {
     await page.getByLabel('Type the new password again', { exact: true }).fill(newPassword);
   }
   if (slug === '/sign-pdf' && input.sign === 'type') await page.getByRole('textbox', { name: 'Your name' }).fill(typedName);
+  // Fill a form: the first check box ticked, else the first text field typed in, the same for every form.
+  if (slug === '/fill-pdf-form') {
+    const box = page.locator('astro-island input[type=checkbox]').first();
+    if ((await box.count()) > 0) await box.check();
+    else await page.locator('astro-island input[type=text]').first().fill(typedText);
+  }
   if (slug === '/sign-pdf' && input.sign === 'draw') {
     await page.getByRole('radio', { name: 'Draw it', exact: true }).check();
     const pad = page.getByRole('img', { name: 'Draw your signature' });
@@ -346,7 +371,7 @@ function asPicked(name: string): { name: string; mimeType: string; buffer: Buffe
 const pickShown = (page: Page) =>
   page
     .locator('astro-island img')
-    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool|Too large to convert|Cannot be read in this browser/))
+    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool|Cannot be filled in by this tool|Too large to convert|Cannot be read in this browser/))
     .or(page.getByLabel(/^Password for /))
     .or(page.getByRole('status').filter({ hasText: /is not a|is a HEIC photo/ }))
     .or(page.locator('p:not([role=status])', { hasText: /is already .+ or smaller, so there is nothing to do here/ }))

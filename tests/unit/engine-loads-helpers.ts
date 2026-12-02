@@ -55,8 +55,18 @@ function recording(): { tools: EngineTools; asked: Set<string> } {
 const undeclared = (asked: Set<string>, declared: readonly LibraryName[]) =>
   [...asked].filter((library) => library !== 'always' && !(declared as readonly string[]).includes(library));
 
-/** A valid option set for each tool's job, from the page count its reading gave (1 when it gave none). */
-export const options: Record<string, (pages: number) => Record<string, unknown>> = {
+/** One changed answer for a form's first field that can be filled, or none (Fill a form; the job then refuses it). */
+function formAnswers(outcome: InspectOutcome | undefined): Record<string, unknown> {
+  if (outcome?.kind !== 'ready' || !outcome.fields) return {};
+  const at = outcome.fields.findIndex((field) => field.kind !== 'left');
+  const field = outcome.fields[at];
+  if (!field || field.kind === 'left') return { answers: [], fieldCount: outcome.fields.length, formKey: outcome.formKey };
+  const value = field.kind === 'text' ? 'Filled' : field.kind === 'check' ? !field.checked : field.chosen === 0 ? field.choices.length - 1 : 0;
+  return { answers: [[at, value]], fieldCount: outcome.fields.length, formKey: outcome.formKey };
+}
+
+/** A valid option set for each tool's job, from the page count its reading gave (1 when it gave none), and for a form tool its reading. */
+export const options: Record<string, (pages: number, outcome?: InspectOutcome) => Record<string, unknown>> = {
   'merge-pdf': () => ({}),
   'split-pdf': () => ({ cuts: [] }),
   'extract-pdf-pages': () => ({ pages: [1] }),
@@ -70,6 +80,7 @@ export const options: Record<string, (pages: number) => Record<string, unknown>>
   'grayscale-pdf': () => ({}),
   'repair-pdf': () => ({}),
   'flatten-pdf': () => ({}),
+  'fill-pdf-form': (_, outcome) => formAnswers(outcome),
   'pdf-to-images': () => ({ format: 'jpg' }),
   'pdf-to-text': () => ({}),
   'extract-images': () => ({}),
@@ -113,6 +124,7 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
     const bytes = read(dir, name);
     const given = withPassword.has(name) ? password : undefined;
     let pages = 1;
+    let read: InspectOutcome | undefined;
     // Every reading outcome passes the worker's own check before it would be posted (add-form-fields, task 2.2): its
     // exact shape within the limits, and declared by the engine. A tool with no reader posts ready with 0 pages.
     const passesCheck = (outcome: InspectOutcome, input: string) => {
@@ -131,6 +143,7 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
           const outcome = await engine.inspect!(bytes.slice(), given, tools);
           passesCheck(outcome, `${name} with its password`);
           if (outcome.kind === 'ready') pages = Math.max(1, outcome.pages);
+          read = outcome;
           return outcome.kind;
         })),
       );
@@ -139,7 +152,7 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
     }
     const files = id === 'merge-pdf' ? [bytes.slice(), read(fixtureDir, 'text.pdf')] : [bytes.slice()];
     const passwords = id === 'merge-pdf' ? [given, undefined] : [given];
-    problems.push(...(await step(rows, id, 'run', name, engine.loads.job, async (tools) => runOutcome(await engine.run(files, { ...options[id]!(pages), passwords }, () => {}, tools)))));
+    problems.push(...(await step(rows, id, 'run', name, engine.loads.job, async (tools) => runOutcome(await engine.run(files, { ...options[id]!(pages, read), passwords }, () => {}, tools)))));
   }
   if (engine.inspectPicture) {
     for (const { dir, name } of [...pictureFixtures.map((each) => ({ dir: pictureDir, name: each })), ...pdfFixtures.map((each) => ({ dir: fixtureDir, name: each }))]) {

@@ -478,8 +478,8 @@ export const groups: Group[] = [
     name: 'Edit and sign',
     slug: 'edit-and-sign',
     title: 'Edit and sign a PDF - PDFkaro',
-    description: 'Add page numbers, a watermark or a signature to a PDF, in your browser. The file stays on your device and is not uploaded.',
-    sentence: 'Tools that add page numbers, a watermark or a signature to a PDF.',
+    description: 'Add page numbers, a watermark or a signature to a PDF, or fill in a form, in your browser. The file stays on your device and is not uploaded.',
+    sentence: 'Tools that add page numbers, a watermark or a signature to a PDF, or fill in its form.',
     claimsDevice: true,
   },
   {
@@ -1774,6 +1774,79 @@ export const tools: Tool[] = [
         'Your signature is drawn on the page. It is not a digital signature.',
         'Text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature already in the file will no longer be valid.',
         'The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // The first Phase 2 row of "Edit and sign": a form's fields listed as plain inputs, filled with qpdf's own field
+    // drawing, the form kept (the owner's decisions of 1 Dec 2026: a plain list; text, ticks and choices; keep the form;
+    // Western European letters, plain ASCII where the font draws only that; several-line, comb, centred, right-aligned
+    // and list boxes listed and left for now; qpdf; XFA removed; and of 2 Dec 2026: straight quotes refused where qpdf
+    // would curl them). The words are drafts for the owner's review.
+    id: 'fill-pdf-form',
+    group: 'edit',
+    runsIn: 'browser',
+    phase: 2,
+    accepts: ['application/pdf'],
+    related: ['sign-pdf', 'flatten-pdf', 'merge-pdf', 'compress-pdf', 'protect-pdf'],
+    pages: [
+      {
+        slug: 'fill-pdf-form',
+        name: 'Fill a form',
+        summary: "Type into a PDF form's fields, tick its boxes and pick its choices.",
+        title: 'Fill in a PDF form in your browser - PDFkaro',
+        description: 'Fill in a PDF form: type answers, tick boxes and pick choices, and keep the form working. The file stays on your device and is not uploaded.',
+        heading: 'Fill in a PDF form',
+        sentence: 'Type into the fields of a PDF form, tick its boxes and pick its choices. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      // A file this tool reads but turns away; each reason's own advice is in formFields.turnedAway below.
+      unsupportedHeading: 'cannot be filled in by this tool.',
+      actionLabel: 'Fill in and download',
+      writingLabel: 'Writing the filled-in form',
+      doneHeading: 'Your filled-in form is ready',
+      failedHeading: 'The form was not filled in.',
+      tooFewFiles: 'Choose a PDF form to fill in.',
+      outputSuffix: 'filled',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      formFields: {
+        listHeading: 'Fields in this form',
+        charactersNote: 'Typed answers can use letters from English and other Western European languages, numbers and common marks.',
+        plainAscii: 'This field takes English letters, numbers and common marks only.',
+        plainAsciiNoQuotes: 'This field takes English letters, numbers and common marks only, but not apostrophes or the ` mark.',
+        charactersAdvice: 'Other letters cannot be typed here yet.',
+        unchanged: 'Change at least one field first.',
+        nothingFillable: 'None of these fields can be filled here.',
+        noChoice: 'No choice',
+        reasons: {
+          signature: 'A signature field. Left as it is. You can sign it in a PDF reader afterwards.',
+          script: 'This field runs a script. Left as it is. You can fill it in a PDF reader afterwards.',
+          'read-only': 'The form does not allow changes to this field.',
+          'cannot-fill-yet': 'This tool cannot fill this kind of field yet. Left as it is. You can fill it in a PDF reader afterwards.',
+          'cannot-check': 'This field cannot be filled here. Left as it is. You can fill it in a PDF reader afterwards.',
+        },
+        noFields: { heading: 'has no form fields to fill.', advice: 'This tool fills in the fields a form already has. It cannot add new ones.' },
+        turnedAway: {
+          'xfa-only': "It is a form made with Adobe's XFA alone, which this tool cannot read. Open it in Adobe Acrobat Reader to fill it in.",
+          'too-many-fields': 'It has more than 2,000 fields, more than this tool can list. Open it in a PDF reader to fill it in.',
+          'too-large-to-check': 'Its parts take more than 64 MB to read, too much to check here. Open it in a PDF reader to fill it in.',
+        },
+      },
+      // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026), by default (question 2).
+      resultNotes: [
+        'The form still works: you can change these answers later in your PDF reader. Fields this tool did not fill are left as they were.',
+        "If the form was also made with Adobe's XFA, that part was removed so every reader shows your answers. A digital signature in the file is no longer valid. The new file has no password and no restrictions, even if the file you chose had them.",
       ],
     },
   },

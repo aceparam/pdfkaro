@@ -12,6 +12,7 @@ import { fieldsFile } from '../unit/flatten-files';
 import { sharedXObjectPdf } from '../unit/extract-hostile-helpers';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { emojiLimitForm, madeFile, manyFields } from './fill-files';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cells = (page: Page) => page.locator('astro-island ol > li');
@@ -340,6 +341,67 @@ test('Flatten PDF: flattening a 500-page file of 50 fields a page blocks the pag
   await page.waitForTimeout(500);
   const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks);
   expect(long.filter((duration) => duration > 100)).toEqual([]);
+});
+
+/** Starts recording the page's long tasks from now on. */
+async function recordLongTasks(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const long: number[] = [];
+    (window as unknown as { longTasks: number[] }).longTasks = long;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) long.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+  });
+}
+const longOnes = (page: Page) => page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks.filter((duration) => duration > 100));
+
+test('Fill a form: a 2,000-field form blocks a CPU slowed four times for no more than 100 ms at a time', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
+  test.setTimeout(400_000);
+  // Written to disk first, so Playwright does not decode a buffer inside the page.
+  const path = await madeFile('pdfkaro-fill-2000-fields-v1.pdf', () => manyFields(2000));
+  await page.goto('/fill-pdf-form');
+  await page.waitForLoadState('networkidle');
+  await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await recordLongTasks(page);
+  await page.locator('input[type=file]').first().setInputFiles(path);
+  await expect(page.getByRole('heading', { name: 'Fields in this form' })).toBeFocused({ timeout: 200000 });
+  await expect(page.locator('input[type=text]')).toHaveCount(200);
+  await page.getByRole('button', { name: 'Show the next 200 fields' }).click();
+  await expect(page.locator('input[type=text]')).toHaveCount(400);
+  const field = page.getByLabel('f1', { exact: true });
+  // Typing: a few letters, then answers at the field's limit, one past it and twice past it, then a pasted megabyte.
+  await field.pressSequentially('Typed');
+  for (const length of [1000, 1001, 2000]) {
+    await field.fill('a'.repeat(length));
+    await page.waitForTimeout(200);
+  }
+  await expect(page.getByText('This answer has 2,000 characters. Use 1,000 or fewer.')).toBeVisible();
+  await field.fill('b'.repeat(1_000_000));
+  await expect(page.getByText('This answer has 1,000,000 characters. Use 1,000 or fewer.')).toBeVisible({ timeout: 60000 });
+  await field.fill('Answer');
+  await page.getByRole('button', { name: 'Fill in and download' }).click();
+  await expect(page.getByRole('heading', { name: 'Your filled-in form is ready' })).toBeFocused({ timeout: 300000 });
+  await page.waitForTimeout(500);
+  expect(await longOnes(page)).toEqual([]);
+});
+
+test('Fill a form: a form at the page check’s limits, every word emoji, blocks a CPU slowed four times for no more than 100 ms at a time', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
+  test.setTimeout(400_000);
+  const path = await madeFile('pdfkaro-fill-emoji-limits-v1.pdf', emojiLimitForm);
+  await page.goto('/fill-pdf-form');
+  await page.waitForLoadState('networkidle');
+  await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await recordLongTasks(page);
+  await page.locator('input[type=file]').first().setInputFiles(path);
+  await expect(page.getByRole('heading', { name: 'Fields in this form' })).toBeFocused({ timeout: 300000 });
+  await page.waitForTimeout(500);
+  expect(await longOnes(page)).toEqual([]);
 });
 
 /** A folder in the system's temporary folder, made once. Files are written to disk so Playwright does not decode buffers inside the page. */

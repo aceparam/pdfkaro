@@ -1,0 +1,122 @@
+%PDF-1.7
+%ÅÅÅÅ
+
+1 0 obj
+<<
+/Type /Pages
+/Kids [ 5 0 R ]
+/Count 1
+>>
+endobj
+
+2 0 obj
+<<
+/Type /Catalog
+/Pages 1 0 R
+/AcroForm <<
+/Fields [ 7 0 R ]
+/DR <<
+/Font <<
+/Helv 4 0 R
+>>
+>>
+/XFA 8 0 R
+>>
+>>
+endobj
+
+3 0 obj
+<<
+/Producer <FEFF005000440046006B00610072006F002000740065007300740020007300650074>
+/ModDate (D:20260101000000Z)
+/Creator <FEFF005000440046006B00610072006F002000740065007300740020007300650074>
+/CreationDate (D:20260101000000Z)
+/Title <FEFF004100200066006F0072006D00200061006C0073006F0020006D006100640065002000770069007400680020005800460041>
+>>
+endobj
+
+4 0 obj
+<<
+/Type /Font
+/Subtype /Type1
+/BaseFont /Helvetica
+/Encoding /WinAnsiEncoding
+>>
+endobj
+
+5 0 obj
+<<
+/Type /Page
+/Parent 1 0 R
+/Resources <<
+>>
+/MediaBox [ 0 0 595 842 ]
+/Annots [ 7 0 R ]
+>>
+endobj
+
+6 0 obj
+<<
+/Type /XObject
+/Subtype /Form
+/BBox [ 0 0 200 22 ]
+/Resources <<
+/Font <<
+/Helv 4 0 R
+>>
+>>
+/Length 85
+>>
+stream
+0 0 0 RG 0.5 0.5 199 21 re S /Tx BMC q BT /Helv 12 Tf 2 6 Td (Old answer) Tj ET Q EMC
+endstream
+endobj
+
+7 0 obj
+<<
+/Type /Annot
+/Subtype /Widget
+/P 5 0 R
+/F 4
+/FT /Tx
+/T (answer)
+/DA (/Helv 12 Tf 0 g)
+/V (Old answer)
+/Rect [ 100 700 300 722 ]
+/AP <<
+/N 6 0 R
+>>
+>>
+endobj
+
+8 0 obj
+<<
+/Length 198
+>>
+stream
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form><answer>SECRET-XFA</answer></form></xfa:data></xfa:datasets></xdp:xdp>
+endstream
+endobj
+
+xref
+0 9
+0000000000 65535 f 
+0000000016 00000 n 
+0000000076 00000 n 
+0000000205 00000 n 
+0000000565 00000 n 
+0000000663 00000 n 
+0000000772 00000 n 
+0000001000 00000 n 
+0000001169 00000 n 
+
+trailer
+<<
+/Size 9
+/Root 2 0 R
+/Info 3 0 R
+>>
+
+startxref
+1419
+%%EOF
