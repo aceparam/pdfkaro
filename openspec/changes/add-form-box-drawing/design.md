@@ -219,9 +219,11 @@ The three IRS comb boxes whose drawing is only a border and cell lines are fille
 | 3,000 several-line boxes at size 0, 999-character answers | 2.02 s, gives the file | 0.215 GB |
 | 5,000 such boxes | 0.83 s, stops (`OutputLimit`) | 0.170 GB |
 | 40,000 such boxes | 4.12 s, stops (`OutputLimit`) | 0.291 GB |
-| 1,000 boxes over one drawing whose direct resources hold 1,000,000 fonts (unit test) | gives the file, one resources object | (test) |
+| 1,000 boxes over one drawing whose direct resources hold 1,000,000 fonts (unit test: the page's read, the job's, and the job) | 44.2 s alone, gives the file with one resources object of 1,000,001 fonts | 0.99 GB process group |
 
 The 110 MB peak is unchanged (stop line: +20 MB). In Chromium, through the built page at 1280 px, three runs each: the 110 MB form 2.9–3.0 s with the centred box changed and 2.9–3.0 s with the left box; 3,000 boxes 1.9 s; 40,000 boxes stop with "The form was not filled in." in 2.9–3.0 s.
+
+Most of that test's time is qpdf parsing the 16 MB dictionary in each of its instances (five at read, seven in the job), which follows the file; its limit is 120 s. Most fetched after a pick, over all tool pages: 2,108.0 KB (2,102.2 KB before).
 
 ### Every fixture (task 4.1)
 
