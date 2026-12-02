@@ -45,6 +45,7 @@ None.
 ### Modified Capabilities
 
 - `flatten-pdf`: a new requirement that the full field names qpdf builds are counted and bounded before any flattening call, with the turn-away at read time and in the job.
+- `fill-pdf-form`: its existing "Bounded work on hostile files" requirement now also turns away, as too large to check, a field whose `/Parent` is given inline rather than as a reference (the shared count could not follow it; before, 76.6 s and 2.06 GB, then qpdf exit 2). No new bound or words.
 
 ## Impact
 
