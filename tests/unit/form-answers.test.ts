@@ -29,6 +29,15 @@ describe('withinCodePoints', () => {
     for (const text of ['', 'abc', astral, `a${astral}b`, '\uD800a', 'a\uDC00', `${astral}${astral}`]) expect(codePointLength(text)).toBe([...text].length);
   });
 
+  it('counts long texts right when the remembered one is asked again or another of the same length follows', () => {
+    const letters = 'a'.repeat(10_000);
+    const pairs = astral.repeat(5_000);
+    const mixed = `${'b'.repeat(5_000)}${astral.repeat(2_500)}`;
+    for (const text of [letters, letters, `${'a'.repeat(5_000)}${'a'.repeat(5_000)}`, pairs, pairs, mixed, letters, 'short', letters]) {
+      expect(codePointLength(text)).toBe([...text].length);
+    }
+  });
+
   it('names the same rules as characterRules', () => {
     expect([...fieldCharacterRules].sort()).toEqual(Object.keys(characterRules).sort());
   });

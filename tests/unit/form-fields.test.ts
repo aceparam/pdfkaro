@@ -280,5 +280,20 @@ describe('rows paced by time (Fill a form, task 6.3)', () => {
     // A heavy row (about 10 ms) drops to one a frame; a light one (0.3 ms) goes past five.
     expect(rowsForFrame(rowCostOf(50, 5))).toBe(1);
     expect(rowsForFrame(rowCostOf(1.5, 5))).toBeGreaterThan(5);
+    // One frame measured cheap does not drop the cost below half of what it was; a dearer frame raises it at once.
+    expect(rowCostOf(2, 1, 10)).toBe(5);
+    expect(rowCostOf(30, 1, 10)).toBe(30);
+    expect(rowCostOf(0.3, 1, 0.4)).toBe(0.3);
+    expect(rowCostOf(2, 1, Number.NaN)).toBe(2);
+    expect(rowsForFrame(rowCostOf(2, 1, 10), 1)).toBe(1);
+    // Never more than twice the frame before, and the first paced frame draws one row.
+    expect(rowsForFrame(firstRowCost)).toBe(1);
+    expect(rowsForFrame(0.1, 1)).toBe(2);
+    expect(rowsForFrame(0.1, 4)).toBe(8);
+    expect(rowsForFrame(0.1, 30)).toBe(rowsMost);
+    expect(rowsForFrame(3, 30)).toBe(2);
+    // A frame before that drew no rows, or a count that is not one, counts as one row.
+    expect(rowsForFrame(0.1, 0)).toBe(2);
+    expect(rowsForFrame(0.1, Number.NaN)).toBe(2);
   });
 });

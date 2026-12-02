@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ToWorker } from '../../src/workers/messages';
+import { fieldMessages, type ToWorker } from '../../src/workers/messages';
+import { maxFields } from '../../src/widget/form-limits';
 import { ToolClient, ToolError, type WorkerLike } from '../../src/workers/client';
 
 // A made-up worker: it records what it is sent and lets the test reply.
@@ -529,7 +530,7 @@ describe('a form tool (add-form-fields)', () => {
     // More parts than any form can take end the read at once.
     const flood = client.inspect(file);
     const floodId = workers[0]!.sent.filter((message) => message.type === 'inspect')[2]!.requestId;
-    for (let at = 0; at < 41; at++) workers[0]!.reply({ type: 'form-fields', requestId: floodId, fields: [fields[1]] });
+    for (let at = 0; at <= fieldMessages(maxFields); at++) workers[0]!.reply({ type: 'form-fields', requestId: floodId, fields: [fields[1]] });
     await expect(flood).rejects.toMatchObject({ kind: 'engine' });
   });
 

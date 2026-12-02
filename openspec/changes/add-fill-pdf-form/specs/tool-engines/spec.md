@@ -98,7 +98,7 @@ The limits SHALL be written once, in one plain module. The worker, before it pos
 #### Scenario: A form's fields in parts
 
 - **WHEN** a form engine gives fields (Fill a form's task 6.3)
-- **THEN** the worker sends them in messages of at most 50, in order, then the outcome with an empty list and the number of parts; the page puts them back together, and a count that does not match, or more parts than 2,000 fields need, ends the read as the engine's failure
+- **THEN** the worker sends them in messages of at most 10, in order, then the outcome with an empty list and the number of parts; the page puts them back together, and a count that does not match, or more parts than 2,000 fields need, ends the read as the engine's failure
 
 #### Scenario: The page's check in slices
 

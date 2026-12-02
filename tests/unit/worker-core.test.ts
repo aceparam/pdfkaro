@@ -1100,14 +1100,15 @@ describe('a form engine and the worker\'s outcome check (add-form-fields)', () =
   };
 
   it('posts a well-formed form outcome, its fields in parts, and a turned-away reason', async () => {
-    // A form's fields go first in messages of at most 50, then the outcome with an empty list and the count (Fill a form, task 6.3).
+    // A form's fields go first in messages of at most 10, then the outcome with an empty list and the count (Fill a form, task 6.3).
     expect(await read(formEngine(form))).toEqual([
       { type: 'form-fields', requestId: 1, fields: form.fields },
       { type: 'inspected', requestId: 1, outcome: { ...form, fields: [] }, parts: 1 },
     ]);
-    const many = Array.from({ length: 120 }, (_, at) => ({ kind: 'check' as const, label: `F${at}`, page: 1, checked: false }));
+    const many = Array.from({ length: 25 }, (_, at) => ({ kind: 'check' as const, label: `F${at}`, page: 1, checked: false }));
     const posted = await read(formEngine({ ...form, fields: many }));
     expect(posted.map((message) => (message as { type: string }).type)).toEqual(['form-fields', 'form-fields', 'form-fields', 'inspected']);
+    expect(posted.slice(0, 3).map((message) => (message as { fields: unknown[] }).fields.length)).toEqual([10, 10, 5]);
     expect(posted.slice(0, 3).flatMap((message) => (message as { fields: unknown[] }).fields)).toEqual(many);
     expect(posted[3]).toMatchObject({ parts: 3 });
     expect(await read(formEngine({ ...form, fields: [] }))).toEqual([{ type: 'inspected', requestId: 1, outcome: { ...form, fields: [] } }]);

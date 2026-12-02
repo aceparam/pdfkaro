@@ -221,8 +221,11 @@ const kindKeys: Record<string, readonly string[]> = {
   left: ['kind', ...baseKeys, 'why'],
 };
 
-/** The most form fields one message carries: a form's fields go in several messages, each quick to receive. */
-export const fieldsPerMessage = 50;
+/**
+ * The most form fields one message carries: a form's fields go in several messages, each quick to receive. 10, not 50:
+ * 50 fields at the page check's limits took 40 to 47 ms to unpack on the page, plus a 17 ms clean-up, at CPU ×4.
+ */
+export const fieldsPerMessage = 10;
 
 /** How many `form-fields` messages a form of `count` fields takes. */
 export const fieldMessages = (count: number) => Math.ceil(count / fieldsPerMessage);

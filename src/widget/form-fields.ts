@@ -203,25 +203,35 @@ export function problemSentence(problem: AnswerProblem, field: { maxLength: numb
 /**
  * Rows are drawn by time, not by a fixed count (Fill a form's task 6.3, stage 2): each frame draws as many rows as about
  * `rowBudgetMs` of the page's own work allows, measured on the frame before (render, commit and layout), at least one
- * and at most `rowsMost`. A new form starts with `firstRows`, before any cost is known; the cost carries forward.
+ * and at most `rowsMost`, and never more than twice the frame before, so one cheap measure cannot let a run of heavy
+ * rows in at once. A new form starts with `firstRows`, and its first paced frame draws one row (`firstRowCost` is the
+ * whole budget): four rows of 1,000 emoji in that frame made one 58 to 76 ms task at CPU ×4. The cost carries forward.
  */
 export const rowBudgetMs = 8;
 /** The most rows drawn in one frame, however cheap they are. */
 export const rowsMost = 50;
 /** The rows a new form starts with, before any cost is measured. */
 export const firstRows = 1;
-/** The cost a row is assumed to have before one is measured, in milliseconds. */
-export const firstRowCost = 2;
+/** The cost a row is assumed to have before one is measured, in milliseconds: the whole budget, so one row. */
+export const firstRowCost = rowBudgetMs;
 
-/** How many rows the next frame draws for this measured cost per row. */
-export function rowsForFrame(rowCost: number): number {
+/** How many rows the next frame draws for this measured cost per row, after a frame that drew `last` rows. */
+export function rowsForFrame(rowCost: number, last: number = rowsMost): number {
   if (!(rowCost > 0) || !Number.isFinite(rowCost)) return 1;
-  return Math.max(1, Math.min(rowsMost, Math.floor(rowBudgetMs / rowCost)));
+  const before = Number.isFinite(last) && last >= 1 ? Math.floor(last) : 1;
+  const most = Math.min(rowsMost, 2 * before);
+  return Math.max(1, Math.min(most, Math.floor(rowBudgetMs / rowCost)));
 }
 
-/** The cost per row measured on a frame that drew `added` rows in `ms`, never below a hundredth of a millisecond. */
-export function rowCostOf(ms: number, added: number): number {
-  return added > 0 && Number.isFinite(ms) ? Math.max(0.01, ms / added) : firstRowCost;
+/**
+ * The cost per row measured on a frame that drew `added` rows in `ms`, never below a hundredth of a millisecond, and
+ * never below half the cost before (`previous`): one frame measured cheap (a row of 1,000 emoji once took 2 ms where
+ * its neighbours took 6 to 14) cannot let twice as many heavy rows in the next frame. A cost can rise at once.
+ */
+export function rowCostOf(ms: number, added: number, previous = 0): number {
+  if (!(added > 0) || !Number.isFinite(ms)) return firstRowCost;
+  const floor = Number.isFinite(previous) && previous > 0 ? previous / 2 : 0;
+  return Math.max(0.01, ms / added, floor);
 }
 
 /** "Show the next 200 fields", or fewer at the end, "Show the next field" for one. */

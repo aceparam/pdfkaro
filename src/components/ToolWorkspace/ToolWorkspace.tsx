@@ -134,12 +134,15 @@ const PacedFormFields = memo(function PacedFormFields({ drawnRowsRef, pendingFoc
     setRows(rowsNow);
   }
   const drawn = Math.min(rowsNow.drawn, batchEnd);
-  // The measured cost per row, and the frame being measured: when its rows were asked for, and how many.
-  const pace = useRef({ cost: firstRowCost, started: 0, added: 0 });
+  // The form being paced, the measured cost per row, the frame being measured (when its rows were asked for, and how
+  // many) and the rows the frame before drew. A new form starts again from the first cost and one row.
+  const pace = useRef<{ form: PreparedForm | null; cost: number; started: number; added: number; last: number }>({ form: null, cost: firstRowCost, started: 0, added: 0, last: firstRows });
   useEffect(() => {
     if (rows.form !== form || rows.drawn >= batchEnd) return;
     const frame = requestAnimationFrame(() => {
-      const count = rowsForFrame(pace.current.cost);
+      if (pace.current.form !== form) Object.assign(pace.current, { form, cost: firstRowCost, last: firstRows });
+      const count = rowsForFrame(pace.current.cost, pace.current.last);
+      pace.current.last = count;
       pace.current.started = performance.now();
       pace.current.added = count;
       // Drawn inside this frame, not in a later task, so the time measured is the rows' work and no wait.
@@ -152,7 +155,7 @@ const PacedFormFields = memo(function PacedFormFields({ drawnRowsRef, pendingFoc
     const now = pace.current;
     if (now.added === 0) return;
     void document.body.offsetHeight;
-    now.cost = rowCostOf(performance.now() - now.started, now.added);
+    now.cost = rowCostOf(performance.now() - now.started, now.added, now.cost);
     now.added = 0;
   }, [rows]);
   useEffect(() => {
@@ -289,12 +292,23 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     previousStep.current = state.step;
     // A one-file tool that lists its file as a row has no summary line, so focus goes to the main button.
     if (state.step === 'listing' && from === 'empty') (summaryRef.current ?? mainRef.current)?.focus();
-    if (state.step === 'working') cancelRef.current?.focus();
     if (state.step === 'done') resultRef.current?.focus();
     if (state.step === 'failed') failedRef.current?.focus();
     // Back from a job: the main button, or, when a file the job found damaged holds it back (so it is not drawn), that
     // file's notice's own button, never the page body (stage 2, U2).
     if (state.step === 'listing' && (from === 'working' || from === 'failed')) (mainRef.current ?? leaveRef.current)?.focus();
+    // Cancel takes focus once the browser has drawn the working step, not in the same task: focus lays the page out at
+    // once, and with a long form's rows just hidden that took 33 to 36 ms at CPU ×4 on top of the job's start (Fill a
+    // form's task 6.3). Left undone if the step has moved on by then.
+    if (state.step !== 'working') return;
+    let later = 0;
+    const frame = requestAnimationFrame(() => {
+      later = window.setTimeout(() => cancelRef.current?.focus(), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(later);
+    };
   }, [state.step]);
 
   // Problems, one at a time in list order. A file whose password is being tried

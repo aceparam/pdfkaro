@@ -475,16 +475,16 @@ describe('a form outcome, in its exact shape and within the limits (add-form-fie
 
 describe('a form sent in parts (Fill a form, task 6.3)', () => {
   const formKey = '0123456789abcdef';
-  it('takes up to 50 fields a part, and an outcome with an empty list and its part count', () => {
+  it('takes up to 10 fields a part, and an outcome with an empty list and its part count', () => {
     const field = { kind: 'check', label: 'A', page: 1, checked: false };
-    expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: Array.from({ length: 50 }, () => field) })).toBe(true);
-    expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: Array.from({ length: 51 }, () => field) })).toBe(false);
+    expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: Array.from({ length: 10 }, () => field) })).toBe(true);
+    expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: Array.from({ length: 11 }, () => field) })).toBe(false);
     expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: [] })).toBe(false);
     expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: [field], extra: 1 })).toBe(false);
     expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: Object.assign(new Array(3), { 0: field, 2: field }) })).toBe(false);
     const empty = { kind: 'ready', pages: 1, fields: [], formKey };
-    expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: empty, parts: 40 })).toBe(true);
-    expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: empty, parts: 41 })).toBe(false);
+    expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: empty, parts: 200 })).toBe(true);
+    expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: empty, parts: 201 })).toBe(false);
     expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: empty, parts: 0 })).toBe(false);
     expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: { ...empty, fields: [field] }, parts: 1 })).toBe(false);
     expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: { kind: 'ready', pages: 1 }, parts: 1 })).toBe(false);
