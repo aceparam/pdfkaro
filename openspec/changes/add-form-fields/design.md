@@ -282,4 +282,4 @@ Measured by gzip (level 9) and `npm run weigh` on three builds in separate trees
 
 None. No page uses it. Rollback is reverting the pull request; no tool depends on it until Fill a form.
 
-**Owner's answer (2 Dec 2026):** shown the 0.2 KB that `FormFieldList.module.css` adds before a pick to every tool and hub page (through `ToolWorkspace-*.css`, as every earlier option component's CSS already does; `/merge-pdf` 79.7 → 79.9 KB), the owner chose "Accept 0.2 KB". Task 5.2 is done on that answer.
+**Owner's answer (2 Dec 2026):** shown the 0.2 KB that `FormFieldList.module.css` adds before a pick to every tool and hub page (through `ToolWorkspace-*.css`, as every earlier option component's CSS already does; `/merge-pdf` 79.2 → 79.4 KB; the owner was shown 79.7 → 79.9, which were `/compress-pdf`'s figures, the same 0.2 KB), the owner chose "Accept 0.2 KB". Task 5.2 is done on that answer.
