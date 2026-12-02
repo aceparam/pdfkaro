@@ -88,7 +88,10 @@ async function readBack(bytes: Uint8Array) {
   const tool = await qpdf();
   tool.write('/r.pdf', bytes);
   const checked = tool.call(['--check', '/r.pdf']).code;
-  const { out } = tool.call(['--json=2', '--json-key=encrypt', '--json-key=acroform', '/r.pdf']);
+  // A fresh qpdf for the JSON: one that has already written will not write JSON.
+  const reader = await qpdf();
+  reader.write('/r.pdf', bytes);
+  const { out } = reader.call(['--json=2', '--json-key=encrypt', '--json-key=acroform', '/r.pdf']);
   const json = JSON.parse(out) as { encrypt: { encrypted: boolean }; acroform: { hasacroform: boolean; fields: { fullname: string; value: unknown }[] } };
   return { checked, encrypted: json.encrypt.encrypted, form: json.acroform.hasacroform, values: Object.fromEntries(json.acroform.fields.map((field) => [field.fullname, field.value])) };
 }
@@ -124,7 +127,6 @@ test.describe('the page and choosing a file', () => {
     }, files);
     await expect(page.getByText('This tool takes one file, so rich.pdf was not added.')).toBeVisible();
     await expect(rows(page)).toHaveCount(1);
-    await startAgain(page).click().catch(() => undefined);
     await openPage(page);
     await pick(page, 'not-a-pdf.pdf');
     await expect(page.getByText('not-a-pdf.pdf is not a PDF, so it was not added.')).toBeVisible();
@@ -196,15 +198,15 @@ test.describe('filling', () => {
     await noSidewaysScroll(page);
 
     await page.getByLabel('Email address (required)').fill('नमस्ते');
-    await expect(page.getByText('Some characters cannot be used. Other letters cannot be typed here yet.')).toBeVisible();
+    await expect(page.locator('p:not([role=status])', { hasText: 'Some characters cannot be used. Other letters cannot be typed here yet.' })).toBeVisible();
     await expect(mainButton(page)).toHaveAccessibleDescription('“Email address” on page 2 needs a change.');
     await page.getByLabel('postcode').fill('1234567890');
-    await expect(page.getByText('This answer has 10 characters. Use 9 or fewer.')).toBeVisible();
+    await expect(page.locator('p:not([role=status])', { hasText: 'This answer has 10 characters. Use 9 or fewer.' })).toBeVisible();
     await expect(mainButton(page)).toHaveAccessibleDescription('“postcode” on page 1 needs a change.');
     await page.getByLabel('plain', { exact: true }).fill('café');
     await expect(page.getByLabel('plain', { exact: true })).toHaveAttribute('aria-invalid', 'true');
     await page.getByLabel('noquotes').fill("O'Brien");
-    await expect(page.getByText('Apostrophes cannot be used in this field.')).toBeVisible();
+    await expect(page.locator('p:not([role=status])', { hasText: 'Apostrophes cannot be used in this field.' })).toBeVisible();
     await page.getByLabel('postcode').fill('AB1');
     await page.getByLabel('plain', { exact: true }).fill('Cafe');
     await page.getByLabel('noquotes').fill('OBrien');
@@ -327,8 +329,8 @@ test.describe('files that are not filled', () => {
     await openPage(page);
     await pick(page, 'text.pdf');
     await expect(page.getByRole('heading', { name: 'text.pdf has no form fields to fill.' })).toBeFocused({ timeout: 60000 });
-    await expect(page.getByText('This tool fills in the fields a form already has. It cannot add new ones.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Choose another file' })).toBeVisible();
+    await expect(page.locator('p:not([role=status])', { hasText: 'This tool fills in the fields a form already has. It cannot add new ones.' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose another file' }).first()).toBeVisible();
     await expect(mainButton(page)).toHaveAttribute('aria-disabled', 'true');
   });
 
@@ -343,15 +345,15 @@ test.describe('files that are not filled', () => {
       await openPage(page);
       await pick(page, file);
       await expect(page.getByRole('heading', { name: `${nameOf(file)} cannot be filled in by this tool.` })).toBeVisible({ timeout: 60000 });
-      await expect(page.getByText(advice)).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Choose another file' })).toBeVisible();
+      await expect(page.locator('p:not([role=status])', { hasText: advice }).first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Choose another file' }).first()).toBeVisible();
     }
   });
 
   test('damaged-xref.pdf says it is damaged and links to Repair PDF', async ({ page }) => {
     await openPage(page);
     await pick(page, 'damaged-xref.pdf');
-    await expect(page.getByText('damaged-xref.pdf is damaged and cannot be read.')).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('heading', { name: 'damaged-xref.pdf is damaged and cannot be read.' })).toBeVisible({ timeout: 30000 });
     await expectRepairLink(page);
   });
 });
@@ -361,7 +363,6 @@ test.describe('the words below the tool', () => {
     const html = await (await request.get('/fill-pdf-form')).text();
     expect(html).toContain('Why can some fields not be filled?');
     expect(html).toContain('Are my answers sent anywhere?');
-    expect(html).toContain('Waiting for the owner to review this wording');
     for (const banned of ['seamless', 'effortless', 'powerful', 'unlock', '100%']) expect(html.toLowerCase()).not.toContain(banned);
   });
 });
@@ -464,7 +465,7 @@ test.describe('nothing is uploaded', () => {
 
     await pick(page, asFile('qz7none.pdf', new Uint8Array(readFileSync(fixture('text.pdf')))));
     await expect(page.getByRole('heading', { name: 'qz7none.pdf has no form fields to fill.' })).toBeVisible({ timeout: 60000 });
-    await page.getByRole('button', { name: 'Choose another file' }).click();
+    await page.getByRole('button', { name: 'Choose another file' }).first().click();
     await pick(page, asFile('qz7xfa.pdf', await xfaOnly()));
     await expect(page.getByRole('heading', { name: 'qz7xfa.pdf cannot be filled in by this tool.' })).toBeVisible({ timeout: 60000 });
 

@@ -413,3 +413,37 @@ What changes for a field: decision 4's "a looping or too-deep chain" used to lea
 Deepest `/Parent` chain, counting the node itself: f1040 6, f8822 3, fw4 4, fw9 4, SF 2809 2. Among the fixtures, `fill-kinds.pdf`, `form.pdf`, `tagged.pdf` and both Flatten files reach 2 and `fill-xfa.pdf` 1, so none comes near 32 or is cut. Full names in the fixtures: at most 263 units (`fill-kinds.pdf`).
 
 `limits.nameWork` is now `limits.fullNames` (Flatten PDF's `nameWork` counts resource names). The 2 MB test times the count alone (under 100 ms; it stops at the bound), while the spec gives the measured read times, which follow the file's size.
+
+### Browser runs and the stop at task 6.2 (2 Dec 2026)
+
+Built and checked on a build with `SITE_ORIGIN=http://localhost:4392`; checks run on that build:
+- `npm run weigh` passes once two new built files are named in `scripts/page-weight.mjs`: `fields-*.js` (3,842 B gzip; Flatten PDF and Fill a form) and `marks-*.js` (209 B; PDF to text, Flatten PDF and Fill a form, since `fields.ts` now imports `marks.ts`).
+- Page sizes: `/fill-pdf-form` 80.2 KB, `/flatten-pdf` and `/pdf-to-text` 80.0 KB, `/merge-pdf` 79.4 KB, the hub 4.5 KB.
+- Most fetched after a pick: 2,100.2 KB (50 files). `fill-pdf-form-*.js` is 6,697 B; it reuses `content-*.js` (7,161 B); the workspace chunk is 31,092 B.
+- `check:worker`, `check:csp`, `check:seo` and `check:base` pass.
+
+End-to-end runs:
+- `fill-pdf-form.spec.ts`: 32 passed at 360 and 1280 px.
+- `uniform-requests.spec.ts` for `/fill-pdf-form`: passes.
+
+**Task 6.2 (performance, CPU ×4, Chromium) fails**, five runs in five. Long tasks attributed by step, two runs:
+
+| Step | Long tasks (ms) |
+| --- | --- |
+| Reading a 2,000-field form | 83, 113 |
+| "Show the next 200 fields" | 121, 82 |
+| Typing; answers at the limit, one past and twice past | none |
+| A 1 MB answer set by its setter, then one input event (our code alone) | 67 |
+| The same 1 MB entered by Playwright's `fill` (the browser's text insertion) | 1,070 and 394; 1,202 and 428 |
+| The job | none |
+| Reading the emoji form at the check's limits | 265 and 61; 202 and 69 |
+
+The browser's own insertion is not counted, by the owner's "Our code only" (30 Nov 2026). Our code passes 100 ms in three places: reading the form at the check's limits (about 0.2 s, as `add-form-fields` predicted at CPU ×4), reading 2,000 fields, and drawing a batch of 200 rows. `add-form-fields`' risks say this test "stops that build if a task passes 100 ms", so the build stops here, for the owner and reviewers.
+
+What could answer it (none built):
+- check the outcome and prepare the form in slices across tasks;
+- draw rows in smaller batches, or over several frames;
+- lower `fieldBatch`;
+- the owner accepts the measured times.
+
+The paste step in the test should set the value by its setter, as above, so only our code is timed.
