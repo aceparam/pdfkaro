@@ -52,7 +52,7 @@ Fill a form is in Phase 2 under "Edit and sign", after Sign PDF. The owner decid
 
 ## Where files are processed, and new requests
 
-Nothing here reads a file. The fields reach the page from the tool worker by message, and the answers go back to the tool worker with the job, never to PDF.js's worker. No request is added, no built file is fetched that was not before (task 5.2 confirms it), and nothing is written to browser storage, the address, the title or the console. The workspace chunk, which every tool page fetches after a pick, grows by the list's code (estimated at 3 to 5 KB by gzip, measured in task 5.2). Pages before a pick are unchanged.
+Nothing here reads a file. The fields reach the page from the tool worker by message, and the answers go back to the tool worker with the job, never to PDF.js's worker. No request is added, no built file is fetched that was not before (task 5.2 confirms it), and nothing is written to browser storage, the address, the title or the console. The workspace chunk, which every tool page fetches after a pick, grows by the list's code (estimated at 3 to 5 KB by gzip, measured in task 5.2). Before a pick, every tool and hub page grows by about 0.2 KB by gzip, the list's stylesheet in the workspace stylesheet Astro links there (`/merge-pdf` 79.2 → 79.4 KB), which the owner accepted on 2 Dec 2026 ("Accept 0.2 KB"); nothing else before a pick changes apart from file names.
 
 ## Owner decisions and questions
 
