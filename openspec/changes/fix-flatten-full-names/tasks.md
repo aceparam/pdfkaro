@@ -45,4 +45,4 @@ A fix to a shipped tool's engine, not a new tool: no registry entry, page text, 
 
 ## 8. Review
 
-- [ ] 8.1 Run the review panel, stage 2 (`review-panel` skill), settle every must-fix finding with failing-first tests, and put the verdicts and the two owner questions (proposal, default keep, not blocking) in the pull request description.
+- [x] 8.1 Run the review panel, stage 2 (`review-panel` skill), settle every must-fix finding with failing-first tests, and put the verdicts and the two owner questions (proposal, default keep, not blocking) in the pull request description.
