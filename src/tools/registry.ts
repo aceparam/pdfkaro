@@ -8,6 +8,7 @@
 
 import type { CatalogueSlug } from './catalogue';
 import type { NamedExtension } from '../widget/format';
+import type { LeftReason, TurnedAwayReason } from '../engines/types';
 
 export type GroupId = 'organise' | 'smaller' | 'to-pdf' | 'from-pdf' | 'edit' | 'protect' | 'read';
 
@@ -208,6 +209,35 @@ export type NewPasswordOption = {
  */
 export type ToolOption = ChoiceOption | TextOption | DrawingOption | PictureOption | NewPasswordOption;
 
+/**
+ * A form tool's own words (add-form-fields, design decision 10), for a tool whose engine declares `'form-fields'`:
+ * required exactly then (the registry test). Every one is plain and not empty.
+ */
+export type FormFieldsWords = {
+  /** The list's heading, which takes focus once the file is read: "Fields in this form". */
+  listHeading: string;
+  /** Under the heading, only when a standard-font text box is listed: which characters such boxes take. */
+  charactersNote: string;
+  /** Under a plain-ASCII text box's hint: what it takes. */
+  plainAscii: string;
+  /** Under a plain-ASCII text box without quote marks: what it takes, naming apostrophes and the ` mark in words. */
+  plainAsciiNoQuotes: string;
+  /** After "Some characters cannot be used." (or the named letters): the way forward for other letters. */
+  charactersAdvice: string;
+  /** Tied to the main button while no answer is changed: "Change at least one field first." */
+  unchanged: string;
+  /** Tied to the main button while every field is left as it is: "None of these fields can be filled here." */
+  nothingFillable: string;
+  /** A drop-down's first item when nothing is chosen: "No choice". */
+  noChoice: string;
+  /** The sentence under a field left as it is, for each reason. */
+  reasons: Record<LeftReason, string>;
+  /** A file with no field to list: the words after its name, and the one thing to try. */
+  noFields: { heading: string; advice: string };
+  /** The advice under the tool's `unsupportedHeading` for each reason a file is turned away. */
+  turnedAway: Record<TurnedAwayReason, string>;
+};
+
 /** The kinds of per-page toggle. What each means is in src/widget/toggles.ts. */
 export type ToggleKind = 'cut-after' | 'take' | 'drop';
 
@@ -280,6 +310,12 @@ export type ToolWidgetWords = {
    * PDF). Required exactly when the engine declares the `'unsupported-browser'` outcome (the registry test).
    */
   browserCannot?: { row: string; heading: string; advice: string };
+  /**
+   * Words for a form tool, whose engine lists a file's form fields (`'form-fields'` in its `outcomes`). Required exactly
+   * then; with them the tool takes one file, has no options, lists its items as files with no item controls, toggle or
+   * turns, and has an `unsupportedHeading` (the registry test).
+   */
+  formFields?: FormFieldsWords;
   /** The main button, named after the result: "Merge and download". */
   actionLabel: string;
   /** While the result is written: "Writing the merged file". */

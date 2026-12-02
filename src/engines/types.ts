@@ -40,6 +40,16 @@ export type Engine<Options = Record<string, never>> = (
   tools: EngineTools,
 ) => Promise<Uint8Array[]>;
 
+/** Why a form's field is listed but left as it is (add-form-fields): each reason has the tool's own sentence (`formFields.reasons`). */
+export type LeftReason = 'signature' | 'script' | 'read-only' | 'cannot-fill-yet' | 'cannot-check';
+
+/**
+ * Why a form tool turns a whole file away before the job (`unsupported` with one of these reasons): a form made with
+ * XFA alone, more fields than it lists, or parts too large to check. Only an engine that declares `'form-fields'` may
+ * give one, and each has the tool's own advice (`formFields.turnedAway`).
+ */
+export type TurnedAwayReason = 'xfa-only' | 'too-many-fields' | 'too-large-to-check';
+
 /** What reading one file before a job tells the page. */
 export type InspectOutcome =
   /**
@@ -71,7 +81,11 @@ export type FileCost = { work: number; decodes: number };
 
 /** An outcome an engine must declare before it may give it (`outcomes` on the engine module). */
 /** `shared-budget`: the engine's ready outcomes carry each file's own `cost`, added up by the page (WebP and TIFF to PDF). */
-export type DeclaredOutcome = 'too-large' | 'unsupported-browser' | 'shared-budget';
+/**
+ * `form-fields`: every ready outcome carries the file's form fields and form key, and the engine may turn a file away
+ * for a `TurnedAwayReason` (add-form-fields); an engine that does not declare it may give neither.
+ */
+export type DeclaredOutcome = 'too-large' | 'unsupported-browser' | 'shared-budget' | 'form-fields';
 
 /** Reads one file before a job, so the page can show its page count or a problem. */
 export type Inspector = (file: Uint8Array, password: string | undefined, tools: EngineTools) => Promise<InspectOutcome>;

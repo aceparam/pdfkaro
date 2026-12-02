@@ -1240,6 +1240,9 @@ type Passwords = Readonly<Record<string, Readonly<Record<string, PasswordRule>>>
 /** Keys the worker itself puts beside the options it hands the engine: an option never uses one. */
 const workerKeys = new Set(['passwords']);
 
+/** The keys a form tool's job carries (add-form-fields): no option and no page preset of any tool may use one. */
+const formKeys = new Set(['answers', 'fieldCount', 'formKey']);
+
 /** A word the widget shows: not empty, and plain (no exclamation mark). */
 const plain = (words: string | undefined) => words !== undefined && words.trim() !== '' && !words.includes('!');
 
@@ -1285,9 +1288,14 @@ function optionProblems(
     if (!/^[a-z][a-zA-Z0-9]*$/.test(option.key)) problems.push(`${option.key}: the key is not a plain word`);
     if (itemKeys.has(option.key)) problems.push(`${option.key}: the key is one the page's items send`);
     if (workerKeys.has(option.key)) problems.push(`${option.key}: the key is one the worker sends`);
+    if (formKeys.has(option.key)) problems.push(`${option.key}: the key is one a form tool's job carries`);
     for (const page of tool.pages) {
       if (page.preset && Object.hasOwn(page.preset, option.key)) problems.push(`${option.key}: the preset of ${page.slug} uses the key`);
     }
+  }
+  // A preset never uses a form key either, whether or not the tool has options.
+  for (const page of tool.pages) {
+    for (const key of formKeys) if (page.preset && Object.hasOwn(page.preset, key)) problems.push(`${key}: the preset of ${page.slug} uses a form key`);
   }
   problems.push(...conditionProblems(options));
   // A drawing needs a pointer, so it is never first: focus moves to the first option once the file is read,
@@ -1451,6 +1459,8 @@ function textProblems(toolId: string, option: TextOption, texts: Texts): string[
   }
   if (!Number.isInteger(rule.maxLength) || rule.maxLength < 1 || rule.maxLength > 200) problems.push(`${option.key}: the most characters is not a whole number from 1 to 200`);
   if (!Object.hasOwn(characterRules, rule.characters)) problems.push(`${option.key}: the character rule is not known`);
+  // The plain-letter rules are for form answers only (add-form-fields): a typed text keeps the standard font's rule.
+  else if (rule.characters !== 'standard-font') problems.push(`${option.key}: the character rule is for form answers only`);
   // The hint ends with what the rule takes, in the rule's own words, so the hint and the rule cannot drift apart.
   else if (!option.hint.endsWith(ruleAdvice[rule.characters])) problems.push(`${option.key}: the hint does not end with what its rule takes`);
   // "Up to 50 characters": a hint that names a number of characters names the limit, so the two cannot drift apart.
@@ -2130,5 +2140,140 @@ describe('WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf)', () => {
     const hub = groups.find((group) => group.id === 'to-pdf')!;
     expect(hub.sentence).toBe('Tools that turn JPG, PNG, WebP and TIFF pictures into a PDF.');
     expect(hub.description.length).toBeLessThan(155);
+  });
+});
+
+/**
+ * What is wrong with a form tool's words and inputs (add-form-fields, the tool-registry delta), as plain sentences;
+ * none for a tool without form words. Run on every tool, and on entries made wrong on purpose.
+ */
+function formProblems(tool: Pick<Tool, 'id' | 'widget'>): string[] {
+  const words = tool.widget;
+  const form = words?.formFields;
+  if (!words || !form) return [];
+  const problems: string[] = [];
+  const single: [string, string | undefined][] = [
+    ['list heading', form.listHeading],
+    ['characters note', form.charactersNote],
+    ['plain-ASCII sentence', form.plainAscii],
+    ['no-quotes sentence', form.plainAsciiNoQuotes],
+    ['characters advice', form.charactersAdvice],
+    ['unchanged sentence', form.unchanged],
+    ['nothing-fillable sentence', form.nothingFillable],
+    ['no-choice item', form.noChoice],
+    ['no-fields heading', form.noFields?.heading],
+    ['no-fields advice', form.noFields?.advice],
+  ];
+  for (const [name, text] of single) if (!plain(text)) problems.push(`the ${name} is empty or not plain`);
+  for (const reason of ['signature', 'script', 'read-only', 'cannot-fill-yet', 'cannot-check']) {
+    const text = form.reasons && Object.hasOwn(form.reasons, reason) ? (form.reasons as Record<string, string>)[reason] : undefined;
+    if (!plain(text)) problems.push(`the ${reason} reason is missing, empty or not plain`);
+  }
+  for (const reason of ['xfa-only', 'too-many-fields', 'too-large-to-check']) {
+    const text = form.turnedAway && Object.hasOwn(form.turnedAway, reason) ? (form.turnedAway as Record<string, string>)[reason] : undefined;
+    if (!plain(text)) problems.push(`the ${reason} advice is missing, empty or not plain`);
+  }
+  if (!plain(words.unsupportedHeading)) problems.push('no turned-away heading');
+  if (!/apostrophe/i.test(form.plainAsciiNoQuotes ?? '')) problems.push('the no-quotes sentence does not name apostrophes');
+  if (words.multiple || words.minFiles !== 1) problems.push('a form tool takes more than one file');
+  if ((words.options ?? []).length > 0) problems.push('a form tool has options');
+  if (words.items !== 'files') problems.push('a form tool lists pages');
+  if (words.itemControls) problems.push('a form tool has item controls');
+  if (words.itemToggle) problems.push('a form tool has an item toggle');
+  if (words.itemTurns) problems.push('a form tool has item turns');
+  return problems;
+}
+
+describe('form words (add-form-fields)', () => {
+  const flatten = tools.find((each) => each.id === 'flatten-pdf')!;
+  const form = {
+    listHeading: 'Fields in this form',
+    charactersNote: 'Text boxes take letters from English and other Western European languages, numbers and common marks.',
+    plainAscii: 'This box takes English letters without accents, numbers and common marks.',
+    plainAsciiNoQuotes: 'This box takes English letters without accents, numbers and common marks, but not apostrophes or the ` mark.',
+    charactersAdvice: 'Other letters cannot be put in this box yet.',
+    unchanged: 'Change at least one field first.',
+    nothingFillable: 'None of these fields can be filled here.',
+    noChoice: 'No choice',
+    reasons: {
+      signature: 'A signature field. Use Sign PDF for a signature.',
+      script: 'This field runs a script, so it is left as it is.',
+      'read-only': 'This field cannot be changed.',
+      'cannot-fill-yet': 'This tool cannot fill this kind of field yet.',
+      'cannot-check': 'This field could not be checked, so it is left as it is.',
+    },
+    noFields: { heading: 'has no form fields this tool can find.', advice: 'Choose another file.' },
+    turnedAway: {
+      'xfa-only': 'This form was made with XFA alone, which this tool cannot fill.',
+      'too-many-fields': 'This form has more fields than this tool can list.',
+      'too-large-to-check': 'Parts of this form are too large to check.',
+    },
+  };
+  const entry = (changes: Partial<NonNullable<Tool['widget']>> = {}, words: Partial<typeof form> = {}): Tool => ({
+    ...flatten,
+    id: 'test-form',
+    widget: { ...flatten.widget!, unsupportedHeading: 'cannot be filled by this tool.', formFields: { ...form, ...words }, ...changes } as NonNullable<Tool['widget']>,
+  });
+
+  it('are sound for every tool, and a sound test entry passes', () => {
+    for (const tool of tools) expect(formProblems(tool), tool.id).toEqual([]);
+    expect(formProblems(entry())).toEqual([]);
+  });
+
+  it('fail for words that are empty, not plain, or missing a reason', () => {
+    expect(formProblems(entry({}, { listHeading: ' ' }))).toContain('the list heading is empty or not plain');
+    expect(formProblems(entry({}, { unchanged: 'Change something!' }))).toContain('the unchanged sentence is empty or not plain');
+    const fourReasons: Partial<typeof form.reasons> = { ...form.reasons };
+    delete fourReasons.signature;
+    expect(formProblems(entry({}, { reasons: fourReasons as typeof form.reasons }))).toContain('the signature reason is missing, empty or not plain');
+    const twoReasons: Partial<typeof form.turnedAway> = { ...form.turnedAway };
+    delete twoReasons['xfa-only'];
+    expect(formProblems(entry({}, { turnedAway: twoReasons as typeof form.turnedAway }))).toContain('the xfa-only advice is missing, empty or not plain');
+    expect(formProblems(entry({}, { noFields: { heading: 'has no fields.', advice: '' } }))).toContain('the no-fields advice is empty or not plain');
+  });
+
+  it('fail with no turned-away heading, or a no-quotes sentence that does not name apostrophes', () => {
+    expect(formProblems(entry({ unsupportedHeading: undefined }))).toContain('no turned-away heading');
+    expect(formProblems(entry({}, { plainAsciiNoQuotes: 'This box takes English letters without accents.' }))).toContain('the no-quotes sentence does not name apostrophes');
+  });
+
+  it('fail for a form tool of two files, with an option, listing pages, or with item controls, a toggle or turns', () => {
+    expect(formProblems(entry({ multiple: true }))).toContain('a form tool takes more than one file');
+    expect(formProblems(entry({ minFiles: 2 }))).toContain('a form tool takes more than one file');
+    const choice: ToolOption = { kind: 'choice', key: 'which', legend: 'Which', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' };
+    expect(formProblems(entry({ options: [choice] }))).toContain('a form tool has options');
+    expect(formProblems(entry({ items: 'pages' }))).toContain('a form tool lists pages');
+    expect(formProblems(entry({ itemControls: true }))).toContain('a form tool has item controls');
+    expect(formProblems(entry({ itemToggle: { kind: 'take', label: 'Take' } }))).toContain('a form tool has an item toggle');
+    expect(formProblems(entry({ itemTurns: true }))).toContain('a form tool has item turns');
+  });
+
+  it("refuses answers, fieldCount and formKey as any tool's option key or page preset key", () => {
+    const merge = tools.find((each) => each.id === 'merge-pdf')!;
+    for (const key of formKeys) {
+      const choice: ToolOption = { kind: 'choice', key, legend: 'Which', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' };
+      const withOption: Tool = { ...merge, id: 'test-options', widget: { ...merge.widget!, options: [choice] } };
+      expect(optionProblems(withOption, { 'test-options': { [key]: ['a', 'b'] } })).toContain(`${key}: the key is one a form tool's job carries`);
+      const withPreset: Tool = { ...merge, id: 'test-options', pages: [{ ...merge.pages[0]!, preset: { [key]: 'x' } }] };
+      expect(optionProblems(withPreset, {})).toContain(`${key}: the preset of ${merge.pages[0]!.slug} uses a form key`);
+    }
+  });
+
+  it('refuses the plain-letter rules for a typed text', () => {
+    const merge = tools.find((each) => each.id === 'merge-pdf')!;
+    const text: TextOption = {
+      kind: 'text',
+      key: 'text',
+      label: 'Watermark text',
+      hint: 'Up to 50 characters, on one line. Use letters from English and other Western European languages, numbers and common marks.',
+      emptySentence: 'Type the watermark text first.',
+    };
+    const tool: Tool = { ...merge, id: 'test-options', widget: { ...merge.widget!, options: [text] } };
+    for (const characters of ['plain-ascii', 'plain-ascii-no-quotes']) {
+      expect(optionProblems(tool, {}, { 'test-options': { text: { maxLength: 50, characters: characters as TextRule['characters'] } } })).toContain(
+        'text: the character rule is for form answers only',
+      );
+    }
+    expect(optionProblems(tool, {}, { 'test-options': { text: { maxLength: 50, characters: 'standard-font' } } })).toEqual([]);
   });
 });
