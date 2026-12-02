@@ -63,7 +63,8 @@ describe('answerProblem', () => {
 
   it('names refused characters once each, in typed order, and refuses a line break', () => {
     expect(answerProblem('Łódź Łódź', standard)).toEqual({ kind: 'characters', refused: ['Ł', 'ź'] });
-    expect(answerProblem('नमस्ते', standard)).toEqual({ kind: 'characters', refused: ['न', 'म', 'स', '्', 'त', 'े'] });
+    // Past three, with one not a typing mark, the loop stops at four: no sentence names more than three.
+    expect(answerProblem('नमस्ते', standard)).toEqual({ kind: 'characters', refused: ['न', 'म', 'स', '्'] });
     expect(answerProblem('a\nb', standard)).toEqual({ kind: 'characters', refused: ['\n'] });
     expect(answerProblem('é', plain)).toEqual({ kind: 'characters', refused: ['é'] });
   });
@@ -96,6 +97,32 @@ describe('answerProblem', () => {
   it('never marks in a standard-font box, which takes those marks', () => {
     expect(answerProblem('Don’t – “now”', { maxLength: 50, characters: 'standard-font' })).toBeNull();
     expect(answerProblem('Ł’', { maxLength: 50, characters: 'standard-font' })).toEqual({ kind: 'characters', refused: ['Ł'] });
+  });
+
+  it('answers a pasted megabyte by its length, before composing or scanning it (stage 2)', () => {
+    const box = { maxLength: 1000, characters: 'standard-font' as const };
+    const start = performance.now();
+    for (let key = 0; key < 20; key += 1) {
+      expect(answerProblem('x'.repeat(1_000_000), box)).toEqual({ kind: 'too-long', length: 1_000_000 });
+      expect(answerProblem('न'.repeat(1_000_000), box)).toEqual({ kind: 'too-long', length: 1_000_000 });
+      expect(answerProblem(astral.repeat(500_000), box)).toEqual({ kind: 'too-long', length: 500_000 });
+    }
+    // Twenty keystrokes of each: one count a keystroke, no composing and no Set of a million characters.
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(answerProblem(`${' '.repeat(1_000_000)}Ann${' '.repeat(1_000_000)}`, box)).toBeNull();
+    expect(answerProblem(' '.repeat(1_000_000), box)).toBeNull();
+  });
+
+  it('still composes an answer within eight units a character before judging its length', () => {
+    // U+1F87 decomposed is four code points: two of them, 8 units, compose to 2 characters, within a limit of 2.
+    const decomposed = '\u03B1\u0314\u0342\u0345';
+    expect(answerProblem(decomposed.repeat(2), { maxLength: 2, characters: 'plain-ascii' })).toEqual({ kind: 'characters', refused: ['\u1F87'] });
+    expect(answerProblem('a\u0301'.repeat(8), { maxLength: 8, characters: 'standard-font' })).toBeNull();
+    expect(answerProblem('a'.repeat(17), { maxLength: 2, characters: 'standard-font' })).toEqual({ kind: 'too-long', length: 17 });
+  });
+
+  it('keeps every marks-only case when only typing marks are refused, however many', () => {
+    expect(answerProblem("'`‘’“”–—", noQuotes)).toEqual({ kind: 'characters', refused: ["'", '`', '‘', '’', '“', '”', '–', '—'], marksOnly: 'both' });
   });
 
   it('gives the same problem for the same answer twice in a row', () => {
@@ -159,6 +186,14 @@ describe('acceptedAnswers', () => {
     ]);
     expect(acceptedAnswers(fields, key, sent([[0, '']]))).toEqual([[0, '']]);
     expect(acceptedAnswers(fields, key, sent([[0, 'Old']]))).toEqual([[0, 'Old']]);
+  });
+
+  it('refuses a sent megabyte by its length (stage 2)', () => {
+    const start = performance.now();
+    for (let run = 0; run < 20; run += 1) expect(acceptedAnswers(fields, key, sent([[0, 'x'.repeat(1_000_000)]]))).toBeUndefined();
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(acceptedAnswers(fields, key, sent([[0, 'x'.repeat(19)]]))).toBeUndefined();
+    expect(acceptedAnswers(fields, key, sent([[0, astral.repeat(9)]]))).toBeUndefined(); // within 2 × 9 units, refused by its characters
   });
 
   it('refuses every forged case', () => {

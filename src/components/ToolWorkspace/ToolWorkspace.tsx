@@ -37,7 +37,7 @@ import { toggledMarks, toggleRules } from '../../widget/toggles';
 import { allReady, canRun, currentProblem, hugeFiles, isLarge, isManyPages, isNoNewFile, isUnreadable, manyPages, manyPagesFiles, manyPagesHeading, pageBatch, totals, type FileEntry } from '../../widget/state';
 import { heldFile, heldSentence, overAdviceFor, overHeading, overResult, pageTarget, underHeading } from '../../widget/target';
 import type { Answer } from '../../widget/form-answers';
-import { announceKey, fieldProblem, firstAdded, formHold, needsChangeSentence, nextTarget, problemSentence, shownFieldsAnnouncement, type FormHold } from '../../widget/form-fields';
+import { fieldProblem, fieldToSay, firstAdded, formHold, needsChangeSentence, nextTarget, problemSentence, shownFieldsAnnouncement, type FormHold, type SaidField } from '../../widget/form-fields';
 import { fieldBatch } from '../../widget/form-limits';
 import { ChoiceGroup } from '../ChoiceGroup/ChoiceGroup';
 import { FormFieldList, focusTargetId, showMoreId } from '../FormFieldList/FormFieldList';
@@ -303,9 +303,10 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // now shown. The first option has no condition (the registry test), so optionRef always has a target.
   const drawnOptions = useMemo(() => shownOptions(options, state.choices), [options, state.choices]);
   // A form tool (add-form-fields): the listed file's form once it has been read, the list's heading or, for a file with
-  // no fields, the no-fields notice's heading taking focus by the same rule as the first option.
+  // no fields, the no-fields notice's heading taking focus by the same rule as the first option. Kept while a job runs,
+  // so the list stays mounted, hidden and held (`KeptAsWas`, design decision 17) and is not drawn again after Cancel.
   const formWords = words.formFields;
-  const form = formWords && optionsShown(state) && state.form !== null && state.files.some((file) => file.id === state.form?.fileId) ? state.form : null;
+  const form = formWords && (optionsShown(state) || state.step === 'working') && state.form !== null && state.files.some((file) => file.id === state.form?.fileId) ? state.form : null;
   const formHasFields = form !== null && form.fields.length > 0;
   const formHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const noFieldsRef = useRef<HTMLHeadingElement | null>(null);
@@ -663,8 +664,9 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     formNow.current = { form: state.form, answers: state.answers, shown: state.fieldsShown };
     formWordsRef.current = formWords;
   }, [state.form, state.answers, state.fieldsShown, formWords]);
-  // The key of the field sentence last said, so it is said once when it first appears or changes field or kind.
-  const saidFieldKey = useRef<string | null>(null);
+  // The field sentence last said, with its form, so it is said once when it first appears or changes field or kind, and
+  // said again on a new form (a file replaced in place or read again keeps this workspace mounted).
+  const saidField = useRef<SaidField>(null);
   const runSetAnswer = run.setAnswer;
   const answerField = useCallback(
     (n: number, value: Answer) => {
@@ -674,14 +676,9 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
       const own = formWordsRef.current;
       if (!current || !field || field.kind !== 'text' || !own) return;
       const problem = fieldProblem(current, n, { [String(n)]: value });
-      const key = announceKey(n, problem);
-      if (key === null || problem === null) {
-        if (saidFieldKey.current?.startsWith(`${n}:`)) saidFieldKey.current = null;
-        return;
-      }
-      if (key === saidFieldKey.current) return;
-      saidFieldKey.current = key;
-      setAnnouncement(problemSentence(problem, field, own));
+      const next = fieldToSay(saidField.current, current, n, problem);
+      saidField.current = next.said;
+      if (next.say && problem) setAnnouncement(problemSentence(problem, field, own));
     },
     [runSetAnswer, setAnnouncement],
   );

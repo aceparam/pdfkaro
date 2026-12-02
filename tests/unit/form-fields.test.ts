@@ -11,6 +11,7 @@ import {
   apostrophesSentence,
   curlyMarksSentence,
   fieldProblem,
+  fieldToSay,
   firstAdded,
   formHold,
   isChanged,
@@ -178,6 +179,25 @@ describe('sentences', () => {
     expect(announceKey(0, answerProblem('Ł', standard))).not.toBe(announceKey(0, answerProblem('a'.repeat(10), standard)));
     expect(announceKey(0, answerProblem('Ł', standard))).not.toBe(announceKey(5, answerProblem('Ł', standard)));
     expect(announceKey(0, null)).toBeNull();
+  });
+
+  it('says a field sentence once per field and kind, again after it clears, and again on a new form (stage 2)', () => {
+    const long = answerProblem('a'.repeat(10), standard);
+    let step = fieldToSay(null, form, 0, long);
+    expect(step.say).toBe(true);
+    step = fieldToSay(step.said, form, 0, answerProblem('a'.repeat(11), standard));
+    expect(step.say).toBe(false);
+    const cleared = fieldToSay(step.said, form, 0, null);
+    expect(cleared).toEqual({ said: null, say: false });
+    expect(fieldToSay(cleared.said, form, 0, long).say).toBe(true);
+    // A clear on another field keeps what was said here.
+    expect(fieldToSay(step.said, form, 5, null).said).toBe(step.said);
+    // The same file read again, or replaced in place: a new form with the same field and kind is said, not silenced.
+    const again = prepareForm('a', fields, formKey);
+    const onNew = fieldToSay(step.said, again, 0, long);
+    expect(onNew.say).toBe(true);
+    expect(onNew.said).toEqual({ form: again, key: '0:too-long' });
+    expect(fieldToSay(step.said, again, 0, null)).toEqual({ said: null, say: false });
   });
 
   it('gives each word at one and at many', () => {

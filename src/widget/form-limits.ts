@@ -29,11 +29,72 @@ export const formKeyPattern = /^[0-9a-f]{16}$/;
 export const fieldCharacterRules = ['standard-font', 'plain-ascii', 'plain-ascii-no-quotes'] as const;
 export type FieldCharacterRule = (typeof fieldCharacterRules)[number];
 
+/** Why a form's field is listed but left as it is (add-form-fields): each reason has the tool's own sentence (`formFields.reasons`). */
+export const leftReasons = ['signature', 'script', 'read-only', 'cannot-fill-yet', 'cannot-check'] as const;
+export type LeftReason = (typeof leftReasons)[number];
+
 /**
- * Tab, line feed and carriage return, which the shared mark cleaning (marks.ts) leaves alone but a form's words must
- * not hold: a label, value or choice word is one line. No `g` flag, so `test` keeps no state.
+ * Why a form tool turns a whole file away before the job (`unsupported` with one of these reasons): a form made with
+ * XFA alone, more fields than it lists, or parts too large to check. Only an engine that declares `'form-fields'` may
+ * give one, and each has the tool's own advice (`formFields.turnedAway`).
  */
-export const fieldTextRefused = /[\t\n\r]/;
+export const turnedAwayReasons = ['xfa-only', 'too-many-fields', 'too-large-to-check'] as const;
+export type TurnedAwayReason = (typeof turnedAwayReasons)[number];
+
+/** Whether `value` is one of `list`, compared as a string, so a name such as `toString` is never one. */
+export function isOneOf<T extends string>(list: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && (list as readonly string[]).includes(value);
+}
+
+/** A plain object, as a structured clone or JSON gives one: not an array, and made by `{}` or with no prototype. */
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * Whether `text` holds a character a form's words must not: every character the shared mark cleaning (marks.ts)
+ * replaces (C0 controls, DEL and C1, U+2028 to U+202E, U+2066 to U+2069, U+FFFE, U+FFFF and unpaired surrogates), and
+ * tab, line feed and carriage return, which the cleaning leaves alone but a label, value or choice word, being one
+ * line, must not hold. Direction marks (LRM, RLM, ALM) and paired surrogates pass. One loop over the UTF-16 units that
+ * makes nothing, so a text of emoji costs about what a text of letters does (`markUnnamed` would copy it).
+ */
+export function hasRefusedCharacter(text: string): boolean {
+  return cleanCodePoints(text, text.length) < 0;
+}
+
+/**
+ * How many code points `text` holds, counted in the same loop that looks for a refused character
+ * (`hasRefusedCharacter`): -1 at the first refused character, or once the count passes `most`. One pass, nothing made.
+ */
+function cleanCodePoints(text: string, most: number): number {
+  let count = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    if (count >= most) return -1;
+    count += 1;
+    const unit = text.charCodeAt(index);
+    if (unit < 0x20 || (unit >= 0x7f && unit <= 0x9f)) return -1;
+    if (unit < 0x2028) continue;
+    if (unit <= 0x202e || (unit >= 0x2066 && unit <= 0x2069) || unit === 0xfffe || unit === 0xffff) return -1;
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = index + 1 < text.length ? text.charCodeAt(index + 1) : 0;
+      if (next < 0xdc00 || next > 0xdfff) return -1;
+      index += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return -1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Whether `text` is one of a form's words: at most `most` code points and no character `hasRefusedCharacter` refuses,
+ * read in one pass (a text over `2 × most` UTF-16 units is refused before it is read). The worker's message check.
+ */
+export function isCleanWithin(text: string, most: number): boolean {
+  return text.length <= 2 * most && cleanCodePoints(text, most) >= 0;
+}
 
 /** Whether the UTF-16 unit at `index` starts a surrogate pair. */
 function startsPair(text: string, index: number): boolean {

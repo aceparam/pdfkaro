@@ -4,7 +4,7 @@
 // the page.
 
 import type { FormField } from '../engines/types';
-import { codePointLength, withinCodePoints, type FieldCharacterRule } from './form-limits';
+import { codePointLength, isPlainRecord, withinCodePoints, type FieldCharacterRule } from './form-limits';
 import { characterRules, cleanText } from './option-values';
 
 /** What the page holds for one field: a text as typed, a check box's tick, a choice number, or none chosen. */
@@ -17,7 +17,7 @@ export type Answer = string | boolean | number | null;
  */
 export type MarksOnly = 'curly' | 'apostrophes' | 'both';
 
-/** What is wrong with a typed answer. It holds the refused characters (each once, in typed order) or the length, never the answer. */
+/** What is wrong with a typed answer. It holds the refused characters (each once, in typed order; at most four once one is not a typing mark) or the length, never the answer. */
 export type AnswerProblem = { kind: 'characters'; refused: string[]; marksOnly?: MarksOnly } | { kind: 'too-long'; length: number };
 
 /** What a text box's answer is checked against. */
@@ -45,17 +45,34 @@ function marksOnlyOf(points: readonly number[], characters: FieldCharacterRule):
 }
 
 /**
- * What is wrong with an answer typed into a text box, or null. Cleaned first (composed and trimmed); empty is no problem
- * (it clears the field). Then the characters the box's rule does not take, each once in typed order, found by a plain
- * loop over code points (a line break is refused like any other); then the length against the box's limit.
+ * Past this many UTF-16 units per character of the limit, a trimmed answer is too long whatever composing does: one
+ * code point is at most two units, and composing (NFC) joins at most four code points into one, since no character's
+ * canonical decomposition is longer than four.
+ */
+const surelyTooLong = 8;
+
+/** Whether `point` is one of the typing marks that has a sentence of its own in some box (`marksOnlyOf`). */
+const isTypingMark = (point: number) => curlyMarks.has(point) || apostropheMarks.has(point);
+
+/**
+ * What is wrong with an answer typed into a text box, or null. Empty after trimming is no problem (it clears the field).
+ * A pasted answer longer than `surelyTooLong` units per character of the limit is too long at once, its length the code
+ * points pasted, before it is composed or scanned, so a pasted megabyte costs one count per keystroke (stage 2).
+ * Otherwise it is cleaned (composed and trimmed), then the characters the box's rule does not take are found by a plain
+ * loop over code points, each once in typed order (a line break is refused like any other), stopping once four are
+ * found and one is not a typing mark, since no sentence names more than three; then the length against the limit.
  */
 export function answerProblem(raw: string, rule: AnswerRule): AnswerProblem | null {
-  const text = cleanText(raw);
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  if (trimmed.length > surelyTooLong * rule.maxLength) return { kind: 'too-long', length: codePointLength(trimmed) };
+  const text = cleanText(trimmed);
   if (text === '') return null;
   const takes = Object.hasOwn(characterRules, rule.characters) ? characterRules[rule.characters] : undefined;
   const refused: string[] = [];
   const points: number[] = [];
   const seen = new Set<number>();
+  let other = false;
   for (let index = 0; index < text.length; index += 1) {
     const point = text.codePointAt(index) ?? 0;
     if (point > 0xffff) index += 1;
@@ -63,6 +80,8 @@ export function answerProblem(raw: string, rule: AnswerRule): AnswerProblem | nu
     seen.add(point);
     points.push(point);
     refused.push(String.fromCodePoint(point));
+    if (!isTypingMark(point)) other = true;
+    if (other && refused.length > 3) break;
   }
   if (refused.length > 0) {
     const marksOnly = marksOnlyOf(points, rule.characters);
@@ -96,11 +115,6 @@ export function formKeyOf(fields: readonly FormField[]): string {
 /** What the engine takes from the answers it was sent: each changed field's number and its cleaned value, in sent order. */
 export type AcceptedAnswer = readonly [field: number, value: string | boolean | number];
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-};
 const isPlainArray = (value: unknown): value is unknown[] => Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype;
 
 /**
@@ -112,7 +126,7 @@ const isPlainArray = (value: unknown): value is unknown[] => Array.isArray(value
  * Otherwise `undefined`, and the engine throws `AnswerRefused` before it writes anything.
  */
 export function acceptedAnswers(fields: readonly FormField[], formKey: string, sent: unknown): AcceptedAnswer[] | undefined {
-  if (!isPlainObject(sent)) return undefined;
+  if (!isPlainRecord(sent)) return undefined;
   if (!Object.hasOwn(sent, 'fieldCount') || sent.fieldCount !== fields.length) return undefined;
   if (!Object.hasOwn(sent, 'formKey') || sent.formKey !== formKey) return undefined;
   if (!Object.hasOwn(sent, 'answers')) return undefined;
@@ -132,7 +146,9 @@ export function acceptedAnswers(fields: readonly FormField[], formKey: string, s
     const field = fields[number]!;
     if (field.kind === 'left') return undefined;
     if (field.kind === 'text') {
-      if (typeof value !== 'string' || answerProblem(value, field) !== null) return undefined;
+      // The page sends cleaned answers, at most two units a character of the limit: anything longer is refused by its
+      // length before it is composed or scanned.
+      if (typeof value !== 'string' || value.length > 2 * field.maxLength || answerProblem(value, field) !== null) return undefined;
       accepted.push([number, cleanText(value)]);
     } else if (field.kind === 'check') {
       if (typeof value !== 'boolean') return undefined;

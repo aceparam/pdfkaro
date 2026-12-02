@@ -2,7 +2,7 @@
 // bytes, never fetch, and never touch the page. What they need from outside,
 // such as a PDF library that has to be loaded, comes in through `tools`.
 
-import type { FieldCharacterRule } from '../widget/form-limits';
+import type { FieldCharacterRule, LeftReason, TurnedAwayReason } from '../widget/form-limits';
 
 /**
  * How far a job has got, in real units. A reading of `done: 0, total: 1` says one
@@ -42,15 +42,8 @@ export type Engine<Options = Record<string, never>> = (
   tools: EngineTools,
 ) => Promise<Uint8Array[]>;
 
-/** Why a form's field is listed but left as it is (add-form-fields): each reason has the tool's own sentence (`formFields.reasons`). */
-export type LeftReason = 'signature' | 'script' | 'read-only' | 'cannot-fill-yet' | 'cannot-check';
-
-/**
- * Why a form tool turns a whole file away before the job (`unsupported` with one of these reasons): a form made with
- * XFA alone, more fields than it lists, or parts too large to check. Only an engine that declares `'form-fields'` may
- * give one, and each has the tool's own advice (`formFields.turnedAway`).
- */
-export type TurnedAwayReason = 'xfa-only' | 'too-many-fields' | 'too-large-to-check';
+/** Why a field is left as it is, and why a file is turned away: the lists and their sentences' rules are in form-limits.ts. */
+export type { LeftReason, TurnedAwayReason };
 
 /**
  * What every form field description has: its label (never empty), its page (from 1, in page order), optionally the later

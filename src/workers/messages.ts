@@ -1,21 +1,23 @@
 // The messages between the page and the tool worker. Both sides use these
 // types, and the worker checks every message it receives against them.
 
-import type { InspectOutcome, LeftReason, PictureOutcome, Progress, TurnedAwayReason } from '../engines/types';
+import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types';
 import { outputExtensions, type NamedExtension, type OutputExtension } from '../widget/format';
 import {
   fieldCharacterRules,
-  fieldTextRefused,
   formKeyPattern,
+  isCleanWithin,
+  isOneOf,
+  isPlainRecord,
+  leftReasons,
   maxAllChoices,
   maxAlsoOn,
   maxAnswer,
   maxChoices,
   maxFields,
   maxLabel,
-  withinCodePoints,
+  turnedAwayReasons,
 } from '../widget/form-limits';
-import { hasToMark, markUnnamed } from '../widget/marks';
 import type { FailureKind } from '../widget/state';
 
 export type ToWorker =
@@ -173,16 +175,10 @@ const isCost = (value: unknown) => isRecord(value) && hasOnly(value, ['work', 'd
 // A form's fields (add-form-fields, design decision 3). Checked by the worker before it posts and by the page when it
 // receives, in exactly their shape and within the limits of src/widget/form-limits.ts. Every array is walked by index
 // with `Object.hasOwn`, so a hole is refused; each optional key is checked on its own, so one present as `undefined`
-// is refused; counts and lengths are read before any string is scanned. Only `hasToMark` and `markUnnamed` are used
-// from marks.ts, never the global `toMark`, whose `lastIndex` an earlier call could leave set.
+// is refused; counts and lengths are read before any string is scanned. Characters are checked by one loop that makes
+// nothing and counts code points as it goes (`isCleanWithin`), never by the mark cleaning's regular expressions, so a form of emoji costs about
+// what a form of letters does.
 
-/** The reasons a field is left as it is, and a file turned away: own keys only, so `toString` is never one. */
-const leftReasons: Record<LeftReason, true> = { signature: true, script: true, 'read-only': true, 'cannot-fill-yet': true, 'cannot-check': true };
-const turnedAwayReasons: Record<TurnedAwayReason, true> = { 'xfa-only': true, 'too-many-fields': true, 'too-large-to-check': true };
-
-/** A plain object, as a structured clone gives one. */
-const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
-  isRecord(value) && !Array.isArray(value) && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 /** A plain array, of at most `most` items, with no hole. */
 function isFullArray(value: unknown, most: number): value is unknown[] {
   if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype || value.length > most) return false;
@@ -204,9 +200,7 @@ function hasExactly(value: Record<string, unknown>, required: readonly string[],
  * shared mark cleaning replaces and of tab, line feed and carriage return. Direction marks and paired surrogates pass.
  */
 function isFormWord(value: unknown, most: number, empty = false): boolean {
-  if (typeof value !== 'string' || (!empty && value.length === 0) || !withinCodePoints(value, most)) return false;
-  if (hasToMark.test(value) && markUnnamed(value) !== value) return false;
-  return !fieldTextRefused.test(value);
+  return typeof value === 'string' && (empty || value.length > 0) && isCleanWithin(value, most);
 }
 const isWholeIn = (value: unknown, least: number, most: number) => Number.isInteger(value) && (value as number) >= least && (value as number) <= most;
 
@@ -253,7 +247,7 @@ function isFormReady(value: Record<string, unknown>): boolean {
     }
     if (field.kind === 'text') {
       if (!isWholeIn(field.maxLength, 1, maxAnswer)) return false;
-      if (typeof field.characters !== 'string' || !(fieldCharacterRules as readonly string[]).includes(field.characters)) return false;
+      if (!isOneOf(fieldCharacterRules, field.characters)) return false;
     } else if (field.kind === 'check') {
       if (typeof field.checked !== 'boolean') return false;
     } else if (field.kind === 'radio' || field.kind === 'choice') {
@@ -262,7 +256,7 @@ function isFormReady(value: Record<string, unknown>): boolean {
       allChoices += choices.length;
       if (allChoices > maxAllChoices) return false;
       if (field.chosen !== null && !isWholeIn(field.chosen, 0, choices.length - 1)) return false;
-    } else if (typeof field.why !== 'string' || !Object.hasOwn(leftReasons, field.why)) {
+    } else if (!isOneOf(leftReasons, field.why)) {
       return false;
     }
     // Then the strings, each length checked before it is scanned.
@@ -301,7 +295,7 @@ export function isInspectOutcome(value: unknown): value is InspectOutcome {
     case 'unsupported':
       return (
         hasOnly(value, ['kind', 'reason']) &&
-        (value.reason === undefined || value.reason === 'browser' || (typeof value.reason === 'string' && Object.hasOwn(turnedAwayReasons, value.reason)))
+        (value.reason === undefined || value.reason === 'browser' || isOneOf(turnedAwayReasons, value.reason))
       );
     case 'too-large':
       if (value.reason === 'page') {

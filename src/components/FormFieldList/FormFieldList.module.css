@@ -2,13 +2,19 @@
 .list {
   margin-top: 1.5rem;
 }
-/* The list heading and each page's heading: the body font, bold, as the other headings in the working area. */
+/* The list heading and each page's heading: the body font, bold, as the other headings in the working area (the list
+   heading the size of Notice's and Result's). */
 .heading {
   margin: 0 0 0.5rem;
-  font-size: 1.25rem;
+  font-size: 1.1875rem;
 }
 .page {
   margin-top: 1.5rem;
+}
+/* A line above each page's group after the first, so a page heading is not read as one more field label. */
+.page + .page {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
 }
 .pageHeading {
   margin: 0 0 0.5rem;

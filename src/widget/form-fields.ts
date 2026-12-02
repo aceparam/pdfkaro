@@ -200,6 +200,23 @@ export function announceKey(n: number, problem: AnswerProblem | null): string | 
   return problem ? `${n}:${problem.kind}` : null;
 }
 
+/** The field sentence last said, with the form it was said on. */
+export type SaidField = { form: PreparedForm; key: string } | null;
+
+/**
+ * Whether to say field `n`'s sentence after an answer, and what to remember: said once when a problem first appears,
+ * moves to another field or changes kind (`announceKey`). A key remembered from another form counts as none, so a file
+ * replaced in place, or read again, says its first problem even on the same field and kind (stage 2). With no problem,
+ * a key remembered for this field is forgotten, so the same problem coming back is said again.
+ */
+export function fieldToSay(said: SaidField, form: PreparedForm, n: number, problem: AnswerProblem | null): { said: SaidField; say: boolean } {
+  const own = said !== null && said.form === form ? said : null;
+  const key = announceKey(n, problem);
+  if (key === null) return { said: own !== null && own.key.startsWith(`${n}:`) ? null : own, say: false };
+  if (own !== null && own.key === key) return { said: own, say: false };
+  return { said: { form, key }, say: true };
+}
+
 /** Where Enter in field `index` sends focus: the next shown field that can be filled, else "Show the next …" while fields remain, else the main button. */
 export function nextTarget(fields: readonly FormField[], shown: number, index: number): number | 'more' | 'main' {
   const last = Math.min(shown, fields.length);

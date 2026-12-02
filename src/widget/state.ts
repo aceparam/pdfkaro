@@ -6,7 +6,7 @@ import type { FileCost, InspectOutcome, PictureOutcome, Progress, TurnedAwayReas
 import { overSharedBudget } from './budget';
 import type { Answer } from './form-answers';
 import { prepareForm, type Answers, type PreparedForm } from './form-fields';
-import { fieldBatch } from './form-limits';
+import { fieldBatch, isOneOf, turnedAwayReasons } from './form-limits';
 import { number, progressFraction } from './format';
 import type { Drawing } from './option-values';
 import { toggledMarks } from './toggles';
@@ -232,9 +232,8 @@ export const initialState: State = {
 };
 
 /** The turned-away reasons, as own keys, so an outcome's reason is checked without trusting it. */
-const turnedAwayReasons: Record<TurnedAwayReason, true> = { 'xfa-only': true, 'too-many-fields': true, 'too-large-to-check': true };
 const turnedAwayOf = (outcome: InspectOutcome): TurnedAwayReason | undefined =>
-  outcome.kind === 'unsupported' && outcome.reason !== undefined && outcome.reason !== 'browser' && Object.hasOwn(turnedAwayReasons, outcome.reason) ? outcome.reason : undefined;
+  outcome.kind === 'unsupported' && isOneOf(turnedAwayReasons, outcome.reason) ? outcome.reason : undefined;
 
 const statusFor: Record<InspectOutcome['kind'], FileStatus> = {
   ready: 'ready',

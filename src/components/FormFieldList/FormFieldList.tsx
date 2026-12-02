@@ -5,7 +5,7 @@ import type { Answer } from '../../widget/form-answers';
 import { alsoOnWords, answerOf, fieldProblem, limitHint, problemSentence, requiredLabel, showMoreFieldsLabel, type Answers, type PreparedForm } from '../../widget/form-fields';
 import { number } from '../../widget/format';
 import { pressesButton } from '../../widget/keys';
-import { heldValue } from '../NewPasswordField/NewPasswordField';
+import { heldValue } from '../held-value';
 import styles from './FormFieldList.module.css';
 
 type Props = {

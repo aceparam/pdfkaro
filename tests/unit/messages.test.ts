@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { hasRefusedCharacter, isCleanWithin } from '../../src/widget/form-limits';
+import { markUnnamed } from '../../src/widget/marks';
 import { isFromWorker, isInspectOutcome, isToWorker, zipExtensions } from '../../src/workers/messages';
 
 const file = new Blob(['%PDF-1.7']);
@@ -462,4 +464,67 @@ describe('a form outcome, in its exact shape and within the limits (add-form-fie
     expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'answer-refused', page: 2 })).toBe(false);
     expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'answer-refused', message: 'Ann' })).toBe(false);
   });
+});
+
+describe('the form-word character loop (add-form-fields, stage 2)', () => {
+  // The mark cleaning's set plus tab, LF and CR, read by one loop that makes nothing.
+  const byCleaning = (text: string) => markUnnamed(text) !== text || /[\t\n\r]/.test(text);
+
+  it('agrees with the mark cleaning on every UTF-16 unit, alone and between letters, and on surrogate pairs and runs', () => {
+    for (let unit = 0; unit <= 0xffff; unit += 1) {
+      const character = String.fromCharCode(unit);
+      for (const text of [character, `a${character}`, `${character}b`, `a${character}b`]) {
+        expect(hasRefusedCharacter(text), unit.toString(16)).toBe(byCleaning(text));
+      }
+    }
+    const pieces = ['a', '\uD83D', '\uDE00', '\uD800', '\uDBFF', '\uDC00', '\uDFFF', '\u200E', '\u202A', '\t', '\uFFFD', '\u4E2D'];
+    // Every string of up to four pieces: 12^4 = 20,736, with the pair orders and runs that a lookbehind decides.
+    const strings = [''];
+    for (let length = 0; length < 4; length += 1) for (const start of strings.splice(0)) for (const piece of pieces) strings.push(start + piece, start);
+    const seen = new Set(strings);
+    for (const text of seen) expect(hasRefusedCharacter(text), JSON.stringify(text)).toBe(byCleaning(text));
+  });
+
+  it('gives the same answer twice in a row, and accepts paired surrogates, LRM, RLM and ALM', () => {
+    for (const text of ['\u{1F600}', 'a\u200Eb', '\u200F', '\u061C', '\u{20000}x']) {
+      expect(hasRefusedCharacter(text), text).toBe(false);
+      expect(hasRefusedCharacter(text), text).toBe(false);
+    }
+    for (const text of ['\uD800', 'a\u2028', '\u0085', '\uFFFF', '\r']) {
+      expect(hasRefusedCharacter(text), JSON.stringify(text)).toBe(true);
+      expect(hasRefusedCharacter(text), JSON.stringify(text)).toBe(true);
+    }
+  });
+
+  it('counts code points in the same pass', () => {
+    expect(isCleanWithin('\u{1F600}'.repeat(1000), 1000)).toBe(true);
+    expect(isCleanWithin('\u{1F600}'.repeat(1001), 1000)).toBe(false);
+    expect(isCleanWithin('a'.repeat(1001), 1000)).toBe(false);
+    expect(isCleanWithin('a'.repeat(999) + '\u{1F600}', 1000)).toBe(true);
+    expect(isCleanWithin('', 1)).toBe(true);
+  });
+
+  it('reads a form of emoji at the limits in about the time a form of BMP letters of the same count takes', () => {
+    const form = (character: string) => {
+      const fields: unknown[] = [];
+      for (let index = 0; index < 1960; index += 1) {
+        fields.push({ kind: 'text', label: character.repeat(200), page: 1, value: character.repeat(1000), maxLength: 1000, characters: 'standard-font', alsoOn: Array.from({ length: 20 }, (_, page) => page + 2), alsoOnMore: true });
+      }
+      for (let index = 0; index < 40; index += 1) fields.push({ kind: 'radio', label: character.repeat(200), page: 1, choices: Array.from({ length: 500 }, () => character.repeat(200)), chosen: null });
+      return { kind: 'ready', pages: 100, fields, formKey: '0123456789abcdef' };
+    };
+    const best = (value: unknown) => {
+      let fastest = Infinity;
+      for (let run = 0; run < 5; run += 1) {
+        const start = performance.now();
+        expect(isInspectOutcome(value)).toBe(true);
+        fastest = Math.min(fastest, performance.now() - start);
+      }
+      return fastest;
+    };
+    const emoji = best(form('\u{1F600}'));
+    const letters = best(form('\u4E2D'));
+    // Twice the UTF-16 units; before the loop (two regular expressions and a copy per string) it took about ten times.
+    expect(emoji).toBeLessThan(4 * letters + 20);
+  }, 30_000);
 });
