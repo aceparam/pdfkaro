@@ -200,8 +200,29 @@ export function problemSentence(problem: AnswerProblem, field: { maxLength: numb
   }
 }
 
-/** How many rows of a batch are drawn at once, and added each frame after (Fill a form's task 6.3), so a batch of 200 never blocks the page for one long task. */
-export const rowSlice = 5;
+/**
+ * Rows are drawn by time, not by a fixed count (Fill a form's task 6.3, stage 2): each frame draws as many rows as about
+ * `rowBudgetMs` of the page's own work allows, measured on the frame before (render, commit and layout), at least one
+ * and at most `rowsMost`. A new form starts with `firstRows`, before any cost is known; the cost carries forward.
+ */
+export const rowBudgetMs = 8;
+/** The most rows drawn in one frame, however cheap they are. */
+export const rowsMost = 50;
+/** The rows a new form starts with, before any cost is measured. */
+export const firstRows = 1;
+/** The cost a row is assumed to have before one is measured, in milliseconds. */
+export const firstRowCost = 2;
+
+/** How many rows the next frame draws for this measured cost per row. */
+export function rowsForFrame(rowCost: number): number {
+  if (!(rowCost > 0) || !Number.isFinite(rowCost)) return 1;
+  return Math.max(1, Math.min(rowsMost, Math.floor(rowBudgetMs / rowCost)));
+}
+
+/** The cost per row measured on a frame that drew `added` rows in `ms`, never below a hundredth of a millisecond. */
+export function rowCostOf(ms: number, added: number): number {
+  return added > 0 && Number.isFinite(ms) ? Math.max(0.01, ms / added) : firstRowCost;
+}
 
 /** "Show the next 200 fields", or fewer at the end, "Show the next field" for one. */
 export function showMoreFieldsLabel(shown: number, total: number): string {

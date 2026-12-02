@@ -353,7 +353,12 @@ async function recordLongTasks(page: Page): Promise<void> {
     }).observe({ type: 'longtask', buffered: false });
   });
 }
-const longOnes = (page: Page) => page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks.filter((duration) => duration > 100));
+const longOnes = async (page: Page) => {
+  const all = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks);
+  // The longest task, recorded on the test so a run's report says how close it came (Fill a form, task 6.3).
+  test.info().annotations.push({ type: 'longest task (ms)', description: String(Math.round(Math.max(0, ...all))) });
+  return all.filter((duration) => duration > 100);
+};
 
 test('Fill a form: a 2,000-field form blocks a CPU slowed four times for no more than 100 ms at a time', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');

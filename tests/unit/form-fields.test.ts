@@ -265,3 +265,20 @@ describe('a pasted megabyte (Fill a form, task 6.3)', () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 });
+
+describe('rows paced by time (Fill a form, task 6.3)', () => {
+  it('draws as many rows as about 8 ms allows, at least one and at most 50, carrying the measured cost', async () => {
+    const { rowsForFrame, rowCostOf, rowBudgetMs, rowsMost, firstRowCost } = await import('../../src/widget/form-fields');
+    expect(rowsForFrame(0.1)).toBe(rowsMost);
+    expect(rowsForFrame(1)).toBe(rowBudgetMs);
+    expect(rowsForFrame(3)).toBe(2);
+    expect(rowsForFrame(12)).toBe(1);
+    expect(rowsForFrame(Number.NaN)).toBe(1);
+    expect(rowCostOf(40, 4)).toBe(10);
+    expect(rowCostOf(0, 4)).toBe(0.01);
+    expect(rowCostOf(5, 0)).toBe(firstRowCost);
+    // A heavy row (about 10 ms) drops to one a frame; a light one (0.3 ms) goes past five.
+    expect(rowsForFrame(rowCostOf(50, 5))).toBe(1);
+    expect(rowsForFrame(rowCostOf(1.5, 5))).toBeGreaterThan(5);
+  });
+});

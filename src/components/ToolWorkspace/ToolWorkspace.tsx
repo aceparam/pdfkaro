@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MutableRefObject, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { Progress } from '../../engines/types';
 import type { DrawingOption, ToolWidgetWords } from '../../tools/registry';
 import { createToolWorker } from '../../hooks/tool-worker';
@@ -37,7 +38,7 @@ import { toggledMarks, toggleRules } from '../../widget/toggles';
 import { allReady, canRun, currentProblem, hugeFiles, isLarge, isManyPages, isNoNewFile, isUnreadable, manyPages, manyPagesFiles, manyPagesHeading, pageBatch, totals, type FileEntry } from '../../widget/state';
 import { heldFile, heldSentence, overAdviceFor, overHeading, overResult, pageTarget, underHeading } from '../../widget/target';
 import type { Answer } from '../../widget/form-answers';
-import { fieldProblem, fieldToSay, firstAdded, formHold, needsChangeSentence, nextTarget, problemSentence, rowSlice, shownFieldsAnnouncement, type FormHold, type PreparedForm, type SaidField } from '../../widget/form-fields';
+import { fieldProblem, fieldToSay, firstAdded, formHold, needsChangeSentence, nextTarget, firstRowCost, firstRows, problemSentence, rowCostOf, rowsForFrame, shownFieldsAnnouncement, type FormHold, type PreparedForm, type SaidField } from '../../widget/form-fields';
 import { fieldBatch } from '../../widget/form-limits';
 import { ChoiceGroup } from '../ChoiceGroup/ChoiceGroup';
 import { FormFieldList, focusTargetId, showMoreId } from '../FormFieldList/FormFieldList';
@@ -108,6 +109,66 @@ function detailFor(file: FileEntry, listPages: boolean | 'when-several' = true, 
 
 /** A tool's `unsupportedHeading` ("has form fields … flatten.") as a row's words: capitalised, with no full stop. */
 const rowWords = (heading: string) => `${heading.charAt(0).toUpperCase()}${heading.slice(1).replace(/\.$/, '')}`;
+
+/**
+ * A form's rows, drawn over several frames and paced by time: each frame draws as many rows as about 8 ms of the page's
+ * own work allows (render, commit and layout, measured on the frame before), at least one, so no batch blocks the page
+ * for one long task however heavy its rows (Fill a form's task 6.3). A new form starts again from one row. The pacing
+ * lives here, not in the workspace, so each frame renders only this and the list. Focus moves to the first added field
+ * once it is drawn; the status line speaks once the whole batch is drawn.
+ */
+type PacedProps = Omit<ComponentProps<typeof FormFieldList>, 'drawn'> & {
+  drawnRowsRef: MutableRefObject<number>;
+  pendingFocusRef: MutableRefObject<number | null>;
+  pendingWordsRef: MutableRefObject<string | null>;
+  announce(text: string): void;
+};
+
+const PacedFormFields = memo(function PacedFormFields({ drawnRowsRef, pendingFocusRef, pendingWordsRef, announce, ...list }: PacedProps) {
+  const { form, shown, answers, base } = list;
+  const batchEnd = Math.min(shown, form.fields.length);
+  const [rows, setRows] = useState<{ form: PreparedForm | null; drawn: number }>({ form: null, drawn: 0 });
+  let rowsNow = rows;
+  if (rows.form !== form) {
+    rowsNow = { form, drawn: Math.min(firstRows, batchEnd) };
+    setRows(rowsNow);
+  }
+  const drawn = Math.min(rowsNow.drawn, batchEnd);
+  // The measured cost per row, and the frame being measured: when its rows were asked for, and how many.
+  const pace = useRef({ cost: firstRowCost, started: 0, added: 0 });
+  useEffect(() => {
+    if (rows.form !== form || rows.drawn >= batchEnd) return;
+    const frame = requestAnimationFrame(() => {
+      const count = rowsForFrame(pace.current.cost);
+      pace.current.started = performance.now();
+      pace.current.added = count;
+      // Drawn inside this frame, not in a later task, so the time measured is the rows' work and no wait.
+      flushSync(() => setRows((now) => (now.form === form ? { ...now, drawn: Math.min(now.drawn + count, batchEnd) } : now)));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [form, rows, batchEnd]);
+  // Once a frame's rows are committed, layout is done now (read once) so its cost is measured with the render's.
+  useLayoutEffect(() => {
+    const now = pace.current;
+    if (now.added === 0) return;
+    void document.body.offsetHeight;
+    now.cost = rowCostOf(performance.now() - now.started, now.added);
+    now.added = 0;
+  }, [rows]);
+  useEffect(() => {
+    drawnRowsRef.current = drawn;
+    const n = pendingFocusRef.current;
+    if (n !== null && n < drawn) {
+      pendingFocusRef.current = null;
+      document.getElementById(focusTargetId(base, form, n, answers))?.focus();
+    }
+    if (pendingWordsRef.current !== null && drawn >= batchEnd) {
+      announce(pendingWordsRef.current);
+      pendingWordsRef.current = null;
+    }
+  }, [drawn, batchEnd, form, answers, base, announce, drawnRowsRef, pendingFocusRef, pendingWordsRef]);
+  return <FormFieldList {...list} drawn={drawn} />;
+});
 
 /** Everything after the first pick: the list, problems, progress, the result. */
 /**
@@ -658,27 +719,14 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // A form's handlers, kept the same between renders so only the row typed in is drawn again: they read the form, the
   // answers and how many fields are shown through refs.
   const formBase = `${toolId}-form`;
-  // Rows are drawn over several frames: each batch starts with `rowSlice` rows and gains `rowSlice` a frame, so no
-  // batch blocks the page for one long task (Fill a form's task 6.3). A new form starts again from its first slice.
-  const batchEnd = state.form ? Math.min(state.fieldsShown, state.form.fields.length) : 0;
-  const [rows, setRows] = useState<{ form: PreparedForm | null; drawn: number }>({ form: null, drawn: 0 });
-  let rowsNow = rows;
-  if (rows.form !== state.form) {
-    rowsNow = { form: state.form, drawn: Math.min(rowSlice, batchEnd) };
-    setRows(rowsNow);
-  }
-  const drawnNow = Math.min(rowsNow.drawn, batchEnd);
-  useEffect(() => {
-    if (!state.form || rows.form !== state.form || rows.drawn >= batchEnd) return;
-    const frame = requestAnimationFrame(() => setRows((now) => (now.form === state.form ? { ...now, drawn: Math.min(now.drawn + rowSlice, batchEnd) } : now)));
-    return () => cancelAnimationFrame(frame);
-  }, [state.form, rows, batchEnd]);
-  const formNow = useRef({ form: state.form, answers: state.answers, shown: state.fieldsShown });
+  // How many rows the paced list has drawn so far (PacedFormFields below), read by Enter and "Show the next …".
+  const drawnRows = useRef(0);
+  const formNow = useRef({ form: state.form, answers: state.answers });
   const formWordsRef = useRef(formWords);
   useEffect(() => {
-    formNow.current = { form: state.form, answers: state.answers, shown: drawnNow };
+    formNow.current = { form: state.form, answers: state.answers };
     formWordsRef.current = formWords;
-  }, [state.form, state.answers, drawnNow, formWords]);
+  }, [state.form, state.answers, formWords]);
   // The field sentence last said, with its form, so it is said once when it first appears or changes field or kind, and
   // said again on a new form (a file replaced in place or read again keeps this workspace mounted).
   const saidField = useRef<SaidField>(null);
@@ -700,9 +748,9 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // Enter in a text field moves on, never starting the job: the next field that can be filled, "Show the next …", or the main button.
   const enterInFormField = useCallback(
     (n: number) => {
-      const { form: current, answers, shown } = formNow.current;
+      const { form: current, answers } = formNow.current;
       if (!current) return;
-      const target = nextTarget(current.fields, shown, n);
+      const target = nextTarget(current.fields, drawnRows.current, n);
       if (target === 'main') mainRef.current?.focus();
       else if (target === 'more') document.getElementById(showMoreId(formBase))?.focus();
       else document.getElementById(focusTargetId(formBase, current, target, answers))?.focus();
@@ -715,23 +763,13 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const pendingShownWords = useRef<string | null>(null);
   const runShowMoreFields = run.showMoreFields;
   const showMoreFields = useCallback(() => {
-    const { form: current, shown } = formNow.current;
+    const { form: current } = formNow.current;
+    const shown = drawnRows.current;
     if (!current) return;
     pendingFormFocus.current = firstAdded(current.fields, shown) ?? null;
     pendingShownWords.current = shownFieldsAnnouncement(shown + fieldBatch, current.fields.length);
     runShowMoreFields();
   }, [runShowMoreFields]);
-  useEffect(() => {
-    const n = pendingFormFocus.current;
-    if (n !== null && state.form && n < drawnNow) {
-      pendingFormFocus.current = null;
-      document.getElementById(focusTargetId(formBase, state.form, n, state.answers))?.focus();
-    }
-    if (pendingShownWords.current !== null && state.form && drawnNow >= batchEnd) {
-      setAnnouncement(pendingShownWords.current);
-      pendingShownWords.current = null;
-    }
-  }, [drawnNow, batchEnd, state.form, state.answers, formBase, setAnnouncement]);
 
   const others = state.files.length - 1;
   const everyReady = allReady(state);
@@ -1081,17 +1119,20 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
 
           {form && formWords && formHasFields ? (
             <KeptAsWas held={state.step === 'working'}>
-              <FormFieldList
+              <PacedFormFields
                 base={formBase}
                 form={form}
                 shown={state.fieldsShown}
-                drawn={drawnNow}
                 answers={state.answers}
                 words={formWords}
                 headingRef={formHeadingRef}
                 onAnswer={answerField}
                 onEnter={enterInFormField}
                 onShowMore={showMoreFields}
+                drawnRowsRef={drawnRows}
+                pendingFocusRef={pendingFormFocus}
+                pendingWordsRef={pendingShownWords}
+                announce={setAnnouncement}
               />
             </KeptAsWas>
           ) : null}
