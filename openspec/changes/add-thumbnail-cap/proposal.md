@@ -74,3 +74,9 @@ Questions for the owner, for the pull request; none blocks the build:
 
 1. **The bounds:** 256 MiB unpacked, 16,000,000 drawing units (500 a form) and 8 MiB of field-name units per page drawn. A page past them gets no thumbnail, is left as it is by Crop PDF, and stops PDF to JPG and PNG and PDF to text. No ordinary test file passes a quarter of any of them, but Grayscale PDF's generated 124 MB dense vector stress file reaches 72% of the drawing units on one page. Default: keep.
 2. **A changed PDF.js:** the site ships PDF.js's worker with these guards added (allowed by its Apache-2.0 licence, with a notice in the file and in `LICENSES.md`), rather than waiting for PDF.js to add limits. Default: yes.
+
+## Decided by the owner (2 Dec 2026, stage 1)
+
+- **What the cap reaches: "Thumbnails and jobs".** The bounds (256 MiB unpacked, 16,000,000 drawing units with 500 per form drawn, 8 MiB of field-name units, per page drawn) apply to thumbnails, PDF to JPG and PNG, PDF to text and Crop PDF: thumbnails show no picture, the two conversions stop with `page-too-large` naming the page, Crop PDF leaves that page uncut.
+- **Order: "Box drawing next".** After this change comes the drawing of several-line, comb, centred and right-aligned boxes; `fix-field-drawing-reads` waits until after it.
+- **Still waiting, and blocking the build (task 2.1 does not start):** whether a modified PDF.js worker may be shipped. The owner was asked on 2 Dec 2026 and did not answer. If the answer is no, this plan needs another route.
