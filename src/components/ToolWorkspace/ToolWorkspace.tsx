@@ -36,7 +36,11 @@ import { allAnnouncement, turnAnnouncement, turnCaption, turnChunk, turnedAll, t
 import { toggledMarks, toggleRules } from '../../widget/toggles';
 import { allReady, canRun, currentProblem, hugeFiles, isLarge, isManyPages, isNoNewFile, isUnreadable, manyPages, manyPagesFiles, manyPagesHeading, pageBatch, totals, type FileEntry } from '../../widget/state';
 import { heldFile, heldSentence, overAdviceFor, overHeading, overResult, pageTarget, underHeading } from '../../widget/target';
+import type { Answer } from '../../widget/form-answers';
+import { fieldProblem, fieldToSay, firstAdded, formHold, needsChangeSentence, nextTarget, problemSentence, shownFieldsAnnouncement, type FormHold, type SaidField } from '../../widget/form-fields';
+import { fieldBatch } from '../../widget/form-limits';
 import { ChoiceGroup } from '../ChoiceGroup/ChoiceGroup';
+import { FormFieldList, focusTargetId, showMoreId } from '../FormFieldList/FormFieldList';
 import { DrawingPad } from '../DrawingPad/DrawingPad';
 import { FilePicker } from '../FilePicker/FilePicker';
 import { againPasswordErrorId, againPasswordId, firstPasswordErrorId, NewPasswordField } from '../NewPasswordField/NewPasswordField';
@@ -246,7 +250,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         : problem.status === 'unsupported' && problem.browser
           ? browserNotice(problem.name, words)
           : problem.status === 'damaged' || problem.status === 'unsupported'
-            ? unreadableNotice(problem.name, problem.status, words, repairHref !== undefined)
+            ? unreadableNotice(problem.name, problem.status, words, repairHref !== undefined, problem.turnedAway)
             : undefined;
   const unreadableSaid = unreadableWords?.announcement;
   const previousProblem = useRef('');
@@ -298,6 +302,14 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // options before it. Changing the choice neither moves focus nor says anything; the next Tab reaches the option
   // now shown. The first option has no condition (the registry test), so optionRef always has a target.
   const drawnOptions = useMemo(() => shownOptions(options, state.choices), [options, state.choices]);
+  // A form tool (add-form-fields): the listed file's form once it has been read, the list's heading or, for a file with
+  // no fields, the no-fields notice's heading taking focus by the same rule as the first option. Kept while a job runs,
+  // so the list stays mounted, hidden and held (`KeptAsWas`, design decision 17) and is not drawn again after Cancel.
+  const formWords = words.formFields;
+  const form = formWords && (optionsShown(state) || state.step === 'working') && state.form !== null && state.files.some((file) => file.id === state.form?.fileId) ? state.form : null;
+  const formHasFields = form !== null && form.fields.length > 0;
+  const formHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const noFieldsRef = useRef<HTMLHeadingElement | null>(null);
   const filesRead = readyKey(state);
   const filesReadBefore = useRef('');
   useEffect(() => {
@@ -306,8 +318,10 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     filesReadBefore.current = filesRead;
     const active = document.activeElement;
     const free = active === null || active === document.body || active === mainRef.current || active === summaryRef.current;
-    if (focusMovesToOptions(showOptions, filesRead, before, free)) optionRef.current?.focus();
-  }, [filesRead, showOptions]);
+    if (!focusMovesToOptions(showOptions || form !== null, filesRead, before, free)) return;
+    if (form !== null) (formHasFields ? formHeadingRef : noFieldsRef).current?.focus();
+    else optionRef.current?.focus();
+  }, [filesRead, showOptions, form, formHasFields]);
 
   // The keys of the new passwords whose first field is still being typed: focus is in it and nothing has asked for
   // its sentence since the last key. A space at the end of such a field holds the main button quietly, so typing
@@ -572,11 +586,25 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // The main button: too few files, or, once a page tool's pages are shown, what its toggle kind still needs.
   const tooFew = state.files.length < words.minFiles;
   const blocked = rules && filePages > 0 ? rules.blocked(filePages, marks) : turnsBlocked;
-  const ready = canRun(state, words.minFiles, blocked === null) && hold === null && !held;
+  // A form tool's own hold: no fields, nothing to fill, an answer with a problem, or nothing changed. Until its file has
+  // been read (no form yet), its main button waits as canRun says.
+  const formHoldNow: FormHold | null = formWords && state.form ? formHold(state.form, state.answers) : null;
+  const formTied =
+    form && formWords && formHoldNow
+      ? formHoldNow.kind === 'nothing-fillable'
+        ? formWords.nothingFillable
+        : formHoldNow.kind === 'unchanged'
+          ? formWords.unchanged
+          : formHoldNow.kind === 'answer'
+            ? needsChangeSentence(form.fields[formHoldNow.field]?.label ?? '', form.fields[formHoldNow.field]?.page ?? 1)
+            : null
+      : null;
+  const noFieldsId = `${toolId}-no-fields`;
+  const ready = canRun(state, words.minFiles, blocked === null) && hold === null && !held && (!formWords || (state.form !== null && formHoldNow === null));
   // An empty text's sentence goes under the main button once its field is shown, after too few files and the toggles' sentence.
   // A picture still being read says so there too, as does a new password not yet typed twice.
   const tiedFor = (each: OptionHold | null) =>
-    tooFew ? words.tooFewFiles : (heldWords ?? blocked ?? (showOptions && each && holdsUnderButton(each) ? each.sentence : null));
+    tooFew ? words.tooFewFiles : (heldWords ?? blocked ?? formTied ?? (showOptions && each && holdsUnderButton(each) ? each.sentence : null));
   const tiedSentence = tiedFor(hold);
   const holdIds = {
     tied: whyNotId,
@@ -586,7 +614,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     againPassword: (key: string) => againPasswordErrorId(fieldId(key)),
   };
   const fieldHoldId = fieldHold ? holdErrorId(fieldHold, options, holdIds) : null;
-  const describedBy = [tiedSentence ? whyNotId : null, fieldHoldId, ...huge.map(hugeId), ...pictureNotices.map(({ key }) => pictureNoticeId(key))]
+  const describedBy = [tiedSentence ? whyNotId : null, form && !formHasFields ? noFieldsId : null, fieldHoldId, ...huge.map(hugeId), ...pictureNotices.map(({ key }) => pictureNoticeId(key))]
     .filter(Boolean)
     .join(' ');
   // The main button's press, and Enter in a text's field: starts the job only when the button works. A press also
@@ -626,6 +654,61 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     run.showMore();
     setAnnouncement(shownAnnouncement(state.shown + pageBatch, filePages));
   };
+
+  // A form's handlers, kept the same between renders so only the row typed in is drawn again: they read the form, the
+  // answers and how many fields are shown through refs.
+  const formBase = `${toolId}-form`;
+  const formNow = useRef({ form: state.form, answers: state.answers, shown: state.fieldsShown });
+  const formWordsRef = useRef(formWords);
+  useEffect(() => {
+    formNow.current = { form: state.form, answers: state.answers, shown: state.fieldsShown };
+    formWordsRef.current = formWords;
+  }, [state.form, state.answers, state.fieldsShown, formWords]);
+  // The field sentence last said, with its form, so it is said once when it first appears or changes field or kind, and
+  // said again on a new form (a file replaced in place or read again keeps this workspace mounted).
+  const saidField = useRef<SaidField>(null);
+  const runSetAnswer = run.setAnswer;
+  const answerField = useCallback(
+    (n: number, value: Answer) => {
+      runSetAnswer(n, value);
+      const { form: current } = formNow.current;
+      const field = current?.fields[n];
+      const own = formWordsRef.current;
+      if (!current || !field || field.kind !== 'text' || !own) return;
+      const problem = fieldProblem(current, n, { [String(n)]: value });
+      const next = fieldToSay(saidField.current, current, n, problem);
+      saidField.current = next.said;
+      if (next.say && problem) setAnnouncement(problemSentence(problem, field, own));
+    },
+    [runSetAnswer, setAnnouncement],
+  );
+  // Enter in a text field moves on, never starting the job: the next field that can be filled, "Show the next …", or the main button.
+  const enterInFormField = useCallback(
+    (n: number) => {
+      const { form: current, answers, shown } = formNow.current;
+      if (!current) return;
+      const target = nextTarget(current.fields, shown, n);
+      if (target === 'main') mainRef.current?.focus();
+      else if (target === 'more') document.getElementById(showMoreId(formBase))?.focus();
+      else document.getElementById(focusTargetId(formBase, current, target, answers))?.focus();
+    },
+    [formBase],
+  );
+  // "Show the next … fields": focus moves to the first field added, and the status line says how many are shown.
+  const pendingFormFocus = useRef<number | null>(null);
+  const runShowMoreFields = run.showMoreFields;
+  const showMoreFields = useCallback(() => {
+    const { form: current, shown } = formNow.current;
+    if (!current) return;
+    pendingFormFocus.current = firstAdded(current.fields, shown) ?? null;
+    runShowMoreFields();
+    setAnnouncement(shownFieldsAnnouncement(shown + fieldBatch, current.fields.length));
+  }, [runShowMoreFields, setAnnouncement]);
+  useEffect(() => {
+    const n = pendingFormFocus.current;
+    pendingFormFocus.current = null;
+    if (n !== null && state.form) document.getElementById(focusTargetId(formBase, state.form, n, state.answers))?.focus();
+  }, [state.fieldsShown, state.form, state.answers, formBase]);
 
   const others = state.files.length - 1;
   const everyReady = allReady(state);
@@ -968,6 +1051,39 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
           {isLarge(state) && !askingPassword ? (
             <Notice heading={pages || !words.multiple ? 'This file is more than 100 MB' : 'These files add up to more than 100 MB'}>
               <p>The job may be slow, and a phone may run out of memory. You can still go ahead.</p>
+            </Notice>
+          ) : null}
+
+          {form && formWords && formHasFields ? (
+            <KeptAsWas held={state.step === 'working'}>
+              <FormFieldList
+                base={formBase}
+                form={form}
+                shown={state.fieldsShown}
+                answers={state.answers}
+                words={formWords}
+                headingRef={formHeadingRef}
+                onAnswer={answerField}
+                onEnter={enterInFormField}
+                onShowMore={showMoreFields}
+              />
+            </KeptAsWas>
+          ) : null}
+          {form && formWords && !formHasFields && soleFile ? (
+            <Notice heading={`${soleFile.name} ${formWords.noFields.heading}`} headingRef={noFieldsRef} headingId={noFieldsId}>
+              <p>{formWords.noFields.advice}</p>
+              <div>
+                <button
+                  type="button"
+                  className="button-secondary"
+                  onClick={() => {
+                    removeFile(soleFile.id);
+                    summaryRef.current?.focus();
+                  }}
+                >
+                  Choose another file
+                </button>
+              </div>
             </Notice>
           ) : null}
 

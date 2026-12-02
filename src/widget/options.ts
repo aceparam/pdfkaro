@@ -171,6 +171,16 @@ function listed(characters: readonly string[]): string {
   return `${characters.slice(0, -1).join(', ')} and ${characters[characters.length - 1] ?? ''}`;
 }
 
+/**
+ * The sentence for refused characters, shared by a tool's typed text and a form's text boxes: "Ł and ź cannot be used."
+ * when one to three are refused and each can be named (`nameable`), else "Some characters cannot be used.". It names at
+ * most three characters and nothing else of what was typed.
+ */
+export function refusedCharactersSentence(refused: readonly string[]): string {
+  const named = refused.length >= 1 && refused.length <= 3 && refused.every(nameable);
+  return named ? `${listed(refused)} cannot be used.` : 'Some characters cannot be used.';
+}
+
 /** The one sentence for a text's problem, in the tool's words where it has them; a refused character's with the tool's `charactersAdvice` after it. */
 export function textSentence(option: TextOption, rule: TextRule, problem: TextProblem): string {
   switch (problem.kind) {
@@ -180,8 +190,7 @@ export function textSentence(option: TextOption, rule: TextRule, problem: TextPr
       return `This text has ${number(problem.length)} characters. Use ${number(rule.maxLength)} or fewer.`;
     case 'characters': {
       // The rule itself is said by the hint under the field (the registry test checks every hint ends with it), so not again here.
-      const named = problem.refused.length >= 1 && problem.refused.length <= 3 && problem.refused.every(nameable);
-      const sentence = named ? `${listed(problem.refused)} cannot be used.` : 'Some characters cannot be used.';
+      const sentence = refusedCharactersSentence(problem.refused);
       // The tool's way forward for another script (Sign PDF: drawing or a picture), after either sentence: a name with Ł needs it too.
       return option.charactersAdvice ? `${sentence} ${option.charactersAdvice}` : sentence;
     }

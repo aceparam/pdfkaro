@@ -516,3 +516,24 @@ describe('the shared budget failure (add-heic-webp-tiff-to-pdf)', () => {
     expect(failureSentence('over-budget', {})).toBe('These files would take this tool past what it can convert in one go. Convert fewer files at a time.');
   });
 });
+
+describe('form failures and turned-away files (add-form-fields)', () => {
+  it('says an answer could not be used, holding nothing of it', () => {
+    expect(failureSentence('answer-refused', {})).toBe('An answer could not be used. Go back to your file and check the fields.');
+  });
+
+  it("gives each turned-away reason its own advice under the tool's heading", () => {
+    const turnedAway = { 'xfa-only': 'Made with XFA alone.', 'too-many-fields': 'Too many fields.', 'too-large-to-check': 'Too large to check.' };
+    const words = { unsupportedHeading: 'cannot be filled by this tool.', unsupportedAdvice: 'Shared advice.', formFields: { turnedAway } as never };
+    for (const reason of ['xfa-only', 'too-many-fields', 'too-large-to-check'] as const) {
+      expect(unreadableNotice('form.pdf', 'unsupported', words, false, reason)).toEqual({
+        heading: 'form.pdf cannot be filled by this tool.',
+        advice: turnedAway[reason],
+        announcement: `form.pdf cannot be filled by this tool. ${turnedAway[reason]}`,
+      });
+    }
+    // With no reason, or for a damaged file, the shared advice as before.
+    expect(unreadableNotice('form.pdf', 'unsupported', words).advice).toBe('Shared advice.');
+    expect(unreadableNotice('form.pdf', 'damaged', { ...words, damagedAdvice: 'Damaged advice.' }, false, 'xfa-only').advice).toBe('Damaged advice.');
+  });
+});

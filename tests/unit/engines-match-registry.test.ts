@@ -19,6 +19,11 @@ function missingPictureReaders(list: readonly Pick<Tool, 'id' | 'widget'>[], eng
     .map((tool) => tool.id);
 }
 
+/** The tools among `list` whose form words and engine disagree: words without `'form-fields'` declared, or the reverse. */
+function formMismatches(list: readonly Pick<Tool, 'id' | 'widget'>[], engines: Readonly<Record<string, Partial<EngineModule> | undefined>>): string[] {
+  return list.filter((tool) => (tool.widget?.formFields !== undefined) !== (engines[tool.id]?.outcomes?.includes('form-fields') === true)).map((tool) => tool.id);
+}
+
 describe('engines and the registry', () => {
   it('gives every browser tool in the registry one engine file, named by its id', () => {
     for (const tool of tools.filter((each) => each.runsIn === 'browser')) expect(engineIds).toContain(tool.id);
@@ -66,5 +71,39 @@ describe('engines and the registry', () => {
     expect(missingPictureReaders([entry], {})).toEqual(['test-picture']);
     expect(missingPictureReaders([entry], { 'test-picture': { run, inspectPicture: async () => ({ kind: 'damaged' }) } })).toEqual([]);
     expect(missingPictureReaders([merge], {})).toEqual([]);
+  });
+
+  it('gives form words to a tool exactly when its engine declares form fields', async () => {
+    const engines: Record<string, Partial<EngineModule>> = {};
+    for (const tool of tools.filter((each) => each.runsIn === 'browser')) engines[tool.id] = (await import(`../../src/engines/tools/${tool.id}.ts`)) as Partial<EngineModule>;
+    expect(formMismatches(tools.filter((each) => each.runsIn === 'browser'), engines)).toEqual([]);
+  });
+
+  it('finds a test entry with form words and no declaration, and an engine that declares form fields with no words', () => {
+    const flatten = tools.find((tool) => tool.id === 'flatten-pdf');
+    if (flatten === undefined || flatten.widget === undefined) throw new Error('flatten-pdf has no widget');
+    const reasons = { signature: 'S.', script: 'S.', 'read-only': 'R.', 'cannot-fill-yet': 'C.', 'cannot-check': 'C.' };
+    const turnedAway = { 'xfa-only': 'X.', 'too-many-fields': 'T.', 'too-large-to-check': 'T.' };
+    const formFields = {
+      listHeading: 'Fields in this form',
+      charactersNote: 'N.',
+      plainAscii: 'P.',
+      plainAsciiNoQuotes: 'Not apostrophes.',
+      charactersAdvice: 'A.',
+      unchanged: 'U.',
+      nothingFillable: 'N.',
+      noChoice: 'No choice',
+      reasons,
+      noFields: { heading: 'has no fields.', advice: 'A.' },
+      turnedAway,
+    };
+    const withWords = { id: 'test-form', widget: { ...flatten.widget, formFields } };
+    const without = { id: 'test-form', widget: flatten.widget };
+    const run: EngineModule['run'] = async () => [];
+    expect(formMismatches([withWords], { 'test-form': { run } })).toEqual(['test-form']);
+    expect(formMismatches([withWords], { 'test-form': { run, outcomes: ['too-large'] } })).toEqual(['test-form']);
+    expect(formMismatches([without], { 'test-form': { run, outcomes: ['form-fields'] } })).toEqual(['test-form']);
+    expect(formMismatches([withWords], { 'test-form': { run, outcomes: ['form-fields'] } })).toEqual([]);
+    expect(formMismatches([without], { 'test-form': { run } })).toEqual([]);
   });
 });

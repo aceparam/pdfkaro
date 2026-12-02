@@ -1,0 +1,110 @@
+/* A form's fields as one plain list in the column (add-form-fields). Hand-written, the site's tokens only. */
+.list {
+  margin-top: 1.5rem;
+}
+/* The list heading and each page's heading: the body font, bold, as the other headings in the working area (the list
+   heading the size of Notice's and Result's). */
+.heading {
+  margin: 0 0 0.5rem;
+  font-size: 1.1875rem;
+}
+.page {
+  margin-top: 1.5rem;
+}
+/* A line above each page's group after the first, so a page heading is not read as one more field label. */
+.page + .page {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+.pageHeading {
+  margin: 0 0 0.5rem;
+  font-size: 1.0625rem;
+}
+.row {
+  margin: 0 0 1rem;
+}
+/* A long label can be one unbroken word: it wraps, never widening the page. */
+.label,
+.legend,
+.leftLabel {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+/* Muted text: hints, "Also on" words, the character note, a left field's reason. */
+.note {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* What is wrong, between the label and the field, as TextField's sentence: bold in the text colour. */
+.error {
+  margin: 0;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* A check box with its label beside it, the whole a target at least 2.75rem tall. */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+}
+.check input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--text);
+}
+/* A radio group: copied on purpose from ChoiceGroup.module.css (its .choiceGroup, .legend and .choice rules), so
+   ChoiceGroup's files stay as they are. No groove border; min-width: 0 stops a long label widening the page. */
+.group {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.legend {
+  padding: 0;
+  margin: 0 0 0.375rem;
+}
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  overflow-wrap: anywhere;
+}
+.choice input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--text);
+}
+/* A drop-down: as wide as the column, at least 3rem tall, the control edge and 4px corners, as the site's text fields. */
+.selectRow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.select {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--control);
+  border-radius: 4px;
+}
+/* A left field's label: no control, so it reads as text. */
+.leftLabel {
+  margin: 0;
+}
+.more {
+  margin: 1rem 0 0;
+}

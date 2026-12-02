@@ -5,6 +5,8 @@
 // page may all read it. Each tool's change adds its own line, such as
 // `'add-page-numbers': { position: [...] }`.
 
+import type { FieldCharacterRule } from './form-limits';
+
 /** Each tool's accepted values for each option, by tool id and option key. */
 export const optionValues: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
   'resize-pdf': { paper: ['a4', 'letter'] },
@@ -71,7 +73,7 @@ export function acceptedTarget(value: unknown): SizeTarget | undefined {
 // The widget reads a line to check what is typed, and the tool's engine reads
 // the same line, through `acceptedText`, to check what it is sent.
 
-/** The rules for which characters a text takes. One for now. */
+/** The rules for which characters a tool's typed text takes. One: the plain rules of `characterRules` are for form answers only. */
 export type CharacterRule = 'standard-font';
 
 /** What one text takes: the most characters, counted after cleaning, and its character rule. */
@@ -97,9 +99,30 @@ const winAnsiExtra = [
 ];
 const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, index) => from + index);
 
-/** The characters each rule takes, as code points. */
-export const characterRules: Readonly<Record<CharacterRule, ReadonlySet<number>>> = {
+/** The rules for which characters a new password takes. One for now. (Written here, before the text rules built from it.) */
+export type PasswordCharacterRule = 'printable-ascii';
+
+/**
+ * The characters each rule takes, as one inclusive range of code points. Printable ASCII, U+0020 to U+007E: the
+ * only set every PDF reader turns into the same bytes for a 256-bit key (Adobe applies SASLprep first, PDF.js and
+ * qpdf do not, and inside this range SASLprep changes nothing). Checked as a range everywhere, never as a set.
+ * Written before the character rules, which build the form answers' plain-ASCII set from it.
+ */
+export const passwordCharacters: Readonly<Record<PasswordCharacterRule, { from: number; to: number }>> = {
+  'printable-ascii': { from: 0x20, to: 0x7e },
+};
+
+const printable = passwordCharacters['printable-ascii'];
+
+/**
+ * The characters each rule takes, as code points. `'standard-font'` is a typed text's and a form box's; the two plain
+ * rules are for form answers only (add-form-fields, design decision 4; the registry test refuses them for a text):
+ * printable ASCII (95), and printable ASCII without `'` and `` ` `` (93), for fonts in which qpdf draws those two curly.
+ */
+export const characterRules: Readonly<Record<FieldCharacterRule, ReadonlySet<number>>> = {
   'standard-font': new Set([...range(0x20, 0x7e), ...range(0xa0, 0xff).filter((point) => point !== 0xad), ...winAnsiExtra]),
+  'plain-ascii': new Set(range(printable.from, printable.to)),
+  'plain-ascii-no-quotes': new Set([...range(0x20, 0x26), ...range(0x28, 0x5f), ...range(0x61, 0x7e)]),
 };
 
 /** The text as it is counted, checked and drawn: composed (NFC), then trimmed at both ends. Spaces inside are kept. */
@@ -282,8 +305,6 @@ export class PictureTooLarge extends Error {
 // engine checks what it is sent with `acceptedPassword`. A password is never
 // changed: not trimmed, not composed, not cut.
 
-/** The rules for which characters a new password takes. One for now. */
-export type PasswordCharacterRule = 'printable-ascii';
 
 /** What one new password takes: the most characters (1 to 127, the format's own limit for a 256-bit key) and its character rule. */
 export type PasswordRule = { maxLength: number; characters: PasswordCharacterRule };
@@ -294,15 +315,6 @@ export type PasswordTable = Readonly<Record<string, Readonly<Record<string, Pass
 export const optionPasswords: PasswordTable = {
   // 127 is the format's own limit for a 256-bit key.
   'protect-pdf': { newPassword: { maxLength: 127, characters: 'printable-ascii' } },
-};
-
-/**
- * The characters each rule takes, as one inclusive range of code points. Printable ASCII, U+0020 to U+007E: the
- * only set every PDF reader turns into the same bytes for a 256-bit key (Adobe applies SASLprep first, PDF.js and
- * qpdf do not, and inside this range SASLprep changes nothing). Checked as a range everywhere, never as a set.
- */
-export const passwordCharacters: Readonly<Record<PasswordCharacterRule, { from: number; to: number }>> = {
-  'printable-ascii': { from: 0x20, to: 0x7e },
 };
 
 /** What is wrong with a new password. It holds nothing of the password: no character and no length. */

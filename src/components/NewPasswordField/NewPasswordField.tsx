@@ -1,7 +1,8 @@
-import type { Ref, RefCallback } from 'react';
+import type { Ref } from 'react';
 import type { NewPasswordOption } from '../../tools/registry';
 import { passwordStaysSentence } from '../../widget/format';
 import { pressesButton } from '../../widget/keys';
+import { heldValue } from '../held-value';
 import type { NewPasswordField as Field } from '../../widget/options';
 import styles from './NewPasswordField.module.css';
 
@@ -42,20 +43,6 @@ export const passwordNoteId = (id: string) => `${id}-note`;
 export const againPasswordId = (id: string) => `${id}-again`;
 /** The id of the second field's sentence about what is wrong, which the main button points at too. */
 export const againPasswordErrorId = (id: string) => `${againPasswordId(id)}-error`;
-
-/**
- * A callback ref that writes `held` into the field's `value` property when it differs from what the field shows,
- * so a password forgotten from outside empties it, and hands the field on to `also`. The field is uncontrolled:
- * React writes a controlled input's `value` into the HTML `value` attribute, where the password would sit in the
- * markup. A new callback each render, so React calls it again after every render with the held value of that render.
- */
-export function heldValue(held: string, also?: Ref<HTMLInputElement>): RefCallback<HTMLInputElement> {
-  return (node) => {
-    if (node !== null && node.value !== held) node.value = held;
-    if (typeof also === 'function') also(node);
-    else if (also) also.current = node;
-  };
-}
 
 /**
  * A new password, typed twice in two hidden one-line fields, one under the other: each with a visible label and,
