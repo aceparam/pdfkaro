@@ -96,19 +96,19 @@ export function isCleanWithin(text: string, most: number): boolean {
   return text.length <= 2 * most && cleanCodePoints(text, most) >= 0;
 }
 
-/** Whether the UTF-16 unit at `index` starts a surrogate pair. */
-function startsPair(text: string, index: number): boolean {
-  const unit = text.charCodeAt(index);
-  if (unit < 0xd800 || unit > 0xdbff || index + 1 >= text.length) return false;
-  const next = text.charCodeAt(index + 1);
-  return next >= 0xdc00 && next <= 0xdfff;
-}
 
 /** How many code points `text` holds, counted by a plain loop, never by making an array of it. */
 export function codePointLength(text: string): number {
+  // One plain pass with the pair test written in place: this runs on a whole paste of any size, so it is
+  // kept as cheap as a count can be (a pasted megabyte is answered by its length on every keystroke).
+  const units = text.length;
   let count = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    if (startsPair(text, index)) index += 1;
+  for (let index = 0; index < units; index += 1) {
+    const unit = text.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < units) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) index += 1;
+    }
     count += 1;
   }
   return count;
