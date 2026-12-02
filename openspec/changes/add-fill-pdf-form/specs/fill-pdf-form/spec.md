@@ -276,7 +276,12 @@ Before qpdf draws anything, the engine SHALL count each bound and stop at the fi
 #### Scenario: Long field names shared by many fields
 
 - **WHEN** a crafted file's 2,000 fields share one parent whose name is 2 MB, 6 MB or 60 MB long
-- **THEN** it is turned away when read, in well under a second after its parts are read, with "This form is too large for this tool to check.", and no qpdf drawing call is made; the five real forms of the design's measurements are far below the bound
+- **THEN** it is turned away when read (the count itself adds next to nothing; the read follows the file's size: 0.68 s for the 2.4 MB file, 13.5 s for the 63 MB one, measured in Node), with "This form is too large for this tool to check.", and no qpdf drawing call is made; the five real forms of the design's measurements are far below the bound
+
+#### Scenario: A field tree too deep to count, or a looping chain
+
+- **WHEN** a crafted file holds a `/Kids` tree that goes on more than 32 levels below `/Fields`, or a field whose `/Parent` chain is longer than 32 or loops, wherever it is entered
+- **THEN** it is turned away when read as too large to check, with no qpdf drawing call, as the names qpdf would build cannot be counted
 
 #### Scenario: Past a field's bound
 
