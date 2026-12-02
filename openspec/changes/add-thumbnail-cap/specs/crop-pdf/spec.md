@@ -2,7 +2,7 @@
 
 ### Requirement: A page past PDF.js's bounds is left as it is
 
-A page whose measuring passes PDF.js's bounds for one drawing (256 MiB unpacked, 20,000,000 reading units or 8 MiB of field-name units) SHALL be left as it is, like a page that cannot be measured safely, and every other page SHALL be measured on its own. When opening the copy of the file for a run of pages passes a bound, every page of that run SHALL be left as it is and the job SHALL go on. (SPEC.md: What we are building, rule 4; Privacy, limits and security)
+A page whose measuring passes PDF.js's bounds for one drawing (tool-engines: PDF.js's work is bounded) SHALL be left as it is, like a page that cannot be measured safely, and every other page SHALL be measured on its own. When opening the copy of the file for a run of pages passes a bound, every page of that run SHALL be left as it is and the job SHALL go on. (SPEC.md: What we are building, rule 4; Privacy, limits and security)
 
 #### Scenario: One page past the bounds
 

@@ -21,26 +21,30 @@ See proposal.md for why. What shapes the approach:
 **Non-Goals:**
 
 - qpdf's own decoding of field drawings in Fill a form and Flatten PDF (`fix-field-drawing-reads`, after the box drawing).
-- Memory inside the WebAssembly picture decoders past the four bytes a pixel charged before them, work on the page's own canvas, and drawing time none of the counts follows (proposal, out of scope; task 3.6 measures the first).
+- Memory inside the WebAssembly picture decoders past what their headers declare (JPEG 2000 `SIZ`, JBIG2 segments, fax `/Columns` and `/Rows` are counted before decoding; task 3.6 measures them in the browser), work on the page's own canvas, and drawing time none of the counts follows (proposal, out of scope).
 - Any change to PDF.js's drawing results, options or helper data.
 
 ## Decisions
 
 ### 1. Guards inside PDF.js's worker, added at build time by one function
 
-`scripts/pdfjs-guard.mjs` exports `guardPdfjsWorker(source, bounds = defaultBounds)` and `defaultBounds`. It takes the bounds and nothing else: no environment, no measuring switch. It is a list of places, each an exact text, the number of times it must match and its replacement, applied in a fixed order; any place found a different number of times throws naming it. The prototype has 29 places (30 matches: the end of an operator list and of a text content share one text) and applied unchanged to `build/pdf.worker.mjs` and `legacy/build/pdf.worker.mjs` of 6.5.438.
+`scripts/pdfjs-guard.mjs` exports `guardPdfjsWorker(source, bounds = defaultBounds)` and `defaultBounds`. It takes the bounds and nothing else: no environment, no measuring switch. It is a list of places, each an exact text, the number of times it must match and its replacement, applied in a fixed order; any place found a different number of times throws naming it. The prototype has 43 places (44 matches: the end of an operator list and of a text content share one text) and applied unchanged to `build/pdf.worker.mjs` and `legacy/build/pdf.worker.mjs` of 6.5.438. Stage 1 round 2 added 14: the document count around `XRef.fetch`, the three cross-reference entry kinds, object-stream entries, annotations, character-map ranges and single entries, the PostScript program size and tokens, JPEG 2000's codestream size, JBIG2's segment headers, the fax size, forms read for text, and `GetPage`.
 
 The file's header holds the **upgrade procedure**: when `pdfjs-dist` changes, run the guard test; for each place it names, read the new PDF.js code around it, move the place's text to what PDF.js now says while keeping what the guard adds the same, and run the crafted-file tests (tasks 2.2, 3.5) and the fixture comparisons (3.4, 6.1) again before merging. A place that no longer exists in PDF.js is a design question, not a text fix: stop and update this change.
 
-The inserted code holds no `fetch`, `fetchBinaryData`, `XMLHttpRequest`, `import(`, `importScripts`, `new URL`, `console`, `postMessage`, `process` or `globalThis` (a test reads every inserted text), and every error it makes carries fixed text.
+The inserted code holds no `fetch`, `fetchBinaryData`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `import(`, `importScripts` in any form (`self.importScripts`, `globalThis.importScripts`, a bracketed name), `new URL`, `console`, `postMessage`, `process`, `self` or `globalThis` (a test reads every inserted text; stage 1 round 2, privacy), and every error it makes carries fixed text.
 
 ### 2. How the guarded worker reaches the site
 
-A Vite plugin in `astro.config.mjs` answers one import, `pdfjs-dist/build/pdf.worker.mjs?pdfkaro-guarded`, which `tool.worker.ts` imports in place of `pdf.worker.min.mjs?url`:
+A Vite plugin, `pdfkaroGuardedPdfjs()` in `scripts/pdfjs-guard-plugin.mjs`, answers one import, `pdfjs-dist/build/pdf.worker.mjs?pdfkaro-guarded`, which `tool.worker.ts` imports in place of `pdf.worker.min.mjs?url`. The import sits in the tool worker, so Vite resolves it while it bundles that worker, with the worker's own plugin list, not the page's:
 
-- **Build:** `load` reads PDF.js's worker source, guards it, minifies it with `minify` from `vite` (rolldown's minifier, the one the build already uses; no new dependency), puts back at the top PDF.js's licence notice and its `pdfjsVersion` and `pdfjsBuild` lines (the minifier drops them, and `check-worker.mjs` relies on `pdfjsVersion` to find PDF.js's code) followed by the changed-file notice, emits the result with `this.emitFile({ type: 'asset', name: 'pdf.worker.min.mjs', source })`, so it lands as `pdf.worker.min-<hash>.mjs` like today, and returns `export default import.meta.ROLLUP_FILE_URL_<ref>`.
+- **Registered twice in `astro.config.mjs`:** in `vite.worker.plugins` as a function that returns a fresh plugin each time (`plugins: () => [pdfkaroGuardedPdfjs({ mode: 'build' })]`), which is what bundles the tool worker in the build; and in `vite.plugins` for the dev server, which serves workers through the page's pipeline. Without the first, the build would leave the import unresolved or ship PDF.js unguarded (stage 1 round 2, architect 1).
+- **Build:** `resolveId` claims the id; `load` reads PDF.js's worker source from `pdfjs-dist`, guards it with the default bounds, minifies it with `minify` from `vite`, puts back at the top PDF.js's licence notice and its `pdfjsVersion` and `pdfjsBuild` lines (the minifier drops them, and `check-worker.mjs` relies on `pdfjsVersion` to find PDF.js's code) followed by the changed-file notice, emits the result with `this.emitFile({ type: 'asset', name: 'pdf.worker.min.mjs', source })`, so it lands as `pdf.worker.min-<hash>.mjs` like today, and returns `export default import.meta.ROLLUP_FILE_URL_<ref>`.
 - **Dev:** `configureServer` serves the guarded, unminified source at one fixed address under the base, and `load` returns that address.
-- The tool worker still starts it through `workerFromBlob`. Prototype size: 1,197,368 B, 371,879 B by gzip -9 with the notices, against 379,243 B for `pdf.worker.min.mjs`.
+- **Types:** `src/env.d.ts` gains `declare module '*?pdfkaro-guarded' { const url: string; export default url; }`, so `npm run check` passes.
+- **One asset only:** Astro bundles the tool worker a second time for its server build. `check-worker.mjs` checks that `dist/` holds exactly one `pdf.worker.min-*.mjs`, that the tool worker names it, and that no other emitted file holds PDF.js's `pdfjsVersion` line outside `pdf-*.js`; task 4.1 checks the same by hand on the first build.
+- `minify` comes from `vite`, which Astro brings; it is not in `package.json` and none is added. A later Astro upgrade that drops it from `vite` makes the plugin's import fail, so the build fails loudly rather than shipping an unguarded worker.
+- The tool worker still starts it through `workerFromBlob`. Prototype size: 1,197,368 B, 371,879 B by gzip -9 with the notices (round 1 prototype; task 4.3 measures the final), against 379,243 B for `pdf.worker.min.mjs`.
 
 Why not otherwise: hooks at run time cannot reach the classes (Context); PDF.js's fake worker in the tool worker would not reach them either and gives up PDF.js's own worker; `?worker&url` would bundle PDF.js's worker as our own worker entry, with our chunk names and no place to guard; a qpdf pre-check (decision 10); waiting for upstream limits leaves every page exposed now.
 
@@ -50,26 +54,64 @@ A Vitest `globalSetup` file guards the legacy worker once per run with the defau
 
 Measuring scripts (never shipped, never in the suite) build the guard with `Infinity` bounds and append one line to their own copy that exposes the count state; `check:worker` refuses that line's name and `process.env` in the built worker.
 
-### 4. One drawing, one set of counts
+### 4. Two kinds of count: one drawing, and one document
 
-A drawing is a period in which PDF.js's worker runs at least one task of its own (`startWorkerTask`: operator lists, text content, annotations). The counts start at zero only when a task starts while none is running, and when a new document is made from the file's bytes; they are not reset when a task finishes, so pictures still decoding after a drawing's last task are counted in that drawing. The task's own message handler (from the closure of `startWorkerTask`) is kept as the one the signal goes to, so the signal reaches the document whose drawing it is. Our step asks for one drawing at a time per document; were two to overlap they would share one set of counts, which can only refuse sooner.
+**Drawing counts** (unpacked bytes, picture bytes, reading units, name units) start at zero when a task starts while none is running (`startWorkerTask`: operator lists, text content, annotations), when a page is asked for while no task is running (`GetPage`), and when a new document is made from the file's bytes. They are not reset when a task finishes, so pictures still decoding after a drawing's last task are counted in that drawing. The task's own message handler (from the closure of `startWorkerTask`, or of `GetPage`) is kept as the one the signal goes to, so the signal reaches the document whose drawing it is. Our step asks for one drawing at a time per document; were two to overlap they would share one set of counts, which can only refuse sooner.
+
+Opening a file and finding a page use the same bounds as a drawing. The round 1 allowance of one extra reading unit per file byte outside drawings is dropped (stage 1 round 2, security 4, which also settles architect 3): with it `pad100-48.pdf` (105 MB of padding before a 48 MiB page dictionary) opened and drew at 3.88 GB in Node, and `pad50-32.pdf` was refused only at 72.4 million units after 2.52 GB. Every ordinary opening fits the flat bound: the largest is the 120,000-page test file at 12,360,203 units (62%; opening reads every page dictionary to find the last page), then 2,280,203 (the 20,000-page coloured file) and 1,380,075 (`compress-json-bomb.pdf`). The worst case without the allowance is recorded in Measurements: the padded files now stop at the flat bound at +297 to +390 MB in Chromium, the extra over `pad0-48.pdf` being the 50 and 100 MB of the file itself. No file is refused for its size alone: the counts follow what PDF.js builds, not the bytes it holds.
 
 Per drawing, not per document: a 500-page file's pages would add up past any useful bound, and the large scans file unpacks 26 MB a page.
 
-Outside a drawing (opening the file, finding a page) the counts go on, and the reading bound is 20,000,000 plus 1 unit for each byte of the file: reading a file's own structure grows with its size (opening the 120,000-page test file takes 9,480,139 units, 0.57 a byte, and every other ordinary file measured stays under 0.5 a byte), so no file is refused for being large, while a small file cannot amplify.
+**The document count** (`kept`, reading units) is never reset by a drawing; it starts at zero only when a new document is made, so in practice per opening (thumbnails keep one document open for the session; Crop PDF and PDF to text reopen every 2,000 pages, `CLAUDE.md` entry 38). It counts what PDF.js keeps for the document's life, which round 1 left unbounded (stage 1 round 2, security 3: `tree10.pdf`, 69 KB, climbed about 640 MB a page to 4.96 GB in Node over ten thumbnails; `annots8.pdf` the same):
+
+- every reading unit charged while PDF.js fetches an object it keeps in its cross-reference cache (`XRef.fetch` into `fetchUncompressed` or `fetchCompressed`, at any depth; streams' dictionaries included, which can only refuse sooner);
+- every cross-reference entry made (table, stream or rebuilt), 4 each;
+- every annotation made (`AnnotationFactory.create`, for a page's annotations and for the document-wide field walk), 500 each;
+- every character-map entry made (`CMap` ranges and single entries), 2 each (the fonts that hold them stay in PDF.js's font cache until `cleanup`, which only PDF to text calls).
+
+Bound 32,000,000. Past it, the step that would add to it is refused; every later page whose objects are already read still draws, and any page that needs a new object kept is refused. The largest ordinary total measured is the 120,000-page file: 12,000,118 once opened, 28 more a page drawn, so about 15,400,000 (48%) after a thumbnail session over every page (extrapolated from 5,000 pages drawn in one document; task 3.4 measures the whole session); each 2,000-page run of Crop PDF or PDF to text holds 12,000,118 (37%), as each run reopens the file. Every other ordinary file stays under 480,000 (SF 2809, 18 pages, all drawn: 478,516). At 32,000,000 the crafted shapes that fill it (`tree10.pdf`, `annots8.pdf`, ten pages each) peak at +377 and +365 MB in Chromium; at 20,000,000 they reached +282 and +255 MB, but the 120,000-page file's session would have used 77%.
 
 ### 5. What is counted
 
-The rule: **count where the work is made.** Every object the parser makes, at any depth and wherever it is read (drawings, page dictionaries, annotations, object streams, function arrays); every character of every string, hex string and name the lexer reads; every picture's and mask's output before it is decoded; every mesh point read or made; every decoder's growth; every field name's parts. A count that was passed refuses every later count in the drawing.
+The rule: **count where the work is made, before it is made.** Every object the parser makes, at any depth and wherever it is read; every character of every string, hex string and name the lexer reads; every picture's and mask's output before it is decoded; every mesh point; every decoder's growth; every field name's parts; and every structure whose size the file states, charged from that statement before PDF.js makes room for it. A count that was passed refuses every later count in the drawing.
+
+**Every charge must be a number that is finite and not negative**, or the drawing is refused at once (stage 1 round 2, security 1: a picture `/Width -1000000000` or `-1` followed by 400 zeros, a soft mask `0 × Infinity`, or a sampled function `/Size [1.` and 400 zeros] made negative, infinite or NaN charges that cancelled the counts, after which a 1 GiB form reached 2.3 GB in Node and +2,198 MB in Chromium unreported). `__pkBytes`, `__pkPictures`, `__pkUnits`, `__pkKeep` and `__pkNames` all check `Number.isFinite(n) && n >= 0` first.
 
 | Count | Counted | Bound | Largest ordinary | Why this bound |
 | --- | --- | --- | --- | --- |
-| Unpacked | each `ensureBuffer` growth (new size less old); twice each piece from the browser's inflater (the pieces, then the copy that joins them); 8 × samples before a sampled function's array is made; width × height × 4 for every picture, picture mask and soft mask drawn, before its decoding (cached pictures are not charged again); 256 bytes for each mesh point read and for each point a patch is split into, before they are made | 256 MiB (268,435,456) | 97 MiB (`compress-scans.pdf`'s 2480 × 3508 lossless page: 64 MiB of decoding and 33 MiB of picture output) | over twice the largest ordinary drawing; a picture at PDF.js's own 16-million-pixel cap (64 MiB at 4 bytes a pixel) is charged once for its output and fits with its decoding |
-| Reading units | in `Parser.getObj`, 1 for every object, plus 8 for a dictionary and 2 for an array; 1 for each dictionary key; 1 for each character of a string, hex string or name; 500 for each form drawn | 20,000,000 while a drawing runs; 20,000,000 + 1 per file byte outside | 137,755 (fixtures and real forms; SF 2809); 13,737,085 (the 124 MB dense vector stress file, page 1, 69%); 9,480,139 opening the 120,000-page file | the dense vector file with a third to spare; at the bound every measured shape stays under +450 MB in Chromium (a dictionary costs PDF.js about as much as 8 numbers; a form as about 500 operands) |
-| One token | a string or hex string past 4 Mi characters, a name past 4,096 bytes, refused before more is held | | not measured past 64 KiB (signature contents) | names are at most 127 bytes in the PDF standard; long strings in drawings are rare |
-| Field-name units | for each widget, every `/T` on its `/Parent` chain plus one a step, counted before the name is built; in the field walk, each full name's length before it is joined | 8 MiB (8,388,608) | 49,645 (IRS 1040) | chosen equal to Flatten PDF's bound for qpdf (`fix-flatten-full-names`) on purpose, for the same reason, but not shared code: one is a PDF.js guard, the other an engine limit |
+| Unpacked (per drawing) | each `ensureBuffer` growth (new size less old); twice each piece from the browser's inflater; 8 × samples before a sampled function's array is made; 256 bytes for each mesh point read and for each point a patch is split into; 64 bytes a character-map entry; the JPEG 2000, JBIG2 and fax sizes of the inventory below | 256 MiB (268,435,456) | 120 MiB (`vector.pdf`, dense drawing); 64 MiB (`compress-scans.pdf`'s lossless page) | over twice the largest ordinary drawing |
+| Pictures (per drawing) | width × height × 4 for every picture, `/SMask` and `/Mask` drawn, from its dictionary, before its decoding, after PDF.js's own `maxImageSize` check (decision 6a; cached pictures are not charged again) | 512 MiB (536,870,912), 134 million pixels: owner question 4 | 33.2 MiB (`compress-scans.pdf`, `scans.pdf`); 275 MiB for six phone photos on one page | an ordinary page of ten 12-megapixel phone photos (480 MB charged) draws as today; decision 6a |
+| Reading units (per drawing and per opening) | in `Parser.getObj`, 1 for every object, plus 16 for a dictionary and 2 for an array; 1 for each dictionary key; 1 for each character of a string, hex string or name; 500 for each form drawn or read for text; 500 for each annotation made; 256 for each PostScript token; 8 for each cross-reference entry; 32 for each object an object stream declares, charged for its `/N` before its tables are made | 20,000,000 | 13,737,093 (`vector.pdf`, 69%); 12,360,203 opening the 120,000-page file (62%); 333,916 among fixtures and real forms (IRS 1040) | the dense vector file with a third to spare; at the bound every measured shape stays under +500 MB in Chromium |
+| Kept (per document) | decision 4 | 32,000,000 | about 15,400,000 (the 120,000-page file over a whole session, 48%); 478,516 (SF 2809) | twice the largest ordinary session |
+| One token | a string or hex string past 4 Mi characters, a name past 4,096 bytes, a PostScript program past 64 KiB, refused before more is held | | not measured past 64 KiB (signature contents); Grayscale PDF's own Type 4 programs are 46 and 213 bytes | names are at most 127 bytes in the PDF standard; real Type 4 programs are a few hundred bytes |
+| Field-name units (per drawing) | for each widget, every `/T` on its `/Parent` chain plus one a step, counted before the name is built; in the field walk, each full name's length before it is joined | 8 MiB (8,388,608) | 49,645 (IRS 1040) | chosen equal to Flatten PDF's bound for qpdf (`fix-flatten-full-names`) on purpose, for the same reason, but not shared code |
+
+The weights were raised from round 1 where a crafted file's memory ran ahead of its units: a dictionary 16 (was 8), an annotation 500 (new), an object-stream entry 32 (new), a cross-reference entry 8 (new; at 4, 4 million free entries from a 4 KB stream opened unrefused at 0.50 GB in Node). With round 1's weights, `w400k.pdf` (400,000 small annotations in one object stream, 9.7 MB) reached +675 MB in Chromium; now +489 MB.
 
 Past a bound a widget whose name is refused gets an empty name (nothing PDF.js draws on a canvas reads it), and the field walk stops where it is.
+
+**Inventory: every structure whose size a file states** (stage 1 round 2, security plan-wide). Each has its count and a crafted test in task 3.5 (one past its weight at small bounds) and, for the measured shapes, in task 2.2:
+
+| Structure | Where PDF.js makes it | Count | Crafted test |
+| --- | --- | --- | --- |
+| Decoded stream data, any filter | `DecodeStream.ensureBuffer`; the browser's inflater | unpacked, each growth; 2 × each piece | 1 GiB page, field and form drawings |
+| Pictures, picture masks, soft masks, explicit masks | `buildPaintImageXObject` | pictures, 4 B a pixel from the dictionary | 30/100 grey pictures, 60/100 masks, `smask.pdf`, `negimg.pdf`, `infimg.pdf` |
+| JPEG 2000 codestream size (`SIZ`), which PDF.js prefers to the dictionary | `PDFImage` after `JpxImage.parseImageProperties` and PDF.js's own reduction | unpacked, 4 B × components × pixels of the reduced size | task 3.6: a 100 × 100 dictionary over a 60,000 × 60,000 `SIZ` |
+| JBIG2 page information, regions, symbol dictionaries and text regions | the JBIG2 WebAssembly decoder | unpacked, before the decoder: 1 bit a pixel for each page and region the segment headers declare, 64 B for each symbol, 32 B for each text-region instance (an unknown page height counts 0; the regions it holds are counted) | task 3.6: a 100 × 100 dictionary over a 60,000 × 60,000 page; a symbol dictionary declaring 2³² symbols |
+| Fax (CCITT) size | the CCITT WebAssembly decoder, sized by `/Columns` and `/Rows` | unpacked, ⌈max(width, Columns) / 8⌉ × max(height, Rows) | `/Columns 60000 /Rows 60000` under a 100 × 100 picture |
+| Sampled functions | `getSampleArray` | unpacked, 8 B a sample | `fn-12k.pdf`, `nanfn.pdf` |
+| PostScript (Type 4) functions | `constructPostScript`, `ast_Parser` | program at most 64 KiB; 256 reading units a token | `ps16.pdf` (16 MiB program), `ps120.pdf` |
+| Mesh shadings | `MeshStreamReader`, `_buildFigureFromPatch` | unpacked, 256 B a point read or split | 16,000 and 64,000 patches, data ending inside a patch |
+| Character maps (CMaps), embedded or `useCMap` | `CMap` ranges (`#consumeBudget`) and single entries (`mapOne`) | unpacked 64 B an entry; kept 2 an entry | `cmap1.pdf`, `cmap4.pdf`, `cmap8.pdf` (one 16.7-million-entry range each) |
+| Objects, arrays, dictionaries, strings, names | `Parser.getObj`, `Lexer` | reading units (and kept while fetched) | nested operands, 100 MiB string, 64 MiB hex string, 100 MiB name, `0 0 m` |
+| Object streams | `XRef.fetchCompressed` | 32 units for each declared object, before its tables | `objstm-48.pdf`, `w250k.pdf`, `w400k.pdf` |
+| Cross-reference entries (table, stream, rebuilt) | `readXRefTable`, `readXRefStream`, `indexObjects` | 8 units and 8 kept each | an xref stream of 4 million one-byte entries (task 3.5) |
+| Page dictionaries and the page tree | `Catalog.getPageDict` through `XRef.fetch` | kept | `tree10.pdf`, `multi8.pdf`, `multi10.pdf`, `pad*.pdf` |
+| Annotations | `AnnotationFactory.create` | 500 units and 500 kept each | `w250k.pdf` (Square), `w250kw.pdf` (Widget), `w400k.pdf`, `annots8.pdf` |
+| Forms drawn or read for text | `buildFormXObject`; the form branch of `getTextContent` | 500 units each | one form drawn 1,000,000 times; `text4m.pdf` (text read through a form 4 million times) |
+| Field names | `_constructFieldName`, `#collectFieldObjects` | name units | 200 and 800 widgets under a 1 MiB `/T` |
+| Fonts: TrueType `loca`/`glyf`, Type 1 charstrings, CFF | PDF.js's font parsers, from the font's own decoded data | the font data's unpacked bytes; PDF.js caps glyph counts at 65,535 and CFF subroutine depth itself | CFF subroutine fan-out, four shapes (measured, bounded by PDF.js today); a TrueType font whose `maxp` declares 65,535 glyphs over 1 KB of data (task 3.5) |
+| Transparency groups and soft masks drawn | the page's canvas, not the worker | not counted (proposal, out of scope) | 2,000 nested groups, measured |
 
 ### 6. Pictures stop at their own size; the inflater is fed in pieces; meshes stop at their end
 
@@ -78,6 +120,14 @@ Past a bound a widget whose name is refused gets an empty name (nothing PDF.js d
 Today PDF.js writes the whole packed stream to `DecompressionStream` at once, and Chromium unpacks all of it whatever is read: with the counts in place but this unchanged, the 1 GiB drawing still reached +1,113 MB in Chromium. The guard writes 16 KiB at a time, waiting on `writer.ready` before each piece; on a refusal the reader is cancelled and the writer stops. Measured after: +170 MB; an ordinary 120 MiB stream is no slower (0.67 s against 0.71 s).
 
 `MeshStreamReader.readBits` ORs `getByte`'s −1 into its buffer when the data ends inside a value, so `hasData` never turns false on a stream with no known end. The guard marks the reader ended when `getByte` gives −1, and `hasData` then answers false: the shading is drawn from the points read. A mesh whose data ends cleanly is unchanged.
+
+### 6a. Pictures: what is charged, and in what order
+
+PDF.js decodes every picture a drawing shows at its full size, whatever the drawing's scale (for a thumbnail as for PDF to JPG), and the page's side holds every decoded picture of the drawing until the drawing ends and our step calls `cleanup`. Measured in Chromium (unguarded, whole browser over its baseline): a page of six different 12-megapixel phone photos (4000 × 3000 JPGs, 7.5 MB) +545 MB at thumbnail scale and +491 MB at PDF to JPG's 150 ppi; ten of them (12.5 MB) +761 MB and +780 MB; four 16-megapixel pictures +529 MB. That is about 6.3 bytes a pixel, held at once, so no accounting can bound memory below what an ordinary page of photos already costs; the question is only where the line falls.
+
+So pictures get **their own count**, apart from unpacked bytes: width × height × 4 for every picture, `/SMask` and `/Mask` drawn, from the dictionary, before decoding. Round 1 charged them to the 256 MiB unpacked count, which refuses a page of six phone photos (6 × 48,000,000 = 275 MiB): no thumbnail, PDF to JPG and PNG and PDF to text stopped, Crop leaving the page (stage 1 round 2, program manager 1). Proposed: **512 MiB** (134 million pixels, about eleven 12-megapixel photos). Under it six and ten photos draw exactly as today (+537 and +761 MB, the same as unguarded); the cost is that a crafted page of pictures can reach what such a page costs: twelve 16-megapixel JPGs (16 MB) +780 MB, sixty or a hundred picture masks +638 to +700 MB, against +432 and +380 MB at 256 MiB. This is owner question 4, asked before the build with these figures; at 256 MiB, a page with more than about 67 million pixels of pictures (five phone photos) gets no thumbnail and stops PDF to JPG and PNG and PDF to text.
+
+**Order against PDF.js's own limit** (program manager 2): the charge is inserted after PDF.js's `maxImageSize` check (16,777,216 pixels, `maxImagePixels` in `thumbnail.ts`), so a picture PDF.js removes is never charged, and a page of pictures over 16 megapixels draws as today (blank where PDF.js removes them). Measured: a scan page of two 35-megapixel pictures (7000 × 5000) draws in 0.13 s at +44 MB, guarded or not, charging nothing. A picture of exactly 16,777,216 pixels is charged 64 MiB. A soft mask or explicit mask is charged from its own dictionary only when its width and height are numbers; a negative, infinite or NaN product refuses (decision 5).
 
 ### 7. Telling the drawing step
 
@@ -94,7 +144,7 @@ The kind is fixed text in our guard; nothing in the file can make PDF.js send it
 - `draw` (PDF to JPG and PNG) and `text` (PDF to text): rose → throws an error named `PageTooLarge` with that page.
 - `openDocument`: a refusal while opening → closes and throws `PageTooLarge` with no page. Crop PDF catches it for that run and leaves every page of the run (owner question 3); PDF to JPG and PNG and PDF to text let it through, and the worker reports `page-too-large` with no page ("A page has too much drawing on it to convert here…").
 - `PageTooLarge` lives in `thumbnail.ts` with the same name and message as `content.ts`'s, with a comment saying why it is a copy (importing `content.ts` would add its 7 KB built file to every PDF page's pick set) and that it differs only in also allowing no page. `worker-core.ts` already maps the name to `page-too-large`; a unit test checks it does so with and without a page.
-- The registry test's rule widens to engines that call the drawing step's `openDocument`, `draw` or `text`: `pdf-to-images` and `pdf-to-text` get `'convert'`, `crop-pdf` gets `'crop'` as a backstop.
+- The registry test's rule widens to engines that import `openDocument` as a value from `../thumbnail` (a value import, not `import type`; stage 1 round 2, architect 2). The test checks that exactly `crop-pdf`, `pdf-to-images` and `pdf-to-text` match, and that `compress-pdf`, `compress-to-target` and `webp-tiff-to-pdf`, which import only types from it, do not: `pdf-to-images` and `pdf-to-text` get `'convert'`, `crop-pdf` gets `'crop'` as a backstop.
 
 ### 9. Words
 
@@ -114,42 +164,58 @@ Engines stay pure: `thumbnail.ts` makes no request and reaches PDF.js only throu
 
 ### Page budget, WebAssembly and requests
 
-Before a pick: unchanged. After a pick on a PDF page: the same files in the same order; PDF.js's worker changes name and size (prototype 371,879 B by gzip -9, −7,364 B), measured in task 4.3. The inserted code makes no request; `check:worker` checks that the built worker's counts of `fetch`, `XMLHttpRequest`, `import(`, `new URL` and `import.meta.url` equal those of PDF.js's own minified worker (prototype: 33, 1, 1, 2 and 2 in both) and that no other asset is emitted for it. `uniform-requests.spec.ts` gains crafted inputs (task 5.3).
+Before a pick: unchanged. After a pick on a PDF page: the same files in the same order; PDF.js's worker changes name and size (round 1 prototype 371,879 B by gzip -9, −7,364 B; the round 2 places add about 3 KB before minifying), measured in task 4.3. The inserted code makes no request; `check:worker` checks that the built worker's counts of `fetch`, `XMLHttpRequest`, `import(`, `new URL` and `import.meta.url` equal those of PDF.js's own minified worker (prototype: 33, 1, 1, 2 and 2 in both) and that no other asset is emitted for it. `uniform-requests.spec.ts` gains crafted inputs (task 5.3).
 
 ## Measurements
 
-Prototype guard (bounds as above) on `pdfjs-dist` 6.5.438, one page drawn at 0.3 scale with annotations. Node: the process's peak RSS. Chromium 1243 headless: the whole browser's peak over its baseline (about 400 MB), the page drawn by PDF.js with its own worker. "Today" for the rows marked † is the stage 1 security review's.
+Prototype guard (`scratchpad/thumbcap3/guard.mjs`, the bounds of decision 5 with pictures at 512 MiB) on `pdfjs-dist` 6.5.438, one page drawn at 0.3 scale with annotations unless stated. Node: the process's peak RSS (the legacy worker, as the unit tests run it). Chromium 1243 headless: the whole browser's peak over its baseline (about 400 MB), the page drawn by PDF.js with its own worker (the modern build, as the site ships it). Every run was capped at 6 GB and 60 to 120 s. "Today" for round 1's rows is round 1's measurement (rows marked † the stage 1 security review's); round 2's "today" rows were measured again here. "Reported" means our step received the signal.
 
 | Crafted file | Node today | Node after | Chromium today | Chromium after | Reported |
 | --- | --- | --- | --- | --- | --- |
-| Page drawing to 1 GiB | 13.4 s, 2.31 GB | 0.73 s, 0.27 GB | 7.1 s, +2,203 MB | 0.27 s, +170 MB | yes |
-| Field drawing to 1 GiB | 15.8 s, 2.30 GB | 0.72 s, 0.27 GB | 8.5 s, +2,202 MB | 0.26 s, +173 MB | yes |
-| Picture data to 1 GiB | 8.9 s, 2.31 GB | 0.08 s, 0.13 GB | 2.1 s, +2,213 MB | 0.17 s, +63 MB | no, drawn as before |
-| 200 widgets, 1 MiB `/T` | 23.0 s, 2.13 GB | 0.27 s, 0.22 GB | 8.6 s, +915 MB | 0.34 s, +91 MB | yes |
-| 800 widgets, 1 MiB `/T` | 224 s, 2.77 GB | 0.31 s, 0.25 GB | 135 s, +3,532 MB | 0.31 s, +92 MB | yes |
-| Sampled function 12,000² | 5.7 s, 1.63 GB | 0.02 s, 0.12 GB | 5.6 s, +788 MB | 0.14 s, +30 MB | yes |
-| One form drawn 1,000,000 times | 91 s, 5.81 GB | 2.5 s, 0.37 GB | 38 s, +5,643 MB | 1.35 s, +329 MB | yes |
-| 64 MiB of `0 0 m` | 3.4 s, 0.59 GB | 2.0 s, 0.69 GB | 2.7 s, +477 MB | 1.33 s, +338 MB | yes |
-| 16 forms of 16 MiB of spaces | 3.5 s, 0.21 GB | 1.3 s, 0.21 GB | 1.4 s, +170 MB | 1.28 s, +136 MB | yes |
-| 30 / 60 / 100 1-bit 4000² grey pictures † | | 0.03 s, 0.12 GB | +2,364 / – / +4,314 MB | 0.2 s, +33 to +35 MB | yes |
-| 60 / 100 4000² picture masks † | | 0.6 s, 0.18 GB | – / +4,488 MB | 0.8 s, +380 / +387 MB | yes |
-| Patch mesh, 16,000 / 64,000 patches † | 3.3 GB / – | 0.5 s, 0.47 / 0.44 GB | | 0.75 / 0.56 s, +309 / +257 MB | yes |
-| Patch mesh of 1 MiB | | 0.41 s, 0.41 GB | | 0.44 s, +245 MB | yes |
-| Patch mesh ending inside a patch † | over 6 GB | 0.45 s, 0.18 GB | still running at 60 s | 0.57 s, +83 MB | no, stops at its end |
-| Nested operand, 4 / 12 million dictionaries † | – / 3.8 GB | 1.1 / 1.5 s, 0.81 / 0.87 GB | – / +1,954 MB | 0.95 s, +436 / +443 MB | yes |
-| Nested operand of 64 Mi numbers † | | 1.4 s, 0.68 GB | | 0.96 s, +273 MB | yes |
-| 30 / 100 MiB string with `Tj` † | – / 4.8 GB | 0.35 / 0.96 s, 0.29 / 0.43 GB | – / +3,275 MB | 0.31 / 0.35 s, +119 / +214 MB | yes |
-| 64 MiB hex string; 100 MiB name † | | 0.64 / 0.70 s, 0.35 / 0.34 GB | | 0.34 / 0.29 s, +221 / +140 MB | yes |
-| Page dictionary in an object stream, 12 million dictionaries | 9.6 s, 3.77 GB | 1.33 s, 0.83 GB | 4.5 s, +1,970 MB | 0.86 s, +450 MB | yes, the page cannot be found |
-| 120 MiB of spaces (under the bound) | 1.6 s, 0.39 GB | 1.3 s, 0.38 GB | 0.71 s, +287 MB | 0.67 s, +285 MB | no |
-| 2,000 nested transparency groups † | | 0.25 s, 0.18 GB | | 0.22 s, +52 MB | no (page canvas) |
-| CFF subroutine fan-out, four shapes † | | 0.8 to 1.5 s, 0.12 to 0.26 GB | | 0.7 to 1.25 s, +34 to +143 MB | no |
+| Page drawing to 1 GiB | 13.4 s, 2.31 GB | 0.75 s, 0.27 GB | 7.1 s, +2,203 MB | 0.28 s, +172 MB | yes |
+| Field drawing to 1 GiB | 15.8 s, 2.30 GB | 0.77 s, 0.27 GB | 8.5 s, +2,202 MB | 0.25 s, +173 MB | yes |
+| Picture data to 1 GiB | 8.9 s, 2.31 GB | 0.07 s, 0.13 GB | 2.1 s, +2,213 MB | 0.17 s, +61 MB | no, drawn as before |
+| 200 / 800 widgets, 1 MiB `/T` | 23.0 s, 2.13 GB / 224 s, 2.77 GB | 0.31 / 0.36 s, 0.23 GB | 8.6 s, +915 MB / 135 s, +3,532 MB | 0.30 / 0.26 s, +98 / +91 MB | yes |
+| Sampled function 12,000² | 5.7 s, 1.63 GB | 0.02 s, 0.12 GB | 5.6 s, +788 MB | 0.14 s, +29 MB | yes |
+| One form drawn 1,000,000 times | 91 s, 5.81 GB | 2.6 s, 0.38 GB | 38 s, +5,643 MB | 1.6 s, +326 MB | yes |
+| 64 MiB of `0 0 m` | 3.4 s, 0.59 GB | 2.3 s, 0.61 GB | 2.7 s, +477 MB | 1.35 s, +337 MB | yes |
+| 16 forms of 16 MiB of spaces | 3.5 s, 0.21 GB | 1.5 s, 0.21 GB | 1.4 s, +170 MB | 0.67 s, +187 MB | yes |
+| 30 / 60 / 100 1-bit 4000² grey pictures † | | 0.05 s, 0.12 GB | +2,364 / – / +4,314 MB | 0.2 s, +50 to +52 MB | yes |
+| 60 / 100 4000² picture masks † | | 1.5 s, 0.19 GB | – / +4,488 MB | 1.6 / 1.8 s, +648 / +638 MB (at 256 MiB of pictures: +380 / +387 MB) | yes |
+| Twelve 16-megapixel JPGs (16 MB) | | | 1.2 s, +896 MB | 1.0 s, +780 MB (at 256 MiB: 0.6 s, +432 MB) | yes |
+| Patch mesh, 16,000 / 64,000 patches † | 3.3 GB / – | 0.63 / 0.55 s, 0.48 / 0.44 GB | | 0.61 / 0.58 s, +286 / +257 MB | yes |
+| Patch mesh of 1 MiB | | 0.49 s, 0.41 GB | | 0.43 s, +241 MB | yes |
+| Patch mesh ending inside a patch † | over 6 GB | 0.51 s, 0.17 GB | still running at 60 s | 0.51 s, +79 MB | no, stops at its end |
+| Nested operand, 4 / 12 million dictionaries † | – / 3.8 GB | 0.87 / 0.91 s, 0.50 / 0.58 GB | – / +1,954 MB | 0.52 / 0.59 s, +295 / +265 MB | yes |
+| Nested operand of 64 Mi numbers † | | 1.7 s, 0.73 GB | | 0.82 s, +421 MB | yes |
+| 30 / 100 MiB string with `Tj` † | – / 4.8 GB | 0.40 / 0.84 s, 0.29 / 0.43 GB | – / +3,275 MB | 0.32 / 0.39 s, +120 / +185 MB | yes |
+| 64 MiB hex string; 100 MiB name † | | 0.67 / 0.65 s, 0.35 / 0.34 GB | | 0.36 / 0.28 s, +213 / +147 MB | yes |
+| Page dictionary in an object stream, 12 million dictionaries | 9.6 s, 3.77 GB | 0.65 s, 0.52 GB | 4.5 s, +1,970 MB | 0.69 s, +284 MB | yes, the page cannot be found |
+| The same behind 50 / 100 MB of padding (52 / 105 MB) | 6.1 s, 2.61 GB / 7.7 s, 3.88 GB | 0.84 / 0.92 s, 0.57 / 0.63 GB | 4.2 s, +1,367 MB / 5.6 s, +2,079 MB | 0.92 / 1.19 s, +331 / +391 MB | yes |
+| Picture `/Width` −10⁹ / −10⁴⁰⁰, soft mask 0 × 10⁴⁰⁰, sampled function `/Size` 1.0…0, each then a 1 GiB form (1 MB) | 11.6 to 12.4 s, 2.31 GB | 0.02 s, 0.12 GB | 5.2 to 5.5 s, +2,202 to +2,204 MB | 0.14 to 0.19 s, +33 to +35 MB | yes |
+| One / four / eight 16.7-million-entry character maps (1 to 7 KB) | 7.6 s, 1.26 GB / 28 s, 4.28 GB / over 6 GB at 53 s | 0.03 s, 0.12 GB | 5.6 s, +609 MB / 21 s, +2,142 MB / 43 s, +3,077 MB | 0.13 to 0.15 s, +33 to +35 MB | yes |
+| Type 4 program of 16 / 120 MiB (25 / 184 KB) | over 60 s at 0.84 GB / over 60 s at 5.5 GB | 0.20 / 1.0 s, 0.20 / 0.53 GB | 57 s, +496 MB / over 60 s | 0.29 / 1.16 s, +112 / +411 MB | yes |
+| 250,000 Squares / Widgets, 400,000 Squares in one object stream (6 / 6 / 9.7 MB) | 21 s, 3.62 GB / 6.2 s, 1.10 GB / 42 s, 5.65 GB | 2.8 / 2.7 / 3.4 s, 0.53 / 0.53 / 0.64 GB | 10.7 s, +2,266 MB / 3.9 s, +600 MB / 16 s, +3,071 MB | 2.5 / 2.8 / 3.5 s, +423 / +421 / +487 MB | yes |
+| Ten pages of 2-million-dictionary page dictionaries, drawn in one document (`tree10.pdf`, 69 KB) | 11 s, 5.03 GB | 1.0 s, 0.69 GB, 8 pages refused | 7.2 s, +2,635 MB | 0.98 s, +361 MB | yes |
+| Ten pages with one 2-million-dictionary annotation each (`annots8.pdf`, 70 KB) | 10.5 s, 5.04 GB | 1.1 s, 0.70 GB | 7.2 s, +2,599 MB | 1.0 s, +345 MB | yes |
+| `multi8.pdf`, `multi8b.pdf`, `multi10.pdf` (page dictionaries in object streams, ten pages) | | 0.57 to 0.59 s, 0.49 GB | | 0.55 to 0.65 s, +250 to +252 MB | yes |
+| Text read through a form drawn 4 million times (36 KB) | over 90 s | 2.0 s, 0.28 GB | over 90 s | 1.6 s, +197 MB | yes (10 s, +307 MB before forms read for text were counted) |
+| 4 million one-byte cross-reference entries (4 KB of packed data) | 0.93 s, 0.47 GB | 0.52 s, 0.33 GB | 0.36 s, +227 MB | 0.28 s, +142 MB | yes, the file cannot be opened |
+| JBIG2 page 60,000², JBIG2 symbol dictionary of 2³² symbols, fax 60,000² under a 100 × 100 dictionary | decoders not loaded in Node | refused before decoding | task 3.6 | task 3.6 | yes |
+| JPEG 2000 `SIZ` of 60,000² under 100 × 100 | decoder not loaded in Node | charged 40 MiB after PDF.js's own reduction | task 3.6 | task 3.6 | no |
+| 120 MiB of spaces (under the bound) | 1.6 s, 0.39 GB | 1.3 s, 0.38 GB | 0.71 s, +287 MB | 0.71 s, +287 MB | no |
+| 2,000 nested transparency groups † | | 0.21 s, 0.19 GB | | 0.24 s, +52 MB | no (page canvas) |
+| CFF subroutine fan-out, four shapes † | | 0.8 to 1.7 s, 0.13 to 0.26 GB | | 0.7 to 1.2 s, +35 to +165 MB | no |
 
-Node's figures at the reading bound (0.68 to 0.87 GB) include about 0.12 GB of Node itself; the stop for tasks 5.2 and 3.6 is +500 MB in Chromium.
+Every shape ends under +500 MB in Chromium except the picture shapes at 512 MiB of pictures (owner question 4). Node's figures at the reading bound (0.5 to 0.73 GB) include about 0.12 GB of Node itself. The padded files' extra over `pad0-48.pdf` (+285 MB) is the 50 or 100 MB of the file itself, held by the page and the worker.
 
-Ordinary files, with the guard counting but refusing nothing, every page drawn at thumbnail size with form values (Node): the PDFs at the top of `tests/fixtures/`, up to 600 pages each (the password files aside; task 3.4 adds them), the five forms of Fill a form's survey, and the first 60 pages of the generated large files. Largest per drawing: unpacked 97 MiB (`compress-scans.pdf`, `compress-small-jpg.pdf`), 35 MiB (`compress-lossless.pdf`), 33 MiB (`scans.pdf`), 120 MiB (`vector.pdf`); reading units 1,336,623 (`compress-json-bomb.pdf`, opening), 137,755 (SF 2809), 120,736 (1040), 82,927 (`pages-500.pdf`, opening), 20,333 (`fill-kinds.pdf`), 13,737,085 (`vector.pdf`, which takes about 60 s a page in Node today, past the thumbnail limit); opening: 9,480,139 (120,000 pages), 1,640,139 (20,000 pages); names 49,645 (1040), 8,191 (W-4), 841 (`fill-kinds.pdf`). With the default bounds no ordinary file passes any bound. Drawing and reading text of six ordinary files (best of three, Node) took the same time within noise with the guard (`pages-500.pdf` 222 against 223 ms; SF 2809 822 against 856 ms; `fill-kinds.pdf` 31 against 22 ms).
+**Ordinary pages of pictures** (Chromium, decision 6a), before and after with the guard at 512 MiB: six 12-megapixel photos +545 / +537 MB at thumbnail scale, +491 / +547 MB at PDF to JPG's 150 ppi; ten photos +761 / +761 MB and +780 / +764 MB; four 16-megapixel pictures +529 / +434 MB; two 35-megapixel pictures (removed by PDF.js) +43 / +44 MB, charged nothing. With 256 MiB of pictures the six-photo page is refused (+401 MB). Thumbnails of the six-photo and 35-megapixel pages are pixel for pixel the same before and after (Node).
 
-JPGs whose frame disagrees with their dictionary (20,000 × 20,000 under 100 × 100, baseline and progressive) were checked: PDF.js 6.5.438 refuses them in 0.1 s at 122 MB, and uses the browser's `ImageDecoder` only when the frame matches the dictionary; the picture output charge (width × height × 4 from the dictionary) is made before either path.
+**Ordinary files**, with the guard counting but refusing nothing (Node, every page drawn at thumbnail size with form values, up to 600 pages): every fixture (the password files with their password), the five real forms of Fill a form's survey, and the first 60 pages of the generated large files. Largest per drawing: unpacked 120 MiB (`vector.pdf`), 64 MiB (`compress-scans.pdf`), 21 MiB (`compress-lossless.pdf`); pictures 33.2 MiB (`compress-scans.pdf`, `scans.pdf`), 14.1 MiB (`compress-lossless.pdf`); reading units 13,737,093 (`vector.pdf`, 69%), 333,916 (IRS 1040), 251,930 (SF 2809), 109,220 (`pages-500.pdf`), 63,761 (`fill-kinds.pdf`); opening 12,360,203 (the 120,000-page file, 62%), 2,280,203 (20,000 coloured pages), 1,380,075 (`compress-json-bomb.pdf`); names 49,645 (1040), 8,191 (W-4); document count 12,000,118 for the 120,000-page file once opened, plus 28 a page drawn (12,140,118 after 5,000 pages; about 15.4 million, 48%, after all 120,000), 12,000,118 for each of Crop PDF's or PDF to text's 2,000-page runs, 478,516 (SF 2809, every page), 379,945 (1040), 132,631 (`pages-500.pdf`, every page); `multilingual.pdf` 6,331 reading units, 0.2 MiB unpacked, document count 7,589 (its fonts' character maps included); `chinese-unembedded.pdf` 571 and 786 (its map refused as today). With the default bounds no ordinary file passes any bound. Thumbnails (pixels) and text (pieces and positions) of every page of every fixture and real form are the same before and after (40 files). Time, best of three, drawing and reading text of every page (Node, before / after): `pages-500.pdf` 1,199 / 1,104 ms; SF 2809 1,588 / 1,569 ms; 1040 743 / 688 ms; `fill-kinds.pdf` 325 / 321 ms; `compress-scans.pdf` 1,196 / 1,205 ms; `multilingual.pdf` 339 / 361 ms; the six-photo page 3,333 / 3,390 ms.
+
+Whole thumbnail sessions in Chromium (every page in one document, before / after): `pages-500.pdf` 8.47 / 8.47 s, +89 / +91 MB; SF 2809 1.14 / 1.04 s, +164 / +157 MB; `multilingual.pdf` 0.23 / 0.23 s, +43 / +43 MB; `compress-scans.pdf` 0.67 / 0.67 s, +234 / +224 MB; the 106 MB scans file (25 pages) 4.3 / 4.7 s, +711 / +701 MB; the first 2,000 pages of the 120,000-page file (one Crop run) 34.4 / 34.4 s, +370 / +351 MB. `vector.pdf`'s first page takes 45.6 / 45.2 s at +2,493 / +2,516 MB in Chromium, nothing refused: the memory is the page's canvas drawing 13.7 million operations, which no count follows, and the site's 10-second thumbnail limit ends the worker long before (proposal, out of scope).
+
+JPGs whose frame disagrees with their dictionary (20,000 × 20,000 under 100 × 100, baseline and progressive) were checked in round 1: PDF.js 6.5.438 refuses them in 0.1 s at 122 MB, and uses the browser's `ImageDecoder` only when the frame matches the dictionary; the picture charge (width × height × 4 from the dictionary) is made before either path.
 
 ## Threats considered
 
@@ -157,19 +223,27 @@ JPGs whose frame disagrees with their dictionary (20,000 × 20,000 under 100 × 
 | --- | --- |
 | Decode bombs in any filter (Flate on both paths, LZW, RunLength, ASCII85, ASCIIHex, Brotli, predictors, decryption) in page drawings, forms, field and note drawings, fonts, functions, colour profiles, patterns, soft masks, object streams | every growth counted against 256 MiB (decisions 5, 6) |
 | Picture data that unpacks far past its size | stops at its size (decision 6) |
-| Many large pictures or masks from little data, through any decoder (Flate, CCITT, JPG, JPEG 2000, JBIG2, the browser's decoders) | width × height × 4 charged before each is decoded, from its dictionary |
+| Many large pictures or masks from little data, through any decoder (Flate, CCITT, JPG, JPEG 2000, JBIG2, the browser's decoders) | width × height × 4 charged to the picture count before each is decoded, from its dictionary, after PDF.js's own size check (decision 6a; owner question 4) |
+| Negative, infinite or NaN sizes that would cancel a count (picture, soft mask, sampled function, any charge) | every charge must be finite and not negative, or the drawing is refused (decision 5) |
 | Mesh shadings: many patches, splitting, data ending inside a value | 256 bytes a point read or made; reading stops at the end of the data |
 | A form, pattern or field drawing reused many times | 500 units a form; each reuse parsed again is counted again |
-| Nested arrays and dictionaries at any depth, in drawings, page dictionaries, annotations, function arrays and object streams | every object counted in the parser, dictionaries 8, arrays 2 |
+| Nested arrays and dictionaries at any depth, in drawings, page dictionaries, annotations, function arrays and object streams | every object counted in the parser, dictionaries 16, arrays 2 |
+| Objects PDF.js keeps across drawings (cross-reference cache, page dictionaries, parsed annotations, fonts' character maps) | the document count, never reset by drawings (decision 4) |
+| Object streams declaring many objects | 32 units for each declared object, before its tables |
+| Cross-reference entries from little data (an xref stream with one-byte entries, a rebuilt table) | 8 units and 8 kept each |
+| Many annotations | 500 units and 500 kept each |
+| Character maps declaring millions of entries | 64 bytes an entry unpacked, 2 kept |
+| PostScript (Type 4) functions | program at most 64 KiB; 256 units a token |
+| Text read through a form drawn many times | 500 units for each form read for text |
 | Very long strings, hex strings and names | every character counted; one token at most 4 Mi characters, a name at most 4,096 |
-| Bombs read while opening a file or finding a page | the same counts, with the reading bound plus 1 a file byte |
+| Bombs read while opening a file or finding a page | the same counts and bounds as a drawing (no allowance for the file's size) |
 | Long or deep field names, loops in `/Parent` | name units, counted before joining; PDF.js's own loop checks kept |
 | Sampled functions declaring billions of samples | counted before the array is made |
 | A refusal followed by work against another bound | every count refuses once one is passed, until the next drawing |
-| Work still running after a drawing's last task | counted in that drawing; counts reset only when a drawing starts |
+| Work still running after a drawing's last task | counted in that drawing; counts reset only when a drawing starts, a page is asked for with no drawing running, or a document is made |
 | JPG frames that disagree with their dictionary | refused by PDF.js today (Measurements) |
-| JPEG 2000 and JBIG2 codestreams whose own header asks for more than their dictionary | WebAssembly decoders; task 3.6 measures; named in the pull request if open |
-| CFF subroutine fan-out in fonts | measured: bounded by PDF.js today (Measurements) |
+| JPEG 2000, JBIG2 and fax streams whose own header asks for more than their dictionary | charged from the header before the WebAssembly decoder runs (JPEG 2000 `SIZ` after PDF.js's reduction, JBIG2 page, region, symbol and instance counts, fax `/Columns` and `/Rows`); task 3.6 measures them in Chromium and stops past +500 MB |
+| CFF subroutine fan-out in fonts; TrueType, Type 1 and CFF tables | measured: bounded by PDF.js today (Measurements); fonts' data counted as unpacked bytes; a TrueType font declaring 65,535 glyphs over 1 KB is task 3.5's test |
 | Transparency groups and soft masks drawn on the page's canvas | not in the worker; measured, not bounded here |
 | A crafted file making PDF.js send our signal | the kind is fixed text in our code; at worst a page is treated as too large |
 | The signal reaching the wrong document | it goes through the running task's own handler |
@@ -182,8 +256,11 @@ JPGs whose frame disagrees with their dictionary (20,000 × 20,000 under 100 × 
 - [The guarded worker drifts from what the tests run] → the same function guards both builds, and `check:worker` checks the built file holds the guards; task 5.2 runs the crafted files on the built site in Chromium and Firefox.
 - [Minifying PDF.js with our build instead of PDF.js's own changes behaviour] → every fixture's thumbnails, pictures and text are compared before and after (tasks 3.4, 6.1), and the end-to-end suite runs every tool page in Chromium and Firefox.
 - [A legitimate very dense page passes the reading units] → no thumbnail; PDF to JPG and PNG and PDF to text stop naming the page; Crop leaves it. The densest page we have reaches 69%. Owner question 2.
+- [An ordinary page of many photos passes the picture count] → at the proposed 512 MiB, a page of more than about eleven 12-megapixel photos; at 256 MiB, more than about five. Owner question 4, before the build, with decision 6a's figures.
+- [Opening the 120,000-page file uses 62% of the reading units] → opening reads every page dictionary to find the last page; a file of about 195,000 such pages would pass the bound and could not be opened by PDF.js, so it would get no thumbnails and PDF to JPG and PNG and PDF to text would stop with "A page has too much drawing on it…" (other tools are unaffected). Named in task 3.4 beside the dense vector file as the two ordinary counts past half a bound; owner question 2.
+- [A long thumbnail session passes the document count] → the 120,000-page file over every page reaches about 48%; past it, pages whose objects are already read still draw and new ones get no thumbnail.
 - [A legitimate string over 4 Mi characters or name over 4,096] → that drawing or opening is refused. None measured; long strings are rare in drawings and in a file's objects.
-- [A crafted file of a few megabytes can use more outside drawings, because the reading bound there grows by 1 a byte] → bounded by its own size: about 45 bytes of memory per unit, so a 10 MB file reaches about 30,000,000 units, under 1.4 GB in Node; small crafted files stay under +450 MB in Chromium.
+- [Work outside drawings is a new route for a crafted file] → the per-byte allowance is dropped; opening uses the drawing's bounds, and the padded 105 MB file stops at +390 MB in Chromium, of which about 100 MB is the file itself.
 - [Two drawings overlap and share counts] → stricter only; our step does not overlap them.
 - [A refused name changes what a hostile form draws] → only past 8 MiB of names, which is reported anyway.
 - [The signal shares the helper-data messages] → counted apart from refusals; `chinese-unembedded.pdf`'s refused map is checked unchanged.

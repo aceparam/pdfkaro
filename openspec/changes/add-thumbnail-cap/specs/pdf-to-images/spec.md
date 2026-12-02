@@ -2,7 +2,7 @@
 
 ### Requirement: A page with too much drawing on it
 
-When a page passes PDF.js's bounds for one drawing (256 MiB unpacked, 20,000,000 reading units or 8 MiB of field-name units), the job SHALL stop, give no file, and say which page, with what to do, keeping the file. (SPEC.md: States every tool handles, Failed; Privacy, limits and security)
+When a page passes PDF.js's bounds for one drawing (tool-engines: PDF.js's work is bounded), the job SHALL stop, give no file, and say which page, with what to do, keeping the file. (SPEC.md: States every tool handles, Failed; Privacy, limits and security)
 
 #### Scenario: A page drawing that unpacks to 1 GiB
 

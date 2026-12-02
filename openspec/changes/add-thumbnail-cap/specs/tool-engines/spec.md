@@ -2,7 +2,7 @@
 
 ### Requirement: PDF.js's work is bounded for each drawing
 
-For each drawing (a thumbnail, one page drawn or measured, or one page's text), PDF.js SHALL refuse work before it passes 256 MiB unpacked (decoder growth, samples, 4 bytes a pixel for every picture and mask, 256 bytes a mesh point), 20,000,000 reading units (every object parsed at any depth, every string or name character, 500 a form) or 8 MiB of field-name units. (SPEC.md: Privacy, limits and security; Definition of done)
+For each drawing (a thumbnail, one page drawn or measured, or one page's text), and for opening a file or finding a page, PDF.js SHALL refuse work before it passes 256 MiB unpacked, the owner's picture count, 20,000,000 reading units or 8 MiB of field-name units, each counted as design decision 5 lists. Every charge SHALL be a finite number of at least 0, or the drawing SHALL be refused. (SPEC.md: Privacy, limits and security; Definition of done)
 
 #### Scenario: A page drawing that unpacks to 1 GiB
 
@@ -14,10 +14,25 @@ For each drawing (a thumbnail, one page drawn or measured, or one page's text), 
 - **WHEN** a page holds a widget whose own drawing unpacks to 1 GiB
 - **THEN** the drawing is stopped at the same bound, whether the page is drawn with form values or without
 
-#### Scenario: Many large pictures from little data
+#### Scenario: Sizes that would cancel a count
+
+- **WHEN** a page draws a picture whose width is −1,000,000,000 or −10⁴⁰⁰, a soft mask of 0 by 10⁴⁰⁰, or a sampled function whose size is `1.` followed by 400 zeros, and then a form that unpacks to 1 GiB
+- **THEN** the drawing is refused at the bad size, within 1 second, and the form is never unpacked
+
+#### Scenario: Many large pictures or masks from little data
 
 - **WHEN** a page draws 30 different 1-bit 4000 by 4000 grey pictures, or 100 different 4000 by 4000 picture masks
-- **THEN** the bound is passed before the fifth picture is decoded, each picture being charged 64,000,000 bytes before its decoding
+- **THEN** each picture is charged 64,000,000 bytes before its decoding, and the picture count is passed before more than its bound's worth is decoded
+
+#### Scenario: Pictures PDF.js removes
+
+- **WHEN** a page draws two 35-megapixel pictures, past PDF.js's own 16,777,216-pixel limit
+- **THEN** the page draws as today and nothing is charged for them
+
+#### Scenario: A page of phone photos
+
+- **WHEN** a page draws six 12-megapixel JPG photos
+- **THEN** it is drawn as today when the owner's picture count is 512 MiB, and refused when it is 256 MiB
 
 #### Scenario: A mesh shading of many patches
 
@@ -32,7 +47,7 @@ For each drawing (a thumbnail, one page drawn or measured, or one page's text), 
 #### Scenario: Nested objects in one operand
 
 - **WHEN** a page's drawing holds one operand of nested arrays holding 12 million empty dictionaries
-- **THEN** parsing stops once the dictionaries pass the reading units, each dictionary counting 8, with the browser's memory rising by under 500 MB
+- **THEN** parsing stops once the dictionaries pass the reading units, each dictionary counting 17, with the browser's memory rising by under 500 MB
 
 #### Scenario: A very long string or name
 
@@ -49,15 +64,45 @@ For each drawing (a thumbnail, one page drawn or measured, or one page's text), 
 - **WHEN** a 1 KB file draws a shading through a sampled function that declares 12,000 by 12,000 samples
 - **THEN** the samples are refused before any room is made for them
 
+#### Scenario: A character map declaring millions of entries
+
+- **WHEN** a 1 KB file's font holds an embedded character map with one range of 16,777,215 entries
+- **THEN** the entries are refused before they are made, at 64 bytes an entry, with the browser's memory rising by under 100 MB
+
+#### Scenario: A PostScript function program
+
+- **WHEN** a shading's Type 4 function program is 16 MiB of `1 pop `
+- **THEN** the program is refused before it is parsed, since it is over 64 KiB, within 1 second
+
+#### Scenario: Many annotations from little data
+
+- **WHEN** a 6 MB file's page holds 250,000 small annotations in one object stream, sharing one drawing
+- **THEN** the object stream's entries and the annotations made are counted, and the drawing is refused with the browser's memory rising by under 500 MB
+
+#### Scenario: Structures whose headers ask for more than their dictionary
+
+- **WHEN** a 100 by 100 picture's JBIG2 page information, JBIG2 symbol dictionary, or fax `/Columns` and `/Rows` ask for 60,000 by 60,000 or for 2³² symbols
+- **THEN** the size the header asks for is charged before the decoder runs, and the drawing is refused
+
+#### Scenario: Cross-reference entries from little data
+
+- **WHEN** a file's cross-reference stream holds 4 million one-byte entries
+- **THEN** opening is refused once the entries pass the reading units, at 8 each
+
 #### Scenario: One small form drawn a million times
 
 - **WHEN** a page's drawing draws one small unfiltered form 1,000,000 times
 - **THEN** drawing stops once the forms drawn pass the reading units, after about 40,000 forms
 
+#### Scenario: Text read through a form drawn many times
+
+- **WHEN** a page's text is read and its drawing draws a small form holding text 4 million times
+- **THEN** reading stops once the forms read pass the reading units, within 3 seconds
+
 #### Scenario: Very short instructions
 
 - **WHEN** a page's drawing is 64 MiB of `0 0 m`
-- **THEN** drawing stops once 20,000,000 objects have been read
+- **THEN** drawing stops once 20,000,000 reading units have been used
 
 #### Scenario: At the bound
 
@@ -66,22 +111,32 @@ For each drawing (a thumbnail, one page drawn or measured, or one page's text), 
 
 ### Requirement: When the counts start afresh
 
-The counts SHALL start afresh only when a drawing starts or a file is opened, and SHALL go on outside drawings (opening a file, finding a page), where the reading bound is 20,000,000 plus 1 for each byte of the file. Once one bound is passed, every count SHALL refuse until the counts start afresh. (SPEC.md: Privacy, limits and security)
+The drawing counts SHALL start afresh only when a drawing starts, when a page is asked for while no drawing runs, or when a file is opened, and SHALL use the same bounds outside drawings, whatever the file's size. Once one bound is passed, every count SHALL refuse until the counts start afresh. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: A page dictionary that is a bomb
 
 - **WHEN** a 49 KB file's page dictionary, in a packed object stream, holds 12 million empty dictionaries
-- **THEN** finding the page stops at the reading bound for work outside a drawing, and the page is treated as past the bounds
+- **THEN** finding the page stops at the reading bound, and the page is treated as past the bounds
+
+#### Scenario: The same bomb behind padding
+
+- **WHEN** the same page dictionary sits behind 100 MB of padding
+- **THEN** finding the page stops at the same reading bound, with no allowance for the file's size, and the browser's memory rises by under 500 MB
 
 #### Scenario: A very large ordinary file
 
-- **WHEN** the 120,000-page test file is opened, taking 9,480,139 reading units
+- **WHEN** the 120,000-page test file is opened, taking 12,360,203 reading units
 - **THEN** nothing is refused, and every page drawn starts its own counts from nothing
 
 #### Scenario: One bound passed, then another asked
 
 - **WHEN** a drawing passes the unpacked bound and then reads an object, builds a field name or draws a picture
 - **THEN** each of those is refused at once, and the next drawing starts its counts afresh
+
+#### Scenario: A page asked for after a refused drawing
+
+- **WHEN** page 2 of a three-page file passes a bound and page 3's dictionary has not yet been read
+- **THEN** asking for page 3 starts the counts afresh and page 3 is drawn
 
 #### Scenario: Work after a drawing has ended
 
@@ -92,6 +147,30 @@ The counts SHALL start afresh only when a drawing starts or a file is opened, an
 
 - **WHEN** a page's text or its annotations are read rather than drawn
 - **THEN** the same counts apply to that reading
+
+### Requirement: What PDF.js keeps for a document is bounded
+
+PDF.js SHALL keep a count for each document, started afresh only when a file is opened, of what it keeps across drawings (objects read into its cross-reference cache, cross-reference entries, annotations and character-map entries). Past 32,000,000, any step that would add to it SHALL be refused, and a page that needs only objects already read SHALL still draw. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: Large page dictionaries over many thumbnails
+
+- **WHEN** ten pages of a 69 KB file, each with a page dictionary holding 2 million empty dictionaries in its own object stream, are drawn as thumbnails in one document
+- **THEN** the pages past the document's count get no thumbnail, and the browser's memory rises by under 500 MB over all ten
+
+#### Scenario: Large annotations over many thumbnails
+
+- **WHEN** ten pages of a 69 KB file, each with one annotation holding 2 million empty dictionaries, are drawn as thumbnails in one document
+- **THEN** each annotation past the document's count is refused, and the browser's memory rises by under 500 MB over all ten
+
+#### Scenario: A long session on a very large ordinary file
+
+- **WHEN** every page of the 120,000-page test file is drawn as a thumbnail in one document
+- **THEN** nothing is refused, the document's count staying under half its bound
+
+#### Scenario: A new document
+
+- **WHEN** Crop PDF or PDF to text opens the file again for its next run of 2,000 pages
+- **THEN** the document's count starts afresh
 
 ### Requirement: Pictures unpack only what they show
 
