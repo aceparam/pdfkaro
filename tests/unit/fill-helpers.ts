@@ -2,7 +2,7 @@
 // ways to read a filled file back. Strings only a file holds start SECRET-.
 
 import { makeQpdf, fixture } from './stamp-helpers';
-import { pdf, stream } from './resize-helpers';
+import { openPdf, pdf, stream } from './resize-helpers';
 import { inspect, makeInspect, makeRun, run, type Limits } from '../../src/engines/tools/fill-pdf-form';
 import type { EngineTools, FormField, InspectOutcome, Progress } from '../../src/engines/types';
 
@@ -132,3 +132,65 @@ export const withoutRefs = (value: unknown): unknown => JSON.parse(JSON.stringif
 /** The fields' descriptions with only what a test names: label, kind, and reason or rule. */
 export const shapes = (fields: readonly FormField[]) =>
   fields.map((field) => `${field.label}|${field.kind === 'left' ? `left:${field.why}` : field.kind === 'text' ? `text:${field.characters}:${field.maxLength}` : field.kind}`);
+
+/**
+ * A one-page form built from named parts, numbered from object 6 in order: a part's text may name another part as
+ * `{name}`, which becomes its reference. `listed` names the parts in /Fields, and on the page's /Annots unless `onPage`
+ * names those.
+ */
+export function namedForm(parts: readonly [string, string][], listed: readonly string[], options: { acro?: string; onPage?: readonly string[] } = {}): Uint8Array {
+  const ids = new Map(parts.map(([name], at) => [name, `${firstObject(1) + at} 0 R`]));
+  const refer = (text: string) => text.replace(/\{([A-Za-z0-9-]+)\}/g, (_, name: string) => ids.get(name) ?? `{${name}}`);
+  const list = (names: readonly string[]) => names.map((name) => ids.get(name)!).join(' ');
+  return formPdf(
+    parts.map(([, text]) => refer(text)),
+    { annots: [list(options.onPage ?? listed)], fields: list(listed), acro: options.acro },
+  );
+}
+
+/** PDF syntax for a value read from qpdf's JSON, references followed (for small drawing resources only). */
+function pdfValue(objects: Json, value: unknown, depth = 0): string {
+  if (depth > 8) throw new Error('Too deep.');
+  if (typeof value === 'string' && /^\d+ \d+ R$/.test(value)) return pdfValue(objects, valueOf(objects, value), depth + 1);
+  if (typeof value === 'string' && value.startsWith('u:')) return `(${value.slice(2).replace(/[()\\]/g, (c) => `\\${c}`)})`;
+  if (typeof value === 'string' && value.startsWith('b:')) return `<${value.slice(2)}>`;
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (value === null || value === undefined) return 'null';
+  if (Array.isArray(value)) return `[${value.map((item) => pdfValue(objects, item, depth + 1)).join(' ')}]`;
+  return `<< ${Object.entries(value as Record<string, unknown>)
+    .map(([key, item]) => `${key} ${pdfValue(objects, item, depth + 1)}`)
+    .join(' ')} >>`;
+}
+
+/** Each piece of text PDF.js finds in a drawing: its string, size, and x and y in the drawing's own space. */
+export type Found = { str: string; size: number; x: number; y: number };
+
+/**
+ * The text PDF.js finds in the `index`th widget named `name`: its normal drawing lifted onto a page of its own the size
+ * of its /BBox and 100 pt more a side, with its resources, and read with PDF.js's text extraction (which does not read widget drawings).
+ */
+/** A /BBox widened by 100 pt a side, so PDF.js keeps text whose origin is just outside it (a line cut by the box). */
+const margin = (bbox: unknown) => {
+  const [a, b, c, d] = bbox as number[];
+  return `[${Math.min(a!, c!) - 100} ${Math.min(b!, d!) - 100} ${Math.max(a!, c!) + 100} ${Math.max(b!, d!) + 100}]`;
+};
+
+export async function drawnText(bytes: Uint8Array, name: string, index = 0): Promise<Found[]> {
+  const { found, objects } = await widgetsByName(bytes);
+  const widget = found.filter((each) => each.name === name)[index]!;
+  const ap = valueOf(objects, widget.dict['/AP']) as Record<string, unknown>;
+  const dict = valueOf(objects, ap['/N']) as Record<string, unknown>;
+  const page = pdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox ${margin(dict['/BBox'])} /Contents 4 0 R /Resources ${pdfValue(objects, dict['/Resources'] ?? {})} >>`,
+    stream(widget.drawing),
+  ]);
+  const doc = await openPdf(page);
+  const content = await (await doc.getPage(1)).getTextContent();
+  await doc.loadingTask.destroy();
+  return (content.items as { str?: string; transform?: number[] }[])
+    .filter((item) => item.str !== undefined && item.str.trim() !== '')
+    .map((item) => ({ str: item.str!, size: item.transform![0]!, x: item.transform![4]!, y: item.transform![5]! }));
+}
