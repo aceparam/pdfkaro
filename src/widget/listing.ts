@@ -61,3 +61,32 @@ export async function commitInBatches<T>(items: readonly T[], commit: (batch: re
 export function carriedFiles<F>(files: readonly F[], listed: ReadonlySet<F>, multiple: boolean): F[] {
   return multiple ? files.filter((file) => !listed.has(file)) : [];
 }
+
+/**
+ * Runs `steps` to its end, after one pause, in slices that pause for the event loop once a slice has used `sliceMs`, so long work on the
+ * page (a form's outcome check and its preparation, Fill a form's task 6.3) never blocks for one long task. Gives what
+ * the steps return, or undefined once `live` says the work is no longer wanted.
+ */
+export async function runInSlices<T>(steps: Generator<void, T, void>, pace: Pace, live: () => boolean = () => true): Promise<T | undefined> {
+  // A pause first, so the task that asked (a worker's message, whose own receiving can be long) ends before any step.
+  await pace.pause();
+  if (!live()) return undefined;
+  let sliceStart = pace.now();
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+    if (pace.now() - sliceStart >= sliceMs) {
+      await pace.pause();
+      if (!live()) return undefined;
+      sliceStart = pace.now();
+    }
+  }
+}
+
+/** Runs `steps` to its end in one go: the same work, off the page or in a test. */
+export function runAtOnce<T>(steps: Generator<void, T, void>): T {
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
+}

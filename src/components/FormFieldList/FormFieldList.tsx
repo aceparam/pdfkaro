@@ -14,6 +14,8 @@ type Props = {
   form: PreparedForm;
   /** How many fields are shown, from the first. */
   shown: number;
+  /** How many of them are drawn so far: rows are drawn over several frames (Fill a form's task 6.3). Left out, all shown. */
+  drawn?: number;
   answers: Answers;
   words: FormFieldsWords;
   /** Put on the list heading, so focus can move to it once the file is read. */
@@ -200,8 +202,9 @@ export const FieldRow = memo(function FieldRow({ base, n, field, answer, error, 
  * character note when a standard-font text box is listed, then the shown fields grouped under a heading per page, and
  * "Show the next … fields" while more remain. No hooks but `memo`; its rules are in src/widget/form-fields.ts.
  */
-export function FormFieldList({ base, form, shown, answers, words, headingRef, onAnswer, onEnter, onShowMore }: Props) {
-  const last = Math.min(shown, form.fields.length);
+export function FormFieldList({ base, form, shown, drawn, answers, words, headingRef, onAnswer, onEnter, onShowMore }: Props) {
+  const batch = Math.min(shown, form.fields.length);
+  const last = Math.min(drawn ?? batch, batch);
   const groups: { page: number; rows: ReactNode[] }[] = [];
   for (let n = 0; n < last; n += 1) {
     const field = form.fields[n]!;
@@ -226,10 +229,10 @@ export function FormFieldList({ base, form, shown, answers, words, headingRef, o
           {group.rows}
         </div>
       ))}
-      {last < form.fields.length ? (
+      {last === batch && batch < form.fields.length ? (
         <div className={styles.more}>
           <button id={showMoreId(base)} type="button" className="button-secondary" onClick={onShowMore}>
-            {showMoreFieldsLabel(last, form.fields.length)}
+            {showMoreFieldsLabel(batch, form.fields.length)}
           </button>
         </div>
       ) : null}

@@ -182,7 +182,8 @@ export const pageBatch = 500;
 export type Action =
   | { type: 'added'; files: { id: string; name: string; size: number }[] }
   | { type: 'refused'; names: string[]; heic?: boolean[] }
-  | { type: 'inspected'; id: string; outcome: InspectOutcome }
+  /** `form`: the reading's form, worked out by the page in slices before the reading is dispatched (Fill a form's task 6.3). */
+  | { type: 'inspected'; id: string; outcome: InspectOutcome; form?: PreparedForm }
   | { type: 'reading-again'; id: string }
   | { type: 'moved'; id: string; to: number }
   | { type: 'removed'; id: string }
@@ -293,7 +294,7 @@ export function reducer(state: State, action: Action): State {
       // A form arrives with a ready reading of a listed file: worked out once, with no answer and the first batch shown.
       // Any other outcome for the file that held the form clears it: a new reading means a new form.
       if (outcome.kind === 'ready' && outcome.fields !== undefined && state.files.some((file) => file.id === action.id)) {
-        return { ...state, files: withBudget(files), form: prepareForm(action.id, outcome.fields, outcome.formKey), answers: {}, fieldsShown: fieldBatch };
+        return { ...state, files: withBudget(files), form: action.form?.fileId === action.id && action.form.fields === outcome.fields ? action.form : prepareForm(action.id, outcome.fields, outcome.formKey), answers: {}, fieldsShown: fieldBatch };
       }
       if (state.form?.fileId === action.id) return { ...state, files: withBudget(files), form: null, answers: {}, fieldsShown: fieldBatch };
       return { ...state, files: withBudget(files) };

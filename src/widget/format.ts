@@ -163,7 +163,10 @@ export function partName(base: string, suffix: string, number: number, total: nu
 }
 
 /** A number as the page shows it, with a thousands separator: "1,200". */
-export const number = (value: number) => value.toLocaleString('en-GB');
+// One formatter, made once: `toLocaleString` builds a new one on every call, which a long form's rows and words make
+// slow enough to matter at CPU ×4 (Fill a form's task 6.3). The same text either way (tested).
+const enGB = new Intl.NumberFormat('en-GB');
+export const number = (value: number) => enGB.format(value);
 
 /**
  * The first sentence of the note under every password field, the one SPEC.md asks of a password field

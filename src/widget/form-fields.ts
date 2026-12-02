@@ -27,8 +27,12 @@ export type PreparedForm = {
 /** The answers held, by field number (from 0) as an own key. Only fields the visitor touched are held. */
 export type Answers = Readonly<Record<string, Answer>>;
 
-/** The form for a file's reading: run once, by the reducer, when it arrives, so nothing here is worked out again. */
-export function prepareForm(fileId: string, fields: readonly FormField[], formKey: string): PreparedForm {
+/**
+ * The form for a file's reading, as steps that yield after each field, so the page can work it out in slices before the
+ * reading is dispatched (`runInSlices` in listing.ts; Fill a form's task 6.3). Each text's cleaned starting value is
+ * worked out here once and never again.
+ */
+export function* prepareFormSteps(fileId: string, fields: readonly FormField[], formKey: string): Generator<void, PreparedForm, void> {
   const starts: (string | null)[] = [];
   let fillable = false;
   let hasStandardText = false;
@@ -37,8 +41,18 @@ export function prepareForm(fileId: string, fields: readonly FormField[], formKe
     starts.push(field.kind === 'text' ? cleanText(field.value) : null);
     if (field.kind !== 'left') fillable = true;
     if (field.kind === 'text' && field.characters === 'standard-font') hasStandardText = true;
+    yield;
   }
   return { fileId, fields, formKey, starts, fillable, hasStandardText };
+}
+
+/** The form for a file's reading in one go: the reducer's own when no prepared form comes with the reading. */
+export function prepareForm(fileId: string, fields: readonly FormField[], formKey: string): PreparedForm {
+  const steps = prepareFormSteps(fileId, fields, formKey);
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
 }
 
 /** Whether a field's answer is held: an own key, so `__proto__` or `toString` never counts. */
@@ -62,7 +76,15 @@ export function answerOf(form: PreparedForm, n: number, answers: Answers): Answe
 export function isChanged(form: PreparedForm, n: number, answer: Answer): boolean {
   const field = form.fields[n];
   if (!field || field.kind === 'left') return false;
-  if (field.kind === 'text') return typeof answer === 'string' && cleanText(answer) !== form.starts[n];
+  if (field.kind === 'text') {
+    if (typeof answer !== 'string') return false;
+    // An answer longer than 8 UTF-16 units a character of the limit, once trimmed, cannot compose down to the starting
+    // value (at most the limit's code points): it is changed, without composing a pasted megabyte on every check (Fill a
+    // form's task 6.3; the same reasoning as `answerProblem`'s).
+    const trimmed = answer.trim();
+    if (trimmed.length > 8 * field.maxLength) return true;
+    return cleanText(trimmed) !== form.starts[n];
+  }
   if (field.kind === 'check') return answer !== field.checked;
   return answer !== field.chosen;
 }
@@ -180,6 +202,9 @@ export function problemSentence(problem: AnswerProblem, field: { maxLength: numb
       return `${refusedCharactersSentence(problem.refused)} ${words.charactersAdvice}`;
   }
 }
+
+/** How many rows of a batch are drawn at once, and added each frame after (Fill a form's task 6.3), so a batch of 200 never blocks the page for one long task. */
+export const rowSlice = 10;
 
 /** "Show the next 200 fields", or fewer at the end, "Show the next field" for one. */
 export function showMoreFieldsLabel(shown: number, total: number): string {

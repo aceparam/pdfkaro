@@ -232,3 +232,36 @@ describe('focus', () => {
     expect(firstAdded(fields, 6)).toBeUndefined();
   });
 });
+
+describe('preparing a form in steps (Fill a form, task 6.3)', () => {
+  it('gives the same form as prepareForm, one step a field', async () => {
+    const { prepareFormSteps, prepareForm } = await import('../../src/widget/form-fields');
+    const { runAtOnce } = await import('../../src/widget/listing');
+    const fields = [
+      { kind: 'text' as const, label: 'A', page: 1, value: ' e\u0301 ', maxLength: 9, characters: 'standard-font' as const },
+      { kind: 'left' as const, label: 'B', page: 1, why: 'signature' as const },
+    ];
+    const steps = prepareFormSteps('f', fields, '0123456789abcdef');
+    let yields = 0;
+    let next = steps.next();
+    while (!next.done) {
+      yields += 1;
+      next = steps.next();
+    }
+    expect(yields).toBe(2);
+    expect(next.value).toEqual(prepareForm('f', fields, '0123456789abcdef'));
+    expect(runAtOnce(prepareFormSteps('f', fields, '0123456789abcdef')).starts).toEqual(['é', null]);
+  });
+});
+
+describe('a pasted megabyte (Fill a form, task 6.3)', () => {
+  it('counts as changed without composing it, and a long run of spaces around the starting value is not', async () => {
+    const { prepareForm, isChanged } = await import('../../src/widget/form-fields');
+    const form = prepareForm('f', [{ kind: 'text' as const, label: 'A', page: 1, value: 'Old', maxLength: 9, characters: 'standard-font' as const }], '0123456789abcdef');
+    expect(isChanged(form, 0, 'b'.repeat(1_000_000))).toBe(true);
+    expect(isChanged(form, 0, `${' '.repeat(1_000_000)}Old${' '.repeat(1_000_000)}`)).toBe(false);
+    const started = performance.now();
+    for (let at = 0; at < 20; at++) isChanged(form, 0, 'e\u0301'.repeat(500_000));
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});

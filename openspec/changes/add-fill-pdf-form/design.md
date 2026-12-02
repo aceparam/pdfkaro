@@ -455,3 +455,18 @@ What could answer it (none built):
 - the owner accepts the measured times.
 
 The paste step in the test should set the value by its setter, as above, so only our code is timed.
+
+### Page work in slices, as built (task 6.3)
+
+Built as "Page work in slices" says, plus three things the traces showed. Each is a shared change riding along with this tool, named in the pull request:
+
+- **A form's fields reach the page in parts.** A Chromium trace at CPU ×4 showed the browser taking 93–108 ms to unpack the emoji form's outcome (about 16 MB of words) when the page first read the message. That is the browser's own work, but it lands in one task. The worker now posts a form's fields in `form-fields` messages of at most `fieldsPerMessage` (50), then `inspected` with an empty list and the number of parts. The client puts them back in order, refuses a count that does not match or more parts than `maxFields` can need (the engine's failure), and then runs the full check in slices. The worker's own one-pass check is unchanged.
+- **The slices start after one pause** (`runInSlices`), so the message's own task ends before any step runs.
+- **`isChanged` counts a trimmed answer longer than 8 units a character of the limit as changed without composing it.** The same reasoning as `answerProblem`'s, tested with a megabyte padded with spaces. Composing a pasted megabyte on every check cost 81–109 ms per change.
+- **`number` in `format.ts` uses one `Intl.NumberFormat('en-GB')`.** `toLocaleString` built a new formatter on each call, about 51 ms per read of a 2,000-field form in a profile. The output is the same (tested against `toLocaleString` on every kind of number).
+- **Rows are drawn 10 a frame**, not 25. Layout of 25 rows of 1,000-emoji answers took 80–134 ms per frame in the trace.
+
+Results:
+- **Performance tests (CPU ×4, Chromium):** both pass five runs in five, with the paste and the return to a short answer set by the field's setter with one input event. Playwright's `fill` of the megabyte measured 1,070–1,202 ms and then 394–428 ms of the browser's own text insertion, which the owner's "Our code only" (30 Nov 2026) leaves out.
+- **End-to-end:** `fill-pdf-form.spec.ts` 32/32, and uniform-requests for `/fill-pdf-form` passes.
+- **Unit tests:** components 96, state 53, form-fields 19, format 23, listing 10, client 38, messages 45, worker-core 74, fill-pdf-form 29, fields 14.

@@ -4,10 +4,10 @@ import type { ToolWidgetWords } from '../tools/registry';
 import { chooseFiles, isHeic, looksAccepted, sniffLength } from '../widget/accept';
 import { downloadExtension, outputName, outputType, stem } from '../widget/format';
 import { initialState, reducer, totals, type State } from '../widget/state';
-import { browserPace, carriedFiles, commitInBatches, readHeads } from '../widget/listing';
+import { browserPace, carriedFiles, commitInBatches, readHeads, runInSlices } from '../widget/listing';
 import { shownItems } from '../widget/items';
 import type { Answer } from '../widget/form-answers';
-import { answersToSend } from '../widget/form-fields';
+import { answersToSend, prepareFormSteps } from '../widget/form-fields';
 import { jobOptions, picturesToReread, picturesToSend, rereadPicture, type NewPasswordField, type NewPasswords } from '../widget/options';
 import { pictureRule, type Drawing } from '../widget/option-values';
 import { orderToSend } from '../widget/order';
@@ -289,7 +289,9 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       try {
         const outcome = await getClient().inspect(file, password);
         const shown = outcome.kind === 'needs-password' && password !== undefined ? { kind: 'wrong-password' as const } : outcome;
-        if (latest()) dispatch({ type: 'inspected', id, outcome: shown });
+        // A form is worked out in slices before it is dispatched, so a long form never blocks the page (Fill a form's task 6.3).
+        const form = shown.kind === 'ready' && shown.fields ? await runInSlices(prepareFormSteps(id, shown.fields, shown.formKey), browserPace, latest) : undefined;
+        if (latest()) dispatch({ type: 'inspected', id, outcome: shown, ...(form ? { form } : {}) });
       } catch (error) {
         if (error instanceof ToolError && error.kind === 'cancelled') return;
         if (latest()) dispatch({ type: 'failed', failure: error instanceof ToolError && error.kind !== 'cancelled' ? error.kind : 'engine' });

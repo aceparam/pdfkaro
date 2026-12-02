@@ -37,7 +37,7 @@ import { toggledMarks, toggleRules } from '../../widget/toggles';
 import { allReady, canRun, currentProblem, hugeFiles, isLarge, isManyPages, isNoNewFile, isUnreadable, manyPages, manyPagesFiles, manyPagesHeading, pageBatch, totals, type FileEntry } from '../../widget/state';
 import { heldFile, heldSentence, overAdviceFor, overHeading, overResult, pageTarget, underHeading } from '../../widget/target';
 import type { Answer } from '../../widget/form-answers';
-import { fieldProblem, fieldToSay, firstAdded, formHold, needsChangeSentence, nextTarget, problemSentence, shownFieldsAnnouncement, type FormHold, type SaidField } from '../../widget/form-fields';
+import { fieldProblem, fieldToSay, firstAdded, formHold, needsChangeSentence, nextTarget, problemSentence, rowSlice, shownFieldsAnnouncement, type FormHold, type PreparedForm, type SaidField } from '../../widget/form-fields';
 import { fieldBatch } from '../../widget/form-limits';
 import { ChoiceGroup } from '../ChoiceGroup/ChoiceGroup';
 import { FormFieldList, focusTargetId, showMoreId } from '../FormFieldList/FormFieldList';
@@ -658,12 +658,27 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // A form's handlers, kept the same between renders so only the row typed in is drawn again: they read the form, the
   // answers and how many fields are shown through refs.
   const formBase = `${toolId}-form`;
+  // Rows are drawn over several frames: each batch starts with `rowSlice` rows and gains `rowSlice` a frame, so no
+  // batch blocks the page for one long task (Fill a form's task 6.3). A new form starts again from its first slice.
+  const batchEnd = state.form ? Math.min(state.fieldsShown, state.form.fields.length) : 0;
+  const [rows, setRows] = useState<{ form: PreparedForm | null; drawn: number }>({ form: null, drawn: 0 });
+  let rowsNow = rows;
+  if (rows.form !== state.form) {
+    rowsNow = { form: state.form, drawn: Math.min(rowSlice, batchEnd) };
+    setRows(rowsNow);
+  }
+  const drawnNow = Math.min(rowsNow.drawn, batchEnd);
+  useEffect(() => {
+    if (!state.form || rows.form !== state.form || rows.drawn >= batchEnd) return;
+    const frame = requestAnimationFrame(() => setRows((now) => (now.form === state.form ? { ...now, drawn: Math.min(now.drawn + rowSlice, batchEnd) } : now)));
+    return () => cancelAnimationFrame(frame);
+  }, [state.form, rows, batchEnd]);
   const formNow = useRef({ form: state.form, answers: state.answers, shown: state.fieldsShown });
   const formWordsRef = useRef(formWords);
   useEffect(() => {
-    formNow.current = { form: state.form, answers: state.answers, shown: state.fieldsShown };
+    formNow.current = { form: state.form, answers: state.answers, shown: drawnNow };
     formWordsRef.current = formWords;
-  }, [state.form, state.answers, state.fieldsShown, formWords]);
+  }, [state.form, state.answers, drawnNow, formWords]);
   // The field sentence last said, with its form, so it is said once when it first appears or changes field or kind, and
   // said again on a new form (a file replaced in place or read again keeps this workspace mounted).
   const saidField = useRef<SaidField>(null);
@@ -695,20 +710,28 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     [formBase],
   );
   // "Show the next … fields": focus moves to the first field added, and the status line says how many are shown.
+  // Focus moves once the first added row is drawn; the status line speaks once the whole batch is drawn.
   const pendingFormFocus = useRef<number | null>(null);
+  const pendingShownWords = useRef<string | null>(null);
   const runShowMoreFields = run.showMoreFields;
   const showMoreFields = useCallback(() => {
     const { form: current, shown } = formNow.current;
     if (!current) return;
     pendingFormFocus.current = firstAdded(current.fields, shown) ?? null;
+    pendingShownWords.current = shownFieldsAnnouncement(shown + fieldBatch, current.fields.length);
     runShowMoreFields();
-    setAnnouncement(shownFieldsAnnouncement(shown + fieldBatch, current.fields.length));
-  }, [runShowMoreFields, setAnnouncement]);
+  }, [runShowMoreFields]);
   useEffect(() => {
     const n = pendingFormFocus.current;
-    pendingFormFocus.current = null;
-    if (n !== null && state.form) document.getElementById(focusTargetId(formBase, state.form, n, state.answers))?.focus();
-  }, [state.fieldsShown, state.form, state.answers, formBase]);
+    if (n !== null && state.form && n < drawnNow) {
+      pendingFormFocus.current = null;
+      document.getElementById(focusTargetId(formBase, state.form, n, state.answers))?.focus();
+    }
+    if (pendingShownWords.current !== null && state.form && drawnNow >= batchEnd) {
+      setAnnouncement(pendingShownWords.current);
+      pendingShownWords.current = null;
+    }
+  }, [drawnNow, batchEnd, state.form, state.answers, formBase, setAnnouncement]);
 
   const others = state.files.length - 1;
   const everyReady = allReady(state);
@@ -1060,6 +1083,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
                 base={formBase}
                 form={form}
                 shown={state.fieldsShown}
+                drawn={drawnNow}
                 answers={state.answers}
                 words={formWords}
                 headingRef={formHeadingRef}

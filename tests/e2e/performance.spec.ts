@@ -379,9 +379,19 @@ test('Fill a form: a 2,000-field form blocks a CPU slowed four times for no more
     await page.waitForTimeout(200);
   }
   await expect(page.getByText('This answer has 2,000 characters. Use 1,000 or fewer.')).toBeVisible();
-  await field.fill('b'.repeat(1_000_000));
+  // The pasted megabyte is set by the field's own setter with one input event, so only our code is timed; Playwright's
+  // fill would time the browser's own text insertion too (1,070 to 1,202 ms and 394 to 428 ms measured, which the
+  // owner's "Our code only" of 30 Nov 2026 leaves out).
+  await field.evaluate((input: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'b'.repeat(1_000_000));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   await expect(page.getByText('This answer has 1,000,000 characters. Use 1,000 or fewer.')).toBeVisible({ timeout: 60000 });
-  await field.fill('Answer');
+  // Back to a short answer the same way: Playwright's fill would also time the browser deleting the megabyte.
+  await field.evaluate((input: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Answer');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   await page.getByRole('button', { name: 'Fill in and download' }).click();
   await expect(page.getByRole('heading', { name: 'Your filled-in form is ready' })).toBeFocused({ timeout: 300000 });
   await page.waitForTimeout(500);

@@ -3,7 +3,7 @@
 // token, and what a new pick carries from one still listing.
 
 import { describe, expect, it } from 'vitest';
-import { carriedFiles, commitInBatches, readHeads, rowBatch, sliceMs, type Pace } from '../../src/widget/listing';
+import { carriedFiles, commitInBatches, readHeads, rowBatch, runAtOnce, runInSlices, sliceMs, type Pace } from '../../src/widget/listing';
 
 /** A clock that moves only when told, and a pause that records itself. */
 function fakePace(): Pace & { pauses: number; clock: number; log: string[] } {
@@ -102,5 +102,26 @@ describe('carriedFiles', () => {
 
   it('a one-file tool carries nothing: the new pick replaces the file', () => {
     expect(carriedFiles(['a', 'b'], new Set(), false)).toEqual([]);
+  });
+});
+
+describe('running steps in slices (Fill a form, task 6.3)', () => {
+  function* count(to: number): Generator<void, number, void> {
+    let total = 0;
+    for (let at = 0; at < to; at++) {
+      total += at;
+      yield;
+    }
+    return total;
+  }
+  it('gives the same answer as one pass, pausing once a slice has used its time, and stops when no longer live', async () => {
+    let now = 0;
+    let pauses = 0;
+    const pace = { now: () => (now += 3), pause: () => ((pauses += 1), Promise.resolve()) };
+    expect(await runInSlices(count(100), pace)).toBe(runAtOnce(count(100)));
+    expect(pauses).toBeGreaterThan(10);
+    let live = true;
+    const stopped = runInSlices(count(100), { now: () => (now += 10), pause: async () => { live = false; } }, () => live);
+    expect(await stopped).toBeUndefined();
   });
 });

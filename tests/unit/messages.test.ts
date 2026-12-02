@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { hasRefusedCharacter, isCleanWithin } from '../../src/widget/form-limits';
 import { markUnnamed } from '../../src/widget/marks';
-import { isFromWorker, isInspectOutcome, isToWorker, zipExtensions } from '../../src/workers/messages';
+import { formReadySteps, isFromWorker, isInspectOutcome, isToWorker, zipExtensions } from '../../src/workers/messages';
+import { runAtOnce } from '../../src/widget/listing';
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const file = new Blob(['%PDF-1.7']);
 
@@ -323,8 +326,12 @@ describe('preparing a worker, and dropping a waiting thumbnail', () => {
 describe('a form outcome, in its exact shape and within the limits (add-form-fields)', () => {
   // Imported here so the rest of the file needs nothing new.
   const outcome = (fields: unknown[], changes: Record<string, unknown> = {}) => ({ kind: 'ready', pages: 3, fields, formKey: '0123456789abcdef', ...changes });
-  const ok = (value: unknown) => isInspectOutcome(value) && isFromWorker({ type: 'inspected', requestId: 1, outcome: value });
-  const refused = (value: unknown) => !isInspectOutcome(value) && !isFromWorker({ type: 'inspected', requestId: 1, outcome: value });
+  // The page checks a form's shape when the message arrives and its fields in slices afterwards (formReadySteps, Fill a
+  // form's task 6.3): accepted means both pass, as the worker's one pass does; refused means the worker's one pass
+  // refuses and so does the page, at the shape or in the steps.
+  const steps = (value: unknown) => isRecord(value) && runAtOnce(formReadySteps(value));
+  const ok = (value: unknown) => isInspectOutcome(value) && isFromWorker({ type: 'inspected', requestId: 1, outcome: value }) && steps(value);
+  const refused = (value: unknown) => !isInspectOutcome(value) && (!isFromWorker({ type: 'inspected', requestId: 1, outcome: value }) || !steps(value));
   const text = (changes: Record<string, unknown> = {}) => ({ kind: 'text', label: 'Name', page: 1, value: 'Ann', maxLength: 9, characters: 'standard-font', ...changes });
   const check = { kind: 'check', label: 'Agree', page: 1, checked: true };
   const radio = (changes: Record<string, unknown> = {}) => ({ kind: 'radio', label: 'Size', page: 2, choices: ['Small', 'Large'], chosen: 0, ...changes });
@@ -463,6 +470,24 @@ describe('a form outcome, in its exact shape and within the limits (add-form-fie
     expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'answer-refused' })).toBe(true);
     expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'answer-refused', page: 2 })).toBe(false);
     expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'answer-refused', message: 'Ann' })).toBe(false);
+  });
+});
+
+describe('a form sent in parts (Fill a form, task 6.3)', () => {
+  const formKey = '0123456789abcdef';
+  it('takes up to 50 fields a part, and an outcome with an empty list and its part count', () => {
+    const field = { kind: 'check', label: 'A', page: 1, checked: false };
+    expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: Array.from({ length: 50 }, () => field) })).toBe(true);
+    expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: Array.from({ length: 51 }, () => field) })).toBe(false);
+    expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: [] })).toBe(false);
+    expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: [field], extra: 1 })).toBe(false);
+    expect(isFromWorker({ type: 'form-fields', requestId: 1, fields: Object.assign(new Array(3), { 0: field, 2: field }) })).toBe(false);
+    const empty = { kind: 'ready', pages: 1, fields: [], formKey };
+    expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: empty, parts: 40 })).toBe(true);
+    expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: empty, parts: 41 })).toBe(false);
+    expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: empty, parts: 0 })).toBe(false);
+    expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: { ...empty, fields: [field] }, parts: 1 })).toBe(false);
+    expect(isFromWorker({ type: 'inspected', requestId: 1, outcome: { kind: 'ready', pages: 1 }, parts: 1 })).toBe(false);
   });
 });
 

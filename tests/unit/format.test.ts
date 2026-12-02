@@ -198,3 +198,10 @@ describe('outputs of two kinds (add-extract-images, design decision 11)', () => 
     expect(outputExtensions).toEqual(['pdf', 'jpg', 'png', 'txt']);
   });
 });
+
+describe('number (Fill a form, task 6.3)', () => {
+  it('writes the same text as toLocaleString in en-GB', async () => {
+    const { number } = await import('../../src/widget/format');
+    for (const value of [0, 1, 999, 1000, 12345.5, 1_000_000, -2500, 0.25, 1e21]) expect(number(value)).toBe(value.toLocaleString('en-GB'));
+  });
+});

@@ -491,6 +491,48 @@ describe('a form tool (add-form-fields)', () => {
     await expect(asked).resolves.toEqual(outcome);
   });
 
+  it('checks a form outcome in slices before answering, and rejects one the full check refuses as the engine’s failure (Fill a form, task 6.3)', async () => {
+    // A clock that moves 10 ms each read, so every field passes a slice and the check pauses between them.
+    let now = 0;
+    let pauses = 0;
+    const pace = { now: () => (now += 10), pause: () => ((pauses += 1), Promise.resolve()) };
+    const workers: FakeWorker[] = [];
+    const client = new ToolClient('fill-pdf-form', () => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker;
+    }, 10_000, 60_000, pace);
+    const asked = client.inspect(file);
+    workers[0]!.reply({ type: 'inspected', requestId: workers[0]!.sent[0]!.requestId, outcome: { kind: 'ready', pages: 1, fields, formKey } });
+    await expect(asked).resolves.toEqual({ kind: 'ready', pages: 1, fields, formKey });
+    expect(pauses).toBeGreaterThan(0);
+    // A tab in a label: the shape passes when the message arrives, the full check refuses it.
+    const bad = client.inspect(file);
+    const badRequest = workers[0]!.sent.filter((message) => message.type === 'inspect')[1]!.requestId;
+    workers[0]!.reply({ type: 'inspected', requestId: badRequest, outcome: { kind: 'ready', pages: 1, fields: [{ ...fields[1]!, label: 'A\tB' }], formKey } });
+    await expect(bad).rejects.toMatchObject({ kind: 'engine' });
+  });
+
+  it('puts a form sent in parts back together, and refuses parts that do not match their count (Fill a form, task 6.3)', async () => {
+    const { client, workers } = setup();
+    const asked = client.inspect(file);
+    const id = workers[0]!.sent[0]!.requestId;
+    workers[0]!.reply({ type: 'form-fields', requestId: id, fields: [fields[0]] });
+    workers[0]!.reply({ type: 'form-fields', requestId: id, fields: [fields[1]] });
+    workers[0]!.reply({ type: 'inspected', requestId: id, outcome: { kind: 'ready', pages: 1, fields: [], formKey }, parts: 2 });
+    await expect(asked).resolves.toEqual({ kind: 'ready', pages: 1, fields, formKey });
+    const short = client.inspect(file);
+    const shortId = workers[0]!.sent.filter((message) => message.type === 'inspect')[1]!.requestId;
+    workers[0]!.reply({ type: 'form-fields', requestId: shortId, fields: [fields[0]] });
+    workers[0]!.reply({ type: 'inspected', requestId: shortId, outcome: { kind: 'ready', pages: 1, fields: [], formKey }, parts: 2 });
+    await expect(short).rejects.toMatchObject({ kind: 'engine' });
+    // More parts than any form can take end the read at once.
+    const flood = client.inspect(file);
+    const floodId = workers[0]!.sent.filter((message) => message.type === 'inspect')[2]!.requestId;
+    for (let at = 0; at < 41; at++) workers[0]!.reply({ type: 'form-fields', requestId: floodId, fields: [fields[1]] });
+    await expect(flood).rejects.toMatchObject({ kind: 'engine' });
+  });
+
   it('sends the answers once, in the run options, and in no other message', async () => {
     const { answersToSend, prepareForm } = await import('../../src/widget/form-fields');
     const { jobOptions } = await import('../../src/widget/options');
