@@ -92,3 +92,34 @@ export async function emojiLimitForm(): Promise<Uint8Array> {
   doc.catalog.set(PDFName.of('AcroForm'), context.obj({ Fields: fields, DR: { Font: { Helv: helv } } }));
   return doc.save({ useObjectStreams: false });
 }
+
+/**
+ * A one-page form whose one text field's drawing unpacks to `bytes` of spaces (1 GiB by default), beside an ordinary
+ * field: the drawing bomb of the design's measurements (proposal O1d). Written by hand, Flate at level 9 (about 1 MB).
+ */
+export async function drawingBomb(bytes = 1024 * 1024 * 1024): Promise<Uint8Array> {
+  const { deflateSync } = await import('node:zlib');
+  const data = deflateSync(Buffer.alloc(bytes, 0x20), { level: 9 });
+  const bodies: Buffer[] = [
+    '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] /DR << /Font << /Helv 3 0 R >> >> >> >>',
+    '<< /Type /Pages /Kids [4 0 R] /Count 1 >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Annots [5 0 R 6 0 R] >>',
+    '<< /Type /Annot /Subtype /Widget /FT /Tx /T (bomb) /Rect [10 10 210 30] /P 4 0 R /F 4 /DA (/Helv 10 Tf 0 g) /AP << /N 7 0 R >> >>',
+    '<< /Type /Annot /Subtype /Widget /FT /Tx /T (plain) /Rect [10 40 210 60] /P 4 0 R /F 4 /DA (/Helv 10 Tf 0 g) >>',
+  ].map((text) => Buffer.from(text, 'latin1'));
+  bodies.push(Buffer.concat([Buffer.from(`<< /Length ${data.length} /Filter /FlateDecode /Type /XObject /Subtype /Form /BBox [0 0 10 10] >>\nstream\n`, 'latin1'), data, Buffer.from('\nendstream', 'latin1')]));
+  const parts: Buffer[] = [Buffer.from('%PDF-1.7\n', 'latin1')];
+  const offsets: number[] = [];
+  let size = parts[0]!.length;
+  bodies.forEach((body, index) => {
+    offsets[index + 1] = size;
+    const text = Buffer.concat([Buffer.from(`${index + 1} 0 obj\n`, 'latin1'), body, Buffer.from('\nendobj\n', 'latin1')]);
+    parts.push(text);
+    size += text.length;
+  });
+  let table = `xref\n0 ${bodies.length + 1}\n0000000000 65535 f \n`;
+  for (let n = 1; n <= bodies.length; n++) table += `${String(offsets[n]).padStart(10, '0')} 00000 n \n`;
+  parts.push(Buffer.from(`${table}trailer\n<< /Size ${bodies.length + 1} /Root 1 0 R >>\nstartxref\n${size}\n%%EOF\n`, 'latin1'));
+  return new Uint8Array(Buffer.concat(parts));
+}

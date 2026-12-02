@@ -2,6 +2,22 @@
 
 Checks a person must make; the automated tests cannot. Each names what to look for. Real forms: IRS 1040, 8822, W-4 and W-9, and US OPM SF 2809, fetched from their publishers (never committed).
 
+## Making the test files
+
+From the repo root, after `npm ci`, with Node 22.18 or later. This writes the 2,000-field form and the drawing bomb (a 1 MB file whose one field drawing unpacks to 1 GiB) to a scratch folder outside the repo:
+
+```bash
+mkdir -p /tmp/fill-hand && node --input-type=module -e "import { writeFileSync } from 'node:fs'; const m = await import('./tests/e2e/fill-files.ts'); writeFileSync('/tmp/fill-hand/many-fields-2000.pdf', await m.manyFields(2000)); writeFileSync('/tmp/fill-hand/drawing-bomb-1gb.pdf', await m.drawingBomb()); writeFileSync('/tmp/fill-hand/xfa-only.pdf', await m.xfaOnly());"
+```
+
+`fill-kinds.pdf`, `fill-xfa.pdf` and `form.pdf` are in `tests/fixtures/`.
+
+## The drawing bomb on a phone
+- [ ] `drawing-bomb-1gb.pdf` picked on `/fill-pdf-form`, `/merge-pdf` and `/flatten-pdf` on Android Chrome and iOS Safari: note whether the tab survives (proposal O1d; Chromium on a computer reaches about 3.1 GB on Fill a form and about 2.1 GB on the others).
+
+## The owner's text review
+- [ ] The page text (`src/content/tools/fill-pdf-form.md`), the registry words (each reason's sentence, the turned-away advice, the result notes, "Fill in and download") and the Fill a form paragraphs of the Privacy draft.
+
 ## The filled file in readers
 - [ ] `form.pdf`, `fill-kinds.pdf` and each real form, filled on the page, opened in Chrome, Firefox, Adobe Acrobat Reader and macOS Preview: each answer drawn in its own box, in the box's font and colour; every field left as it is unchanged (the centred, letter-box, several-line, list-box and script fields of `fill-kinds.pdf`; the other field sharing `shareA`'s drawing shows no answer).
 - [ ] The answers can be changed again in each reader (the form still works), and Adobe Acrobat Reader asks to save only after a change, not on closing an untouched filled file.

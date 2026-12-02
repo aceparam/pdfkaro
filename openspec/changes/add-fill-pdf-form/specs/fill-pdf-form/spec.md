@@ -305,8 +305,8 @@ Before qpdf draws anything, the engine SHALL count each bound and stop at the fi
 
 #### Scenario: Deep and looping trees
 
-- **WHEN** a field's parent chain loops or is more than 32 deep, or a box is not reached from the form's field list
-- **THEN** that field is listed as left as it is, and reading finishes in time proportional to the file
+- **WHEN** a box is not reached from the form's field list
+- **THEN** that field is listed as left as it is; a chain that loops or is more than 32 deep turns the whole file away, as the scenario "A field tree too deep to count, or a looping chain" says
 
 ### Requirement: Working, done and failed
 
