@@ -1,0 +1,94 @@
+# Design
+
+## Context
+
+Flatten PDF (`src/engines/tools/flatten-pdf.ts`, `add-flatten-pdf`, `CLAUDE.md` entry 35) judges a file with a pure `plan` over one read of every object's dictionary (`readPages(…, { objects: true })`), through `judgeFile`, which also starts the one qpdf that measures field drawings. The read (`makeInspect`) and the job (`makeRun`) both call `judgeFile`, so whatever `plan` turns away is turned away at read time and refused again before writing. A turned-away file shows the tool's notice at read time (`{ kind: 'unsupported' }`) and makes the job throw `refusedSentence`.
+
+Where Flatten PDF touches field names and parents today (all in `plan`, all linear and bounded):
+
+- `widgetSettingsReader` climbs each widget's own `/Parent` chain for inherited settings, memoised per node, at most `fieldDepthLimit` (32) steps; a widget whose chain loops or is too deep is `readable: false`, and `judge` turns the file away (`doubt: 'widget'`). Only widgets on pages are climbed.
+- `reachedFields` walks `/Fields` and `/Kids` to 32 levels, each node and each shared `/Kids` array once, to learn whether a redrawn widget is reachable. It drops what lies deeper silently.
+- A radio group's `/Kids` length is read once per widget entry into `radioWork`.
+- `cleanUp`, after the flattening, nulls field-shaped nodes in one linear pass and removes field names from kept actions; it never joins names.
+
+What none of these does is count the names **qpdf** builds. qpdf's flattening call works out the fully qualified name of every field it knows, from `/Fields` (every level, no depth limit) and from each widget on a page, each by climbing its own `/Parent` chain and joining every `/T`. Nodes in `/Fields` that are not widgets, and so never reach `widgetSettingsReader`, are named too. Measured (proposal table): about 150 ns and 4.5 bytes per name unit, linear in units × fields, with or without a widget or field drawing. The 512 KB × 2,000 case is about 1 G units: 80 s and 2.2 GB, then qpdf exit 2.
+
+Fill a form met the same cost in qpdf's drawing call and added, in `src/engines/fields.ts`, `reachedFieldsOf` (the `/Fields` walk that also reports `cut` when a non-empty `/Kids` list lies past 32 levels) and `fullNameWork(resolve, nodes, most)` (for each node, its full name's length in qpdf's units, `u:` in UTF-16 units and `b:` in bytes, plus the steps of its climb, memoised per node; a loop or a climb past 32 steps gives `Infinity`; stops past `most`). Fill a form counts every widget reference on a page plus every reached node, turning the file away past `limits.fullNames` (1 MiB) or when `cut`.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Flatten PDF never asks qpdf to flatten a file whose full field names would cost more than a fixed bound, and counts that in time linear in the dictionaries read.
+- The same rule at read time and in the job, with the existing turned-away words.
+- Every fixture, and the ordinary large forms in Flatten PDF's tests, flatten byte for byte as before.
+
+**Non-Goals:**
+
+- Changing what Flatten PDF draws, keeps or removes.
+- Changing Fill a form's behaviour or its 1 MiB.
+- The owner's second fix (a shared thumbnail unpack cap; field drawings unpacked from raw data), `fix-flatten-font-lookup`, or the box drawing.
+- Reason-specific words for Flatten PDF's turn-away (it has one sentence for every reason, by the owner's "Turn it away").
+
+## Decisions
+
+### 1. Count with the shared readers, inside `plan`
+
+`plan` gains one step, after the annotation bounds and the "nothing to flatten" and XFA-only checks, and before the widget settings (step 2):
+
+1. `reachedFieldsOf(resolve, acroForm)`; if `cut`, `{ kind: 'doubt', doubt: 'full-names' }`.
+2. The nodes counted: every widget reference listed on a page (from each distinct `/Annots` array already classified, once each, in a `Set`), plus every node in `reached`.
+3. `fullNameWork(resolve, nodes, bounds.fullNames, directWidgets)` (decision 3); past `bounds.fullNames` (including `Infinity`), `{ kind: 'doubt', doubt: 'full-names' }`.
+
+Placing it after "nothing to flatten" keeps a file qpdf never flattens (no widget and no drawn annotation) giving "There is nothing to flatten in this file." as today; qpdf is not called for such a file, so it cannot cost anything. Placing it before step 2 means a counted bad chain is reported as `full-names` rather than `widget`; both are turned away with the same words. The step runs whether or not fields are drawn (`generating`), because the proposal's table shows qpdf naming every field in `/Fields` in a flattening call with no widget and no field drawing.
+
+`reachedFields` (step 3 of `plan`) is replaced by the `reached` set already made, so `/Fields` is walked once per plan, not twice. `judgeFile` may call `plan` twice (the second time with measured drawing sizes); each call counts again, linear both times.
+
+Alternatives considered: counting only reached nodes, or only widgets (both miss half of what qpdf names: the reproduced file's 2,000 kids are reached but not widgets, and an orphan widget on a page is not reached); building names ourselves (memory of the very size we bound); asking qpdf to flatten without field names (no such option in our build).
+
+### 2. The bound: `limits.fullNames`, 8 MiB proposed, set by measurement
+
+A new entry in Flatten PDF's own `limits` (tools never import each other, `check:worker`), with its doc comment, and `full-names` in `Doubt`. Proposed 8 MiB = 8,388,608 units: by the measured rate, about 1.3 s and about 40 MB of qpdf work at the bound in Node. Flatten PDF lets 100,000 widget entries through; a genuine form of 100,000 fields with full names of about 80 units (an IRS-style `topmostSubform[0].Page1[0].f1_01[0]` is about 35) plus their steps stays under 8 MiB. Fill a form's 1 MiB is ample there only because it lists at most 2,000 fields; using it here would turn away ordinary large forms Flatten PDF flattens today. Task 3.3 measures qpdf's time and memory at the chosen bound and one unit past it, in Node and in Chromium, and the figure is fixed in "As built" (owner question 1). If 8 MiB costs qpdf more than 5 s or 100 MB in Node, the figure is lowered until it does not, and the largest test form (task 2.3) must still flatten.
+
+### 3. `fullNameWork` counts direct widget dictionaries
+
+Fill a form passes only references, and `fullNameWork` takes `Iterable<string>`. An `/Annots` entry may be a direct dictionary, and Flatten PDF's plan keeps direct widget entries (it turns them away only when it would redraw them). A direct widget with a `/Parent` reference under a long-named node, listed on many pages, would be named once per listing if qpdf names it at all; counting its parent once would undercount it by the number of listings. So `fullNameWork` gains an optional fourth argument, `direct: Iterable<Dict> = []`: each adds, every time it is listed, its parent's memoised length and depth (climbing as for a reference, same loop and depth rules) plus its own `/T` length and one step. With none given, the function returns exactly what it returns today (tested), so Fill a form is unchanged. Task 3.4 measures whether qpdf names direct widgets at all; they are counted either way, which can only turn away crafted files.
+
+### 4. The turned-away path is the existing one
+
+At read time `makeInspect` already maps any `doubt` to `{ kind: 'unsupported' }`, which the page shows as "Cannot be flattened by this tool" and "<name> cannot be flattened by this tool." with the advice that already lists "a file too large to check". In the job `makeRun` already throws `refusedSentence` for any `doubt`. Nothing in the widget, words, registry or components changes. No sentence names a field, a length or the file.
+
+### Rules for the code
+
+The engine stays a pure function in the worker, with no DOM; no new library, chunk or request; WebAssembly is fetched after a pick as now; the server is untouched. `fields.ts` keeps importing no tokenizer (`check:worker`).
+
+### Page budget, WebAssembly and requests
+
+No page changes; the page budget is untouched. `fields-*.js` grows by a few bytes (recorded in task 6.1). The count is a walk over dictionaries already read, so the qpdf instance count at read time and in the job is unchanged, and so is every request (the uniform-requests spec runs `/flatten-pdf` as now). The one new observable: a crafted file that started a job before now does not, which the Privacy draft's existing sentence ("starting a job tells GitHub the file was not turned away") already covers.
+
+## Threats considered
+
+| Threat | Handling |
+| --- | --- |
+| A long `/T` on a parent shared by many fields (the reproduced file) | name units × fields counted before any qpdf flattening; past 8 MiB turned away |
+| The long node reachable only from `/Fields`, no widget on any page | counted from `reached`; the step runs whenever `plan` would flatten |
+| Orphan widgets on pages under a long-named parent, not in `/Fields` | every widget on a page is counted, reached or not |
+| A `/Kids` tree deeper than 32 below `/Fields` hiding the shared node | `reachedFieldsOf` reports `cut`; turned away |
+| A `/Parent` chain that loops, or is 20,000 nodes long | `fullNameWork` gives `Infinity` at the loop or at step 33; turned away |
+| One widget listed on many pages | counted once per reference, as qpdf names it once per object |
+| A direct widget dictionary listed many times under a long-named parent | counted once per listing (decision 3) |
+| A `/T` that is an indirect string, binary (`b:`) or not a string | resolved; `b:` counted in bytes as qpdf builds it; anything else counts 0 units but its step still counts |
+| The count itself made slow (many nodes, shared `/Kids`, deep chains) | each node climbed once (memoised), each `/Kids` array listed once, stops at the first unit past the bound; tested at 20,000-node chains and 100,000 widgets |
+| A hostile file name | never read by the engine; no sentence names it from the engine |
+| Malicious content elsewhere in the file | unchanged: the existing bounds, the shared 64 MB dictionary cap, the size budget and `qpdf --check` |
+
+## Risks / Trade-offs
+
+- **A genuine form over the bound is turned away** with "too large to check". At 8 MiB this needs names averaging about 80 units over 100,000 fields, or a very long name on a parent of many fields. Mitigation: the figure is set by measurement and named to the owner (question 1).
+- **Deep or looping field trees are now turned away even when qpdf would cope.** No fixture or real form comes near 32 levels (Fill a form recorded its deepest chains; task 4.1 records Flatten PDF's). Owner question 2.
+- **The rate depends on qpdf's build.** A new qpdf could name faster or slower; the measurement test (task 3.3) records the time at the bound so a later change can see the drift.
+- **PDF.js names widgets for thumbnails.** It climbs only the widgets it draws, so the reproduced file costs it nothing; task 3.4 confirms the thumbnail read stays quick on the crafted files. Not changed here.
+
+## As built
+
+To be filled during the work: the chosen `limits.fullNames` with qpdf's time and memory at it and one unit past it (Node and Chromium); the read and job times and peaks on each crafted file after the fix; the largest full-name total and deepest chain among the fixtures and the test forms; whether qpdf names direct widgets; `fields-*.js` and `flatten-pdf-*.js` sizes beside `main`.
