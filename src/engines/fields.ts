@@ -156,16 +156,10 @@ export function widgetSettingsReader(resolve: Resolve, acroForm: Dict | undefine
 }
 
 /**
- * Every node the form's /Fields tree reaches, by reference, within `fieldDepthLimit` levels: an iterative walk, each
- * node once, each /Kids array held by reference listed once.
- */
-export function reachedFields(resolve: Resolve, acroForm: Dict | undefined): Set<string> {
-  return reachedFieldsOf(resolve, acroForm).reached;
-}
-
-/**
- * `reachedFields`, and whether the walk was cut short: a /Kids list that holds anything was met below `fieldDepthLimit`
- * levels. qpdf walks every level, so Fill a form cannot count the names it builds past that (its decision 8).
+ * Every node the form's /Fields tree reaches, by reference, within `fieldDepthLimit` levels (an iterative walk, each
+ * node once, each /Kids array held by reference listed once), and whether the walk was cut short: a /Kids list that
+ * holds anything was met below `fieldDepthLimit` levels. qpdf walks every level, so neither Fill a form nor Flatten PDF
+ * can count the names it builds past that (Fill a form's decision 8; fix-flatten-full-names).
  */
 export function reachedFieldsOf(resolve: Resolve, acroForm: Dict | undefined): { reached: Set<string>; cut: boolean } {
   const reached = new Set<string>();
@@ -684,11 +678,15 @@ function nameLength(value: unknown): number {
  * with no limit of its own, so a climb that meets a node it already climbed (a loop), or whose depth (memoised or
  * climbed) passes `fieldDepthLimit`, cannot be counted and gives Infinity (stages 1 and 2, security). It stops once
  * past `most` and gives Infinity.
+ *
+ * A node given as a reference is memoised and so counted as often as it is given, once per reference; a node given as
+ * a dictionary (a direct widget in a page's /Annots) is never memoised and is counted every time it is given, from its
+ * /Parent's memoised length and depth, with its own /T and one step (fix-flatten-full-names, decision 3).
  */
-export function fullNameWork(resolve: Resolve, nodes: Iterable<string>, most: number): number {
+export function fullNameWork(resolve: Resolve, nodes: Iterable<string | Dict>, most: number): number {
   const memo = new Map<string, { length: number; depth: number }>();
-  let total = 0;
-  for (const start of nodes) {
+  // A reference's full-name length and depth, memoised with every node climbed; null for a loop or a climb too deep.
+  const climb = (start: unknown): { length: number; depth: number } | null => {
     const chain: string[] = [];
     const seen = new Set<string>();
     let ref: unknown = start;
@@ -701,13 +699,13 @@ export function fullNameWork(resolve: Resolve, nodes: Iterable<string>, most: nu
         depth = known.depth;
         break;
       }
-      if (seen.has(ref) || chain.length >= fieldDepthLimit) return Infinity;
+      if (seen.has(ref) || chain.length >= fieldDepthLimit) return null;
       seen.add(ref);
       chain.push(ref);
       const node = resolve(ref);
       ref = isDict(node) ? node['/Parent'] : undefined;
     }
-    if (chain.length + depth > fieldDepthLimit) return Infinity;
+    if (chain.length + depth > fieldDepthLimit) return null;
     for (let at = chain.length - 1; at >= 0; at -= 1) {
       const node = resolve(chain[at]!);
       const own = isDict(node) ? nameLength(resolve(node['/T'])) : 0;
@@ -715,8 +713,19 @@ export function fullNameWork(resolve: Resolve, nodes: Iterable<string>, most: nu
       depth += 1;
       memo.set(chain[at]!, { length: above, depth });
     }
-    const known = memo.get(start);
-    total += known ? known.length + known.depth : above + depth;
+    return (typeof start === 'string' ? memo.get(start) : undefined) ?? { length: above, depth };
+  };
+  let total = 0;
+  for (const start of nodes) {
+    let counted: { length: number; depth: number } | null;
+    if (isDict(start)) {
+      const parent = climb(start['/Parent']);
+      if (parent === null || parent.depth + 1 > fieldDepthLimit) return Infinity;
+      const own = nameLength(resolve(start['/T']));
+      counted = { length: own > 0 ? (parent.length > 0 ? parent.length + 1 + own : own) : parent.length, depth: parent.depth + 1 };
+    } else counted = climb(start);
+    if (counted === null) return Infinity;
+    total += counted.length + counted.depth;
     if (total > most) return Infinity;
   }
   return total;
