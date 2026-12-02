@@ -41,7 +41,7 @@ Each field that can be filled SHALL show what the file holds now, as an ordinary
 
 ### Requirement: Fields listed but left as they are
 
-Signature fields, fields that run scripts, list boxes, and boxes of several lines whose current value holds a line break SHALL be listed with their reason, as the owner decided. Fields set not to be changed and fields this tool cannot fill safely, including boxes whose font it cannot measure, SHALL be listed the same way. Each SHALL be left exactly as it is in the new file. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices", "List, leave for now" and "Ship now, draw next")
+Signature fields, fields that run scripts and list boxes SHALL be listed with their reason, as the owner decided. Fields set not to be changed and fields this tool cannot fill safely, including boxes whose font it cannot measure and boxes of several lines whose current value holds a line break, SHALL be listed the same way. Each SHALL be left exactly as it is in the new file. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices", "List, leave for now" and "Ship now, draw next")
 
 #### Scenario: The owner's reasons
 
@@ -51,7 +51,7 @@ Signature fields, fields that run scripts, list boxes, and boxes of several line
 #### Scenario: A box of several lines holding a line break
 
 - **WHEN** a several-line box's current value holds a line break
-- **THEN** it says "This tool cannot fill this kind of field yet. Left as it is. You can fill it in a PDF reader afterwards.", as the page's field takes one line
+- **THEN** it says "This field cannot be filled here. Left as it is. You can fill it in a PDF reader afterwards.", as the page's field takes one line, while a several-line box of the same form holding no line break is filled
 
 #### Scenario: This tool's reasons
 
@@ -60,7 +60,7 @@ Signature fields, fields that run scripts, list boxes, and boxes of several line
 
 #### Scenario: Boxes the tool cannot measure or place
 
-- **WHEN** a centred box's font has no widths and is not a standard font, a letter box has no `/MaxLen`, or a right-aligned box with no drawing is turned a quarter by its settings
+- **WHEN** a centred box's font has no widths and is not a standard font, a letter box has no `/MaxLen`, a right-aligned box with no drawing is turned a quarter by its settings, a box's drawing leaves a text object open before its text part, or a letter box's drawing with no text part does not close what it opens
 - **THEN** each says "This field cannot be filled here. Left as it is. You can fill it in a PDF reader afterwards."
 
 #### Scenario: Left exactly as they were
@@ -80,7 +80,7 @@ The text below the tool SHALL be 250 to 500 words, marked as a draft for the own
 #### Scenario: What the text says
 
 - **WHEN** the text is written
-- **THEN** it says which fields can be filled, boxes of several lines, letter boxes and centred or right-aligned text among them, and which are left as they are and why; that an answer longer than its box is kept whole in the field while the box shows what fits; that typed answers take Western European letters for now and are not sent anywhere; that the form still works afterwards; that fields cannot be filled on the page picture yet; that a form made with XFA has that part removed; that a form with a submit button or scripts can still send its answers in a reader that runs them; that a digital signature stops being valid; that the new file has no password and no restrictions; and to fill only forms the visitor may change
+- **THEN** it says which fields can be filled (text boxes, check boxes, radio buttons and drop-down lists), and which are left as they are and why, naming only those still left; that in a box of several lines the answer is typed on one line and split into lines to fit the box; that an answer longer than its box is saved whole in the field while the box shows and prints only what fits, that some boxes make the text smaller first, and to check the new file before printing or sending it; that typed answers take Western European letters for now and are not sent anywhere; that the form still works afterwards; that fields cannot be filled on the page picture yet; that a form made with XFA has that part removed; that a form with a submit button or scripts can still send its answers in a reader that runs them; that a digital signature stops being valid; that the new file has no password and no restrictions; and to fill only forms the visitor may change
 
 #### Scenario: The Privacy paragraph
 
@@ -96,7 +96,7 @@ The text below the tool SHALL be 250 to 500 words, marked as a draft for the own
 
 ### Requirement: Aligned boxes are drawn where readers put them
 
-When a changed text box, or a changed drop-down, is centred or right-aligned, the new file SHALL draw the answer measured with the box's own font, centred or ending one point from the right edge, on the baseline qpdf uses for one-line boxes. An answer wider than the box SHALL start at its left edge, and the box shows what fits. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Ship now, draw next"; SPEC.md: Definition of done, Each tool)
+When a widget of a changed text box is centred or right-aligned, the new file SHALL draw the answer in that widget measured with the box's own font, centred or ending one point from the right edge, on the baseline qpdf uses for one-line boxes. An answer wider than the box SHALL start at its left edge. Drop-downs and the field's other widgets SHALL be drawn as before. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Ship now, draw next"; SPEC.md: Definition of done, Each tool)
 
 #### Scenario: A centred box
 
@@ -108,10 +108,15 @@ When a changed text box, or a changed drop-down, is centred or right-aligned, th
 - **WHEN** a visitor fills the right-aligned box with "12,345.67"
 - **THEN** the drawn text ends one point from the box's right edge
 
-#### Scenario: A centred drop-down
+#### Scenario: A centred drop-down stays as before
 
 - **WHEN** a visitor chooses "Peru" in a centred drop-down
-- **THEN** "Peru" is drawn centred in its box, where qpdf drew drop-down choices at the left before
+- **THEN** its box is drawn exactly as before this change, with "Peru" at the left
+
+#### Scenario: One field, two alignments
+
+- **WHEN** a field has a centred widget and a left-aligned widget, and a visitor fills it
+- **THEN** the centred widget is drawn centred by this tool, the left-aligned widget is drawn as before this change, and the field's value is the answer
 
 #### Scenario: Too wide
 
@@ -130,16 +135,21 @@ When a changed text box is a comb, the new file SHALL divide it into as many equ
 #### Scenario: Cell lines kept
 
 - **WHEN** a letter box's own drawing holds only its border and cell lines, as on IRS Form 1040
-- **THEN** the box is filled, its border and cell lines are kept byte for byte, and the characters are drawn after them
+- **THEN** the box is filled, its border and cell lines are kept byte for byte, set apart so nothing they set reaches the characters, and the characters are drawn after them
 
 ### Requirement: Boxes of several lines wrap the answer
 
-When a changed text box is of several lines, the new file SHALL draw the answer in lines from the top of the box, broken at spaces to fit its width (a word wider than the box broken where it no longer fits), each line placed by the box's alignment. Lines below the box SHALL not be drawn. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Ship now, draw next"; owner question 2)
+When a changed text box is of several lines, the new file SHALL draw the answer in lines from the top of the box, broken at spaces to fit its width (a word wider than the box broken where it no longer fits), each line placed by the box's alignment. Every line SHALL hold at least one character, so a box never holds more lines than its answer has characters. Lines below the box SHALL not be drawn. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Ship now, draw next"; owner question 2)
 
 #### Scenario: A long address
 
 - **WHEN** a visitor types an 82-character address into `fill-kinds.pdf`'s several-line box
 - **THEN** it is drawn on as many lines as it needs, each within the box's width, broken at spaces, and the field's value is the address as typed, on one line
+
+#### Scenario: A box narrower than one letter
+
+- **WHEN** a several-line box has no room inside its padding, or every letter of the answer is wider than its room even at 4 points
+- **THEN** each line holds one character, the lines below the box are not drawn, and the job gives the file
 
 #### Scenario: Line breaks cannot be typed
 
@@ -155,6 +165,11 @@ When a drawn box asks readers to size its text (`/DA` size 0), the text SHALL be
 - **WHEN** a centred box 100 by 11 points with size 0 is given a 49-character answer
 - **THEN** the text is drawn smaller than 11 points so it fits the box's height, down to 4 points, and the field's value holds the whole answer
 
+#### Scenario: An answer with no width
+
+- **WHEN** a box with size 0, 2 points wide, is given an answer whose characters all have width 0 in its font
+- **THEN** the size comes from the box's height alone, and every number in the drawing is a finite number
+
 #### Scenario: A box of several lines that fills up
 
 - **WHEN** a several-line box 200 by 40 points with size 0 is given 600 characters
@@ -162,12 +177,22 @@ When a drawn box asks readers to size its text (`/DA` size 0), the text SHALL be
 
 ### Requirement: Drawn boxes keep everything else
 
-A drawn box's old drawing SHALL be kept byte for byte outside its text part, with only the text part replaced, and a box whose drawing holds no text part and nothing that shows text or a picture SHALL get its text part added after it. A box with no drawing SHALL get a new one the size of its box. No other field, drawing or box SHALL change. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Keep the form"; SPEC.md: Definition of done, Each tool)
+A drawn box's old drawing SHALL be kept byte for byte outside its text part, with only that part replaced; a drawing with no text part that shows nothing SHALL be kept byte for byte in its own saved state, the text part after it. The answer SHALL be drawn with its own text state. No other field, drawing or box SHALL change. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Keep the form"; SPEC.md: Definition of done, Each tool)
+
+#### Scenario: A box with no drawing
+
+- **WHEN** a visitor fills a centred box that has no drawing of its own
+- **THEN** it gets a new drawing the size of its box, holding the answer
 
 #### Scenario: Border kept, old value gone
 
 - **WHEN** a visitor fills `fill-kinds.pdf`'s centred box, whose drawing has a border and "Old" in its text part
 - **THEN** the new drawing keeps the border's bytes, holds the answer, and does not hold "Old"
+
+#### Scenario: Text settings in the old drawing
+
+- **WHEN** a centred box's old drawing sets invisible text and wide character spacing before its text part
+- **THEN** the answer is drawn visible, with no extra spacing, and the bytes before the text part are kept
 
 #### Scenario: Not redrawn by anyone else
 
@@ -199,12 +224,17 @@ Drawing boxes SHALL happen in the tool's worker with the files it already fetche
 
 ### Requirement: Bounded work drawing boxes
 
-Each drawn box SHALL count its old drawing, its answer, each pass that wraps it and every byte drawn against the job's existing text work of 32 MiB, before anything is written; past it the job SHALL stop with the shared output-limit sentence and no file. A box SHALL hold at most as many lines or cells as its answer has characters. (SPEC.md: Privacy, limits and security; Definition of done, Each tool)
+Each drawn box SHALL count its old drawing, answer, wrapping passes, bytes drawn and keys copied into new resources against the job's existing 32 MiB of text work, which qpdf's redraw shares, before anything is written; past it the job SHALL stop with the shared output-limit sentence and no file. A box SHALL hold at most as many lines or cells as its answer has characters. (SPEC.md: Privacy, limits and security; Definition of done, Each tool)
 
 #### Scenario: At the bound
 
 - **WHEN** a crafted form's changed several-line fields, each with many boxes, would draw more than 32 MiB
 - **THEN** the job stops before writing with the shared output-limit sentence, in time proportional to the work counted
+
+#### Scenario: Many boxes over one large set of fonts
+
+- **WHEN** 1,000 changed boxes need a font found only in the form's own font list, and their drawings share resources holding 1,000,000 fonts
+- **THEN** those resources are copied once, not once per box, the copy is counted before it is built, and the job gives the file or stops with the shared output-limit sentence, in time proportional to the file
 
 #### Scenario: Hostile sizes
 
