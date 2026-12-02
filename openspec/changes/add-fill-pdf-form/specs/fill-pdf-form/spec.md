@@ -248,7 +248,7 @@ A file with no field to list SHALL be shown as having no fields to fill, with "C
 #### Scenario: Turned away, each reason in its own words
 
 - **WHEN** a visitor chooses a form made with XFA alone (CLAUDE.md: Owner decisions, 1 Dec 2026, "Remove the XFA part"), a form of 2,001 fields, or `compress-json-bomb.pdf`
-- **THEN** the page says "<name> cannot be filled in by this tool." with, in turn, "It is a form made with Adobe's XFA alone, which this tool cannot read. …", "It has more than 2,000 fields, more than this tool can list. …" or "Its parts take more than 64 MB to read, too much to check here. …", and "Choose another file"
+- **THEN** the page says "<name> cannot be filled in by this tool." with, in turn, "It is a form made with Adobe's XFA alone, which this tool cannot read. …", "It has more than 2,000 fields, more than this tool can list. …" or "This form is too large for this tool to check. …", and "Choose another file"
 
 #### Scenario: A damaged file
 
@@ -266,12 +266,17 @@ The field list SHALL show 200 fields at first and add more with a button naming 
 
 ### Requirement: Bounded work on hostile files
 
-Before qpdf draws anything, the engine SHALL count each bound and stop at the first passed: 100,000 box entries in all; 2,000 fields listed; 500 choices in one field and 20,000 in all; 1,000 box entries for one field; a `/DA` of 256 bytes; a current value within its field's limit; 32 MiB of field text and drawings to redraw, counted per box entry. (SPEC.md: Privacy, limits and security; Definition of done, 100 ms)
+Before qpdf draws anything, the engine SHALL count each bound and stop at the first passed: 100,000 box entries in all; 1 MiB of full field names, as qpdf builds one for every field; 2,000 fields listed; 500 choices in one field and 20,000 in all; 1,000 box entries for one field; a `/DA` of 256 bytes; a current value within its field's limit; 32 MiB of field text and drawings to redraw, counted per box entry. (SPEC.md: Privacy, limits and security; Definition of done, 100 ms)
 
 #### Scenario: Past a whole-file bound
 
 - **WHEN** a crafted file has 100,001 box entries, or 2,001 fields to list
 - **THEN** it is turned away when read, in time proportional to its size
+
+#### Scenario: Long field names shared by many fields
+
+- **WHEN** a crafted file's 2,000 fields share one parent whose name is 2 MB, 6 MB or 60 MB long
+- **THEN** it is turned away when read, in well under a second after its parts are read, with "This form is too large for this tool to check.", and no qpdf drawing call is made; the five real forms of the design's measurements are far below the bound
 
 #### Scenario: Past a field's bound
 
