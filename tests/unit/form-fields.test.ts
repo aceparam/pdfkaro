@@ -236,7 +236,7 @@ describe('focus', () => {
 describe('preparing a form in steps (Fill a form, task 6.3)', () => {
   it('gives the same form as prepareForm, one step a field', async () => {
     const { prepareFormSteps, prepareForm } = await import('../../src/widget/form-fields');
-    const { runAtOnce } = await import('../../src/widget/listing');
+    const { drainSteps: runAtOnce } = await import('../../src/widget/steps');
     const fields = [
       { kind: 'text' as const, label: 'A', page: 1, value: ' e\u0301 ', maxLength: 9, characters: 'standard-font' as const },
       { kind: 'left' as const, label: 'B', page: 1, why: 'signature' as const },

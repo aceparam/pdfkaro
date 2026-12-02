@@ -266,9 +266,9 @@ describe('the Privacy page', () => {
       for (const words of [
         'shows your form’s own field names, tooltips, current values and choices on the page',
         'are not sent anywhere',
-        'used only by the page and by the fresh tool’s worker that writes the new file, which gets them with the job; the second worker does not get them',
+        'used only by the page and by the tool’s fresh worker that writes the new file, which gets them with the job; the second worker does not get them',
         'keeps your answers through Cancel, a failed job, “Go back to your file” and after the new file is made',
-        'It forgets them when you press “Start again”, when you remove or replace the file or it is read again, and when you leave the page',
+        'It forgets them when you press “Start again”, when you remove or replace the file or it is read again as a different form, and when you leave the page',
         'asks your browser not to remember or suggest answers, but some browsers may still offer details they have saved, which may be copied to your browser account',
         'may name up to three of its characters, on the page only',
       ])
@@ -280,7 +280,7 @@ describe('the Privacy page', () => {
     it('says what the number of requests for the PDF program can tell, and what starting a job tells', () => {
       const paragraph = section('Who serves the site').paragraphs.find((each) => each.startsWith('On the Fill a form page'));
       expect(paragraph).toBeDefined();
-      for (const words of ['whether your file was damaged or waiting for its password when you chose it', 'It does not depend on how many form fields your file has', 'Starting a job tells GitHub that your file had a field to fill and that you changed one', 'Nothing of your file or your answers is sent'])
+      for (const words of ['whether your file was damaged or waiting for its password when you chose it', 'It does not depend on how many form fields your file has', 'Starting a job tells GitHub that your file had a field to fill and that you changed one', 'During a job, the number of requests can also tell GitHub whether the file was turned away before the new file was written', 'Nothing of your file or your answers is sent'])
         expect(paragraph).toContain(words);
     });
   });

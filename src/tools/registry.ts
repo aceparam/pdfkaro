@@ -1824,7 +1824,7 @@ export const tools: Tool[] = [
         listHeading: 'Fields in this form',
         charactersNote: 'Typed answers can use letters from English and other Western European languages, numbers and common marks.',
         plainAscii: 'This field takes English letters, numbers and common marks only.',
-        plainAsciiNoQuotes: 'This field takes English letters, numbers and common marks only, but not apostrophes or the ` mark.',
+        plainAsciiNoQuotes: 'This field takes English letters, numbers and common marks only, but not apostrophes or the backtick (`).',
         charactersAdvice: 'Other letters cannot be typed here yet.',
         unchanged: 'Change at least one field first.',
         nothingFillable: 'None of these fields can be filled here.',

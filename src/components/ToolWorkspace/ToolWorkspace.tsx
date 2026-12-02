@@ -767,6 +767,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         heading={words.doneHeading}
         file={{ name: state.result.name, detail: resultDetail(state.result), href: result.url }}
         notes={words.resultNotes}
+        // A form tool's way back to its answers, kept after the result (Fill a form, stage 2 UX); the same control as after a failure.
+        onBack={formWords ? run.backToFiles : undefined}
         onStartAgain={startAgain}
         headingRef={resultRef}
       />
@@ -1096,18 +1098,6 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
           {form && formWords && !formHasFields && soleFile ? (
             <Notice heading={`${soleFile.name} ${formWords.noFields.heading}`} headingRef={noFieldsRef} headingId={noFieldsId}>
               <p>{formWords.noFields.advice}</p>
-              <div>
-                <button
-                  type="button"
-                  className="button-secondary"
-                  onClick={() => {
-                    removeFile(soleFile.id);
-                    summaryRef.current?.focus();
-                  }}
-                >
-                  Choose another file
-                </button>
-              </div>
             </Notice>
           ) : null}
 

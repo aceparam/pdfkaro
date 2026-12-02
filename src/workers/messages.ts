@@ -1,6 +1,7 @@
 // The messages between the page and the tool worker. Both sides use these
 // types, and the worker checks every message it receives against them.
 
+import { drainSteps } from '../widget/steps';
 import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types';
 import { outputExtensions, type NamedExtension, type OutputExtension } from '../widget/format';
 import {
@@ -295,13 +296,7 @@ export function* formReadySteps(value: Record<string, unknown>): Generator<void,
 }
 
 /** `formReadySteps` in one pass. */
-function isFormReady(value: Record<string, unknown>): boolean {
-  const steps = formReadySteps(value);
-  for (;;) {
-    const next = steps.next();
-    if (next.done) return next.value;
-  }
-}
+const isFormReady = (value: Record<string, unknown>): boolean => drainSteps(formReadySteps(value));
 
 /** Whether an outcome is a form's ready outcome (it has fields or a form key), whose full check the page runs in slices. */
 export const isFormOutcome = (value: unknown): value is Record<string, unknown> =>

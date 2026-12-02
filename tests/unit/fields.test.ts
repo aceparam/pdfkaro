@@ -127,8 +127,8 @@ describe('Fill a form: field identity and full names', () => {
     expect(identity('3 0 R')).toEqual({ field: '2 0 R', below: ['3 0 R'], readable: true });
     expect(identity('4 0 R')).toEqual({ field: '4 0 R', below: [], readable: true });
     expect(identity('5 0 R')).toEqual({ field: '5 0 R', below: [], readable: true });
-    // A `b:` name is no name, so the field is the node above it.
-    expect(identity('6 0 R')).toEqual({ field: '1 0 R', below: ['6 0 R', '7 0 R'], readable: true });
+    // A `b:` name is a name qpdf builds from, so the node holding it is the field (stage 2: the same in every reader).
+    expect(identity('6 0 R')).toEqual({ field: '7 0 R', below: ['6 0 R'], readable: true });
     expect(identity('8 0 R').readable).toBe(false);
     const names = fullNameReader(resolve);
     expect(names('2 0 R')).toBe('address.line1');

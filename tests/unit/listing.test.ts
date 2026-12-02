@@ -3,7 +3,8 @@
 // token, and what a new pick carries from one still listing.
 
 import { describe, expect, it } from 'vitest';
-import { carriedFiles, commitInBatches, readHeads, rowBatch, runAtOnce, runInSlices, sliceMs, type Pace } from '../../src/widget/listing';
+import { drainSteps as runAtOnce } from '../../src/widget/steps';
+import { carriedFiles, commitInBatches, readHeads, rowBatch, runInSlices, sliceMs, type Pace } from '../../src/widget/listing';
 
 /** A clock that moves only when told, and a pause that records itself. */
 function fakePace(): Pace & { pauses: number; clock: number; log: string[] } {

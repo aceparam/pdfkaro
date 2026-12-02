@@ -31,6 +31,8 @@ export type FileEntry = {
   pixels?: number;
   /** A typed password is being tried. The file keeps its status meanwhile, so it stays the problem on screen. */
   checking?: boolean;
+  /** Its password is asked for again after a result, its form and answers kept until it is read (Fill a form, stage 2 UX). */
+  askedAgain?: true;
   /** For a file too large to convert: why, as its reading found it (status `too-large`). */
   tooLarge?: TooLarge;
   /** For an unreadable file: this browser cannot decode it, though it is not damaged (status `unsupported`). */
@@ -184,6 +186,11 @@ export type Action =
   | { type: 'refused'; names: string[]; heic?: boolean[] }
   /** `form`: the reading's form, worked out by the page in slices before the reading is dispatched (Fill a form's task 6.3). */
   | { type: 'inspected'; id: string; outcome: InspectOutcome; form?: PreparedForm }
+  /**
+   * Back from a result to listed files whose own passwords were forgotten when the job gave its file: each asks for its
+   * password again, and its form and answers are kept (Fill a form, stage 2 UX).
+   */
+  | { type: 'password-again'; ids: string[] }
   | { type: 'reading-again'; id: string }
   | { type: 'moved'; id: string; to: number }
   | { type: 'removed'; id: string }
@@ -280,7 +287,7 @@ export function reducer(state: State, action: Action): State {
       const files = state.files.map((file): FileEntry => {
         if (file.id !== action.id) return file;
         return {
-          ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway']),
+          ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', ...(outcome.kind === 'wrong-password' ? [] : (['askedAgain'] as const))]),
           status: statusFor[outcome.kind],
           checking: false,
           pages: outcome.kind === 'ready' ? outcome.pages : file.pages,
@@ -291,13 +298,31 @@ export function reducer(state: State, action: Action): State {
           ...(turnedAway ? { turnedAway } : {}),
         };
       });
+      // The same form read again (its password typed again after a result): its answers and the batch shown are kept.
+      if (
+        outcome.kind === 'ready' &&
+        outcome.fields !== undefined &&
+        state.form?.fileId === action.id &&
+        state.form.formKey === outcome.formKey &&
+        state.form.fields.length === outcome.fields.length &&
+        state.files.some((file) => file.id === action.id && file.askedAgain)
+      ) {
+        return { ...state, files: withBudget(files) };
+      }
       // A form arrives with a ready reading of a listed file: worked out once, with no answer and the first batch shown.
-      // Any other outcome for the file that held the form clears it: a new reading means a new form.
+      // Any other outcome for the file that held the form clears it: a new reading means a new form; but a wrong
+      // password typed while it is asked for again after a result keeps it.
       if (outcome.kind === 'ready' && outcome.fields !== undefined && state.files.some((file) => file.id === action.id)) {
         return { ...state, files: withBudget(files), form: action.form?.fileId === action.id && action.form.fields === outcome.fields ? action.form : prepareForm(action.id, outcome.fields, outcome.formKey), answers: {}, fieldsShown: fieldBatch };
       }
-      if (state.form?.fileId === action.id) return { ...state, files: withBudget(files), form: null, answers: {}, fieldsShown: fieldBatch };
+      if (state.form?.fileId === action.id && !(outcome.kind === 'wrong-password' && state.files.some((file) => file.id === action.id && file.askedAgain))) {
+        return { ...state, files: withBudget(files), form: null, answers: {}, fieldsShown: fieldBatch };
+      }
       return { ...state, files: withBudget(files) };
+    }
+    case 'password-again': {
+      const ids = new Set(action.ids);
+      return { ...state, files: state.files.map((file) => (ids.has(file.id) && file.status === 'ready' ? { ...file, status: 'needs-password' as const, askedAgain: true as const } : file)) };
     }
     case 'reading-again':
       return {

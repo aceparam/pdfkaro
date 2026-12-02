@@ -407,7 +407,13 @@ export function stateWord(name: string): string {
   return new TextDecoder().decode(new Uint8Array(bytes));
 }
 
-/** Where a widget's field is: the nearest node up its own /Parent chain with a text-string /T, or the widget itself. */
+/** Whether a node has a name qpdf builds a full name from: a /T string, text (`u:`) or binary (`b:`), resolved when indirect. */
+function titled(node: Dict, resolve: Resolve): boolean {
+  const title = resolve(node['/T']);
+  return typeof title === 'string' && (title.startsWith('u:') || title.startsWith('b:'));
+}
+
+/** Where a widget's field is: the nearest node up its own /Parent chain with a /T, or the widget itself. */
 export type FieldIdentity = {
   /** The field node's reference; the widget's own when no node above has a name. */
   field: string;
@@ -419,20 +425,25 @@ export type FieldIdentity = {
 
 /**
  * Makes a reader of each widget's field (design decision 3): the nearest node from the widget up its own /Parent chain
- * holding a text-string /T; a widget with none is its own field. Memoised per node, so widgets sharing parents climb
- * each node once; at most `fieldDepthLimit` steps.
+ * holding a /T (text or binary, resolved when indirect, as qpdf reads it); a widget with none is its own field.
+ * Memoised per node with the number of steps from it to its field (or to the top), so widgets sharing parents climb
+ * each node once and a chain longer than `fieldDepthLimit` is found however its nodes were first met (stage 2).
  */
 export function fieldIdentityReader(resolve: Resolve): (widget: string) => FieldIdentity {
-  // Each node's nearest named node at or above it, or null when its chain cannot be read; undefined when no node is named.
-  const memo = new Map<string, string | null | undefined>();
+  // Each node's nearest named node at or above it (undefined when none, null when its chain cannot be read), and the
+  // nodes from it to that one, itself included.
+  const memo = new Map<string, { found: string | null | undefined; steps: number }>();
   return (widget) => {
     const chain: string[] = [];
     const seen = new Set<string>();
     let ref: string | undefined = widget;
     let found: string | null | undefined;
+    let past = 0;
     while (ref !== undefined) {
-      if (memo.has(ref)) {
-        found = memo.get(ref);
+      const known = memo.get(ref);
+      if (known) {
+        found = known.found;
+        past = known.steps;
         break;
       }
       if (seen.has(ref) || chain.length >= fieldDepthLimit) {
@@ -446,7 +457,7 @@ export function fieldIdentityReader(resolve: Resolve): (widget: string) => Field
         break;
       }
       chain.push(ref);
-      if (nameText(node['/T']) !== undefined) {
+      if (titled(node, resolve)) {
         found = ref;
         break;
       }
@@ -461,7 +472,11 @@ export function fieldIdentityReader(resolve: Resolve): (widget: string) => Field
       }
       ref = parent;
     }
-    for (const each of chain) memo.set(each, found);
+    if (found !== null && chain.length + past > fieldDepthLimit) found = null;
+    for (let at = chain.length - 1, steps = past; at >= 0; at -= 1) {
+      steps += 1;
+      memo.set(chain[at]!, { found, steps: found === null ? Infinity : steps });
+    }
     if (found === null) return { field: widget, below: [], readable: false };
     if (found === undefined) return { field: widget, below: [], readable: true };
     const below: string[] = [];
@@ -477,20 +492,24 @@ export function fieldIdentityReader(resolve: Resolve): (widget: string) => Field
 }
 
 /**
- * Makes a reader of each field node's full name (each named ancestor's /T from the top, joined with "."), each name cut
- * to `nameUnits` before joining and each node's prefix memoised and cut to `nameUnits`, so a long name shared by many
- * fields is never copied whole. Undefined for a node with no name in its chain, or a chain that cannot be read.
+ * Makes a reader of each field node's full name (each named ancestor's text /T from the top, joined with "."), each
+ * name resolved when indirect and cut to `nameUnits` before joining, and each node's prefix memoised with its depth and
+ * cut to `nameUnits`, so a long name shared by many fields is never copied whole. Undefined for a node with no text name
+ * in its chain, or a chain that loops or is deeper than `fieldDepthLimit`, however its nodes were first met (stage 2).
  */
 export function fullNameReader(resolve: Resolve): (node: string) => string | undefined {
-  const memo = new Map<string, string | null>();
+  const memo = new Map<string, { name: string | null; depth: number }>();
   return (start) => {
     const chain: string[] = [];
     const seen = new Set<string>();
     let ref: string | undefined = start;
     let above: string | null = '';
+    let depth = 0;
     while (ref !== undefined) {
-      if (memo.has(ref)) {
-        above = memo.get(ref)!;
+      const known = memo.get(ref);
+      if (known) {
+        above = known.name;
+        depth = known.depth;
         break;
       }
       if (seen.has(ref) || chain.length >= fieldDepthLimit) {
@@ -511,11 +530,13 @@ export function fullNameReader(resolve: Resolve): (node: string) => string | und
       }
       ref = parent;
     }
+    if (above !== null && chain.length + depth > fieldDepthLimit) above = null;
     for (let at = chain.length - 1; at >= 0; at -= 1) {
+      depth += 1;
       const node = resolve(chain[at]!);
-      const own = isDict(node) ? nameText(node['/T']) : undefined;
+      const own = isDict(node) ? nameText(resolve(node['/T'])) : undefined;
       if (above !== null && own !== undefined) above = cutUnits(above === '' ? cutUnits(own) : `${above}.${cutUnits(own)}`, nameUnits + 2);
-      memo.set(chain[at]!, above);
+      memo.set(chain[at]!, { name: above, depth: above === null ? Infinity : depth });
     }
     return above === null || above === '' ? undefined : above;
   };
@@ -658,22 +679,26 @@ function nameLength(value: unknown): number {
  * The work qpdf's drawing call does naming fields (task 2.4's stop of add-fill-pdf-form, decision 8): it works out the
  * fully qualified name of every field it knows, from /Fields and from each widget on a page, whether or not the field
  * is drawn, each by climbing its own /Parent chain. This adds, once for each node of `nodes`, the length of that name
- * (each ancestor's /T joined with "."), with each node's length memoised, so the walk is linear. qpdf climbs with no
- * limit of its own, so a climb that meets a node it already climbed (a loop) or reaches `fieldDepthLimit` steps cannot
- * be counted and gives Infinity (stage 1 of the bound, security). It stops once past `most` and gives Infinity.
+ * (each ancestor's /T, resolved when indirect, joined with ".") and the steps of its climb, at least one unit a node
+ * climbed, so empty names still count. Each node's length and depth are memoised, so the walk is linear; qpdf climbs
+ * with no limit of its own, so a climb that meets a node it already climbed (a loop), or whose depth (memoised or
+ * climbed) passes `fieldDepthLimit`, cannot be counted and gives Infinity (stages 1 and 2, security). It stops once
+ * past `most` and gives Infinity.
  */
 export function fullNameWork(resolve: Resolve, nodes: Iterable<string>, most: number): number {
-  const memo = new Map<string, number>();
+  const memo = new Map<string, { length: number; depth: number }>();
   let total = 0;
   for (const start of nodes) {
     const chain: string[] = [];
     const seen = new Set<string>();
     let ref: unknown = start;
     let above = 0;
+    let depth = 0;
     while (isRef(ref)) {
       const known = memo.get(ref);
       if (known !== undefined) {
-        above = known;
+        above = known.length;
+        depth = known.depth;
         break;
       }
       if (seen.has(ref) || chain.length >= fieldDepthLimit) return Infinity;
@@ -682,13 +707,16 @@ export function fullNameWork(resolve: Resolve, nodes: Iterable<string>, most: nu
       const node = resolve(ref);
       ref = isDict(node) ? node['/Parent'] : undefined;
     }
+    if (chain.length + depth > fieldDepthLimit) return Infinity;
     for (let at = chain.length - 1; at >= 0; at -= 1) {
       const node = resolve(chain[at]!);
-      const own = isDict(node) ? nameLength(node['/T']) : 0;
+      const own = isDict(node) ? nameLength(resolve(node['/T'])) : 0;
       if (own > 0) above = above > 0 ? above + 1 + own : own;
-      memo.set(chain[at]!, above);
+      depth += 1;
+      memo.set(chain[at]!, { length: above, depth });
     }
-    total += memo.get(start) ?? above;
+    const known = memo.get(start);
+    total += known ? known.length + known.depth : above + depth;
     if (total > most) return Infinity;
   }
   return total;

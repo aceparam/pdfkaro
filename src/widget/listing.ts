@@ -83,10 +83,3 @@ export async function runInSlices<T>(steps: Generator<void, T, void>, pace: Pace
   }
 }
 
-/** Runs `steps` to its end in one go: the same work, off the page or in a test. */
-export function runAtOnce<T>(steps: Generator<void, T, void>): T {
-  for (;;) {
-    const next = steps.next();
-    if (next.done) return next.value;
-  }
-}

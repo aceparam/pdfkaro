@@ -533,6 +533,22 @@ describe('a form tool (add-form-fields)', () => {
     await expect(flood).rejects.toMatchObject({ kind: 'engine' });
   });
 
+  it('keeps no part of a form whose read was ended, and a later read is not touched by it (stage 2)', async () => {
+    const { client, workers } = setup();
+    const asked = client.inspect(file);
+    const id = workers[0]!.sent[0]!.requestId;
+    workers[0]!.reply({ type: 'form-fields', requestId: id, fields: [fields[0]] });
+    client.end();
+    await expect(asked).rejects.toMatchObject({ kind: 'cancelled' });
+    expect((client as unknown as { formParts: Map<number, unknown> }).formParts.size).toBe(0);
+    // A new read, on a new worker, of a form sent whole: it is taken as given, with nothing of the old parts.
+    const next = client.inspect(file);
+    const nextId = workers[1]!.sent[0]!.requestId;
+    workers[1]!.reply({ type: 'inspected', requestId: nextId, outcome: { kind: 'ready', pages: 1, fields: [fields[1]], formKey } });
+    await expect(next).resolves.toEqual({ kind: 'ready', pages: 1, fields: [fields[1]], formKey });
+    expect((client as unknown as { formParts: Map<number, unknown> }).formParts.size).toBe(0);
+  });
+
   it('sends the answers once, in the run options, and in no other message', async () => {
     const { answersToSend, prepareForm } = await import('../../src/widget/form-fields');
     const { jobOptions } = await import('../../src/widget/options');

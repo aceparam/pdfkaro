@@ -467,6 +467,26 @@ describe('a form, its answers and its batches (add-form-fields)', () => {
     expect(reducer(reducer(state, { type: 'started' }), set(0, 'Bob')).answers).toEqual(state.answers);
   });
 
+  it('back from a result asks for a forgotten password again, keeping the form and answers through a wrong try and the same form read again (Fill a form, stage 2 UX)', () => {
+    let state = reducer(listed(), set(0, 'Ann'));
+    state = reducer(state, { type: 'started' });
+    state = reducer(state, { type: 'back-to-files' });
+    state = reducer(state, { type: 'password-again', ids: ['a'] });
+    expect(state.files[0]).toMatchObject({ status: 'needs-password', askedAgain: true });
+    expect(state.answers).toEqual({ 0: 'Ann' });
+    state = reducer(state, { type: 'inspected', id: 'a', outcome: { kind: 'wrong-password' } });
+    expect(state.form).not.toBeNull();
+    expect(state.answers).toEqual({ 0: 'Ann' });
+    state = reducer(state, read);
+    expect(state.files[0]!.status).toBe('ready');
+    expect(state.files[0]!.askedAgain).toBeUndefined();
+    expect(state.answers).toEqual({ 0: 'Ann' });
+    // A different form, or a read that was not asked for again, starts afresh.
+    const other: Action = { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 2, fields: fields.slice(0, 2), formKey: 'fedcba9876543210' } };
+    expect(reducer(reducer(listed(), set(0, 'Ann')), read).answers).toEqual({});
+    expect(reducer(reducer(listed(), set(0, 'Ann')), other).answers).toEqual({});
+  });
+
   it('keeps the answers through a job, Cancel, a failure, "Go back to your file" and the result', () => {
     const typed = reducer(listed(), set(0, 'Ann'));
     const kept = [

@@ -628,8 +628,9 @@ function changesFor(read: PagesRead, plan: Extract<FormPlan, { kind: 'form' }>, 
         delete own['/Length'];
         const id = `${next++} 0 R`;
         streams.set(id, { dict: own, data });
-        const ap = resolve(copy['/AP']);
-        copy['/AP'] = { ...(isDict(ap) ? ap : {}), '/N': id };
+        // Only the new normal drawing: a down (/D) or rollover (/R) drawing would keep the old value beside the new
+        // one (stage 2, code), and a reader draws /N for both once they are gone.
+        copy['/AP'] = { '/N': id };
       }
       if (work > bounds.textWork) throw new OutputLimit();
     }
@@ -689,9 +690,8 @@ export function budgetFor(plainBytes: number, changes: Pick<Changes, 'copied' | 
  * loses the key; each button widget listed there whose state differs from what the job set or kept is put back,
  * matched by its place in the restored list; /NeedAppearances is put back as the file had it.
  */
-function restore(again: PagesRead, before: PagesRead, buttonStates: ReadonlyMap<string, string | undefined>, need: unknown, write: (id: string, entry: unknown) => void): void {
+function restore(again: PagesRead, originalAnnots: readonly unknown[], buttonStates: ReadonlyMap<string, string | undefined>, need: unknown, write: (id: string, entry: unknown) => void): void {
   const { resolve } = resolverFor(again);
-  const original = resolverFor(before).resolve;
   const written = new Map<string, Dict>();
   for (let index = 0; index < again.pages.length; index += 1) {
     const page = again.pages[index]!;
@@ -701,7 +701,7 @@ function restore(again: PagesRead, before: PagesRead, buttonStates: ReadonlyMap<
     delete copy[setAsideKey];
     written.set(page.id, copy);
     const now = resolve(value);
-    const was = original(before.pages[index]?.dict['/Annots']);
+    const was = originalAnnots[index];
     if (!Array.isArray(now) || !Array.isArray(was) || now.length !== was.length) throw new Error('The form could not be put back together.');
     for (let at = 0; at < now.length; at += 1) {
       const wasRef: unknown = was[at];
@@ -755,8 +755,11 @@ export function makeRun(bounds: Limits = limits): Engine<Options> {
     const source: PlainSource = { plain: (await plainCopy(tools, file, passwordFrom(options))).plain };
     const plainBytes = source.plain!.length;
     const held: { read?: PagesRead; drawings?: ReadonlyMap<string, Uint8Array | undefined> | 'over' } = { read: await readPages(tools, source.plain!, { objects: true }) };
-    const { plan, drawings } = await formOf(tools, source.plain!, held.read!, bounds);
-    held.drawings = drawings;
+    // The drawings are held only in `held`, so they can be let go once copied into the first update.
+    const formRead: { plan: FormPlan; drawings?: ReadonlyMap<string, Uint8Array | undefined> | 'over' } = await formOf(tools, source.plain!, held.read!, bounds);
+    held.drawings = formRead.drawings;
+    delete formRead.drawings;
+    const plan = formRead.plan;
     if (plan.kind !== 'form') throw new Error(changedSentence);
     const answers = acceptedAnswers(
       plan.fields.map((field) => field.description),
@@ -767,14 +770,18 @@ export function makeRun(bounds: Limits = limits): Engine<Options> {
     const catalog = resolverFor(held.read!).resolve(held.read!.trailer?.['/Root']);
     const formValue = isDict(catalog) ? resolverFor(held.read!).resolve(catalog['/AcroForm']) : undefined;
     const need = isDict(formValue) ? resolverFor(held.read!).resolve(formValue['/NeedAppearances']) : undefined;
-    const changes = changesFor(held.read!, plan, answers, drawings === 'over' ? new Map() : drawings, bounds);
+    const changes = changesFor(held.read!, plan, answers, held.drawings === 'over' || held.drawings === undefined ? new Map() : held.drawings, bounds);
     const limit = budgetFor(plainBytes, changes);
 
     // 3. The first update and qpdf's drawing, in one call, with no object streams and no check (the last write checks).
     const drawn: PlainSource = {
       plain: await drawStep(tools, source, held, changes, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(percent * 0.45, 45) })),
     };
-    const before = held.read!;
+    // Only what the second update needs of the first read is kept: each page's own /Annots list, as read. The read,
+    // its objects and the drawings are let go before the result is read again.
+    const first = held.read!;
+    const { resolve: firstResolve } = resolverFor(first);
+    const originalAnnots = first.pages.map((page) => firstResolve(page.dict['/Annots']));
     delete held.read;
     delete held.drawings;
 
@@ -785,7 +792,7 @@ export function makeRun(bounds: Limits = limits): Engine<Options> {
     const writer = await freshQpdf(tools, drawn.plain!);
     delete drawn.plain;
     const second = pageUpdateWriter(writer, again.max, limit);
-    restore(again, before, changes.buttonStates, need, second.entry);
+    restore(again, originalAnnots, changes.buttonStates, need, second.entry);
     second.close();
     const output = writePageUpdate(writer, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(50 + percent * 0.4, 90) }));
     onProgress({ stage: 'writing', percent: 100 });

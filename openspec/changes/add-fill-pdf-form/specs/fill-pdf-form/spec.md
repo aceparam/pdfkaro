@@ -99,7 +99,7 @@ Each field that can be filled SHALL show what the file holds now, as an ordinary
 #### Scenario: A field where qpdf would curl straight quotes
 
 - **WHEN** a text field's font has no base encoding or `/StandardEncoding`, where qpdf would draw `'` and `` ` `` as curly quotes (CLAUDE.md: Owner decisions, 2 Dec 2026, "Refuse them there")
-- **THEN** it says "This field takes English letters, numbers and common marks only, but not apostrophes or the ` mark.", and an answer with "O'Brien" is refused beside it with "Apostrophes cannot be used in this field."
+- **THEN** it says "This field takes English letters, numbers and common marks only, but not apostrophes or the backtick (`).", and an answer with "O'Brien" is refused beside it with "Apostrophes cannot be used in this field."
 
 #### Scenario: A radio group
 
@@ -391,7 +391,7 @@ The text below the tool SHALL be 250 to 500 words, marked as a draft for the own
 #### Scenario: The Privacy paragraph
 
 - **WHEN** the site is built
-- **THEN** the Privacy draft says, marked as a draft: form answers are kept in the page, in its short list; field names, tooltips, current values and choice words are read in the tool's worker and shown on the page; the page shows the file's own field names and current values; typed answers are used only by the page and the job's fresh tool worker, never PDF.js's, are kept through Cancel, a failure, "Go back to your file" and after the result, and are forgotten on "Start again", when the file is removed, replaced or read again, and when the page is left, without claiming they are wiped at the exact moment the page is left; a sentence about a refused answer may name up to three of its characters, on the page only; the page asks the browser not to remember or suggest answers, but some browsers may still offer saved details, which may be copied to the browser account; the new file holds every answer and every other field's value as it was, hidden fields included, has no password, has its XFA part removed and keeps no earlier saved version, while signature data stays; scripts and submit buttons stay and can send the answers in a reader that runs them; and the request sentences above
+- **THEN** the Privacy draft says, marked as a draft: form answers are kept in the page, in its short list; field names, tooltips, current values and choice words are read in the tool's worker and shown on the page; the page shows the file's own field names and current values; typed answers are used only by the page and the job's fresh tool worker, never PDF.js's, are kept through Cancel, a failure, "Go back to your file" and after the result, and are forgotten on "Start again", when the file is removed, replaced or read again as a different form, and when the page is left, without claiming they are wiped at the exact moment the page is left; a sentence about a refused answer may name up to three of its characters, on the page only; the page asks the browser not to remember or suggest answers, but some browsers may still offer saved details, which may be copied to the browser account; the new file holds every answer and every other field's value as it was, hidden fields included, has no password, has its XFA part removed and keeps no earlier saved version, while signature data stays; scripts and submit buttons stay and can send the answers in a reader that runs them; and the request sentences above
 
 #### Scenario: The text is built
 

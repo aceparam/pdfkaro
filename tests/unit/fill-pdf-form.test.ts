@@ -174,7 +174,7 @@ describe('fill-kinds.pdf: every kind and every reason', { timeout: 60_000 }, () 
     expect(Array.isArray(valueOf(objects, form['/Fields']))).toBe(true);
     expect(form['/NeedAppearances']).toBeUndefined();
     const all = JSON.stringify(objects);
-    for (const kept of ['SECRET-HIDDEN', 'https://example.org/kept', 'Kept note', 'Kept bookmark', 'kept.txt', 'https://example.org/send']) expect(all, kept).toContain(kept);
+    for (const kept of ['SECRET-HIDDEN', 'SECRET-SIGNER', 'SECRET-CERTIFICATE', 'https://example.org/kept', 'Kept note', 'Kept bookmark', 'kept.txt', 'https://example.org/send']) expect(all, kept).toContain(kept);
     expect(all).not.toContain(setAsideKey.slice(1));
   });
 
@@ -258,13 +258,14 @@ describe('forms written by hand', { timeout: 120_000 }, () => {
   });
 
   it('turns away a file whose full field names pass the bound qpdf’s drawing call would build, at its edge and one past it', async () => {
-    // A parent `abcd` (6) over two widgets k0 and k1 (7 and 8), each named from /Fields once: 4 + 7 + 7 = 18 units.
+    // A parent `abcd` (6) over two widgets k0 and k1 (7 and 8), each named from /Fields once: its name's length and the
+    // nodes it climbs, 4 + 1 for the parent and 7 + 2 for each kid, 23 units.
     const bytes = formPdf(
       ['<< /T (abcd) /FT /Tx /DA (/Helv 12 Tf 0 g) /Kids [7 0 R 8 0 R] >>', ...['k0', 'k1'].map((name) => `<< /Type /Annot /Subtype /Widget /T (${name}) /Parent 6 0 R /Rect [0 0 10 10] /P 5 0 R >>`)],
       { annots: ['7 0 R 8 0 R'], fields: '6 0 R' },
     );
-    expect((await fieldsOf(bytes, undefined, smaller({ fullNames: 18 }))).fields).toHaveLength(2);
-    expect((await fieldsOf(bytes, undefined, smaller({ fullNames: 17 }))).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+    expect((await fieldsOf(bytes, undefined, smaller({ fullNames: 23 }))).fields).toHaveLength(2);
+    expect((await fieldsOf(bytes, undefined, smaller({ fullNames: 22 }))).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
   });
 
   it('turns away a /Kids tree deeper than 32 below /Fields, which qpdf would still walk and name (stage 1, security)', async () => {
@@ -298,6 +299,46 @@ describe('forms written by hand', { timeout: 120_000 }, () => {
       fields: '6 0 R 7 0 R 8 0 R',
     });
     expect((await fieldsOf(loop)).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+  });
+
+  it('turns away a chain listed top-down in /Fields with empty names, which the memo once cut into one-step climbs (stage 2, security)', async () => {
+    // 6 an ordinary field; 7 to 39 a chain of 33 nodes, each /T () and /Parent the one before, every one listed in /Fields.
+    const objects = [textField('ok')];
+    for (let at = 0; at < 33; at++) objects.push(`<< /T () ${at > 0 ? `/Parent ${6 + at} 0 R` : ''} >>`);
+    const ids = Array.from({ length: 33 }, (_, at) => `${7 + at} 0 R`).join(' ');
+    const bytes = formPdf(objects, { annots: ['6 0 R'], fields: `6 0 R ${ids}` });
+    expect((await fieldsOf(bytes)).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+  });
+
+  it('reads an indirect /T: a 2 MB indirect name is turned away, and a parent named indirectly is one field with both boxes (stage 2, code)', async () => {
+    const name = 'n'.repeat(2 * 1024 * 1024);
+    const ids = Array.from({ length: 2000 }, (_, at) => `${8 + at} 0 R`).join(' ');
+    const widgets = Array.from({ length: 2000 }, (_, at) => `<< /Type /Annot /Subtype /Widget /FT /Tx /T (k${at}) /Parent 6 0 R /Rect [0 0 10 10] /P 5 0 R /DA (/Helv 12 Tf 0 g) >>`);
+    const long = formPdf([`<< /T 7 0 R /Kids [${ids}] >>`, `(${name})`, ...widgets], { annots: [ids], fields: '6 0 R' });
+    expect((await fieldsOf(long)).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+    const kid = '<< /Type /Annot /Subtype /Widget /Parent 6 0 R /Rect [0 0 100 20] /P 5 0 R /F 4 >>';
+    const split = formPdf(['<< /T 9 0 R /FT /Tx /V (old) /DA (/Helv 12 Tf 0 g) /Kids [7 0 R 8 0 R] >>', kid, kid, '(name)'], { annots: ['7 0 R 8 0 R'], fields: '6 0 R' });
+    const { fields } = await fieldsOf(split);
+    expect(shapes(fields)).toEqual(['name|text:standard-font:1000']);
+    const { output } = await fill(split, [[0, 'NEW']]);
+    const { found } = await widgetsByName(output);
+    expect(found).toHaveLength(2);
+    for (const widget of found) {
+      expect(widget.field['/V']).toBe('u:NEW');
+      expect(widget.dict['/V']).toBeUndefined();
+      expect(widget.drawing).toContain('(NEW)');
+    }
+  });
+
+  it('drops a changed box’s down and rollover drawings, so the old value is not kept beside the new one (stage 2, code)', async () => {
+    const bytes = formPdf([textField('a', '/V (SECRET-OLDV) /AP << /N 7 0 R /D 8 0 R /R 9 0 R >>'), textLook('SECRET-OLDV'), textLook('SECRET-OLDV'), textLook('SECRET-OLDV')], { annots: ['6 0 R'], fields: '6 0 R' });
+    expect(shapes((await fieldsOf(bytes)).fields)).toEqual(['a|text:standard-font:1000']);
+    const { output } = await fill(bytes, [[0, 'NEW']]);
+    const { found } = await widgetsByName(output);
+    const ap = found[0]!.dict['/AP'] as Record<string, unknown>;
+    expect(Object.keys(ap)).toEqual(['/N']);
+    expect(found[0]!.drawing).toContain('(NEW)');
+    expect(JSON.stringify((await objectsOf(output)).objects)).not.toContain('SECRET-OLDV');
   });
 
   it('turns away 2,000 fields under one 2 MB name at read, before any drawing call, the count itself under 100 ms', async () => {

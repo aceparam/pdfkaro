@@ -282,6 +282,12 @@ export class ToolClient {
   }
 
   /** Stops using the current worker, answering everything waiting on it: requests with `kind`, waits with `'ended'`. */
+  /** A request is answered or ended: it is no longer waiting, and no part of a form is kept for it. */
+  private settle(requestId: number): void {
+    this.pending.delete(requestId);
+    this.formParts.delete(requestId);
+  }
+
   private detach(kind: FailureKind | 'cancelled'): void {
     this.worker = null;
     this.jobWorker = false;
@@ -293,6 +299,8 @@ export class ToolClient {
     for (const waiter of [...this.settleWaiters]) waiter('ended');
     const waiting = [...this.pending.values()];
     this.pending.clear();
+    // A form's parts held for a read that ends here go with it: they hold the file's labels and current values.
+    this.formParts.clear();
     for (const request of waiting) request.reject(new ToolError(kind));
   }
 
@@ -360,7 +368,7 @@ export class ToolClient {
         // More than any form can hold is the engine's failure, never a list that grows without end.
         if (held.parts > fieldMessages(maxFields)) {
           this.formParts.delete(data.requestId);
-          this.pending.delete(data.requestId);
+          this.settle(data.requestId);
           request.reject(new ToolError('engine'));
           return;
         }
@@ -380,32 +388,32 @@ export class ToolClient {
           this.formParts.delete(requestId);
           // Fields sent in parts must be exactly the parts said, else the outcome is the engine's failure.
           if ((data.parts ?? 0) !== (held?.parts ?? 0)) {
-            this.pending.delete(requestId);
+            this.settle(requestId);
             request.reject(new ToolError('engine'));
             return;
           }
           const outcome = held ? { ...data.outcome, fields: held.fields } : data.outcome;
           void runInSlices(formReadySteps(outcome), this.pace, () => this.pending.get(requestId) === request).then((ok) => {
             if (this.pending.get(requestId) !== request) return;
-            this.pending.delete(requestId);
+            this.settle(requestId);
             if (ok === true) request.resolve(outcome);
             else request.reject(new ToolError('engine'));
           });
           return;
         }
-        this.pending.delete(data.requestId);
+        this.settle(data.requestId);
         request.resolve(data.outcome);
         return;
       case 'picture-inspected':
-        this.pending.delete(data.requestId);
+        this.settle(data.requestId);
         request.resolve(data.outcome);
         return;
       case 'done':
-        this.pending.delete(data.requestId);
+        this.settle(data.requestId);
         request.resolve({ outputs: data.outputs, parts: data.parts } satisfies RunResult);
         return;
       case 'thumbnail':
-        this.pending.delete(data.requestId);
+        this.settle(data.requestId);
         if (this.dropWatch?.requestId === data.requestId) {
           this.dropWatch.resolve('dropped');
           this.dropWatch = null;
@@ -413,7 +421,7 @@ export class ToolClient {
         request.resolve(data.image);
         return;
       case 'failed':
-        this.pending.delete(data.requestId);
+        this.settle(data.requestId);
         request.reject(new ToolError(data.kind, data.page, data.file, data.limit));
         // A worker whose engine could not be fetched keeps that failure (the
         // browser remembers a failed module), and one that ran out of memory

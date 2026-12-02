@@ -164,7 +164,7 @@ test.describe('filling', () => {
     await expect(page.getByLabel('hindi')).toHaveValue('नमस्ते');
     await expect(page.getByLabel('both')).toHaveAccessibleDescription('Up to 1,000 characters. Also on page 2');
     await expect(page.getByLabel('plain', { exact: true })).toHaveAccessibleDescription('Up to 1,000 characters. This field takes English letters, numbers and common marks only.');
-    await expect(page.getByLabel('noquotes')).toHaveAccessibleDescription('Up to 1,000 characters. This field takes English letters, numbers and common marks only, but not apostrophes or the ` mark.');
+    await expect(page.getByLabel('noquotes')).toHaveAccessibleDescription('Up to 1,000 characters. This field takes English letters, numbers and common marks only, but not apostrophes or the backtick (`).');
     await expect(page.getByRole('group', { name: 'size' }).getByRole('radio', { name: 'Small' })).toBeChecked();
     await expect(page.getByRole('group', { name: 'colour' }).getByRole('radio', { name: 'Dark blue' })).not.toBeChecked();
     await expect(page.getByLabel('country')).toHaveValue('0');
@@ -222,6 +222,41 @@ test.describe('filling', () => {
     expect(back.values.country).toBe('u:Peru');
     expect(back.values.size).toBe('/1');
     expect(back.values.hindi).toBe('u:नमस्ते');
+  });
+
+  test('after the result, "Go back to your file" shows the answers still in their fields; one changed, the form is filled again', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openPage(page);
+    await pickForm(page, 'form.pdf');
+    await page.getByLabel('name', { exact: true }).fill('First answer');
+    await page.getByLabel('agree', { exact: true }).check();
+    await fillAndDownload(page);
+    await page.getByRole('button', { name: 'Go back to your file' }).click();
+    await expect(page.getByLabel('name', { exact: true })).toHaveValue('First answer');
+    await expect(page.getByLabel('agree', { exact: true })).toBeChecked();
+    await page.getByLabel('name', { exact: true }).fill('Second answer');
+    const { bytes } = await fillAndDownload(page);
+    const back = await readBack(bytes);
+    expect(back.values.name).toBe('u:Second answer');
+    expect(back.values.agree).toBe('/Yes');
+  });
+
+  test('a protected form: after the result, "Go back to your file" asks for its password again and keeps the answers', async ({ page }) => {
+    test.setTimeout(120_000);
+    const tool = await qpdf();
+    tool.write('/in.pdf', new Uint8Array(readFileSync(fixture('form.pdf'))));
+    expect(tool.call(['/in.pdf', '--encrypt', `--user-password=${open}`, `--owner-password=${open}`, '--bits=256', '--', '/out.pdf']).code).toBe(0);
+    await openPage(page);
+    await pickForm(page, asFile('locked-form.pdf', tool.read('/out.pdf')), open);
+    await page.getByLabel('name', { exact: true }).fill('Kept answer');
+    await fillAndDownload(page);
+    await page.getByRole('button', { name: 'Go back to your file' }).click();
+    await expect(passwordField(page)).toBeVisible({ timeout: 30000 });
+    await passwordField(page).fill(open);
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('name', { exact: true })).toHaveValue('Kept answer', { timeout: 30000 });
+    const { bytes } = await fillAndDownload(page);
+    expect((await readBack(bytes)).values.name).toBe('u:Kept answer');
   });
 
   test('another file in place of the form forgets the answers', async ({ page }) => {

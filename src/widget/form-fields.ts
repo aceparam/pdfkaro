@@ -9,6 +9,7 @@ import { fieldBatch, type FieldCharacterRule } from './form-limits';
 import { number } from './format';
 import { cleanText } from './option-values';
 import { refusedCharactersSentence } from './options';
+import { drainSteps } from './steps';
 
 /**
  * The form the state holds for one listed file, worked out once when its reading arrives (`prepareForm`): its fields,
@@ -48,11 +49,7 @@ export function* prepareFormSteps(fileId: string, fields: readonly FormField[], 
 
 /** The form for a file's reading in one go: the reducer's own when no prepared form comes with the reading. */
 export function prepareForm(fileId: string, fields: readonly FormField[], formKey: string): PreparedForm {
-  const steps = prepareFormSteps(fileId, fields, formKey);
-  for (;;) {
-    const next = steps.next();
-    if (next.done) return next.value;
-  }
+  return drainSteps(prepareFormSteps(fileId, fields, formKey));
 }
 
 /** Whether a field's answer is held: an own key, so `__proto__` or `toString` never counts. */

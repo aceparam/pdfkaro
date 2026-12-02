@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { hasRefusedCharacter, isCleanWithin } from '../../src/widget/form-limits';
 import { markUnnamed } from '../../src/widget/marks';
 import { formReadySteps, isFromWorker, isInspectOutcome, isToWorker, zipExtensions } from '../../src/workers/messages';
-import { runAtOnce } from '../../src/widget/listing';
+import { drainSteps as runAtOnce } from '../../src/widget/steps';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
