@@ -1,6 +1,7 @@
 // The messages between the page and the tool worker. Both sides use these
 // types, and the worker checks every message it receives against them.
 
+import { drainSteps } from '../widget/steps';
 import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types';
 import { outputExtensions, type NamedExtension, type OutputExtension } from '../widget/format';
 import {
@@ -74,7 +75,13 @@ export type ThumbnailBox = { width: number; height: number };
 export const boxLimits = { min: 16, max: 400 } as const;
 
 export type FromWorker =
-  | { type: 'inspected'; requestId: number; outcome: InspectOutcome }
+  /**
+   * `parts`: a form's fields came first in this many `form-fields` messages, and the outcome's own `fields` is empty
+   * (Fill a form's task 6.3), so no one message takes long for the page to receive.
+   */
+  | { type: 'inspected'; requestId: number; outcome: InspectOutcome; parts?: number }
+  /** Up to `fieldsPerMessage` of a form's fields, in order, before its `inspected` message. */
+  | { type: 'form-fields'; requestId: number; fields: unknown[] }
   | { type: 'picture-inspected'; requestId: number; outcome: PictureOutcome }
   | { type: 'progress'; requestId: number; progress: Progress }
   /** `parts` says how many files the one output, a zip, holds. */
@@ -214,14 +221,34 @@ const kindKeys: Record<string, readonly string[]> = {
   left: ['kind', ...baseKeys, 'why'],
 };
 
-/** A form's ready outcome: exactly its keys, its fields in their shapes and page order, within every limit. */
-function isFormReady(value: Record<string, unknown>): boolean {
+/**
+ * The most form fields one message carries: a form's fields go in several messages, each quick to receive. 10, not 50:
+ * 50 fields at the page check's limits took 40 to 47 ms to unpack on the page, plus a 17 ms clean-up, at CPU ×4.
+ */
+export const fieldsPerMessage = 10;
+
+/** How many `form-fields` messages a form of `count` fields takes. */
+export const fieldMessages = (count: number) => Math.ceil(count / fieldsPerMessage);
+
+/** A form's ready outcome's own keys, page count, key and a fields array of at most `maxFields` with no hole: what the page checks when the message arrives. */
+export function isFormShape(value: Record<string, unknown>): boolean {
   if (!hasExactly(value, ['kind', 'pages', 'fields', 'formKey'])) return false;
   const pages = value.pages;
   const fields = value.fields;
   if (!Number.isInteger(pages) || (pages as number) < 0) return false;
   if (!isFullArray(fields, maxFields) || (fields.length > 0 && (pages as number) < 1)) return false;
-  if (typeof value.formKey !== 'string' || !formKeyPattern.test(value.formKey)) return false;
+  return typeof value.formKey === 'string' && formKeyPattern.test(value.formKey);
+}
+
+/**
+ * A form's ready outcome checked in full, as steps that yield after each field, so the page can run them in slices
+ * (`runInSlices` in src/widget/listing.ts; Fill a form's task 6.3) and the worker in one pass (`isFormReady`). The
+ * same answer either way: exactly its keys, its fields in their shapes and page order, within every limit.
+ */
+export function* formReadySteps(value: Record<string, unknown>): Generator<void, boolean, void> {
+  if (!isFormShape(value)) return false;
+  const pages = value.pages;
+  const fields = value.fields as unknown[];
   let previousPage = 1;
   let allChoices = 0;
   for (let index = 0; index < fields.length; index += 1) {
@@ -266,9 +293,17 @@ function isFormReady(value: Record<string, unknown>): boolean {
       const choices = field.choices as unknown[];
       for (let at = 0; at < choices.length; at += 1) if (!isFormWord(choices[at], maxLabel)) return false;
     }
+    yield;
   }
   return true;
 }
+
+/** `formReadySteps` in one pass. */
+const isFormReady = (value: Record<string, unknown>): boolean => drainSteps(formReadySteps(value));
+
+/** Whether an outcome is a form's ready outcome (it has fields or a form key), whose full check the page runs in slices. */
+export const isFormOutcome = (value: unknown): value is Record<string, unknown> =>
+  isRecord(value) && value.kind === 'ready' && (Object.hasOwn(value, 'fields') || Object.hasOwn(value, 'formKey'));
 
 /**
  * An outcome of reading a file, of a known kind, in its exact shape, with whole numbers where it carries any. The
@@ -276,11 +311,12 @@ function isFormReady(value: Record<string, unknown>): boolean {
  * A form's ready outcome is checked in full (`isFormReady`). Checked by the page when it receives, and by the worker
  * before it posts (src/workers/worker-core.ts), so a badly shaped outcome is the engine's failure.
  */
-export function isInspectOutcome(value: unknown): value is InspectOutcome {
+export function isInspectOutcome(value: unknown, form: 'full' | 'shape' = 'full'): value is InspectOutcome {
   if (!isRecord(value)) return false;
   switch (value.kind) {
     case 'ready':
-      if (Object.hasOwn(value, 'fields') || Object.hasOwn(value, 'formKey')) return isFormReady(value);
+      // The page checks a form's shape here and its fields in slices afterwards (client.ts); the worker checks it all.
+      if (Object.hasOwn(value, 'fields') || Object.hasOwn(value, 'formKey')) return form === 'full' ? isFormReady(value) : isFormShape(value);
       // A tool with no reader of its own is ready with 0 pages.
       return (
         hasOnly(value, ['kind', 'pages', 'pixels', 'cost']) &&
@@ -346,7 +382,14 @@ export function isFromWorker(value: unknown): value is FromWorker {
   if (!isRecord(value) || typeof value.requestId !== 'number') return false;
   switch (value.type) {
     case 'inspected':
-      return isInspectOutcome(value.outcome);
+      // A form's fields are checked in full by the client, in slices, before the read is answered (Fill a form's task 6.3).
+      // With `parts`, they came in that many `form-fields` messages and the outcome's own list is empty.
+      if (Object.hasOwn(value, 'parts')) {
+        return isWholeIn(value.parts, 1, fieldMessages(maxFields)) && isFormOutcome(value.outcome) && Array.isArray(value.outcome.fields) && value.outcome.fields.length === 0 && isInspectOutcome(value.outcome, 'shape');
+      }
+      return isInspectOutcome(value.outcome, 'shape');
+    case 'form-fields':
+      return hasExactly(value, ['type', 'requestId', 'fields']) && isFullArray(value.fields, fieldsPerMessage) && value.fields.length > 0;
     case 'picture-inspected':
       return isPictureOutcome(value.outcome);
     case 'progress':

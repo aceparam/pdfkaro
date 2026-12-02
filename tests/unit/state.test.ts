@@ -467,6 +467,47 @@ describe('a form, its answers and its batches (add-form-fields)', () => {
     expect(reducer(reducer(state, { type: 'started' }), set(0, 'Bob')).answers).toEqual(state.answers);
   });
 
+  it('keeps a long answer’s count only beside its own text, and forgets both on every way a form is forgotten (stage 2, round 2)', () => {
+    const secret = 'S'.repeat(5_000);
+    const typed = (): State => reducer(listed(), { type: 'answer-set', field: 0, value: secret, length: 5_000 });
+    const held = (state: State) => JSON.stringify(state).includes(secret) || Object.keys(state.answerLengths).length > 0;
+    expect(typed().answerLengths).toEqual({ 0: 5_000 });
+    expect(held(typed())).toBe(true);
+    // Another answer for the field drops its count; a count that cannot be its text's is not kept.
+    expect(reducer(typed(), set(0, 'Ann')).answerLengths).toEqual({});
+    expect(reducer(listed(), { type: 'answer-set', field: 0, value: 'short', length: 6 }).answerLengths).toEqual({});
+    expect(reducer(listed(), { type: 'answer-set', field: 1, value: true, length: 1 }).answerLengths).toEqual({});
+    // Start again, removing the file, replacing it with another reading, and a different form read again.
+    const otherFields = [fields[1]!];
+    const forgotten: State[] = [
+      reducer(typed(), { type: 'reset' }),
+      reducer(typed(), { type: 'removed', id: 'a' }),
+      reducer(typed(), { type: 'inspected', id: 'a', outcome: { kind: 'needs-password' } }),
+      reducer(typed(), { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 1, fields: otherFields, formKey: 'fedcba9876543210' } }),
+    ];
+    for (const state of forgotten) expect(held(state)).toBe(false);
+  });
+
+  it('back from a result asks for a forgotten password again, keeping the form and answers through a wrong try and the same form read again (Fill a form, stage 2 UX)', () => {
+    let state = reducer(listed(), set(0, 'Ann'));
+    state = reducer(state, { type: 'started' });
+    state = reducer(state, { type: 'back-to-files' });
+    state = reducer(state, { type: 'password-again', ids: ['a'] });
+    expect(state.files[0]).toMatchObject({ status: 'needs-password', askedAgain: true });
+    expect(state.answers).toEqual({ 0: 'Ann' });
+    state = reducer(state, { type: 'inspected', id: 'a', outcome: { kind: 'wrong-password' } });
+    expect(state.form).not.toBeNull();
+    expect(state.answers).toEqual({ 0: 'Ann' });
+    state = reducer(state, read);
+    expect(state.files[0]!.status).toBe('ready');
+    expect(state.files[0]!.askedAgain).toBeUndefined();
+    expect(state.answers).toEqual({ 0: 'Ann' });
+    // A different form, or a read that was not asked for again, starts afresh.
+    const other: Action = { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 2, fields: fields.slice(0, 2), formKey: 'fedcba9876543210' } };
+    expect(reducer(reducer(listed(), set(0, 'Ann')), read).answers).toEqual({});
+    expect(reducer(reducer(listed(), set(0, 'Ann')), other).answers).toEqual({});
+  });
+
   it('keeps the answers through a job, Cancel, a failure, "Go back to your file" and the result', () => {
     const typed = reducer(listed(), set(0, 'Ann'));
     const kept = [

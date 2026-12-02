@@ -12,7 +12,9 @@
 
 import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types';
 import type { FailureKind } from '../widget/state';
-import { isFromWorker, settleHoldMs, type ThumbnailBox, type ToWorker, type ZipNaming } from './messages';
+import { browserPace, runInSlices, type Pace } from '../widget/listing';
+import { maxFields } from '../widget/form-limits';
+import { fieldMessages, formReadySteps, isFormOutcome, isFromWorker, settleHoldMs, type ThumbnailBox, type ToWorker, type ZipNaming } from './messages';
 
 /** What a job gives back: its files, or one zip holding `parts` files. */
 export type RunResult = { outputs: Uint8Array[]; parts?: number };
@@ -60,6 +62,8 @@ export class ToolClient {
   private worker: WorkerLike | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
+  // A form's fields as they arrive, by request, before its `inspected` message (Fill a form's task 6.3).
+  private readonly formParts = new Map<number, { fields: unknown[]; parts: number }>();
   // The current worker's set: whether it has settled, and who is waiting for it.
   private settledNow = false;
   private readonly settleWaiters = new Set<(outcome: 'settled' | 'ended') => void>();
@@ -82,6 +86,8 @@ export class ToolClient {
     private readonly thumbnailLimitMs = 10_000,
     /** How long the page waits for a worker's set to settle. Tests make it short. */
     private readonly holdMs = settleHoldMs,
+    /** The clock and pause a form's sliced check uses (Fill a form's task 6.3). Tests drive their own. */
+    private readonly pace: Pace = browserPace,
   ) {}
 
   /** Whether the current worker's set has settled. False with no worker. */
@@ -275,6 +281,12 @@ export class ToolClient {
     worker?.terminate();
   }
 
+  /** A request is answered or ended: it is no longer waiting, and no part of a form is kept for it. */
+  private settle(requestId: number): void {
+    this.pending.delete(requestId);
+    this.formParts.delete(requestId);
+  }
+
   /** Stops using the current worker, answering everything waiting on it: requests with `kind`, waits with `'ended'`. */
   private detach(kind: FailureKind | 'cancelled'): void {
     this.worker = null;
@@ -287,6 +299,8 @@ export class ToolClient {
     for (const waiter of [...this.settleWaiters]) waiter('ended');
     const waiting = [...this.pending.values()];
     this.pending.clear();
+    // A form's parts held for a read that ends here go with it: they hold the file's labels and current values.
+    this.formParts.clear();
     for (const request of waiting) request.reject(new ToolError(kind));
   }
 
@@ -343,22 +357,62 @@ export class ToolClient {
       return;
     }
     const request = this.pending.get(data.requestId);
-    if (!request) return;
+    if (!request) {
+      this.formParts.delete(data.requestId);
+      return;
+    }
     switch (data.type) {
+      case 'form-fields': {
+        const held = this.formParts.get(data.requestId) ?? { fields: [], parts: 0 };
+        held.parts += 1;
+        // More than any form can hold is the engine's failure, never a list that grows without end.
+        if (held.parts > fieldMessages(maxFields)) {
+          this.settle(data.requestId);
+          request.reject(new ToolError('engine'));
+          return;
+        }
+        for (let at = 0; at < data.fields.length; at += 1) held.fields.push(data.fields[at]);
+        this.formParts.set(data.requestId, held);
+        return;
+      }
       case 'progress':
         request.onProgress?.(data.progress);
         return;
       case 'inspected':
+        // A form's fields are checked in full here, in slices, so a long form never blocks the page for one long task;
+        // a form refused by the full check is the engine's failure (Fill a form's task 6.3).
+        if (isFormOutcome(data.outcome)) {
+          const requestId = data.requestId;
+          const held = this.formParts.get(requestId);
+          this.formParts.delete(requestId);
+          // Fields sent in parts must be exactly the parts said, else the outcome is the engine's failure.
+          if ((data.parts ?? 0) !== (held?.parts ?? 0)) {
+            this.settle(requestId);
+            request.reject(new ToolError('engine'));
+            return;
+          }
+          const outcome = held ? { ...data.outcome, fields: held.fields } : data.outcome;
+          void runInSlices(formReadySteps(outcome), this.pace, () => this.pending.get(requestId) === request).then((ok) => {
+            if (this.pending.get(requestId) !== request) return;
+            this.settle(requestId);
+            if (ok === true) request.resolve(outcome);
+            else request.reject(new ToolError('engine'));
+          });
+          return;
+        }
+        this.settle(data.requestId);
+        request.resolve(data.outcome);
+        return;
       case 'picture-inspected':
-        this.pending.delete(data.requestId);
+        this.settle(data.requestId);
         request.resolve(data.outcome);
         return;
       case 'done':
-        this.pending.delete(data.requestId);
+        this.settle(data.requestId);
         request.resolve({ outputs: data.outputs, parts: data.parts } satisfies RunResult);
         return;
       case 'thumbnail':
-        this.pending.delete(data.requestId);
+        this.settle(data.requestId);
         if (this.dropWatch?.requestId === data.requestId) {
           this.dropWatch.resolve('dropped');
           this.dropWatch = null;
@@ -366,7 +420,7 @@ export class ToolClient {
         request.resolve(data.image);
         return;
       case 'failed':
-        this.pending.delete(data.requestId);
+        this.settle(data.requestId);
         request.reject(new ToolError(data.kind, data.page, data.file, data.limit));
         // A worker whose engine could not be fetched keeps that failure (the
         // browser remembers a failed module), and one that ran out of memory

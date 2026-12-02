@@ -672,7 +672,7 @@ test.describe('nothing is uploaded', () => {
     const fetched = fetchedPaths(seen);
     // The engine was fetched, and nothing of the option values, drawing step, pdf-lib, fflate or another tool.
     for (const name of [/\/unlock-pdf-/, /\/qpdf-/, /\/inspect-/, /\/plain-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);
-    for (const other of [/\/repair-pdf-/, /\/option-values-/, /\/stamp-/, /\/pages-/, /\/pdflib-/, /\/fflate-/, /\/picture-/, /\/protect-pdf-/, /\/compress-pdf-/, /\/compress-to-target-/, /\/shrink-/, /\/merge-pdf-/, /\/split-pdf-/, /\/sign-pdf-/, /\/grayscale-pdf-/, /\/flatten-pdf-/]) {
+    for (const other of [/\/repair-pdf-/, /\/option-values-/, /\/stamp-/, /\/pages-/, /\/pdflib-/, /\/fflate-/, /\/picture-/, /\/protect-pdf-/, /\/compress-pdf-/, /\/compress-to-target-/, /\/shrink-/, /\/merge-pdf-/, /\/split-pdf-/, /\/sign-pdf-/, /\/grayscale-pdf-/, /\/flatten-pdf-/, /\/fill-pdf-form-/]) {
       expect(fetched.some((path) => other.test(path)), String(other)).toBe(false);
     }
     await expectNothingHeld(page, context, secrets, heard.said);

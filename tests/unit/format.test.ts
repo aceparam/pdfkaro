@@ -198,3 +198,10 @@ describe('outputs of two kinds (add-extract-images, design decision 11)', () => 
     expect(outputExtensions).toEqual(['pdf', 'jpg', 'png', 'txt']);
   });
 });
+
+describe('number (Fill a form, task 6.3)', () => {
+  it('writes the same text as toLocaleString in en-GB', async () => {
+    const { number } = await import('../../src/widget/format');
+    for (const value of [0, 1, 12, 123, 999, 1000, 9999, 12345, 123456, 1234567, 12345.5, 1_000_000, -1, -999, -2500, -1234567, -0, 0.25, 2 ** 53 - 1, 2 ** 53, 1e21, Number.NaN, Infinity]) expect(number(value)).toBe(value.toLocaleString('en-GB'));
+  });
+});

@@ -474,6 +474,8 @@ describe('watermarking the shared test set', { timeout: 60_000 }, () => {
       'compress-small-jpg.pdf',
       'compress-text.pdf',
       'extract-kinds.pdf',
+      'fill-kinds.pdf',
+      'fill-xfa.pdf',
       'flatten-cannot-draw.pdf',
       'flatten-kinds.pdf',
       'grey-only.pdf',

@@ -96,6 +96,11 @@ Each field that can be filled SHALL show what the file holds now, as an ordinary
 - **WHEN** a text field's font is not a Windows Western one, such as an Arial with a Mac Roman base (CLAUDE.md: Owner decisions, 1 Dec 2026, "English characters only")
 - **THEN** it says "This field takes English letters, numbers and common marks only.", and an answer with "é" is refused beside it
 
+#### Scenario: A field where qpdf would curl straight quotes
+
+- **WHEN** a text field's font has no base encoding or `/StandardEncoding`, where qpdf would draw `'` and `` ` `` as curly quotes (CLAUDE.md: Owner decisions, 2 Dec 2026, "Refuse them there")
+- **THEN** it says "This field takes English letters, numbers and common marks only, but not apostrophes or the backtick (`).", and an answer with "O'Brien" is refused beside it with "Apostrophes cannot be used in this field."
+
 #### Scenario: A radio group
 
 - **WHEN** a radio group `size` has buttons whose export words are "Small" and "Large", and "Small" is chosen
@@ -147,7 +152,7 @@ A typed answer SHALL take only its field's characters (the Western European set,
 #### Scenario: Too long
 
 - **WHEN** a visitor types 10 characters into a field with a limit of 9
-- **THEN** the field says "This answer is 10 characters long. It can be up to 9.", and the main button cannot be used while it does
+- **THEN** the field says "This answer has 10 characters. Use 9 or fewer.", and the main button cannot be used while it does
 
 #### Scenario: The current value is in another script
 
@@ -217,6 +222,25 @@ The new file SHALL hold each changed answer as the field's value, drawn in its b
 - **WHEN** `form.pdf` is filled
 - **THEN** the download is named `form-filled.pdf`, passes `qpdf --check`, has no password and no restrictions, and keeps no earlier saved version of the file
 
+### Requirement: Back to the file after the result
+
+The result SHALL offer "Go back to your file", which SHALL list the file again with the answers kept and move focus to the main button. A protected form SHALL ask for its password again first, with focus on the password field, and SHALL keep its answers only when the same form is read. (The agent's choice at stage 2, an owner question.)
+
+#### Scenario: Back to the file after the result
+
+- **WHEN** the visitor presses "Go back to your file" in the result
+- **THEN** the file and its fields are listed with the answers as typed, focus is on the main button, and a changed answer can be filled again
+
+#### Scenario: Back to a protected form after the result
+
+- **WHEN** the visitor presses "Go back to your file" in the result of a protected form
+- **THEN** its password is asked for again with focus on the password field; once typed, the same form is read and its answers are kept, and focus moves to the main button
+
+#### Scenario: A different form read after going back
+
+- **WHEN** the file is read again after going back and gives a different form (another field list)
+- **THEN** the answers are cleared, as for any new form
+
 ### Requirement: A file that needs a password
 
 When the file needs a password, the page SHALL ask for it in a labelled field naming the file, with the note that the password stays in the browser; a wrong one SHALL be reported and the field kept. A file with restrictions only SHALL ask for no password. The new file SHALL have no password and no restrictions. (SPEC.md: States every tool handles, Password needed)
@@ -243,7 +267,7 @@ A file with no field to list SHALL be shown as having no fields to fill, with "C
 #### Scenario: Turned away, each reason in its own words
 
 - **WHEN** a visitor chooses a form made with XFA alone (CLAUDE.md: Owner decisions, 1 Dec 2026, "Remove the XFA part"), a form of 2,001 fields, or `compress-json-bomb.pdf`
-- **THEN** the page says "<name> cannot be filled in by this tool." with, in turn, "It is a form made with Adobe's XFA alone, which this tool cannot read. …", "It has more than 2,000 fields, more than this tool can list. …" or "Its parts take more than 64 MB to read, too much to check here. …", and "Choose another file"
+- **THEN** the page says "<name> cannot be filled in by this tool." with, in turn, "It is a form made with Adobe's XFA alone, which this tool cannot read. …", "It has more than 2,000 fields, more than this tool can list. …" or "This form is too large for this tool to check. …", and "Choose another file"
 
 #### Scenario: A damaged file
 
@@ -261,12 +285,22 @@ The field list SHALL show 200 fields at first and add more with a button naming 
 
 ### Requirement: Bounded work on hostile files
 
-Before qpdf draws anything, the engine SHALL count each bound and stop at the first passed: 100,000 box entries in all; 2,000 fields listed; 500 choices in one field and 20,000 in all; 1,000 box entries for one field; a `/DA` of 256 bytes; a current value within its field's limit; 32 MiB of field text and drawings to redraw, counted per box entry. (SPEC.md: Privacy, limits and security; Definition of done, 100 ms)
+Before qpdf draws anything, the engine SHALL count each bound and stop at the first passed: 100,000 box entries in all; 1 MiB of full field names, as qpdf builds one for every field; 2,000 fields listed; 500 choices in one field and 20,000 in all; 1,000 box entries for one field; a `/DA` of 256 bytes; a current value within its field's limit; 32 MiB of field text and drawings to redraw, counted per box entry. (SPEC.md: Privacy, limits and security; Definition of done, 100 ms)
 
 #### Scenario: Past a whole-file bound
 
 - **WHEN** a crafted file has 100,001 box entries, or 2,001 fields to list
 - **THEN** it is turned away when read, in time proportional to its size
+
+#### Scenario: Long field names shared by many fields
+
+- **WHEN** a crafted file's 2,000 fields share one parent whose name is 2 MB, 6 MB or 60 MB long
+- **THEN** it is turned away when read (the count itself adds next to nothing; the read follows the file's size: 0.68 s for the 2.4 MB file, 13.5 s for the 63 MB one, measured in Node), with "This form is too large for this tool to check.", and no qpdf drawing call is made; the five real forms of the design's measurements are far below the bound
+
+#### Scenario: A field tree too deep to count, or a looping chain
+
+- **WHEN** a crafted file holds a `/Kids` tree that goes on more than 32 levels below `/Fields`, or a field whose `/Parent` chain is longer than 32 or loops, wherever it is entered
+- **THEN** it is turned away when read as too large to check, with no qpdf drawing call, as the names qpdf would build cannot be counted
 
 #### Scenario: Past a field's bound
 
@@ -290,8 +324,8 @@ Before qpdf draws anything, the engine SHALL count each bound and stop at the fi
 
 #### Scenario: Deep and looping trees
 
-- **WHEN** a field's parent chain loops or is more than 32 deep, or a box is not reached from the form's field list
-- **THEN** that field is listed as left as it is, and reading finishes in time proportional to the file
+- **WHEN** a box is not reached from the form's field list
+- **THEN** that field is listed as left as it is; a chain that loops or is more than 32 deep turns the whole file away, as the scenario "A field tree too deep to count, or a looping chain" says
 
 ### Requirement: Working, done and failed
 
@@ -310,7 +344,7 @@ While the job runs the page SHALL show "Reading the file", then the writing prog
 #### Scenario: Start again forgets the answers
 
 - **WHEN** the visitor presses "Start again" after the result
-- **THEN** the page is empty, and no answer is held in the page or a worker
+- **THEN** the page is empty, and no answer, nor any count kept of one, is held in the page or a worker
 
 #### Scenario: Leaving the page forgets the answers
 
@@ -376,7 +410,7 @@ The text below the tool SHALL be 250 to 500 words, marked as a draft for the own
 #### Scenario: The Privacy paragraph
 
 - **WHEN** the site is built
-- **THEN** the Privacy draft says, marked as a draft: form answers are kept in the page, in its short list; field names, tooltips, current values and choice words are read in the tool's worker and shown on the page; typed answers go only to the tool's worker, never to PDF.js's, are kept through Cancel, a failure and after the result, and are forgotten on "Start again", when the file is removed or replaced and when the page is left; the page asks the browser not to remember or suggest answers, but some browsers may still offer saved details, which may be copied to the browser account; the new file holds every answer and every other field's value as it was, hidden fields included, has no password, has its XFA part removed and keeps no earlier saved version, while signature data stays; scripts and submit buttons stay and can send the answers in a reader that runs them; and the request sentences above
+- **THEN** the Privacy draft says, marked as a draft: form answers are kept in the page, in its short list; field names, tooltips, current values and choice words are read in the tool's worker and shown on the page; the page shows the file's own field names and current values; typed answers are used only by the page and the job's fresh tool worker, never PDF.js's, are kept through Cancel, a failure, "Go back to your file" and after the result, and are forgotten on "Start again", when the file is removed, replaced or read again as a different form, and when the page is left, without claiming they are wiped at the exact moment the page is left; a sentence about a refused answer may name up to three of its characters, on the page only; the page asks the browser not to remember or suggest answers, but some browsers may still offer saved details, which may be copied to the browser account; the new file holds every answer and every other field's value as it was, hidden fields included, has no password, has its XFA part removed and keeps no earlier saved version, while signature data stays; scripts and submit buttons stay and can send the answers in a reader that runs them; and the request sentences above
 
 #### Scenario: The text is built
 

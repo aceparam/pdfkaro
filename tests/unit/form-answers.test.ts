@@ -29,6 +29,32 @@ describe('withinCodePoints', () => {
     for (const text of ['', 'abc', astral, `a${astral}b`, '\uD800a', 'a\uDC00', `${astral}${astral}`]) expect(codePointLength(text)).toBe([...text].length);
   });
 
+  it('counts long texts right, the same one twice or another of the same length after it', () => {
+    const letters = 'a'.repeat(10_000);
+    const pairs = astral.repeat(5_000);
+    const mixed = `${'b'.repeat(5_000)}${astral.repeat(2_500)}`;
+    for (const text of [letters, letters, `${'a'.repeat(5_000)}${'a'.repeat(5_000)}`, pairs, pairs, mixed, letters, 'short', letters]) {
+      expect(codePointLength(text)).toBe([...text].length);
+    }
+  });
+
+  it('keeps no answer between calls: the counting and checking files hold no module-level variable (stage 2, round 2)', async () => {
+    const { readFileSync } = await import('node:fs');
+    for (const file of ['src/widget/form-limits.ts', 'src/widget/form-answers.ts', 'src/widget/form-fields.ts']) {
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/^(?:export\s+)?(?:let|var)\s/m);
+    }
+  });
+
+  it('counts a long answer once for every check: longAnswerLength, then answerProblem with the count', async () => {
+    const { answerProblem, longAnswerLength } = await import('../../src/widget/form-answers');
+    const rule = { maxLength: 10, characters: 'standard-font' as const };
+    expect(longAnswerLength(' short ', rule)).toBeUndefined();
+    expect(longAnswerLength(`  ${'a'.repeat(81)}  `, rule)).toBe(81);
+    expect(longAnswerLength(astral.repeat(41), rule)).toBe(41);
+    expect(answerProblem('a'.repeat(81), rule, 81)).toEqual({ kind: 'too-long', length: 81 });
+    expect(answerProblem('a'.repeat(81), rule)).toEqual({ kind: 'too-long', length: 81 });
+  });
+
   it('names the same rules as characterRules', () => {
     expect([...fieldCharacterRules].sort()).toEqual(Object.keys(characterRules).sort());
   });
@@ -116,26 +142,30 @@ describe('answerProblem', () => {
       }
       return count;
     };
-    const timed = (work: () => void): number => {
-      let best = Infinity;
-      for (let run = 0; run < 3; run += 1) {
-        const start = performance.now();
-        work();
-        best = Math.min(best, performance.now() - start);
-      }
-      return best;
-    };
     let total = 0;
     // Five keystrokes of each. Composing or collecting a Set of a million characters costs many
     // passes; answering by length costs about one, so the time is held to a few plain passes, on any
-    // machine and under any load, rather than to a fixed number of milliseconds.
-    const plain = timed(() => {
-      for (let key = 0; key < 5; key += 1) for (const [paste] of pastes) total += countOnce(paste);
-    });
-    const answered = timed(() => {
-      for (let key = 0; key < 5; key += 1) for (const [paste] of pastes) answerProblem(paste, box);
-    });
-    expect(total).toBe(3 * 5 * 2_500_000);
+    // machine and under any load, rather than to a fixed number of milliseconds. The plain pass and the
+    // answer are timed back to back in each of seven rounds and the best round's pair is compared, so a
+    // stretch of load from other test files lands on both sides of one round, not on one side only.
+    const once = (work: () => void): number => {
+      const start = performance.now();
+      work();
+      return performance.now() - start;
+    };
+    let plain = 0;
+    let answered = 0;
+    let margin = Infinity;
+    for (let round = 0; round < 7; round += 1) {
+      const p = once(() => {
+        for (let key = 0; key < 5; key += 1) for (const [paste] of pastes) total += countOnce(paste);
+      });
+      const a = once(() => {
+        for (let key = 0; key < 5; key += 1) for (const [paste] of pastes) answerProblem(paste, box);
+      });
+      if (a - 4 * p < margin) [plain, answered, margin] = [p, a, a - 4 * p];
+    }
+    expect(total).toBe(7 * 5 * 2_500_000);
     expect(answered).toBeLessThan(4 * plain + 20);
     expect(answerProblem(`${' '.repeat(1_000_000)}Ann${' '.repeat(1_000_000)}`, box)).toBeNull();
     expect(answerProblem(' '.repeat(1_000_000), box)).toBeNull();

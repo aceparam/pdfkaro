@@ -5,7 +5,7 @@
 import type { FileCost, InspectOutcome, PictureOutcome, Progress, TurnedAwayReason } from '../engines/types';
 import { overSharedBudget } from './budget';
 import type { Answer } from './form-answers';
-import { prepareForm, type Answers, type PreparedForm } from './form-fields';
+import { prepareForm, type AnswerLengths, type Answers, type PreparedForm } from './form-fields';
 import { fieldBatch, isOneOf, turnedAwayReasons } from './form-limits';
 import { number, progressFraction } from './format';
 import type { Drawing } from './option-values';
@@ -31,6 +31,8 @@ export type FileEntry = {
   pixels?: number;
   /** A typed password is being tried. The file keeps its status meanwhile, so it stays the problem on screen. */
   checking?: boolean;
+  /** Its password is asked for again after a result, its form and answers kept until it is read (Fill a form, stage 2 UX). */
+  askedAgain?: true;
   /** For a file too large to convert: why, as its reading found it (status `too-large`). */
   tooLarge?: TooLarge;
   /** For an unreadable file: this browser cannot decode it, though it is not damaged (status `unsupported`). */
@@ -172,6 +174,11 @@ export type State = {
    * file" and after the result; cleared with `form`. Never written to storage, the address or a `value` attribute.
    */
   answers: Answers;
+  /**
+   * The code points of each held text answer too long to be anything but refused (`longAnswerLength`), counted once when
+   * it was typed, so it is not counted again for each check. Kept and cleared with `answers`, never apart from them.
+   */
+  answerLengths: AnswerLengths;
   /** How many of the form's fields are shown; more are shown in batches of `fieldBatch`. */
   fieldsShown: number;
 };
@@ -182,7 +189,13 @@ export const pageBatch = 500;
 export type Action =
   | { type: 'added'; files: { id: string; name: string; size: number }[] }
   | { type: 'refused'; names: string[]; heic?: boolean[] }
-  | { type: 'inspected'; id: string; outcome: InspectOutcome }
+  /** `form`: the reading's form, worked out by the page in slices before the reading is dispatched (Fill a form's task 6.3). */
+  | { type: 'inspected'; id: string; outcome: InspectOutcome; form?: PreparedForm }
+  /**
+   * Back from a result to listed files whose own passwords were forgotten when the job gave its file: each asks for its
+   * password again, and its form and answers are kept (Fill a form, stage 2 UX).
+   */
+  | { type: 'password-again'; ids: string[] }
   | { type: 'reading-again'; id: string }
   | { type: 'moved'; id: string; to: number }
   | { type: 'removed'; id: string }
@@ -204,7 +217,8 @@ export type Action =
   | { type: 'picture-chosen'; key: string; name: string; size: number; status: 'reading' | 'refused' }
   | { type: 'picture-read'; key: string; outcome: PictureOutcome }
   /** The visitor changed field `field` of the listed form (from 0). */
-  | { type: 'answer-set'; field: number; value: Answer }
+  /** `length`: the answer's `longAnswerLength`, counted once by the page, when it has one. */
+  | { type: 'answer-set'; field: number; value: Answer; length?: number }
   /** "Show the next … fields". */
   | { type: 'fields-shown-more' }
   | { type: 'reset' };
@@ -228,6 +242,7 @@ export const initialState: State = {
   pictures: {},
   form: null,
   answers: {},
+  answerLengths: {},
   fieldsShown: fieldBatch,
 };
 
@@ -279,7 +294,7 @@ export function reducer(state: State, action: Action): State {
       const files = state.files.map((file): FileEntry => {
         if (file.id !== action.id) return file;
         return {
-          ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway']),
+          ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', ...(outcome.kind === 'wrong-password' ? [] : (['askedAgain'] as const))]),
           status: statusFor[outcome.kind],
           checking: false,
           pages: outcome.kind === 'ready' ? outcome.pages : file.pages,
@@ -290,13 +305,31 @@ export function reducer(state: State, action: Action): State {
           ...(turnedAway ? { turnedAway } : {}),
         };
       });
-      // A form arrives with a ready reading of a listed file: worked out once, with no answer and the first batch shown.
-      // Any other outcome for the file that held the form clears it: a new reading means a new form.
-      if (outcome.kind === 'ready' && outcome.fields !== undefined && state.files.some((file) => file.id === action.id)) {
-        return { ...state, files: withBudget(files), form: prepareForm(action.id, outcome.fields, outcome.formKey), answers: {}, fieldsShown: fieldBatch };
+      // The same form read again (its password typed again after a result): its answers and the batch shown are kept.
+      if (
+        outcome.kind === 'ready' &&
+        outcome.fields !== undefined &&
+        state.form?.fileId === action.id &&
+        state.form.formKey === outcome.formKey &&
+        state.form.fields.length === outcome.fields.length &&
+        state.files.some((file) => file.id === action.id && file.askedAgain)
+      ) {
+        return { ...state, files: withBudget(files) };
       }
-      if (state.form?.fileId === action.id) return { ...state, files: withBudget(files), form: null, answers: {}, fieldsShown: fieldBatch };
+      // A form arrives with a ready reading of a listed file: worked out once, with no answer and the first batch shown.
+      // Any other outcome for the file that held the form clears it: a new reading means a new form; but a wrong
+      // password typed while it is asked for again after a result keeps it.
+      if (outcome.kind === 'ready' && outcome.fields !== undefined && state.files.some((file) => file.id === action.id)) {
+        return { ...state, files: withBudget(files), form: action.form?.fileId === action.id && action.form.fields === outcome.fields ? action.form : prepareForm(action.id, outcome.fields, outcome.formKey), answers: {}, answerLengths: {}, fieldsShown: fieldBatch };
+      }
+      if (state.form?.fileId === action.id && !(outcome.kind === 'wrong-password' && state.files.some((file) => file.id === action.id && file.askedAgain))) {
+        return { ...state, files: withBudget(files), form: null, answers: {}, answerLengths: {}, fieldsShown: fieldBatch };
+      }
       return { ...state, files: withBudget(files) };
+    }
+    case 'password-again': {
+      const ids = new Set(action.ids);
+      return { ...state, files: state.files.map((file) => (ids.has(file.id) && file.status === 'ready' ? { ...file, status: 'needs-password' as const, askedAgain: true as const } : file)) };
     }
     case 'reading-again':
       return {
@@ -318,7 +351,7 @@ export function reducer(state: State, action: Action): State {
       // A removed file gives its share of the budget back: the marks are worked out again, with no new reading.
       if (files.length === 0) return initialState;
       // Removing the file that held the form clears it and its answers.
-      if (state.form?.fileId === action.id) return { ...state, files: withBudget(files), form: null, answers: {}, fieldsShown: fieldBatch };
+      if (state.form?.fileId === action.id) return { ...state, files: withBudget(files), form: null, answers: {}, answerLengths: {}, fieldsShown: fieldBatch };
       return { ...state, files: withBudget(files) };
     }
     case 'started':
@@ -422,7 +455,12 @@ export function reducer(state: State, action: Action): State {
       if (!fits) return state;
       const key = String(action.field);
       if (Object.hasOwn(state.answers, key) && state.answers[key] === value) return state;
-      return { ...state, answers: { ...state.answers, [key]: value } };
+      // A long text's count is kept only with its own text; any other answer drops the field's count.
+      const lengths: Record<string, number> = { ...state.answerLengths };
+      delete lengths[key];
+      const length = action.length;
+      const counted = typeof value === 'string' && typeof length === 'number' && Number.isSafeInteger(length) && length > 0 && length <= value.length;
+      return { ...state, answers: { ...state.answers, [key]: value }, answerLengths: counted ? { ...lengths, [key]: length } : lengths };
     }
     case 'fields-shown-more':
       if (!state.form) return state;

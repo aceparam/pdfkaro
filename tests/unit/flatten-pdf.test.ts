@@ -193,6 +193,8 @@ describe('the engine on the shared test set', { timeout: 300_000 }, () => {
     'tagged.pdf': 'file',
     'flatten-kinds.pdf': 'file',
     'flatten-cannot-draw.pdf': 'unsupported',
+    'fill-kinds.pdf': 'unsupported',
+    'fill-xfa.pdf': 'file',
     'compress-json-bomb.pdf': 'unsupported',
     'damaged-cut.pdf': 'damaged',
     'damaged-xref.pdf': 'damaged',

@@ -1359,3 +1359,192 @@ save('compress-packed.pdf', qpdfRun(textBytes, ['--deterministic-id', '--object-
   drawPictures(doc, square, [[imageStream(doc, deflateSync(packRows(8, 6, 8, (x, y) => (x + y) * 20)), { Width: 8, Height: 6, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Filter: 'FlateDecode', OC: offLayer }), box]]);
   save('extract-kinds.pdf', await doc.save({ useObjectStreams: false }));
 }
+
+// ---------------------------------------------------------------------------
+// 21. Forms for Fill a form (add-fill-pdf-form, design decision 14). Every field kind the tool fills, and every reason it
+// leaves one, on two pages (the second turned a quarter). Strings that only the file holds start SECRET-; which of them
+// the filled file keeps, and why, is in tests/fixtures/README.md. Written object by object, so each field is exactly
+// what the case needs.
+{
+  const doc = await newDoc('A form to fill in');
+  const context = doc.context;
+  const textFont = await doc.embedFont(StandardFonts.Helvetica);
+  const font = (extra) => context.register(context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', ...extra }));
+  const helv = font({ Encoding: 'WinAnsiEncoding' });
+  const helvMac = font({ Encoding: context.obj({ Type: 'Encoding', BaseEncoding: 'MacRomanEncoding', Differences: [65, PDFName.of('A')] }) });
+  const helvStd = font({ Encoding: 'StandardEncoding' });
+  const subset = context.register(context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'ABCDEF+Helvetica', Encoding: 'WinAnsiEncoding' }));
+  const fonts = { Helv: helv, HelvMac: helvMac, HelvStd: helvStd, Sub: subset };
+  const picture = context.register(context.stream(Buffer.from([0x80]), { Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, ColorSpace: 'DeviceGray', BitsPerComponent: 8 }));
+  /** A field drawing w by h: a border, then `inside` (by default one /Tx part showing `shown`), with the fonts and a picture as resources. */
+  const drawing = (shown, { w = 200, h = 22, fontName = 'Helv', inside } = {}) =>
+    context.register(
+      context.stream(inside ?? `0 0 0 RG 0.5 0.5 ${w - 1} ${h - 1} re S /Tx BMC q BT /${fontName} 12 Tf 2 6 Td (${shown}) Tj ET Q EMC`, {
+        Type: 'XObject',
+        Subtype: 'Form',
+        BBox: [0, 0, w, h],
+        Resources: { Font: fonts, XObject: { Im0: picture } },
+      }),
+    );
+  const pages = [doc.addPage([595, 842]), doc.addPage([595, 842])];
+  pages[1].setRotation(degrees(90));
+  pages[0].drawText('A form with every kind of field', { x: 50, y: 810, size: 12, font: textFont });
+  pages[1].drawText('Page two of the form, turned', { x: 50, y: 810, size: 12, font: textFont });
+  const annots = [[], []];
+  const fields = [];
+  let row = 0;
+  /** The next box on page 1, one per row, top to bottom (31 rows, above the push button). */
+  const next = (w = 200, h = 22) => {
+    const y = 790 - row * 23;
+    row += 1;
+    return [300, y, 300 + w, y + h];
+  };
+  /** A widget that is its own field (listed in /Fields), on page `on` (0 or 1). */
+  const field = (dict, on = 0, listed = true) => {
+    const ref = context.register(context.obj({ Type: 'Annot', Subtype: 'Widget', P: pages[on].ref, F: 4, ...dict }));
+    annots[on].push(ref);
+    if (listed) fields.push(ref);
+    return ref;
+  };
+  const text = (dict, shown = 'Old', on = 0) => field({ FT: 'Tx', DA: PDFString.of('/Helv 12 Tf 0 g'), Rect: next(), AP: { N: drawing(shown) }, ...dict }, on);
+  const label = (words) => pages[0].drawText(words, { x: 50, y: 790 - row * 23 + 6, size: 9, font: textFont });
+
+  label('Full name (tooltip)');
+  text({ T: PDFString.of('SECRET-NAME-full'), TU: PDFString.of('Your full name'), V: PDFString.of('SECRET-VALUE-old name') }, 'SECRET-VALUE-old name');
+  // A field under a parent named "address", with no tooltip: labelled by its full name.
+  label('Address, line 1 (parent field)');
+  const address = context.nextRef();
+  const line1 = context.register(context.obj({ Type: 'Annot', Subtype: 'Widget', P: pages[0].ref, F: 4, Parent: address, FT: 'Tx', T: PDFString.of('line1'), DA: PDFString.of('/Helv 12 Tf 0 g'), Rect: next(), V: PDFString.of('1 Old Road'), AP: { N: drawing('1 Old Road') } }));
+  annots[0].push(line1);
+  context.assign(address, context.obj({ T: PDFString.of('address'), Kids: [line1] }));
+  fields.push(address);
+  label('Postcode (up to 9)');
+  text({ T: PDFString.of('postcode'), MaxLen: 9, V: PDFString.of('AB1 2CD') }, 'AB1 2CD');
+  label('No name or tooltip');
+  text({}, '');
+  label('A value in Hindi, kept as it is');
+  text({ T: PDFString.of('hindi'), V: PDFHexString.fromText('नमस्ते') }, '(Hindi)');
+  // One field with a box on each page.
+  label('On both pages');
+  const both = context.nextRef();
+  const bothWidgets = [0, 1].map((on) => {
+    const ref = context.register(context.obj({ Type: 'Annot', Subtype: 'Widget', P: pages[on].ref, F: 4, Parent: both, Rect: on === 0 ? next() : [300, 500, 500, 522], AP: { N: drawing('') } }));
+    annots[on].push(ref);
+    return ref;
+  });
+  context.assign(both, context.obj({ FT: 'Tx', T: PDFString.of('both'), DA: PDFString.of('/Helv 12 Tf 0 g'), Kids: bothWidgets }));
+  fields.push(both);
+  label('No drawing of its own');
+  field({ FT: 'Tx', T: PDFString.of('nodrawing'), DA: PDFString.of('/Helv 12 Tf 0 0 1 rg'), Rect: next() });
+  label('Plain letters (Mac Roman font)');
+  text({ T: PDFString.of('plain'), DA: PDFString.of('/HelvMac 12 Tf 0 g') }, 'Plain');
+  label('Plain letters, no quote marks');
+  text({ T: PDFString.of('noquotes'), DA: PDFString.of('/HelvStd 12 Tf 0 g') }, 'Standard');
+  // Two fields sharing one drawing: only the changed one may show the answer.
+  label('Two fields sharing one drawing');
+  const shared = drawing('Shared');
+  field({ FT: 'Tx', T: PDFString.of('shareA'), DA: PDFString.of('/Helv 12 Tf 0 g'), Rect: [300, 790 - row * 23, 395, 812 - row * 23], AP: { N: shared } });
+  field({ FT: 'Tx', T: PDFString.of('shareB'), DA: PDFString.of('/Helv 12 Tf 0 g'), Rect: next(95, 22).map((n, i) => (i % 2 === 0 ? n + 105 : n)), AP: { N: shared } });
+  label('Drawing with no text part');
+  text({ T: PDFString.of('oldtext') }, '', 0);
+  context.lookup(annots[0].at(-1)).set(PDFName.of('AP'), context.obj({ N: drawing('', { inside: 'BT /Helv 12 Tf 2 6 Td (SECRET-OLD) Tj ET' }) }));
+  label('Its box holds its own value');
+  const own = context.nextRef();
+  const ownWidget = context.register(context.obj({ Type: 'Annot', Subtype: 'Widget', P: pages[0].ref, F: 4, Parent: own, Rect: next(), V: PDFString.of('SECRET-WIDGET'), AP: { N: drawing('SECRET-WIDGET') } }));
+  annots[0].push(ownWidget);
+  context.assign(own, context.obj({ FT: 'Tx', T: PDFString.of('ownvalue'), DA: PDFString.of('/Helv 12 Tf 0 g'), V: PDFString.of('Field value'), Kids: [ownWidget] }));
+  fields.push(own);
+  label('A picture outside its text part');
+  text({ T: PDFString.of('picture') }, '', 0);
+  context.lookup(annots[0].at(-1)).set(PDFName.of('AP'), context.obj({ N: drawing('', { inside: 'q 20 0 0 20 0 0 cm /Im0 Do Q /Tx BMC EMC' }) }));
+  label('An inline picture outside its text part');
+  text({ T: PDFString.of('inline') }, '', 0);
+  context.lookup(annots[0].at(-1)).set(PDFName.of('AP'), context.obj({ N: drawing('', { inside: 'q 20 0 0 20 0 0 cm BI /W 1 /H 1 /BPC 8 /CS /G ID \x80 EI Q /Tx BMC EMC' }) }));
+
+  // Ticks and choices.
+  const tick = (on) => context.register(context.stream(on ? '0 0 0 rg 2 2 14 14 re f' : '0 0 0 RG 0.5 0.5 17 17 re S', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 18, 18] }));
+  label('Check box');
+  field({ FT: 'Btn', T: PDFString.of('agree'), Rect: next(18, 18), V: PDFName.of('Off'), AS: PDFName.of('Off'), AP: { N: { Yes: tick(true), Off: tick(false) } } });
+  /** A radio group on one row: each button's state, and the group's own keys. */
+  const radios = (name, states, extra) => {
+    const group = context.nextRef();
+    const [x, y] = next(18, 18);
+    const kids = states.map((state, at) => {
+      const ref = context.register(context.obj({ Type: 'Annot', Subtype: 'Widget', P: pages[0].ref, F: 4, Parent: group, Rect: [x + at * 40, y, x + at * 40 + 18, y + 18], AS: at === 0 ? PDFName.of(state) : PDFName.of('Off'), AP: { N: { [state]: tick(true), Off: tick(false) } } }));
+      annots[0].push(ref);
+      return ref;
+    });
+    context.assign(group, context.obj({ FT: 'Btn', Ff: (1 << 15) | (1 << 14), T: PDFString.of(name), V: PDFName.of(states[0]), Kids: kids, ...extra }));
+    fields.push(group);
+  };
+  label('Radio buttons with words');
+  radios('size', ['0', '1'], { Opt: [PDFString.of('Small'), PDFString.of('Large')] });
+  label('Radio buttons named by state');
+  radios('colour', ['Red', 'Dark#20blue']);
+  const choice = (dict, shown) => field({ FT: 'Ch', Ff: 1 << 17, DA: PDFString.of('/Helv 12 Tf 0 g'), Rect: next(), AP: { N: drawing(shown) }, ...dict });
+  label('Drop-down');
+  choice({ T: PDFString.of('country'), Opt: ['India', 'France', 'Peru'].map((word) => PDFString.of(word)), V: PDFString.of('India') }, 'India');
+  label('Drop-down with a long choice');
+  choice({ T: PDFString.of('long'), Opt: [PDFString.of('Short'), PDFString.of(`A long choice ${'word '.repeat(36)}ending`)] }, '');
+  label('Drop-down, stored and shown words differ');
+  choice({ T: PDFString.of('codes'), Opt: [context.obj([PDFString.of('IN'), PDFString.of('India')]), context.obj([PDFString.of('FR'), PDFString.of('France')])], V: PDFString.of('IN') }, 'IN');
+
+  // Fields left as they are.
+  label('List box');
+  field({ FT: 'Ch', T: PDFString.of('list'), DA: PDFString.of('/Helv 12 Tf 0 g'), Rect: next(), Opt: [PDFString.of('One'), PDFString.of('Two')], AP: { N: drawing('One') } });
+  label('Several lines');
+  text({ T: PDFString.of('lines'), Ff: 1 << 12 }, 'Old');
+  label('Letter boxes');
+  text({ T: PDFString.of('comb'), Ff: 1 << 24, MaxLen: 5 }, '12345');
+  label('Centred');
+  text({ T: PDFString.of('centred'), Q: 1 }, 'Old');
+  label('Right-aligned');
+  text({ T: PDFString.of('right'), Q: 2 }, 'Old');
+  label('Password');
+  text({ T: PDFString.of('password'), Ff: 1 << 13 }, '');
+  label('Rich text');
+  text({ T: PDFString.of('rich'), RV: PDFString.of('<body>Old</body>') }, 'Old');
+  label('Subset font');
+  text({ T: PDFString.of('subset'), DA: PDFString.of('/Sub 12 Tf 0 g') }, 'Old');
+  label('Read only');
+  text({ T: PDFString.of('readonly'), Ff: 1, V: PDFString.of('Fixed') }, 'Fixed');
+  label('Runs a script when typed in');
+  text({ T: PDFString.of('script'), AA: { K: { S: 'JavaScript', JS: PDFString.of('event.rc = true;') } } }, '');
+  const signature = context.register(context.obj({ Type: 'Sig', Filter: 'Adobe.PPKLite', SubFilter: 'adbe.pkcs7.detached', Name: PDFString.of('SECRET-SIGNER'), ByteRange: [0, 0, 0, 0], Contents: PDFString.of('SECRET-CERTIFICATE') }));
+  label('Signature');
+  field({ FT: 'Sig', T: PDFString.of('signature'), V: signature, Rect: next(), AP: { N: drawing('', { inside: '0 0 0 RG 2 w 10 4 m 190 18 l S' }) } });
+  // Not listed: a push button that submits the form, and a hidden field.
+  field({ FT: 'Btn', Ff: 1 << 16, T: PDFString.of('send'), Rect: [50, 40, 150, 62], AP: { N: drawing('', { w: 100, inside: '0.8 g 0 0 100 22 re f' }) }, A: { S: 'SubmitForm', F: { FS: 'URL', F: PDFString.of('https://example.org/send') }, Flags: 4 } });
+  field({ FT: 'Tx', T: PDFString.of('hidden'), F: 2, DA: PDFString.of('/Helv 12 Tf 0 g'), V: PDFString.of('SECRET-HIDDEN'), Rect: [200, 40, 300, 62] });
+
+  // Page 2: a required field with a tooltip.
+  field({ FT: 'Tx', T: PDFString.of('email'), TU: PDFString.of('Email address'), Ff: 2, DA: PDFString.of('/Helv 12 Tf 0 g'), Rect: [300, 600, 500, 622], AP: { N: drawing('') } }, 1);
+
+  // A link, a note, a bookmark target and an attached file, all kept.
+  const note = context.register(context.obj({ Type: 'Annot', Subtype: 'Text', P: pages[0].ref, Rect: [20, 20, 40, 40], F: 4, Contents: PDFString.of('Kept note') }));
+  const link = context.register(context.obj({ Type: 'Annot', Subtype: 'Link', P: pages[0].ref, Rect: [50, 70, 150, 90], F: 4, Border: [0, 0, 0], A: { Type: 'Action', S: 'URI', URI: PDFString.of('https://example.org/kept') } }));
+  annots[0].unshift(link);
+  annots[0].push(note);
+  const attached = context.register(context.stream('Kept attached file', { Type: 'EmbeddedFile' }));
+  doc.catalog.set(PDFName.of('Names'), context.obj({ EmbeddedFiles: { Names: [PDFString.of('kept.txt'), context.obj({ Type: 'Filespec', F: PDFString.of('kept.txt'), UF: PDFString.of('kept.txt'), EF: { F: attached } })] } }));
+  const outline = context.nextRef();
+  const item = context.register(context.obj({ Title: PDFString.of('Kept bookmark'), Parent: outline, Dest: [pages[1].ref, PDFName.of('Fit')] }));
+  context.assign(outline, context.obj({ Type: 'Outlines', First: item, Last: item, Count: 1 }));
+  doc.catalog.set(PDFName.of('Outlines'), outline);
+  pages.forEach((page, at) => page.node.set(PDFName.of('Annots'), context.obj(annots[at])));
+  doc.catalog.set(PDFName.of('AcroForm'), context.obj({ Fields: fields, DR: { Font: fonts }, DA: PDFString.of('/Helv 0 Tf 0 g') }));
+  save('fill-kinds.pdf', await doc.save({ useObjectStreams: false, updateFieldAppearances: false }));
+}
+{
+  // A form made with XFA and ordinary fields: the XFA part, with its copy of the old answers, is removed when it is filled.
+  const doc = await newDoc('A form also made with XFA');
+  const context = doc.context;
+  const helv = context.register(context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' }));
+  const page = doc.addPage([595, 842]);
+  const look = context.register(context.stream('0 0 0 RG 0.5 0.5 199 21 re S /Tx BMC q BT /Helv 12 Tf 2 6 Td (Old answer) Tj ET Q EMC', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 200, 22], Resources: { Font: { Helv: helv } } }));
+  const widget = context.register(context.obj({ Type: 'Annot', Subtype: 'Widget', P: page.ref, F: 4, FT: 'Tx', T: PDFString.of('answer'), DA: PDFString.of('/Helv 12 Tf 0 g'), V: PDFString.of('Old answer'), Rect: [100, 700, 300, 722], AP: { N: look } }));
+  page.node.set(PDFName.of('Annots'), context.obj([widget]));
+  const xfa = context.register(context.stream('<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form><answer>SECRET-XFA</answer></form></xfa:data></xfa:datasets></xdp:xdp>'));
+  doc.catalog.set(PDFName.of('AcroForm'), context.obj({ Fields: [widget], DR: { Font: { Helv: helv } }, XFA: xfa }));
+  save('fill-xfa.pdf', await doc.save({ useObjectStreams: false, updateFieldAppearances: false }));
+}

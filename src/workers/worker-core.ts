@@ -7,7 +7,7 @@ import { partName, pictureExtension } from '../widget/format';
 import { outOfMemory } from '../widget/memory';
 import { fitsInOneZip, TooBigForZip } from '../widget/zip-limits';
 import { drawSet, inOrder, libraryOf } from './libraries';
-import { isInspectOutcome, isToWorker, settleHoldMs, type FromWorker, type ThumbnailBox } from './messages';
+import { fieldMessages, fieldsPerMessage, isInspectOutcome, isToWorker, settleHoldMs, type FromWorker, type ThumbnailBox } from './messages';
 
 /** A document kept open so that several pages can be drawn without reading the file again. */
 export type KeptDocument = {
@@ -370,6 +370,14 @@ export function createHandler(deps: WorkerDeps) {
         // "Getting ready"; and one beyond the shared ones only from an engine that declared it, so the page has words for it.
         if (!isInspectOutcome(outcome)) throw new Error('The engine gave an outcome of the wrong shape.');
         if (!declared(engine, outcome)) throw new Error('The engine gave an outcome it did not declare.');
+        // A form's fields go in messages of at most `fieldsPerMessage`, then the outcome with an empty list, so the page
+        // never takes long to receive one message (Fill a form's task 6.3).
+        if (outcome.kind === 'ready' && outcome.fields && outcome.fields.length > 0) {
+          const parts = fieldMessages(outcome.fields.length);
+          for (let at = 0; at < outcome.fields.length; at += fieldsPerMessage) deps.post({ type: 'form-fields', requestId, fields: outcome.fields.slice(at, at + fieldsPerMessage) });
+          deps.post({ type: 'inspected', requestId, outcome: { ...outcome, fields: [] }, parts });
+          return;
+        }
         deps.post({ type: 'inspected', requestId, outcome });
         return;
       }

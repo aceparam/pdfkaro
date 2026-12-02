@@ -316,7 +316,8 @@ describe('Images to PDF', () => {
       // names the same, and says what to try with a file it finds no page in.
       // Flatten PDF names a file it reads but will not flatten, with its own heading (add-flatten-pdf).
       if (!['unlock-pdf', 'repair-pdf', 'flatten-pdf'].includes(each.id)) expect(each.widget?.unsupportedAdvice).toBeUndefined();
-      if (each.id !== 'flatten-pdf') expect(each.widget?.unsupportedHeading).toBeUndefined();
+      // Fill a form names a file it reads but turns away, with each reason's own advice (add-fill-pdf-form).
+      if (!['flatten-pdf', 'fill-pdf-form'].includes(each.id)) expect(each.widget?.unsupportedHeading).toBeUndefined();
       if (each.id !== 'repair-pdf') expect(each.widget?.damagedAdvice).toBeUndefined();
     }
   });
@@ -747,6 +748,67 @@ describe('Repair PDF', () => {
       expect(String(text)).not.toMatch(/unlock/i);
       expect(String(text)).not.toMatch(/\bany (damaged )?file\b|\bevery (damaged )?file\b|100%/i);
     }
+  });
+});
+
+describe('Fill a form', () => {
+  const tool = tools.find((each) => each.id === 'fill-pdf-form')!;
+
+  it('is the first Phase 2 row of "Edit and sign", right after Sign PDF, taking one PDF with no options', () => {
+    expect(tool).toMatchObject({ group: 'edit', runsIn: 'browser', phase: 2, accepts: ['application/pdf'] });
+    expect(tool.related).toEqual(['sign-pdf', 'flatten-pdf', 'merge-pdf', 'compress-pdf', 'protect-pdf']);
+    const ids = tools.map((each) => each.id);
+    expect(ids.indexOf('fill-pdf-form')).toBe(ids.indexOf('sign-pdf') + 1);
+    expect(tool.pages).toEqual([
+      {
+        slug: 'fill-pdf-form',
+        name: 'Fill a form',
+        summary: "Type into a PDF form's fields, tick its boxes and pick its choices.",
+        title: 'Fill in a PDF form in your browser - PDFkaro',
+        description: 'Fill in a PDF form: type answers, tick boxes and pick choices, and keep the form working. The file stays on your device and is not uploaded.',
+        heading: 'Fill in a PDF form',
+        sentence: 'Type into the fields of a PDF form, tick its boxes and pick its choices. Your file stays on your device.',
+      },
+    ]);
+    expect(tool.pages[0]!.title.length).toBeLessThan(60);
+    expect(tool.pages[0]!.description.length).toBeLessThan(155);
+    expect(tool.widget?.options).toBeUndefined();
+    for (const slug of tool.related) expect(tools.some((each) => each.pages.some((page) => page.slug === slug))).toBe(true);
+  });
+
+  it('has the widget words of the design: one file, the form words, each turned-away reason’s advice and two notes', () => {
+    expect(tool.widget).toMatchObject({
+      items: 'files',
+      itemControls: false,
+      multiple: false,
+      minFiles: 1,
+      outputSuffix: 'filled',
+      outputs: 'one',
+      resultPages: 'input',
+      actionLabel: 'Fill in and download',
+      writingLabel: 'Writing the filled-in form',
+      doneHeading: 'Your filled-in form is ready',
+      failedHeading: 'The form was not filled in.',
+      tooFewFiles: 'Choose a PDF form to fill in.',
+      memoryAdvice: 'Try on a computer.',
+      unsupportedHeading: 'cannot be filled in by this tool.',
+    });
+    const form = tool.widget!.formFields!;
+    expect(form.listHeading).toBe('Fields in this form');
+    expect(form.plainAsciiNoQuotes).toContain('apostrophe');
+    expect(form.noFields).toEqual({ heading: 'has no form fields to fill.', advice: 'This tool fills in the fields a form already has. It cannot add new ones.' });
+    expect(form.turnedAway['too-many-fields']).toContain('2,000');
+    expect(form.turnedAway['too-large-to-check']).toBe('This form is too large for this tool to check. Open it in a PDF reader to fill it in.');
+    expect(form.turnedAway['xfa-only']).toContain('XFA');
+    expect(tool.widget!.resultNotes).toHaveLength(2);
+  });
+
+  it('names filling in a form in the "Edit and sign" hub words, under 155 characters', () => {
+    const hub = groups.find((each) => each.id === 'edit')!;
+    expect(hub.description).toBe('Add page numbers, a watermark or a signature to a PDF, or fill in a form, in your browser. The file stays on your device and is not uploaded.');
+    expect(hub.description.length).toBeLessThan(155);
+    expect(hub.sentence).toBe('Tools that add page numbers, a watermark or a signature to a PDF, or fill in its form.');
+    expect(hub.claimsDevice).toBe(true);
   });
 });
 

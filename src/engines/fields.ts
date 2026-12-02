@@ -13,6 +13,8 @@
 // hostile value; what cannot be read is reported, and the caller decides.
 
 import { characterRules } from '../widget/option-values';
+import { markUnnamed } from '../widget/marks';
+import { maxLabel, type FieldCharacterRule } from '../widget/form-limits';
 import type { PagesRead } from './pages';
 import { freshQpdf } from './plain';
 import { finished } from './qpdf';
@@ -40,19 +42,30 @@ export type WidgetSettings = {
   q: unknown;
   opt: unknown;
   rv: unknown;
+  /** The nearest /MaxLen up the chain (Fill a form). */
+  maxLen: unknown;
   formatted: boolean;
+  /**
+   * True when any node of the chain, the widget included, has /AA with a keystroke, format, validate or calculate
+   * script (/K, /F, /V or /C): a field that runs a script (Fill a form, design decision 4).
+   */
+  actions: boolean;
 };
 
 /** The keys a field passes down to its kids (PDF 1.7, 12.7.3.1 and 12.7.4). */
-const inheritedKeys = ['/FT', '/Ff', '/V', '/DA', '/Q', '/Opt', '/RV'] as const;
-type Own = Partial<Record<(typeof inheritedKeys)[number], unknown>> & { formatted: boolean };
+const inheritedKeys = ['/FT', '/Ff', '/V', '/DA', '/Q', '/Opt', '/RV', '/MaxLen'] as const;
+type Own = Partial<Record<(typeof inheritedKeys)[number], unknown>> & { formatted: boolean; actions: boolean };
+
+/** The field scripts a reader runs as a field is typed in, shown, checked or worked out. */
+const scriptKeys = ['/K', '/F', '/V', '/C'] as const;
 
 /** The settings a node holds itself. */
 function ownSettings(node: Dict, resolve: Resolve): Own {
-  const own: Own = { formatted: false };
+  const own: Own = { formatted: false, actions: false };
   for (const key of inheritedKeys) if (Object.hasOwn(node, key)) own[key] = resolve(node[key]);
   const actions = resolve(node['/AA']);
   if (isDict(actions) && Object.hasOwn(actions, '/F')) own.formatted = true;
+  if (isDict(actions) && scriptKeys.some((key) => Object.hasOwn(actions, key))) own.actions = true;
   return own;
 }
 
@@ -92,7 +105,7 @@ export function widgetSettingsReader(resolve: Resolve, acroForm: Dict | undefine
       chain.push({ node, ref });
       const parent: unknown = node['/Parent'];
       if (parent === undefined) {
-        above = { formatted: false };
+        above = { formatted: false, actions: false };
         break;
       }
       if (!isRef(parent)) {
@@ -113,7 +126,7 @@ export function widgetSettingsReader(resolve: Resolve, acroForm: Dict | undefine
       const { node: each, ref: eachRef } = chain[at]!;
       if (merged !== null) {
         const own = ownSettings(each, resolve);
-        const next: Own = { ...merged, formatted: merged.formatted || own.formatted };
+        const next: Own = { ...merged, formatted: merged.formatted || own.formatted, actions: merged.actions || own.actions };
         for (const key of inheritedKeys) if (Object.hasOwn(own, key)) next[key] = own[key];
         merged = next;
       }
@@ -125,7 +138,7 @@ export function widgetSettingsReader(resolve: Resolve, acroForm: Dict | undefine
   return (widget: unknown): WidgetSettings => {
     const dict = resolve(widget);
     const merged = isDict(dict) ? mergedFor(dict, isRef(widget) ? widget : undefined) : null;
-    if (!merged) return { readable: false, ft: undefined, ff: undefined, v: undefined, da: undefined, q: undefined, opt: undefined, rv: undefined, formatted: false };
+    if (!merged) return { readable: false, ft: undefined, ff: undefined, v: undefined, da: undefined, q: undefined, opt: undefined, rv: undefined, maxLen: undefined, formatted: false, actions: false };
     return {
       readable: true,
       ft: merged['/FT'],
@@ -135,7 +148,9 @@ export function widgetSettingsReader(resolve: Resolve, acroForm: Dict | undefine
       q: Object.hasOwn(merged, '/Q') ? merged['/Q'] : formQ,
       opt: merged['/Opt'],
       rv: merged['/RV'],
+      maxLen: merged['/MaxLen'],
       formatted: merged.formatted,
+      actions: merged.actions,
     };
   };
 }
@@ -145,8 +160,17 @@ export function widgetSettingsReader(resolve: Resolve, acroForm: Dict | undefine
  * node once, each /Kids array held by reference listed once.
  */
 export function reachedFields(resolve: Resolve, acroForm: Dict | undefined): Set<string> {
+  return reachedFieldsOf(resolve, acroForm).reached;
+}
+
+/**
+ * `reachedFields`, and whether the walk was cut short: a /Kids list that holds anything was met below `fieldDepthLimit`
+ * levels. qpdf walks every level, so Fill a form cannot count the names it builds past that (its decision 8).
+ */
+export function reachedFieldsOf(resolve: Resolve, acroForm: Dict | undefined): { reached: Set<string>; cut: boolean } {
   const reached = new Set<string>();
-  if (!acroForm) return reached;
+  let cut = false;
+  if (!acroForm) return { reached, cut };
   const listedArrays = new Set<string>();
   const stack: { list: unknown; depth: number }[] = [{ list: acroForm['/Fields'], depth: 1 }];
   while (stack.length > 0) {
@@ -156,7 +180,11 @@ export function reachedFields(resolve: Resolve, acroForm: Dict | undefined): Set
       listedArrays.add(list);
     }
     const items = resolve(list);
-    if (!Array.isArray(items) || depth > fieldDepthLimit) continue;
+    if (!Array.isArray(items)) continue;
+    if (depth > fieldDepthLimit) {
+      if (items.length > 0) cut = true;
+      continue;
+    }
     for (const item of items) {
       if (!isRef(item) || reached.has(item)) continue;
       const node = resolve(item);
@@ -165,7 +193,7 @@ export function reachedFields(resolve: Resolve, acroForm: Dict | undefined): Set
       if (node['/Kids'] !== undefined) stack.push({ list: node['/Kids'], depth: depth + 1 });
     }
   }
-  return reached;
+  return { reached, cut };
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +254,19 @@ export function daFont(da: string, most: number = daLimit): string | undefined {
 }
 
 /** The field flag bits (`/Ff`) the rules read. */
-export const flag = { multiline: 1 << 12, password: 1 << 13, radio: 1 << 15, pushButton: 1 << 16, comb: 1 << 24 };
+export const flag = {
+  readOnly: 1 << 0,
+  required: 1 << 1,
+  multiline: 1 << 12,
+  password: 1 << 13,
+  radio: 1 << 15,
+  pushButton: 1 << 16,
+  combo: 1 << 17,
+  fileSelect: 1 << 20,
+  multiSelect: 1 << 21,
+  comb: 1 << 24,
+  richText: 1 << 25,
+};
 
 /**
  * Whether every string can be drawn in the font a /DA names, looked up in `fonts` (a /Font dictionary): a Type 1 or
@@ -305,4 +345,379 @@ export async function measureDrawings(tools: EngineTools, plain: Uint8Array, ids
     if (total > budget) return 'over';
   }
   return sizes;
+}
+
+// ---------------------------------------------------------------------------
+// Fields as Fill a form lists them (design decisions 3, 4 and 7 of add-fill-pdf-form).
+
+/** The most UTF-16 units of one /T, /TU or state name looked at, and of a full name's memoised prefix. */
+export const nameUnits = 400;
+
+/** The first `units` UTF-16 units of `text`, never ending inside a surrogate pair. Nothing is copied when it is shorter. */
+export function cutUnits(text: string, units: number = nameUnits): string {
+  if (text.length <= units) return text;
+  const unit = text.charCodeAt(units - 1);
+  return text.slice(0, unit >= 0xd800 && unit <= 0xdbff ? units - 1 : units);
+}
+
+/** A text string from qpdf's JSON (`u:`), its first `nameUnits` + 2 UTF-16 units taken before anything else is done with it; undefined for none or `b:`. */
+export function nameText(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value.startsWith('u:')) return undefined;
+  // Two units more than are looked at, so `cleanLabel` can tell a cut name and end it with "…".
+  return value.slice(2, 2 + nameUnits + 2);
+}
+
+/**
+ * A label or choice word as the page shows it: tab, LF and CR to spaces, composed (NFC), every character the shared mark
+ * cleaning replaces as U+FFFD, runs of white space to one space, trimmed, and cut to `maxLabel` characters with "…".
+ * The input is cut to `nameUnits` first by the caller, so a long or shared string is never copied whole.
+ */
+export function cleanLabel(raw: string): string {
+  // A name longer than `nameUnits` was cut: it ends with "…" whatever its length after cleaning.
+  const longer = raw.length > nameUnits;
+  const cleaned = markUnnamed(cutUnits(raw).replace(/[\t\n\r]/g, ' ').normalize('NFC'))
+    .replace(/\s+/g, ' ')
+    .trim();
+  // Past `maxLabel` code points: the first `maxLabel - 1` and "…". No unpaired surrogate is left by the mark cleaning.
+  let count = 0;
+  let cut = 0;
+  for (let index = 0; index < cleaned.length; index += 1) {
+    const unit = cleaned.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) index += 1;
+    count += 1;
+    if (count === maxLabel - 1) cut = index + 1;
+    if (count > maxLabel) return `${cleaned.slice(0, cut)}…`;
+  }
+  if (longer && cleaned !== '') return count === maxLabel ? `${cleaned.slice(0, cut)}…` : `${cleaned}…`;
+  return cleaned;
+}
+
+/** A name from qpdf's JSON (`/On`, with any `#xx` left as written) as a word: the slash dropped and `#xx` decoded as UTF-8. */
+export function stateWord(name: string): string {
+  const raw = cutUnits(name.startsWith('/') ? name.slice(1) : name);
+  if (!raw.includes('#')) return raw;
+  const bytes: number[] = [];
+  for (let index = 0; index < raw.length; index += 1) {
+    const hex = raw.slice(index + 1, index + 3);
+    if (raw[index] === '#' && /^[0-9A-Fa-f]{2}$/.test(hex)) {
+      bytes.push(parseInt(hex, 16));
+      index += 2;
+    } else for (const byte of new TextEncoder().encode(raw[index]!)) bytes.push(byte);
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+/** Whether a node has a name qpdf builds a full name from: a /T string, text (`u:`) or binary (`b:`), resolved when indirect. */
+function titled(node: Dict, resolve: Resolve): boolean {
+  const title = resolve(node['/T']);
+  return typeof title === 'string' && (title.startsWith('u:') || title.startsWith('b:'));
+}
+
+/** Where a widget's field is: the nearest node up its own /Parent chain with a /T, or the widget itself. */
+export type FieldIdentity = {
+  /** The field node's reference; the widget's own when no node above has a name. */
+  field: string;
+  /** The nodes from the widget up to, but not including, the field node (the widget first, unless it is the field). */
+  below: string[];
+  /** False when the chain loops, passes the depth limit or holds a node that is not a dictionary. */
+  readable: boolean;
+};
+
+/**
+ * Makes a reader of each widget's field (design decision 3): the nearest node from the widget up its own /Parent chain
+ * holding a /T (text or binary, resolved when indirect, as qpdf reads it); a widget with none is its own field.
+ * Memoised per node with the number of steps from it to its field (or to the top), so widgets sharing parents climb
+ * each node once and a chain longer than `fieldDepthLimit` is found however its nodes were first met (stage 2).
+ */
+export function fieldIdentityReader(resolve: Resolve): (widget: string) => FieldIdentity {
+  // Each node's nearest named node at or above it (undefined when none, null when its chain cannot be read), and the
+  // nodes from it to that one, itself included.
+  const memo = new Map<string, { found: string | null | undefined; steps: number }>();
+  return (widget) => {
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    let ref: string | undefined = widget;
+    let found: string | null | undefined;
+    let past = 0;
+    while (ref !== undefined) {
+      const known = memo.get(ref);
+      if (known) {
+        found = known.found;
+        past = known.steps;
+        break;
+      }
+      if (seen.has(ref) || chain.length >= fieldDepthLimit) {
+        found = null;
+        break;
+      }
+      seen.add(ref);
+      const node = resolve(ref);
+      if (!isDict(node)) {
+        found = null;
+        break;
+      }
+      chain.push(ref);
+      if (titled(node, resolve)) {
+        found = ref;
+        break;
+      }
+      const parent: unknown = node['/Parent'];
+      if (parent === undefined) {
+        found = undefined;
+        break;
+      }
+      if (!isRef(parent)) {
+        found = null;
+        break;
+      }
+      ref = parent;
+    }
+    if (found !== null && chain.length + past > fieldDepthLimit) found = null;
+    for (let at = chain.length - 1, steps = past; at >= 0; at -= 1) {
+      steps += 1;
+      memo.set(chain[at]!, { found, steps: found === null ? Infinity : steps });
+    }
+    if (found === null) return { field: widget, below: [], readable: false };
+    if (found === undefined) return { field: widget, below: [], readable: true };
+    const below: string[] = [];
+    // The nodes from the widget up to the field, climbed again (each at most `fieldDepthLimit`, and only for this widget).
+    let at: unknown = widget;
+    while (isRef(at) && at !== found && below.length < fieldDepthLimit) {
+      below.push(at);
+      const node = resolve(at);
+      at = isDict(node) ? node['/Parent'] : undefined;
+    }
+    return { field: found, below, readable: at === found };
+  };
+}
+
+/**
+ * Makes a reader of each field node's full name (each named ancestor's text /T from the top, joined with "."), each
+ * name resolved when indirect and cut to `nameUnits` before joining, and each node's prefix memoised with its depth and
+ * cut to `nameUnits`, so a long name shared by many fields is never copied whole. Undefined for a node with no text name
+ * in its chain, or a chain that loops or is deeper than `fieldDepthLimit`, however its nodes were first met (stage 2).
+ */
+export function fullNameReader(resolve: Resolve): (node: string) => string | undefined {
+  const memo = new Map<string, { name: string | null; depth: number }>();
+  return (start) => {
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    let ref: string | undefined = start;
+    let above: string | null = '';
+    let depth = 0;
+    while (ref !== undefined) {
+      const known = memo.get(ref);
+      if (known) {
+        above = known.name;
+        depth = known.depth;
+        break;
+      }
+      if (seen.has(ref) || chain.length >= fieldDepthLimit) {
+        above = null;
+        break;
+      }
+      seen.add(ref);
+      chain.push(ref);
+      const node = resolve(ref);
+      const parent: unknown = isDict(node) ? node['/Parent'] : undefined;
+      if (parent === undefined) {
+        above = '';
+        break;
+      }
+      if (!isRef(parent)) {
+        above = null;
+        break;
+      }
+      ref = parent;
+    }
+    if (above !== null && chain.length + depth > fieldDepthLimit) above = null;
+    for (let at = chain.length - 1; at >= 0; at -= 1) {
+      depth += 1;
+      const node = resolve(chain[at]!);
+      const own = isDict(node) ? nameText(resolve(node['/T'])) : undefined;
+      if (above !== null && own !== undefined) above = cutUnits(above === '' ? cutUnits(own) : `${above}.${cutUnits(own)}`, nameUnits + 2);
+      memo.set(chain[at]!, { name: above, depth: above === null ? Infinity : depth });
+    }
+    return above === null || above === '' ? undefined : above;
+  };
+}
+
+/**
+ * The font a field's /DA names, in the order qpdf was measured to look (design decision 4 of add-fill-pdf-form): the
+ * widget's own /AP /N drawing's /Resources /Font, else /AcroForm /DR /Font. Undefined when neither has it.
+ */
+export function fieldFont(fontName: string, drawingDict: Dict | undefined, acroForm: Dict | undefined, resolve: Resolve): Dict | undefined {
+  const key = `/${fontName}`;
+  const fromResources = (resources: unknown): Dict | undefined => {
+    const dict = resolve(resources);
+    const fonts = isDict(dict) ? resolve(dict['/Font']) : undefined;
+    if (!isDict(fonts) || !Object.hasOwn(fonts, key)) return undefined;
+    const font = resolve(fonts[key]);
+    return isDict(font) ? font : undefined;
+  };
+  if (drawingDict) {
+    const own = fromResources(drawingDict['/Resources']);
+    if (own) return own;
+  }
+  return acroForm ? fromResources(acroForm['/DR']) : undefined;
+}
+
+/** The glyph names of printable ASCII, 32 to 126, in WinAnsi and Mac Roman; StandardEncoding differs at 39 and 96. */
+const asciiGlyphs = (
+  'space exclam quotedbl numbersign dollar percent ampersand quotesingle parenleft parenright asterisk plus comma hyphen ' +
+  'period slash zero one two three four five six seven eight nine colon semicolon less equal greater question at A B C D E F ' +
+  'G H I J K L M N O P Q R S T U V W X Y Z bracketleft backslash bracketright asciicircum underscore grave a b c d e f g h i j ' +
+  'k l m n o p q r s t u v w x y z braceleft bar braceright asciitilde'
+).split(' ');
+
+/** The standard glyph for an ASCII code under a base encoding. */
+function standardGlyph(code: number, base: 'win' | 'mac' | 'standard'): string {
+  if (base === 'standard' && code === 39) return 'quoteright';
+  if (base === 'standard' && code === 96) return 'quoteleft';
+  return asciiGlyphs[code - 32]!;
+}
+
+/** A subset font's name: six capital letters and a plus sign before the name. */
+const subsetName = /^\/[A-Z]{6}\+/;
+
+/**
+ * Which characters a field's answers may use in this font (design decision 4 of add-fill-pdf-form; owner, 1 and 2 Dec
+ * 2026): `'standard-font'` for a WinAnsi font; `'plain-ascii'` for Mac Roman, or an encoding dictionary on WinAnsi or Mac
+ * Roman; `'plain-ascii-no-quotes'` with no base encoding or StandardEncoding, where qpdf draws `'` and `` ` `` curled.
+ * Undefined, so the field is left, for anything else: not Type 1 or TrueType; Symbol or ZapfDingbats; a subset font
+ * (letters may be missing); another encoding; or /Differences that give a code from 32 to 126 another glyph.
+ */
+export function fontRule(font: Dict, resolve: Resolve): FieldCharacterRule | undefined {
+  const subtype = font['/Subtype'];
+  if (subtype !== '/Type1' && subtype !== '/TrueType') return undefined;
+  const baseFont = resolve(font['/BaseFont']);
+  if (typeof baseFont !== 'string' || /Symbol|Dingbats/i.test(baseFont) || subsetName.test(baseFont)) return undefined;
+  const descriptor = resolve(font['/FontDescriptor']);
+  const fontName = isDict(descriptor) ? resolve(descriptor['/FontName']) : undefined;
+  if (typeof fontName === 'string' && subsetName.test(fontName)) return undefined;
+  const encoding = resolve(font['/Encoding']);
+  const named = (name: unknown): 'win' | 'mac' | 'standard' | 'none' | undefined =>
+    name === undefined ? 'none' : name === '/WinAnsiEncoding' ? 'win' : name === '/MacRomanEncoding' ? 'mac' : name === '/StandardEncoding' ? 'standard' : undefined;
+  if (!isDict(encoding)) {
+    const base = named(encoding);
+    if (base === undefined) return undefined;
+    return base === 'win' ? 'standard-font' : base === 'mac' ? 'plain-ascii' : 'plain-ascii-no-quotes';
+  }
+  const base = named(resolve(encoding['/BaseEncoding']));
+  if (base === undefined) return undefined;
+  const differences = resolve(encoding['/Differences']);
+  if (differences !== undefined) {
+    if (!Array.isArray(differences)) return undefined;
+    let code = -1;
+    for (const item of differences) {
+      const value = resolve(item);
+      if (typeof value === 'number') {
+        if (!Number.isInteger(value)) return undefined;
+        code = value;
+      } else if (typeof value === 'string' && value.startsWith('/')) {
+        if (code < 0) return undefined;
+        if (code >= 32 && code <= 126 && value.slice(1) !== standardGlyph(code, base === 'standard' || base === 'none' ? 'standard' : base)) return undefined;
+        code += 1;
+      } else return undefined;
+    }
+  }
+  return base === 'none' || base === 'standard' ? 'plain-ascii-no-quotes' : 'plain-ascii';
+}
+
+/**
+ * The decoded bytes of each of these drawing streams in the plain copy, decoded by qpdf in one call into a JSON file in
+ * its memory capped as `measureDrawings` caps its file (what `budget` bytes take as base64, plus `measureAllowance` a
+ * stream and 4 KiB), so a bomb stops there. One fresh qpdf whether or not there is anything to read, so how many are
+ * started does not follow the file (design decision 10 of add-fill-pdf-form). Gives each drawing's bytes (undefined for
+ * one qpdf could not decode), or 'over' when they pass the budget. Bytes and sizes only: nothing here reads a drawing's
+ * instructions.
+ */
+export async function readDrawings(tools: EngineTools, plain: Uint8Array, ids: readonly string[], budget: number): Promise<Map<string, Uint8Array | undefined> | 'over'> {
+  const drawings = new Map<string, Uint8Array | undefined>();
+  const qpdf = await freshQpdf(tools, plain);
+  if (ids.length === 0) return drawings;
+  const cap = Math.ceil((budget * 4) / 3) + measureAllowance * ids.length + 4096;
+  qpdf.capFile('/drawings.json', cap);
+  const args = ['--json=2', '--json-key=qpdf', '--decode-level=generalized', '--json-stream-data=inline', ...ids.map(objectArg), '/in.pdf', '/drawings.json'];
+  const { code } = callWithArgumentFile(qpdf, args);
+  if (qpdf.refused('/drawings.json') || !finished(code) || qpdf.size('/drawings.json') > cap) return 'over';
+  let body: unknown;
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(qpdf.read('/drawings.json')));
+    qpdf.remove('/drawings.json');
+    body = isDict(parsed) && Array.isArray(parsed.qpdf) ? (parsed.qpdf as unknown[])[1] : undefined;
+  } catch {
+    return 'over';
+  }
+  if (!isDict(body)) return 'over';
+  let total = 0;
+  for (const id of ids) {
+    const entry = body[`obj:${id}`];
+    const streamEntry = isDict(entry) && isDict(entry.stream) ? entry.stream : undefined;
+    // A stream qpdf could not decode keeps its filter: no bytes, so the field is left.
+    if (!streamEntry || typeof streamEntry.data !== 'string' || (isDict(streamEntry.dict) && streamEntry.dict['/Filter'] !== undefined)) {
+      drawings.set(id, undefined);
+      continue;
+    }
+    const bytes = Uint8Array.from(atob(streamEntry.data), (character) => character.charCodeAt(0));
+    total += bytes.length;
+    if (total > budget) return 'over';
+    drawings.set(id, bytes);
+  }
+  return drawings;
+}
+
+/** A /T's length in qpdf's naming, in UTF-16 units for a text string (`u:`) or bytes for a binary one (`b:`); 0 for anything else. */
+function nameLength(value: unknown): number {
+  if (typeof value !== 'string') return 0;
+  if (value.startsWith('u:')) return value.length - 2;
+  if (value.startsWith('b:')) return Math.ceil((value.length - 2) / 2);
+  return 0;
+}
+
+/**
+ * The work qpdf's drawing call does naming fields (task 2.4's stop of add-fill-pdf-form, decision 8): it works out the
+ * fully qualified name of every field it knows, from /Fields and from each widget on a page, whether or not the field
+ * is drawn, each by climbing its own /Parent chain. This adds, once for each node of `nodes`, the length of that name
+ * (each ancestor's /T, resolved when indirect, joined with ".") and the steps of its climb, at least one unit a node
+ * climbed, so empty names still count. Each node's length and depth are memoised, so the walk is linear; qpdf climbs
+ * with no limit of its own, so a climb that meets a node it already climbed (a loop), or whose depth (memoised or
+ * climbed) passes `fieldDepthLimit`, cannot be counted and gives Infinity (stages 1 and 2, security). It stops once
+ * past `most` and gives Infinity.
+ */
+export function fullNameWork(resolve: Resolve, nodes: Iterable<string>, most: number): number {
+  const memo = new Map<string, { length: number; depth: number }>();
+  let total = 0;
+  for (const start of nodes) {
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    let ref: unknown = start;
+    let above = 0;
+    let depth = 0;
+    while (isRef(ref)) {
+      const known = memo.get(ref);
+      if (known !== undefined) {
+        above = known.length;
+        depth = known.depth;
+        break;
+      }
+      if (seen.has(ref) || chain.length >= fieldDepthLimit) return Infinity;
+      seen.add(ref);
+      chain.push(ref);
+      const node = resolve(ref);
+      ref = isDict(node) ? node['/Parent'] : undefined;
+    }
+    if (chain.length + depth > fieldDepthLimit) return Infinity;
+    for (let at = chain.length - 1; at >= 0; at -= 1) {
+      const node = resolve(chain[at]!);
+      const own = isDict(node) ? nameLength(resolve(node['/T'])) : 0;
+      if (own > 0) above = above > 0 ? above + 1 + own : own;
+      depth += 1;
+      memo.set(chain[at]!, { length: above, depth });
+    }
+    const known = memo.get(start);
+    total += known ? known.length + known.depth : above + depth;
+    if (total > most) return Infinity;
+  }
+  return total;
 }

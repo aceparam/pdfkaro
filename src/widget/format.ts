@@ -163,7 +163,22 @@ export function partName(base: string, suffix: string, number: number, total: nu
 }
 
 /** A number as the page shows it, with a thousands separator: "1,200". */
-export const number = (value: number) => value.toLocaleString('en-GB');
+// Whole numbers are grouped here, with no Intl at all: the browser's first number formatter loads its locale data, a
+// single task of 43 to 87 ms at CPU ×4, which made the tool's code arrive as one long task after a pick; and
+// `toLocaleString` builds a new formatter on every call, slow on a long form's rows (Fill a form's task 6.3). Other
+// numbers (a fraction, or past 2^53) go to one formatter made on first use. The same text as `toLocaleString('en-GB')`
+// either way (tested).
+let enGB: Intl.NumberFormat | null = null;
+export function number(value: number): string {
+  if (Number.isSafeInteger(value)) {
+    const digits = String(Math.abs(value));
+    let grouped = digits.slice(0, ((digits.length - 1) % 3) + 1);
+    for (let i = grouped.length; i < digits.length; i += 3) grouped += `,${digits.slice(i, i + 3)}`;
+    return value < 0 || Object.is(value, -0) ? `-${grouped}` : grouped;
+  }
+  enGB ??= new Intl.NumberFormat('en-GB');
+  return enGB.format(value);
+}
 
 /**
  * The first sentence of the note under every password field, the one SPEC.md asks of a password field

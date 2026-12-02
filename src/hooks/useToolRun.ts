@@ -4,10 +4,10 @@ import type { ToolWidgetWords } from '../tools/registry';
 import { chooseFiles, isHeic, looksAccepted, sniffLength } from '../widget/accept';
 import { downloadExtension, outputName, outputType, stem } from '../widget/format';
 import { initialState, reducer, totals, type State } from '../widget/state';
-import { browserPace, carriedFiles, commitInBatches, readHeads } from '../widget/listing';
+import { browserPace, carriedFiles, commitInBatches, readHeads, runInSlices } from '../widget/listing';
 import { shownItems } from '../widget/items';
 import type { Answer } from '../widget/form-answers';
-import { answersToSend } from '../widget/form-fields';
+import { answersToSend, prepareFormSteps } from '../widget/form-fields';
 import { jobOptions, picturesToReread, picturesToSend, rereadPicture, type NewPasswordField, type NewPasswords } from '../widget/options';
 import { pictureRule, type Drawing } from '../widget/option-values';
 import { orderToSend } from '../widget/order';
@@ -68,7 +68,8 @@ export type ToolRun = {
   /** Shows the next batch of pages. */
   showMore(): void;
   /** Sets the visitor's answer for field `field` (from 0) of the listed form (add-form-fields). */
-  setAnswer(field: number, value: Answer): void;
+  /** `length`: the answer's `longAnswerLength`, when the page counted one, kept beside it so it is not counted again. */
+  setAnswer(field: number, value: Answer, length?: number): void;
   /** Shows the next batch of the form's fields. */
   showMoreFields(): void;
   /** Sets what one of the tool's options shows. */
@@ -118,6 +119,8 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const [result, setResult] = useState<ToolRunResult | null>(null);
   const files = useRef(new Map<string, File>());
   const passwords = useRef(new Map<string, string>());
+  // The files whose own password the last job forgot when it gave its file, so "Go back to your file" asks again.
+  const forgottenPasswords = useRef(new Set<string>());
   // Each picture option's chosen picture, by key: the one place its bytes are held on the page.
   const pictures = useRef(new Map<string, File>());
   // The file each key's read in the worker is for, while one is in flight; and a count of picks per key, so a pick
@@ -289,7 +292,9 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       try {
         const outcome = await getClient().inspect(file, password);
         const shown = outcome.kind === 'needs-password' && password !== undefined ? { kind: 'wrong-password' as const } : outcome;
-        if (latest()) dispatch({ type: 'inspected', id, outcome: shown });
+        // A form is worked out in slices before it is dispatched, so a long form never blocks the page (Fill a form's task 6.3).
+        const form = shown.kind === 'ready' && shown.fields ? await runInSlices(prepareFormSteps(id, shown.fields, shown.formKey), browserPace, latest) : undefined;
+        if (latest()) dispatch({ type: 'inspected', id, outcome: shown, ...(form ? { form } : {}) });
       } catch (error) {
         if (error instanceof ToolError && error.kind === 'cancelled') return;
         if (latest()) dispatch({ type: 'failed', failure: error instanceof ToolError && error.kind !== 'cancelled' ? error.kind : 'engine' });
@@ -547,6 +552,11 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     client.current?.end();
     releaseResult();
     dispatch({ type: 'started' });
+    // The working step is shown in the press's own task; the job's options, its fresh worker and the message carrying
+    // the files are made in the next task, so the press stays short however long the form (Fill a form, stage 2,
+    // round 2). Cancel, "Start again" or leaving in between ends the job before any worker starts.
+    await browserPace.pause();
+    if (!jobTurn.current.isCurrent(turn)) return;
     try {
       keptFile.current = null;
       // A tool that can give several files always says how to name them in a zip, so the worker fetches the
@@ -573,7 +583,11 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         forgetNewPasswords,
         // The listed files keep their status; the worker that held them opened was ended with the job, and no
         // result screen reads this map (no way back to the files from a result, no thumbnails there).
-        forgetInputPasswords: () => passwords.current.clear(),
+        forgetInputPasswords: () => {
+          // Which files had a password, so "Go back to your file" after the result asks for it again (Fill a form, stage 2 UX).
+          forgottenPasswords.current = new Set(passwords.current.keys());
+          passwords.current.clear();
+        },
       });
       if (outcome.kind === 'cancelled') return;
       if (outcome.kind === 'failed') {
@@ -628,7 +642,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const turnPage = useCallback((page: number, by: 1 | -1) => dispatch({ type: 'page-turned', page, by }), []);
   const turnAll = useCallback((by: 1 | -1) => dispatch({ type: 'all-turned', by }), []);
   const showMore = useCallback(() => dispatch({ type: 'shown-more' }), []);
-  const setAnswer = useCallback((field: number, value: Answer) => dispatch({ type: 'answer-set', field, value }), []);
+  const setAnswer = useCallback((field: number, value: Answer, length?: number) => dispatch({ type: 'answer-set', field, value, ...(length === undefined ? {} : { length }) }), []);
   const showMoreFields = useCallback(() => dispatch({ type: 'fields-shown-more' }), []);
   const setOption = useCallback((key: string, value: string) => dispatch({ type: 'option-set', key, value }), []);
   const setDrawing = useCallback((key: string, drawing: Drawing) => dispatch({ type: 'drawing-set', key, drawing }), []);
@@ -661,7 +675,11 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const backToFiles = useCallback(() => {
     const unread = stateRef.current.files.filter((file) => file.status === 'reading' || file.checking).map((file) => file.id);
     const unreadPictures = picturesToReread(stateRef.current);
+    // Back from a result: a file whose own password was forgotten when the job gave its file asks for it again.
+    const again = stateRef.current.step === 'done' ? stateRef.current.files.filter((file) => forgottenPasswords.current.has(file.id)).map((file) => file.id) : [];
+    forgottenPasswords.current = new Set();
     dispatch({ type: 'back-to-files' });
+    if (again.length > 0) dispatch({ type: 'password-again', ids: again });
     void (async () => {
       for (const id of unread) await inspect(id);
       await rereadPictures(unreadPictures);
@@ -684,6 +702,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     client.current = null;
     files.current.clear();
     passwords.current.clear();
+    forgottenPasswords.current = new Set();
     inspectTickets.current.clear();
     pictures.current.clear();
     picturesInFlight.current.clear();

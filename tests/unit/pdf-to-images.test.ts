@@ -113,6 +113,9 @@ describe('every file in the shared test set', () => {
     // A4, then A4 turned a quarter (make.mjs section 19).
     ['flatten-kinds.pdf', undefined, [a4, { width: a4.height, height: a4.width }]],
     ['flatten-cannot-draw.pdf', undefined, [a4]],
+    // A4, then A4 turned a quarter (make.mjs section 21), and one A4 page.
+    ['fill-kinds.pdf', undefined, [a4, { width: a4.height, height: a4.width }]],
+    ['fill-xfa.pdf', undefined, [a4]],
     // One picture a page, each page the size its picture is shown at (make.mjs section 20); page 16 crops to 50 by 50.
     [
       'extract-kinds.pdf',

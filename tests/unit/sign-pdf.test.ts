@@ -878,6 +878,8 @@ describe('signing the shared test set with a typed name on the last page', { tim
       'compress-small-jpg.pdf',
       'compress-text.pdf',
       'extract-kinds.pdf',
+      'fill-kinds.pdf',
+      'fill-xfa.pdf',
       'flatten-cannot-draw.pdf',
       'flatten-kinds.pdf',
       'grey-only.pdf',

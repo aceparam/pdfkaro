@@ -9,6 +9,7 @@ import { fieldBatch, type FieldCharacterRule } from './form-limits';
 import { number } from './format';
 import { cleanText } from './option-values';
 import { refusedCharactersSentence } from './options';
+import { drainSteps } from './steps';
 
 /**
  * The form the state holds for one listed file, worked out once when its reading arrives (`prepareForm`): its fields,
@@ -27,8 +28,12 @@ export type PreparedForm = {
 /** The answers held, by field number (from 0) as an own key. Only fields the visitor touched are held. */
 export type Answers = Readonly<Record<string, Answer>>;
 
-/** The form for a file's reading: run once, by the reducer, when it arrives, so nothing here is worked out again. */
-export function prepareForm(fileId: string, fields: readonly FormField[], formKey: string): PreparedForm {
+/**
+ * The form for a file's reading, as steps that yield after each field, so the page can work it out in slices before the
+ * reading is dispatched (`runInSlices` in listing.ts; Fill a form's task 6.3). Each text's cleaned starting value is
+ * worked out here once and never again.
+ */
+export function* prepareFormSteps(fileId: string, fields: readonly FormField[], formKey: string): Generator<void, PreparedForm, void> {
   const starts: (string | null)[] = [];
   let fillable = false;
   let hasStandardText = false;
@@ -37,8 +42,14 @@ export function prepareForm(fileId: string, fields: readonly FormField[], formKe
     starts.push(field.kind === 'text' ? cleanText(field.value) : null);
     if (field.kind !== 'left') fillable = true;
     if (field.kind === 'text' && field.characters === 'standard-font') hasStandardText = true;
+    yield;
   }
   return { fileId, fields, formKey, starts, fillable, hasStandardText };
+}
+
+/** The form for a file's reading in one go: the reducer's own when no prepared form comes with the reading. */
+export function prepareForm(fileId: string, fields: readonly FormField[], formKey: string): PreparedForm {
+  return drainSteps(prepareFormSteps(fileId, fields, formKey));
 }
 
 /** Whether a field's answer is held: an own key, so `__proto__` or `toString` never counts. */
@@ -62,19 +73,31 @@ export function answerOf(form: PreparedForm, n: number, answers: Answers): Answe
 export function isChanged(form: PreparedForm, n: number, answer: Answer): boolean {
   const field = form.fields[n];
   if (!field || field.kind === 'left') return false;
-  if (field.kind === 'text') return typeof answer === 'string' && cleanText(answer) !== form.starts[n];
+  if (field.kind === 'text') {
+    if (typeof answer !== 'string') return false;
+    // An answer longer than 8 UTF-16 units a character of the limit, once trimmed, cannot compose down to the starting
+    // value (at most the limit's code points): it is changed, without composing a pasted megabyte on every check (Fill a
+    // form's task 6.3; the same reasoning as `answerProblem`'s).
+    const trimmed = answer.trim();
+    if (trimmed.length > 8 * field.maxLength) return true;
+    return cleanText(trimmed) !== form.starts[n];
+  }
   if (field.kind === 'check') return answer !== field.checked;
   return answer !== field.chosen;
 }
 
 /** A field's problem: only for a changed text answer, so a current value the box's rule does not take never holds the button. */
-export function fieldProblem(form: PreparedForm, n: number, answers: Answers): AnswerProblem | null {
+export function fieldProblem(form: PreparedForm, n: number, answers: Answers, lengths: AnswerLengths = noLengths): AnswerProblem | null {
   const field = form.fields[n];
   if (!field || field.kind !== 'text' || !isHeld(answers, n)) return null;
   const answer = answers[String(n)];
   if (typeof answer !== 'string' || !isChanged(form, n, answer)) return null;
-  return answerProblem(answer, field);
+  return answerProblem(answer, field, Object.hasOwn(lengths, String(n)) ? lengths[String(n)] : undefined);
 }
+
+/** Long text answers' code-point counts, by field number as an own key: `longAnswerLength`'s, kept beside the answers. */
+export type AnswerLengths = Readonly<Record<string, number>>;
+const noLengths: AnswerLengths = Object.freeze({});
 
 /** The held field numbers, as numbers, in field order. Only these are walked, so the cost follows what was typed, not the form. */
 function heldNumbers(form: PreparedForm, answers: Answers): number[] {
@@ -93,14 +116,14 @@ export type FormHold = { kind: 'no-fields' } | { kind: 'nothing-fillable' } | { 
  * What holds the main button: no fields; every field left as it is; the first held answer with a problem (named by its
  * field); or no held answer changed. Reads the field count and the cached `fillable`, then walks only the held answers.
  */
-export function formHold(form: PreparedForm, answers: Answers): FormHold | null {
+export function formHold(form: PreparedForm, answers: Answers, lengths: AnswerLengths = noLengths): FormHold | null {
   if (form.fields.length === 0) return { kind: 'no-fields' };
   if (!form.fillable) return { kind: 'nothing-fillable' };
   let changed = false;
   for (const n of heldNumbers(form, answers)) {
     if (!isChanged(form, n, answers[String(n)] ?? null)) continue;
     changed = true;
-    if (fieldProblem(form, n, answers) !== null) return { kind: 'answer', field: n };
+    if (fieldProblem(form, n, answers, lengths) !== null) return { kind: 'answer', field: n };
   }
   return changed ? null : { kind: 'unchanged' };
 }
@@ -179,6 +202,40 @@ export function problemSentence(problem: AnswerProblem, field: { maxLength: numb
     default:
       return `${refusedCharactersSentence(problem.refused)} ${words.charactersAdvice}`;
   }
+}
+
+/**
+ * Rows are drawn by time, not by a fixed count (Fill a form's task 6.3, stage 2): each frame draws as many rows as about
+ * `rowBudgetMs` of the page's own work allows, measured on the frame before (render, commit and layout), at least one
+ * and at most `rowsMost`, and never more than twice the frame before, so one cheap measure cannot let a run of heavy
+ * rows in at once. A new form starts with `firstRows`, and its first paced frame draws one row (`firstRowCost` is the
+ * whole budget): four rows of 1,000 emoji in that frame made one 58 to 76 ms task at CPU ×4. The cost carries forward.
+ */
+export const rowBudgetMs = 8;
+/** The most rows drawn in one frame, however cheap they are. */
+export const rowsMost = 50;
+/** The rows a new form starts with, before any cost is measured. */
+export const firstRows = 1;
+/** The cost a row is assumed to have before one is measured, in milliseconds: the whole budget, so one row. */
+export const firstRowCost = rowBudgetMs;
+
+/** How many rows the next frame draws for this measured cost per row, after a frame that drew `last` rows. */
+export function rowsForFrame(rowCost: number, last: number = rowsMost): number {
+  if (!(rowCost > 0) || !Number.isFinite(rowCost)) return 1;
+  const before = Number.isFinite(last) && last >= 1 ? Math.floor(last) : 1;
+  const most = Math.min(rowsMost, 2 * before);
+  return Math.max(1, Math.min(most, Math.floor(rowBudgetMs / rowCost)));
+}
+
+/**
+ * The cost per row measured on a frame that drew `added` rows in `ms`, never below a hundredth of a millisecond, and
+ * never below half the cost before (`previous`): one frame measured cheap (a row of 1,000 emoji once took 2 ms where
+ * its neighbours took 6 to 14) cannot let twice as many heavy rows in the next frame. A cost can rise at once.
+ */
+export function rowCostOf(ms: number, added: number, previous = 0): number {
+  if (!(added > 0) || !Number.isFinite(ms)) return firstRowCost;
+  const floor = Number.isFinite(previous) && previous > 0 ? previous / 2 : 0;
+  return Math.max(0.01, ms / added, floor);
 }
 
 /** "Show the next 200 fields", or fewer at the end, "Show the next field" for one. */

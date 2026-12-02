@@ -231,6 +231,62 @@ describe('the Privacy page', () => {
     });
   });
 
+  describe('Fill a form guard', () => {
+    // add-fill-pdf-form, design decision 13, with add-form-fields' privacy facts.
+    const tool = registryTools.find((each) => each.id === 'fill-pdf-form');
+
+    it('names Fill a form as the registry does, while it is published', () => {
+      expect(tool?.pages[0]?.name).toBe('Fill a form');
+    });
+
+    it('lists form answers among what is not uploaded', () => {
+      expect(section('In short').text).toContain('neither is any password, text, form answer, drawing or picture you give a tool');
+    });
+
+    it('says what the filled file holds, as the tool page and its result say', () => {
+      const paragraph = section('What happens to your file').paragraphs.find((each) => each.startsWith('Fill a form'));
+      expect(paragraph).toBeDefined();
+      for (const words of [
+        'as the field’s value and drawn in its box',
+        'Every other field keeps its value as it was, including fields that are hidden',
+        'The new file has no password and no restrictions',
+        'If the form was also made with Adobe’s XFA, that part is removed, with its copy of the old answers',
+        'Earlier saved versions stored inside the file are not kept',
+        'Signature data stays in the file',
+        'Scripts and submit buttons stay too: opened in a PDF reader that runs them, the form can send its answers where it says',
+      ])
+        expect(paragraph).toContain(words);
+      const notes = tool!.widget!.resultNotes.join(' ');
+      expect(notes).toContain("that part was removed so every reader shows your answers");
+      expect(notes).toContain('The new file has no password and no restrictions');
+    });
+
+    it('says what is shown, where answers go, when they are kept and forgotten, and what the browser may do', () => {
+      const text = section('Text, drawings and pictures').text;
+      for (const words of [
+        'shows your form’s own field names, tooltips, current values and choices on the page',
+        'are not sent anywhere',
+        'used only by the page and by the tool’s fresh worker that writes the new file, which gets them with the job; the second worker does not get them',
+        'keeps your answers through Cancel, a failed job, “Go back to your file” and after the new file is made',
+        'It forgets them when you press “Start again”, when you remove or replace the file, when the file is read again, and when you leave the page, with one exception: after the new file is made, if you go back to a file that has a password and type its password again, and it is the same form, your answers are kept',
+        'asks your browser not to remember or suggest answers, but some browsers may still offer details they have saved, which may be copied to your browser account',
+        'may name up to three of its characters, on the page only',
+      ])
+        expect(text).toContain(words);
+      // It does not claim the answers are wiped at the exact moment the page is left.
+      expect(text).not.toMatch(/as soon as you leave|the moment you leave|immediately/i);
+      // The old wording, which hid the exception, is gone.
+      expect(text).not.toContain('read again as a different form');
+    });
+
+    it('says what the number of requests for the PDF program can tell, and what starting a job tells', () => {
+      const paragraph = section('Who serves the site').paragraphs.find((each) => each.startsWith('On the Fill a form page'));
+      expect(paragraph).toBeDefined();
+      for (const words of ['whether your file was damaged or waiting for its password when you chose it', 'It does not depend on how many form fields your file has', 'Starting a job tells GitHub that your file had a field to fill and that you changed one', 'During a job, the number of requests can also tell GitHub whether the file was turned away before the new file was written', 'Nothing of your file or your answers is sent'])
+        expect(paragraph).toContain(words);
+    });
+  });
+
   describe('PDF to text guard', () => {
     // add-pdf-to-text, design decision 11, with the crop-box correction measured at its task 3.2.
     const tool = registryTools.find((each) => each.id === 'pdf-to-text');
@@ -362,7 +418,9 @@ describe('the Privacy page', () => {
 
   describe('names guard', () => {
     it('names exactly the tools that take text, drawings or pictures', () => {
-      const problem = namesProblem(section('Text, drawings and pictures').text, registryTools, ['text', 'drawing', 'picture']);
+      // A form tool (add-fill-pdf-form) takes typed answers through its form words, not an option: named by id.
+      const formTools = registryTools.filter((tool) => tool.widget?.formFields).map((tool) => tool.id);
+      const problem = namesProblem(section('Text, drawings and pictures').text, registryTools, ['text', 'drawing', 'picture'], formTools);
       if (problem) throw new Error(problem);
     });
 

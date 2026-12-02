@@ -234,6 +234,16 @@ for (const specifier of pictureImports) {
     problems.push(`src/engines/picture.ts imports the picture steps that make pictures smaller (${specifier}); the picture reader must never bring shrink.ts with it.`);
   }
 }
+// The form-field rules (fields.ts) never import the content reader (content.ts): Flatten PDF fetches fields.ts with its
+// job, and would then fetch content-*.js too. Fill a form's /Tx check lives in its own engine file for this
+// (add-fill-pdf-form, task 4.2).
+const fieldsImports = importsOf(join(enginesDir, 'fields.ts'));
+if (fieldsImports.length === 0) problems.push('No import was found in src/engines/fields.ts, so the rule that it never imports content.ts found nothing to check.');
+for (const specifier of fieldsImports) {
+  if (specifier.startsWith('.') && targetOf(join(enginesDir, 'fields.ts'), specifier) === join(enginesDir, 'content')) {
+    problems.push(`src/engines/fields.ts imports the content reader (${specifier}); the form-field rules must never bring content.ts with them.`);
+  }
+}
 /** Every engine source that imports `module` (a path under src/engines/, without extension), by file. */
 const importersOf = (module) => engineSources.filter((name) => importsOf(name).some((specifier) => specifier.startsWith('.') && targetOf(name, specifier) === module));
 const toolOf = (name) => (dirname(name) === toolsDir ? name.slice(toolsDir.length + 1, -3) : undefined);
@@ -462,5 +472,5 @@ for (const name of files.filter((each) => /^(png|zip-limits|text-limits|output-l
 
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code.`,
 );

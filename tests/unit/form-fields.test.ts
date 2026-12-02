@@ -232,3 +232,68 @@ describe('focus', () => {
     expect(firstAdded(fields, 6)).toBeUndefined();
   });
 });
+
+describe('preparing a form in steps (Fill a form, task 6.3)', () => {
+  it('gives the same form as prepareForm, one step a field', async () => {
+    const { prepareFormSteps, prepareForm } = await import('../../src/widget/form-fields');
+    const { drainSteps: runAtOnce } = await import('../../src/widget/steps');
+    const fields = [
+      { kind: 'text' as const, label: 'A', page: 1, value: ' e\u0301 ', maxLength: 9, characters: 'standard-font' as const },
+      { kind: 'left' as const, label: 'B', page: 1, why: 'signature' as const },
+    ];
+    const steps = prepareFormSteps('f', fields, '0123456789abcdef');
+    let yields = 0;
+    let next = steps.next();
+    while (!next.done) {
+      yields += 1;
+      next = steps.next();
+    }
+    expect(yields).toBe(2);
+    expect(next.value).toEqual(prepareForm('f', fields, '0123456789abcdef'));
+    expect(runAtOnce(prepareFormSteps('f', fields, '0123456789abcdef')).starts).toEqual(['é', null]);
+  });
+});
+
+describe('a pasted megabyte (Fill a form, task 6.3)', () => {
+  it('counts as changed without composing it, and a long run of spaces around the starting value is not', async () => {
+    const { prepareForm, isChanged } = await import('../../src/widget/form-fields');
+    const form = prepareForm('f', [{ kind: 'text' as const, label: 'A', page: 1, value: 'Old', maxLength: 9, characters: 'standard-font' as const }], '0123456789abcdef');
+    expect(isChanged(form, 0, 'b'.repeat(1_000_000))).toBe(true);
+    expect(isChanged(form, 0, `${' '.repeat(1_000_000)}Old${' '.repeat(1_000_000)}`)).toBe(false);
+    const started = performance.now();
+    for (let at = 0; at < 20; at++) isChanged(form, 0, 'e\u0301'.repeat(500_000));
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe('rows paced by time (Fill a form, task 6.3)', () => {
+  it('draws as many rows as about 8 ms allows, at least one and at most 50, carrying the measured cost', async () => {
+    const { rowsForFrame, rowCostOf, rowBudgetMs, rowsMost, firstRowCost } = await import('../../src/widget/form-fields');
+    expect(rowsForFrame(0.1)).toBe(rowsMost);
+    expect(rowsForFrame(1)).toBe(rowBudgetMs);
+    expect(rowsForFrame(3)).toBe(2);
+    expect(rowsForFrame(12)).toBe(1);
+    expect(rowsForFrame(Number.NaN)).toBe(1);
+    expect(rowCostOf(40, 4)).toBe(10);
+    expect(rowCostOf(0, 4)).toBe(0.01);
+    expect(rowCostOf(5, 0)).toBe(firstRowCost);
+    // A heavy row (about 10 ms) drops to one a frame; a light one (0.3 ms) goes past five.
+    expect(rowsForFrame(rowCostOf(50, 5))).toBe(1);
+    expect(rowsForFrame(rowCostOf(1.5, 5))).toBeGreaterThan(5);
+    // One frame measured cheap does not drop the cost below half of what it was; a dearer frame raises it at once.
+    expect(rowCostOf(2, 1, 10)).toBe(5);
+    expect(rowCostOf(30, 1, 10)).toBe(30);
+    expect(rowCostOf(0.3, 1, 0.4)).toBe(0.3);
+    expect(rowCostOf(2, 1, Number.NaN)).toBe(2);
+    expect(rowsForFrame(rowCostOf(2, 1, 10), 1)).toBe(1);
+    // Never more than twice the frame before, and the first paced frame draws one row.
+    expect(rowsForFrame(firstRowCost)).toBe(1);
+    expect(rowsForFrame(0.1, 1)).toBe(2);
+    expect(rowsForFrame(0.1, 4)).toBe(8);
+    expect(rowsForFrame(0.1, 30)).toBe(rowsMost);
+    expect(rowsForFrame(3, 30)).toBe(2);
+    // A frame before that drew no rows, or a count that is not one, counts as one row.
+    expect(rowsForFrame(0.1, 0)).toBe(2);
+    expect(rowsForFrame(0.1, Number.NaN)).toBe(2);
+  });
+});

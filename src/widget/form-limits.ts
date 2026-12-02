@@ -100,7 +100,8 @@ export function isCleanWithin(text: string, most: number): boolean {
 /** How many code points `text` holds, counted by a plain loop, never by making an array of it. */
 export function codePointLength(text: string): number {
   // One plain pass with the pair test written in place: this runs on a whole paste of any size, so it is
-  // kept as cheap as a count can be (a pasted megabyte is answered by its length on every keystroke).
+  // kept as cheap as a count can be. It keeps nothing: a long answer's count is kept beside the answer in the widget
+  // state (`answerLengths`), so the same answer is not counted again for one keystroke.
   const units = text.length;
   let count = 0;
   for (let index = 0; index < units; index += 1) {

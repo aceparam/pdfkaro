@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ToWorker } from '../../src/workers/messages';
+import { fieldMessages, type ToWorker } from '../../src/workers/messages';
+import { maxFields } from '../../src/widget/form-limits';
 import { ToolClient, ToolError, type WorkerLike } from '../../src/workers/client';
 
 // A made-up worker: it records what it is sent and lets the test reply.
@@ -489,6 +490,64 @@ describe('a form tool (add-form-fields)', () => {
     const outcome = { kind: 'ready', pages: 1, fields, formKey };
     workers[0]!.reply({ type: 'inspected', requestId, outcome });
     await expect(asked).resolves.toEqual(outcome);
+  });
+
+  it('checks a form outcome in slices before answering, and rejects one the full check refuses as the engine’s failure (Fill a form, task 6.3)', async () => {
+    // A clock that moves 10 ms each read, so every field passes a slice and the check pauses between them.
+    let now = 0;
+    let pauses = 0;
+    const pace = { now: () => (now += 10), pause: () => ((pauses += 1), Promise.resolve()) };
+    const workers: FakeWorker[] = [];
+    const client = new ToolClient('fill-pdf-form', () => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker;
+    }, 10_000, 60_000, pace);
+    const asked = client.inspect(file);
+    workers[0]!.reply({ type: 'inspected', requestId: workers[0]!.sent[0]!.requestId, outcome: { kind: 'ready', pages: 1, fields, formKey } });
+    await expect(asked).resolves.toEqual({ kind: 'ready', pages: 1, fields, formKey });
+    expect(pauses).toBeGreaterThan(0);
+    // A tab in a label: the shape passes when the message arrives, the full check refuses it.
+    const bad = client.inspect(file);
+    const badRequest = workers[0]!.sent.filter((message) => message.type === 'inspect')[1]!.requestId;
+    workers[0]!.reply({ type: 'inspected', requestId: badRequest, outcome: { kind: 'ready', pages: 1, fields: [{ ...fields[1]!, label: 'A\tB' }], formKey } });
+    await expect(bad).rejects.toMatchObject({ kind: 'engine' });
+  });
+
+  it('puts a form sent in parts back together, and refuses parts that do not match their count (Fill a form, task 6.3)', async () => {
+    const { client, workers } = setup();
+    const asked = client.inspect(file);
+    const id = workers[0]!.sent[0]!.requestId;
+    workers[0]!.reply({ type: 'form-fields', requestId: id, fields: [fields[0]] });
+    workers[0]!.reply({ type: 'form-fields', requestId: id, fields: [fields[1]] });
+    workers[0]!.reply({ type: 'inspected', requestId: id, outcome: { kind: 'ready', pages: 1, fields: [], formKey }, parts: 2 });
+    await expect(asked).resolves.toEqual({ kind: 'ready', pages: 1, fields, formKey });
+    const short = client.inspect(file);
+    const shortId = workers[0]!.sent.filter((message) => message.type === 'inspect')[1]!.requestId;
+    workers[0]!.reply({ type: 'form-fields', requestId: shortId, fields: [fields[0]] });
+    workers[0]!.reply({ type: 'inspected', requestId: shortId, outcome: { kind: 'ready', pages: 1, fields: [], formKey }, parts: 2 });
+    await expect(short).rejects.toMatchObject({ kind: 'engine' });
+    // More parts than any form can take end the read at once.
+    const flood = client.inspect(file);
+    const floodId = workers[0]!.sent.filter((message) => message.type === 'inspect')[2]!.requestId;
+    for (let at = 0; at <= fieldMessages(maxFields); at++) workers[0]!.reply({ type: 'form-fields', requestId: floodId, fields: [fields[1]] });
+    await expect(flood).rejects.toMatchObject({ kind: 'engine' });
+  });
+
+  it('keeps no part of a form whose read was ended, and a later read is not touched by it (stage 2)', async () => {
+    const { client, workers } = setup();
+    const asked = client.inspect(file);
+    const id = workers[0]!.sent[0]!.requestId;
+    workers[0]!.reply({ type: 'form-fields', requestId: id, fields: [fields[0]] });
+    client.end();
+    await expect(asked).rejects.toMatchObject({ kind: 'cancelled' });
+    expect((client as unknown as { formParts: Map<number, unknown> }).formParts.size).toBe(0);
+    // A new read, on a new worker, of a form sent whole: it is taken as given, with nothing of the old parts.
+    const next = client.inspect(file);
+    const nextId = workers[1]!.sent[0]!.requestId;
+    workers[1]!.reply({ type: 'inspected', requestId: nextId, outcome: { kind: 'ready', pages: 1, fields: [fields[1]], formKey } });
+    await expect(next).resolves.toEqual({ kind: 'ready', pages: 1, fields: [fields[1]], formKey });
+    expect((client as unknown as { formParts: Map<number, unknown> }).formParts.size).toBe(0);
   });
 
   it('sends the answers once, in the run options, and in no other message', async () => {
