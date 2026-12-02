@@ -2,8 +2,11 @@
 // shows: names, sizes, counts and statuses. It never holds a file's bytes or a
 // password; those stay in memory inside useToolRun.
 
-import type { FileCost, InspectOutcome, PictureOutcome, Progress } from '../engines/types';
+import type { FileCost, InspectOutcome, PictureOutcome, Progress, TurnedAwayReason } from '../engines/types';
 import { overSharedBudget } from './budget';
+import type { Answer } from './form-answers';
+import { prepareForm, type Answers, type PreparedForm } from './form-fields';
+import { fieldBatch } from './form-limits';
 import { number, progressFraction } from './format';
 import type { Drawing } from './option-values';
 import { toggledMarks } from './toggles';
@@ -39,6 +42,8 @@ export type FileEntry = {
    * costs on every add, remove and move, never read again. It holds the main button and is shown as a problem.
    */
   shared?: true;
+  /** For an `unsupported` file a form tool turned away: why (add-form-fields), so the notice gives that reason's advice. */
+  turnedAway?: TurnedAwayReason;
 };
 
 export type Step = 'empty' | 'listing' | 'working' | 'done' | 'failed';
@@ -155,6 +160,20 @@ export type State = {
    * which useToolRun holds beside the files. Kept and cleared as `choices` are. Never written to storage or the address.
    */
   pictures: Readonly<Record<string, PictureEntry>>;
+  /**
+   * The listed file's form (add-form-fields), worked out once by `prepareForm` when a ready reading with fields arrives;
+   * null for every other tool and before the reading. Replaced by a new reading of the file, and cleared by any other
+   * outcome for it, by removing or replacing it, and by "Start again" and leaving the page. Never written to storage or the address.
+   */
+  form: PreparedForm | null;
+  /**
+   * The visitor's answers, by field number (from 0) as an own key, only for fields touched: a text as typed, a tick, a
+   * choice number, or null for a drop-down back on "No choice". Kept through a job, Cancel, a failure, "Go back to your
+   * file" and after the result; cleared with `form`. Never written to storage, the address or a `value` attribute.
+   */
+  answers: Answers;
+  /** How many of the form's fields are shown; more are shown in batches of `fieldBatch`. */
+  fieldsShown: number;
 };
 
 /** How many pages a page list shows at first, and adds each time. */
@@ -184,6 +203,10 @@ export type Action =
   /** A picture was picked for an option: `reading` while the worker reads it, or `refused` when the page turned it away for its type. */
   | { type: 'picture-chosen'; key: string; name: string; size: number; status: 'reading' | 'refused' }
   | { type: 'picture-read'; key: string; outcome: PictureOutcome }
+  /** The visitor changed field `field` of the listed form (from 0). */
+  | { type: 'answer-set'; field: number; value: Answer }
+  /** "Show the next … fields". */
+  | { type: 'fields-shown-more' }
   | { type: 'reset' };
 
 export const initialState: State = {
@@ -203,7 +226,15 @@ export const initialState: State = {
   turns: null,
   choices: {},
   pictures: {},
+  form: null,
+  answers: {},
+  fieldsShown: fieldBatch,
 };
+
+/** The turned-away reasons, as own keys, so an outcome's reason is checked without trusting it. */
+const turnedAwayReasons: Record<TurnedAwayReason, true> = { 'xfa-only': true, 'too-many-fields': true, 'too-large-to-check': true };
+const turnedAwayOf = (outcome: InspectOutcome): TurnedAwayReason | undefined =>
+  outcome.kind === 'unsupported' && outcome.reason !== undefined && outcome.reason !== 'browser' && Object.hasOwn(turnedAwayReasons, outcome.reason) ? outcome.reason : undefined;
 
 const statusFor: Record<InspectOutcome['kind'], FileStatus> = {
   ready: 'ready',
@@ -245,10 +276,11 @@ export function reducer(state: State, action: Action): State {
       return { ...state, refused: action.names, refusedHeic: action.names.map((_, index) => action.heic?.[index] === true) };
     case 'inspected': {
       const outcome = action.outcome;
+      const turnedAway = turnedAwayOf(outcome);
       const files = state.files.map((file): FileEntry => {
         if (file.id !== action.id) return file;
         return {
-          ...without(file, ['tooLarge', 'browser', 'cost', 'shared']),
+          ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway']),
           status: statusFor[outcome.kind],
           checking: false,
           pages: outcome.kind === 'ready' ? outcome.pages : file.pages,
@@ -256,8 +288,15 @@ export function reducer(state: State, action: Action): State {
           ...(outcome.kind === 'ready' && outcome.cost ? { cost: outcome.cost } : {}),
           ...(outcome.kind === 'too-large' ? { tooLarge: tooLargeOf(outcome) } : {}),
           ...(outcome.kind === 'unsupported' && outcome.reason === 'browser' ? { browser: true as const } : {}),
+          ...(turnedAway ? { turnedAway } : {}),
         };
       });
+      // A form arrives with a ready reading of a listed file: worked out once, with no answer and the first batch shown.
+      // Any other outcome for the file that held the form clears it: a new reading means a new form.
+      if (outcome.kind === 'ready' && outcome.fields !== undefined && state.files.some((file) => file.id === action.id)) {
+        return { ...state, files: withBudget(files), form: prepareForm(action.id, outcome.fields, outcome.formKey), answers: {}, fieldsShown: fieldBatch };
+      }
+      if (state.form?.fileId === action.id) return { ...state, files: withBudget(files), form: null, answers: {}, fieldsShown: fieldBatch };
       return { ...state, files: withBudget(files) };
     }
     case 'reading-again':
@@ -278,7 +317,10 @@ export function reducer(state: State, action: Action): State {
     case 'removed': {
       const files = state.files.filter((file) => file.id !== action.id);
       // A removed file gives its share of the budget back: the marks are worked out again, with no new reading.
-      return files.length === 0 ? initialState : { ...state, files: withBudget(files) };
+      if (files.length === 0) return initialState;
+      // Removing the file that held the form clears it and its answers.
+      if (state.form?.fileId === action.id) return { ...state, files: withBudget(files), form: null, answers: {}, fieldsShown: fieldBatch };
+      return { ...state, files: withBudget(files) };
     }
     case 'started':
       return { ...state, step: 'working', progress: null, fraction: 0, result: null, failure: null, failedPage: null, failedLimit: null, refused: [], refusedHeic: [] };
@@ -307,7 +349,7 @@ export function reducer(state: State, action: Action): State {
       const at = action.file - 1;
       // A number that does not name a listed file: the failure sentence instead.
       if (!Number.isSafeInteger(action.file) || at < 0 || at >= state.files.length) return { ...state, step: 'failed', progress: null, failure: 'file-damaged' };
-      const files = state.files.map((file, index): FileEntry => (index === at ? { ...without(file, ['tooLarge', 'browser', 'cost', 'shared']), status: 'damaged', checking: false } : file));
+      const files = state.files.map((file, index): FileEntry => (index === at ? { ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway']), status: 'damaged', checking: false } : file));
       return { ...state, step: 'listing', progress: null, fraction: 0, failure: null, failedPage: null, failedLimit: null, result: null, files: withBudget(files) };
     }
     case 'back-to-files':
@@ -365,6 +407,27 @@ export function reducer(state: State, action: Action): State {
         action.outcome.kind === 'ready' ? { ...entry, status: 'ready', pixels: action.outcome.pixels } : { name: entry.name, size: entry.size, status: action.outcome.kind };
       return { ...state, pictures: { ...state.pictures, [action.key]: read } };
     }
+    case 'answer-set': {
+      const form = state.form;
+      if (state.step !== 'listing' || !form || !Number.isInteger(action.field) || action.field < 0 || action.field >= form.fields.length) return state;
+      const field = form.fields[action.field]!;
+      const value = action.value;
+      const fits =
+        field.kind === 'text'
+          ? typeof value === 'string'
+          : field.kind === 'check'
+            ? typeof value === 'boolean'
+            : field.kind === 'radio' || field.kind === 'choice'
+              ? (value === null && field.chosen === null) || (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < field.choices.length)
+              : false;
+      if (!fits) return state;
+      const key = String(action.field);
+      if (Object.hasOwn(state.answers, key) && state.answers[key] === value) return state;
+      return { ...state, answers: { ...state.answers, [key]: value } };
+    }
+    case 'fields-shown-more':
+      if (!state.form) return state;
+      return { ...state, fieldsShown: state.fieldsShown + fieldBatch };
     case 'reset':
       return initialState;
   }

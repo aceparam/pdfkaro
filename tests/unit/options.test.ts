@@ -1402,3 +1402,16 @@ describe('a test entry with a new password', () => {
     await expect(job).rejects.toMatchObject({ kind: 'cancelled' });
   });
 });
+
+describe('the refused-character sentence, shared with form answers (add-form-fields)', () => {
+  it('names one to three nameable letters, and otherwise says some cannot be used', async () => {
+    const { refusedCharactersSentence } = await import('../../src/widget/options');
+    expect(refusedCharactersSentence(['Ł'])).toBe('Ł cannot be used.');
+    expect(refusedCharactersSentence(['Ł', 'ź'])).toBe('Ł and ź cannot be used.');
+    expect(refusedCharactersSentence(['Ł', 'ź', 'ő'])).toBe('Ł, ź and ő cannot be used.');
+    expect(refusedCharactersSentence(['Ł', 'ź', 'ő', 'ğ'])).toBe('Some characters cannot be used.');
+    expect(refusedCharactersSentence(['न'])).toBe('Some characters cannot be used.');
+    expect(refusedCharactersSentence(['‮'])).toBe('Some characters cannot be used.');
+    expect(refusedCharactersSentence([])).toBe('Some characters cannot be used.');
+  });
+});

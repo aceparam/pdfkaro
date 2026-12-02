@@ -1,7 +1,7 @@
 // What the page says when a job fails, and on the line above the bar while it
 // runs. Plain functions over the registry's words, tested in Node.
 
-import type { Progress } from '../engines/types';
+import type { Progress, TurnedAwayReason } from '../engines/types';
 import type { DrawingOption, NewPasswordOption, PictureOption, TextOption, ToolWidgetWords } from '../tools/registry';
 import { fileCount, formatSize, number, progressLine } from './format';
 import { chosenPicture, shownOptions, type Choices } from './options';
@@ -264,12 +264,15 @@ export const repairLinkLabel = 'Go to Repair PDF';
 export function unreadableNotice(
   name: string,
   status: 'damaged' | 'unsupported',
-  words: Pick<ToolWidgetWords, 'damagedAdvice' | 'unsupportedAdvice' | 'unsupportedHeading'>,
+  words: Pick<ToolWidgetWords, 'damagedAdvice' | 'unsupportedAdvice' | 'unsupportedHeading' | 'formFields'>,
   repair = false,
+  turnedAway?: TurnedAwayReason,
 ): { heading: string; advice?: string; repair?: string; announcement: string } {
   const heading =
     status === 'damaged' ? `${name} is damaged and cannot be read.` : `${name} ${words.unsupportedHeading ?? 'is saved in a way this tool cannot read.'}`;
-  const advice = status === 'damaged' ? words.damagedAdvice : words.unsupportedAdvice;
+  // A form tool that turned the file away for a named reason gives that reason's own advice (add-form-fields).
+  const ownAdvice = status === 'unsupported' && turnedAway && words.formFields && Object.hasOwn(words.formFields.turnedAway, turnedAway) ? words.formFields.turnedAway[turnedAway] : undefined;
+  const advice = status === 'damaged' ? words.damagedAdvice : (ownAdvice ?? words.unsupportedAdvice);
   const linked = repair && status === 'damaged' ? repairSentence : undefined;
   const announcement = [heading, advice, linked].filter(Boolean).join(' ');
   return { heading, ...(advice ? { advice } : {}), ...(linked ? { repair: linked } : {}), announcement };
