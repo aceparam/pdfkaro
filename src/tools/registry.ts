@@ -1840,7 +1840,7 @@ export const tools: Tool[] = [
         turnedAway: {
           'xfa-only': "It is a form made with Adobe's XFA alone, which this tool cannot read. Open it in Adobe Acrobat Reader to fill it in.",
           'too-many-fields': 'It has more than 2,000 fields, more than this tool can list. Open it in a PDF reader to fill it in.',
-          'too-large-to-check': 'Its parts take more than 64 MB to read, too much to check here. Open it in a PDF reader to fill it in.',
+          'too-large-to-check': 'This form is too large for this tool to check. Open it in a PDF reader to fill it in.',
         },
       },
       // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026), by default (question 2).

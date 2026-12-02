@@ -26,6 +26,7 @@ import {
   daLimit,
   fieldFont,
   fieldIdentityReader,
+  fullNameWork,
   flag,
   fontRule,
   fullNameReader,
@@ -65,6 +66,11 @@ export const limits = {
   fieldEntries: 1000,
   /** The most drawing and field text qpdf may redraw, and the most drawing data read: 32 MiB. */
   textWork: 32 * 1024 * 1024,
+  /**
+   * The most UTF-16 units of full field names qpdf's drawing call builds, one for every field it knows (task 2.4's
+   * stop): its time and memory follow names × fields. 1 MiB; the real forms measured are far below (design, "As built").
+   */
+  nameWork: 1024 * 1024,
 } as const;
 
 export type Limits = { readonly [K in keyof typeof limits]: number };
@@ -220,6 +226,8 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
   const gathered = new Map<string, Gathered>();
   let entries = 0;
   let sequence = 0;
+  // Every widget on a page, each once: qpdf names each of them, listed in /Fields or not.
+  const allWidgets = new Set<string>();
   for (let page = 0; page < read.pages.length; page += 1) {
     const list = resolve(read.pages[page]!.dict['/Annots']);
     if (!Array.isArray(list)) continue;
@@ -230,6 +238,7 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
       if (!isRef(entry)) continue;
       const annotation = resolve(entry);
       if (!isDict(annotation) || annotation['/Subtype'] !== '/Widget') continue;
+      allWidgets.add(entry);
       const identity = identityOf(entry);
       let field = gathered.get(identity.field);
       if (!field) {
@@ -252,6 +261,12 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
     }
   }
 
+  // The names qpdf's drawing call builds, one for every node of /Fields and every widget on a page, counted before any
+  // drawing call, so a long name shared by many fields turns the file away here (decision 8).
+  const reached = reachedFields(resolve, acroForm);
+  for (const node of reached) allWidgets.add(node);
+  if (fullNameWork(resolve, allWidgets, bounds.nameWork) > bounds.nameWork) return { kind: 'turned-away', reason: 'too-large-to-check' };
+
   // 2. Which are listed: a field with a visible box that is not a push button; in the order of their first visible box.
   const listed: Gathered[] = [];
   for (const field of gathered.values()) {
@@ -265,7 +280,6 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
   listed.sort((a, b) => a.firstVisible - b.firstVisible);
   if (listed.length === 0 && acroForm && acroForm['/XFA'] !== undefined) return { kind: 'turned-away', reason: 'xfa-only' };
 
-  const reached = reachedFields(resolve, acroForm);
   const calculated = new Set<string>();
   const order = acroForm ? resolve(acroForm['/CO']) : undefined;
   if (Array.isArray(order)) for (const item of order) if (isRef(item)) calculated.add(item);

@@ -337,7 +337,7 @@ test.describe('files that are not filled', () => {
     const cases: [Given, string][] = [
       [asFile('xfa-only.pdf', await xfaOnly()), "It is a form made with Adobe's XFA alone, which this tool cannot read. Open it in Adobe Acrobat Reader to fill it in."],
       [asFile('many.pdf', await manyFields(2001)), 'It has more than 2,000 fields, more than this tool can list. Open it in a PDF reader to fill it in.'],
-      ['compress-json-bomb.pdf', 'Its parts take more than 64 MB to read, too much to check here. Open it in a PDF reader to fill it in.'],
+      ['compress-json-bomb.pdf', 'This form is too large for this tool to check. Open it in a PDF reader to fill it in.'],
     ];
     for (const [file, advice] of cases) {
       await openPage(page);

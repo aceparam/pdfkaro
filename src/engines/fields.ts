@@ -632,3 +632,51 @@ export async function readDrawings(tools: EngineTools, plain: Uint8Array, ids: r
   }
   return drawings;
 }
+
+/** A /T's length in qpdf's naming, in UTF-16 units for a text string (`u:`) or bytes for a binary one (`b:`); 0 for anything else. */
+function nameLength(value: unknown): number {
+  if (typeof value !== 'string') return 0;
+  if (value.startsWith('u:')) return value.length - 2;
+  if (value.startsWith('b:')) return Math.ceil((value.length - 2) / 2);
+  return 0;
+}
+
+/**
+ * The work qpdf's drawing call does naming fields (task 2.4's stop of add-fill-pdf-form, decision 8): it works out the
+ * fully qualified name of every field it knows, from /Fields and from each widget on a page, whether or not the field
+ * is drawn, each by climbing its own /Parent chain. This adds, once for each node of `nodes`, the length of that name
+ * (each ancestor's /T joined with "."), with each node's length memoised, so the walk is linear; a chain is climbed
+ * at most `fieldDepthLimit` steps, and a loop or a deeper chain counts what was climbed. It stops once past `most` and
+ * gives Infinity.
+ */
+export function fullNameWork(resolve: Resolve, nodes: Iterable<string>, most: number): number {
+  const memo = new Map<string, number>();
+  let total = 0;
+  for (const start of nodes) {
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    let ref: unknown = start;
+    let above = 0;
+    while (isRef(ref)) {
+      const known = memo.get(ref);
+      if (known !== undefined) {
+        above = known;
+        break;
+      }
+      if (seen.has(ref) || chain.length >= fieldDepthLimit) break;
+      seen.add(ref);
+      chain.push(ref);
+      const node = resolve(ref);
+      ref = isDict(node) ? node['/Parent'] : undefined;
+    }
+    for (let at = chain.length - 1; at >= 0; at -= 1) {
+      const node = resolve(chain[at]!);
+      const own = isDict(node) ? nameLength(node['/T']) : 0;
+      if (own > 0) above = above > 0 ? above + 1 + own : own;
+      memo.set(chain[at]!, above);
+    }
+    total += memo.get(start) ?? above;
+    if (total > most) return Infinity;
+  }
+  return total;
+}

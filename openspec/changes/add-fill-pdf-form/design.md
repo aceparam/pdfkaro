@@ -370,3 +370,31 @@ The real-form survey is reproduced exactly: 34, 15, 4, 4 and 33 text fields fill
 - **A new bound, counted at read time:** the sum of every field node's full-name length over the `/Fields` tree (as qpdf builds them), turned away as `too-large-to-check` past a limit such as 1 MiB, with a test at the edge. It would also be the reason `fullNameReader` exists for labels, and costs nothing for ordinary forms (the IRS names are about 40 characters).
 
 The drawing bomb is a second, smaller exposure, shared with Flatten PDF's measuring call and every writer's `qpdf --check` (CLAUDE.md entry 34): qpdf decodes the whole stream in its own memory before the JSON cap refuses it, so the job peaks at 1.25 GB in Node, over the 1.19 GB ceiling. Reading raw data and inflating it ourselves would need `fflate` in this tool's `loads` (a change to decision 10).
+
+### The full-name bound (task 2.5, after task 2.4's stop)
+
+Built as decision 8 now says: `fullNameWork` in `fields.ts` counts, in the plan (`survey`), every node `reachedFields` gives and every widget on a page, each once, adding the length of the full name qpdf builds for it up its own `/Parent` chain (prefix lengths memoised per node, at most 32 steps), and stops past `limits.nameWork`, 1 MiB. Past it the file is `unsupported` with `too-large-to-check`. The job's plan runs the same count. The tests were written first and failed (both outcomes `ready`). The edge is tested at 18 units and one under. 2,000 fields under a 2 MB name are turned away at read. The shared-string label test now shares one 4 MB indirect tooltip over 2,000 fields, which the bound rightly does not count.
+
+Which shared strings drive qpdf's drawing call (Node, a parent over 1,999 widgets plus one ordinary field, one answer):
+
+| Long string on the parent | Job before the bound |
+| --- | --- |
+| `/T`, 2 MB | qpdf exit 2 after 82 s, 2.17 GB |
+| `/TU`, 2 MB | 1.69 s, 0.22 GB |
+| `/V`, 2 MB | 1.79 s, 0.20 GB |
+| `/DA`, 2 MB | 1.77 s, 0.22 GB |
+
+Only the names grow this way, so only they get the new bound.
+
+Measured with the bound (Node, `maxRSS`):
+
+| File | Outcome | Time | Peak |
+| --- | --- | --- | --- |
+| f1040 / f8822 / fw4 / fw9 / SF 2809 | full names 10,779 / 906 / 1,929 / 1,208 / 1,648 units (239 / 27 / 54 / 27 / 144 nodes), at most about 1% of the bound | unchanged | unchanged |
+| 515-unit parent name over 1,999 widgets (just under 1 MiB) | ready; job with one answer 0.69 s | read 0.25 s | 0.18 GB |
+| 530-unit parent name over 1,999 widgets (just over) | turned away, too-large-to-check | read 0.26 s | 0.15 GB |
+| 2 MB name over 1,999 widgets (2.4 MB) | turned away | read 0.68 s | 0.16 GB |
+| 6 MB name (6.6 MB) | turned away | read 1.57 s | 0.22 GB |
+| 60 MB name (63 MB) | turned away | read 13.5 s (13.9 s before the bound: qpdf reading and parsing a 63 MB file, which follows its size; the count itself adds next to nothing) | 0.90 GB |
+
+The `too-large-to-check` advice is now one sentence for every cause: "This form is too large for this tool to check. Open it in a PDF reader to fill it in." (proposal O1e). The drawing bomb's 1.25 GB job peak is proposal O1d. Neither is changed further here.

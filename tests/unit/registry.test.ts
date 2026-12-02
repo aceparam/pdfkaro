@@ -798,7 +798,7 @@ describe('Fill a form', () => {
     expect(form.plainAsciiNoQuotes).toContain('apostrophe');
     expect(form.noFields).toEqual({ heading: 'has no form fields to fill.', advice: 'This tool fills in the fields a form already has. It cannot add new ones.' });
     expect(form.turnedAway['too-many-fields']).toContain('2,000');
-    expect(form.turnedAway['too-large-to-check']).toContain('64 MB');
+    expect(form.turnedAway['too-large-to-check']).toBe('This form is too large for this tool to check. Open it in a PDF reader to fill it in.');
     expect(form.turnedAway['xfa-only']).toContain('XFA');
     expect(tool.widget!.resultNotes).toHaveLength(2);
   });

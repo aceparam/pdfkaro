@@ -254,6 +254,26 @@ describe('forms written by hand', { timeout: 120_000 }, () => {
     expect((await fieldsOf(bytes, undefined, smaller({ entries: 5 }))).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
   });
 
+  it('turns away a file whose full field names pass the bound qpdf’s drawing call would build, at its edge and one past it', async () => {
+    // A parent `abcd` (6) over two widgets k0 and k1 (7 and 8), each named from /Fields once: 4 + 7 + 7 = 18 units.
+    const bytes = formPdf(
+      ['<< /T (abcd) /FT /Tx /DA (/Helv 12 Tf 0 g) /Kids [7 0 R 8 0 R] >>', ...['k0', 'k1'].map((name) => `<< /Type /Annot /Subtype /Widget /T (${name}) /Parent 6 0 R /Rect [0 0 10 10] /P 5 0 R >>`)],
+      { annots: ['7 0 R 8 0 R'], fields: '6 0 R' },
+    );
+    expect((await fieldsOf(bytes, undefined, smaller({ nameWork: 18 }))).fields).toHaveLength(2);
+    expect((await fieldsOf(bytes, undefined, smaller({ nameWork: 17 }))).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+  });
+
+  it('turns away 2,000 fields under one 2 MB name at read, before any drawing call, quickly', async () => {
+    const name = 'n'.repeat(2 * 1024 * 1024);
+    const ids = Array.from({ length: 2000 }, (_, at) => `${7 + at} 0 R`).join(' ');
+    const widgets = Array.from({ length: 2000 }, (_, at) => `<< /Type /Annot /Subtype /Widget /FT /Tx /T (k${at}) /Parent 6 0 R /Rect [0 0 10 10] /P 5 0 R /DA (/Helv 12 Tf 0 g) >>`);
+    const bytes = formPdf([`<< /T (${name}) /Kids [${ids}] >>`, ...widgets], { annots: [ids], fields: '6 0 R' });
+    const started = performance.now();
+    expect((await fieldsOf(bytes)).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
   it('leaves a field past its own bounds: 1,001 entries, a 257-byte /DA, 501 choices, a value past its limit', async () => {
     const da256 = `/Helv 12 Tf${' '.repeat(256 - 11)}`;
     const da257 = `/Helv 12 Tf${' '.repeat(257 - 11)}`;
@@ -317,17 +337,19 @@ describe('forms written by hand', { timeout: 120_000 }, () => {
     expect(fields[2]!.label).toBe('spaced name');
   });
 
-  it('reads 2,000 fields sharing one long name in time that follows the file, never copying the name whole', async () => {
-    const name = 'n'.repeat(4_000_000);
-    const parent = `<< /T (${name}) /Kids [${Array.from({ length: 2000 }, (_, at) => `${7 + at} 0 R`).join(' ')}] >>`;
-    const widgets = Array.from({ length: 2000 }, (_, at) => `<< /Type /Annot /Subtype /Widget /FT /Tx /T (k${at}) /Parent 6 0 R /Rect [0 0 10 10] /P 5 0 R /DA (/Helv 12 Tf 0 g) >>`);
+  it('reads 2,000 fields sharing one long tooltip string in time that follows the file, never copying it whole', async () => {
+    // One 4 MB indirect string (object 6), named as the tooltip of every field: the name bound does not count tooltips,
+    // which qpdf's drawing call does not build for every field (design, decision 8).
+    const tooltip = 't'.repeat(4_000_000);
+    const widgets = Array.from({ length: 2000 }, (_, at) => `<< /Type /Annot /Subtype /Widget /FT /Tx /T (k${at}) /TU 6 0 R /Rect [0 0 10 10] /P 5 0 R /DA (/Helv 12 Tf 0 g) >>`);
     const ids = widgets.map((_, at) => `${7 + at} 0 R`).join(' ');
-    const bytes = formPdf([parent, ...widgets], { annots: [ids], fields: '6 0 R' });
+    const bytes = formPdf([`(${tooltip})`, ...widgets], { annots: [ids], fields: ids });
     const started = performance.now();
     const { fields } = await fieldsOf(bytes);
     expect(performance.now() - started).toBeLessThan(20_000);
     expect(fields).toHaveLength(2000);
     expect([...fields[0]!.label]).toHaveLength(200);
+    expect(fields[0]!.label.endsWith('…')).toBe(true);
   });
 
   it('puts /NeedAppearances back when the file had it, and fills a protected form with no password after', async () => {
