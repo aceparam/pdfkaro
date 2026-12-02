@@ -140,6 +140,14 @@ The pull request is titled for both tools (Flatten PDF and PDF to text), and bot
 - **Words of the shared sentences:** too long reads "This answer has 10 characters. Use 9 or fewer."; the turned-away advice is `formFields.turnedAway[reason]` under `unsupportedHeading`; the no-fields notice keeps the main button shown and waiting, described by the notice, with focus on its heading.
 - **Text fields are uncontrolled**, so no answer is written into an HTML `value` attribute; the answers are held in the reducer (`state.answers`).
 
+**Page work in slices (task 6.2's stop, 2 Dec 2026; shared changes riding along, named in the pull request).** Measured at CPU ×4, the page's own work on a form passes 100 ms: about 0.2 s for the outcome check and form preparation at the check's limits (all emoji), up to 113 ms for a 2,000-field read, and up to 121 ms to draw a batch of 200 rows. The 100 ms rule stands (coordinator, 2 Dec 2026), so the page spreads that work across tasks. Strictness is unchanged:
+
+- **The outcome check.** `isFormReady` in `messages.ts` becomes a list of steps, one field each. The worker still runs it in one pass (it is off the page). On the page, `isFromWorker` checks a form outcome's shape only: its keys, its key and a fields array of at most `maxFields` with no hole. The client then runs the full steps in slices of about `sliceMs` (8 ms; `runInSlices` with the `Pace` of `src/widget/listing.ts`) before it answers the read. A form refused by the full check rejects the read as the engine's failure, where it used to be dropped silently.
+- **The form.** `prepareForm`'s per-field work (each text's cleaned starting value) runs the same way, in `useToolRun` before the reading is dispatched. The reducer takes the prepared form with the action, and still prepares one itself when none is given (tests).
+- **The rows.** `FormFieldList` draws `drawn` rows of the `shown` batch. `ToolWorkspace` starts each batch with 25 rows and adds 25 a frame. "Show the next … fields" appears only once the batch is drawn. Focus moves to the first added field once it exists, and the status line says "Showing N of M fields" once the batch is complete. `fieldBatch` stays 200.
+
+These touch shared files (`messages.ts`, `client.ts`, `listing.ts`, `form-fields.ts`, `state.ts`, `useToolRun.ts`, `FormFieldList`, `ToolWorkspace`) and ride along with this tool.
+
 ### 3. What is listed, in what order, and how it is named
 
 From `readPages(plain, { objects: true })`: the catalog only through the trailer's `/Root`; `/AcroForm`; every page in order and its `/Annots` entry by entry, each distinct array once, keeping `/Widget` entries.
