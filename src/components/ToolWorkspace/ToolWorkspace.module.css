@@ -22,6 +22,8 @@
 .tooFew {
   margin: -1rem 0 0;
   color: var(--muted);
+  /* A form field's label in "“…” on page 2 needs a change." can be one unbroken word. */
+  overflow-wrap: anywhere;
 }
 .working {
   display: flex;

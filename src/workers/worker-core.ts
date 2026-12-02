@@ -7,7 +7,7 @@ import { partName, pictureExtension } from '../widget/format';
 import { outOfMemory } from '../widget/memory';
 import { fitsInOneZip, TooBigForZip } from '../widget/zip-limits';
 import { drawSet, inOrder, libraryOf } from './libraries';
-import { isToWorker, settleHoldMs, type FromWorker, type ThumbnailBox } from './messages';
+import { isInspectOutcome, isToWorker, settleHoldMs, type FromWorker, type ThumbnailBox } from './messages';
 
 /** A document kept open so that several pages can be drawn without reading the file again. */
 export type KeptDocument = {
@@ -76,6 +76,8 @@ export function failureKind(error: unknown): FailureKind {
   if (error instanceof Error && error.name === 'OverBudget') return 'over-budget';
   // Damage inside a file's data found only while converting (WebP and TIFF to PDF's `FileDamaged`). Known by name, as above.
   if (error instanceof Error && error.name === 'FileDamaged') return 'file-damaged';
+  // A form engine refused the answers it was sent (form-answers.ts's `AnswerRefused`). Known by name, as above; its message holds nothing of them.
+  if (error instanceof Error && error.name === 'AnswerRefused') return 'answer-refused';
   // Not every RangeError: a stack overflow or a bad offset in a damaged file is the engine's failure, not memory.
   if (outOfMemory(error)) return 'memory';
   return 'engine';
@@ -101,10 +103,17 @@ export function ownBuffers(outputs: Uint8Array[]): { outputs: Uint8Array[]; tran
   return { outputs: owned, transfer: owned.map((output) => output.buffer as ArrayBuffer) };
 }
 
-/** Whether an engine may give this reading outcome: the shared ones always, `too-large` and the browser reason only when declared. */
-function declared(engine: EngineModule, outcome: InspectOutcome): boolean {
+/**
+ * Whether an engine may give this reading outcome: the shared ones always, `too-large` and the browser reason only when
+ * declared. A form engine (`'form-fields'`) gives fields with every ready outcome, and only it may give fields or turn a
+ * file away for a reason of its own (add-form-fields, design decision 3). Exported for the fixture loops' check.
+ */
+export function declared(engine: Pick<EngineModule, 'outcomes'>, outcome: InspectOutcome): boolean {
+  const form = engine.outcomes?.includes('form-fields') === true;
+  if (outcome.kind === 'ready' && Object.hasOwn(outcome, 'fields') !== form) return false;
   if (outcome.kind === 'too-large') return engine.outcomes?.includes('too-large') === true;
   if (outcome.kind === 'unsupported' && outcome.reason === 'browser') return engine.outcomes?.includes('unsupported-browser') === true;
+  if (outcome.kind === 'unsupported' && outcome.reason !== undefined) return form;
   // A cost is added up by the page against the shared budget: only from an engine that declares it.
   if (outcome.kind === 'ready' && outcome.cost !== undefined) return engine.outcomes?.includes('shared-budget') === true;
   return true;
@@ -354,13 +363,12 @@ export function createHandler(deps: WorkerDeps) {
         return;
       }
       if (data.type === 'inspect') {
-        if (!engine.inspect) {
-          deps.post({ type: 'inspected', requestId, outcome: { kind: 'ready', pages: 0 } });
-          return;
-        }
         const inspect = engine.inspect;
-        const outcome = await guarded(async () => inspect(await bytesOf(data.file), data.password, tools));
-        // An outcome beyond the shared ones only from an engine that declared it, so the page always has words for it.
+        // A tool with no reader of its own is ready with 0 pages; a form engine must read, so for it that is a failure below.
+        const outcome: unknown = inspect ? await guarded(async () => inspect(await bytesOf(data.file), data.password, tools)) : { kind: 'ready', pages: 0 };
+        // Only an outcome in its exact shape and within the limits, so the page never drops it and leaves the row on
+        // "Getting ready"; and one beyond the shared ones only from an engine that declared it, so the page has words for it.
+        if (!isInspectOutcome(outcome)) throw new Error('The engine gave an outcome of the wrong shape.');
         if (!declared(engine, outcome)) throw new Error('The engine gave an outcome it did not declare.');
         deps.post({ type: 'inspected', requestId, outcome });
         return;

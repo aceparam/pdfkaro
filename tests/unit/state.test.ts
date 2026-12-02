@@ -422,3 +422,104 @@ describe('a picture chosen for an option', () => {
     expect(reducer(withPicture, { type: 'removed', id: 'a' }).pictures).toEqual({});
   });
 });
+
+describe('a form, its answers and its batches (add-form-fields)', () => {
+  const formKey = '0123456789abcdef';
+  const fields = [
+    { kind: 'text' as const, label: 'Name', page: 1, value: ' Old ', maxLength: 9, characters: 'standard-font' as const },
+    { kind: 'check' as const, label: 'Agree', page: 1, checked: false },
+    { kind: 'radio' as const, label: 'Size', page: 1, choices: ['Small', 'Large'], chosen: 0 },
+    { kind: 'choice' as const, label: 'State', page: 2, choices: ['A', 'B'], chosen: null },
+    { kind: 'left' as const, label: 'Sign here', page: 2, why: 'signature' as const },
+  ];
+  const read: Action = { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 2, fields, formKey } };
+  const set = (field: number, value: string | boolean | number | null): Action => ({ type: 'answer-set', field, value });
+  const listed = () => play(add('a'), read);
+
+  it('sets the form once on a ready outcome with fields, cleaned starts worked out, the first batch shown', () => {
+    const state = listed();
+    expect(state.form?.fileId).toBe('a');
+    expect(state.form?.fields).toBe(fields);
+    expect(state.form?.starts).toEqual(['Old', null, null, null, null]);
+    expect(state.form?.fillable).toBe(true);
+    expect(state.form?.hasStandardText).toBe(true);
+    expect(state.answers).toEqual({});
+    expect(state.fieldsShown).toBe(200);
+    expect(play(add('a'), { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 2 } }).form).toBeNull();
+  });
+
+  it('takes answers of each field kind and refuses anything else, case by case', () => {
+    let state = listed();
+    state = reducer(state, set(0, 'Ann'));
+    state = reducer(state, set(1, true));
+    state = reducer(state, set(2, 1));
+    state = reducer(state, set(3, 1));
+    state = reducer(state, set(3, null));
+    expect(state.answers).toEqual({ 0: 'Ann', 1: true, 2: 1, 3: null });
+    const before = state;
+    for (const action of [set(0, true), set(1, 'yes'), set(2, 2), set(2, -1), set(2, 0.5), set(2, null), set(3, 2), set(4, 'x'), set(5, 'x'), set(-1, 'x'), set(0.5, 'x'), set(1, 1)]) {
+      expect(reducer(before, action), JSON.stringify(action)).toBe(before);
+    }
+    // The same answer again changes nothing.
+    expect(reducer(before, set(0, 'Ann'))).toBe(before);
+    // Only while listing with a form.
+    expect(reducer(play(add('a')), set(0, 'x')).answers).toEqual({});
+    expect(reducer(reducer(state, { type: 'started' }), set(0, 'Bob')).answers).toEqual(state.answers);
+  });
+
+  it('keeps the answers through a job, Cancel, a failure, "Go back to your file" and the result', () => {
+    const typed = reducer(listed(), set(0, 'Ann'));
+    const kept = [
+      reducer(typed, { type: 'started' }),
+      reducer(reducer(typed, { type: 'started' }), { type: 'back-to-files' }),
+      reducer(reducer(typed, { type: 'started' }), { type: 'failed', failure: 'answer-refused' }),
+      reducer(reducer(reducer(typed, { type: 'started' }), { type: 'failed', failure: 'answer-refused' }), { type: 'back-to-files' }),
+      reducer(reducer(typed, { type: 'started' }), { type: 'finished', result: { name: 'a-filled.pdf', size: 10 } }),
+      reducer(reducer(typed, { type: 'started' }), { type: 'progressed', progress: { stage: 'writing', percent: 50 } }),
+    ];
+    for (const state of kept) {
+      expect(state.answers).toEqual({ 0: 'Ann' });
+      expect(state.form).toBe(typed.form);
+    }
+  });
+
+  it('clears the form and answers on a new file, removing it, Start again, and a new reading', () => {
+    const typed = reducer(reducer(listed(), set(0, 'Ann')), { type: 'fields-shown-more' });
+    for (const state of [
+      reducer(typed, add('b')),
+      reducer(typed, { type: 'removed', id: 'a' }),
+      reducer(typed, { type: 'reset' }),
+      reducer(typed, { type: 'inspected', id: 'a', outcome: { kind: 'damaged' } }),
+    ]) {
+      expect(state.form).toBeNull();
+      expect(state.answers).toEqual({});
+      expect(state.fieldsShown).toBe(200);
+    }
+    // A new reading of the same file replaces the form and clears the answers.
+    const again = reducer(typed, read);
+    expect(again.form).not.toBe(typed.form);
+    expect(again.answers).toEqual({});
+    expect(again.fieldsShown).toBe(200);
+    // Replacing the file from "Choose another file": the new one is listed before the old one is removed.
+    const replaced = reducer(reducer(reducer(typed, add('b')), { type: 'removed', id: 'a' }), { type: 'inspected', id: 'b', outcome: { kind: 'ready', pages: 2, fields, formKey } });
+    expect(replaced.form?.fileId).toBe('b');
+    expect(replaced.answers).toEqual({});
+  });
+
+  it('shows the next batch, and does nothing without a form', () => {
+    expect(reducer(listed(), { type: 'fields-shown-more' }).fieldsShown).toBe(400);
+    const plain = play(add('a'));
+    expect(reducer(plain, { type: 'fields-shown-more' })).toBe(plain);
+  });
+
+  it('keeps the turned-away reason on the entry, and only a known one', () => {
+    for (const reason of ['xfa-only', 'too-many-fields', 'too-large-to-check'] as const) {
+      const state = play(add('a'), { type: 'inspected', id: 'a', outcome: { kind: 'unsupported', reason } });
+      expect(state.files[0]?.status).toBe('unsupported');
+      expect(state.files[0]?.turnedAway).toBe(reason);
+    }
+    expect(play(add('a'), { type: 'inspected', id: 'a', outcome: { kind: 'unsupported', reason: 'browser' } }).files[0]?.turnedAway).toBeUndefined();
+    const read = play(add('a'), { type: 'inspected', id: 'a', outcome: { kind: 'unsupported', reason: 'xfa-only' } }, { type: 'inspected', id: 'a', outcome: { kind: 'unsupported' } });
+    expect(read.files[0]?.turnedAway).toBeUndefined();
+  });
+});

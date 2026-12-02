@@ -230,6 +230,17 @@ Nothing loads before a pick that did not before. The island before a pick is unc
 - An Enter and focus test of `ToolWorkspace` needs a render harness the repo does not have. As for the earlier shared pieces, Fill a form's end-to-end test (its task 6.1) is the first browser test of the list, its keyboard path and its performance (its task 6.2).
 - Every existing unit and end-to-end test passes unchanged. `check:worker`, `weigh`, `check:base`, `check:csp` and `check:seo` pass.
 
+## As built (task 5.2)
+
+Measured by gzip (level 9) against a build of the base, 6e5c54b, in the same tree:
+
+- **Workspace chunk** (`ToolWorkspace-*.js`, fetched after every pick): 26,375 → 31,013 B, **+4,638 B** (under the 8 KB stop).
+- **Workspace stylesheet** (`ToolWorkspace-*.css`): 1,813 → 2,010 B, **+197 B**. Astro links this stylesheet from every tool and hub page before a pick (as it already did for every option component's CSS Module), so `FormFieldList.module.css` adds about 0.2 KB to each page before a pick: `npm run weigh` shows +0.1 to +0.2 KB on every tool page (for example `/merge-pdf` and `/compress-pdf` 79.7 → 79.9 KB) and on the hub pages (4.3 → 4.5 KB). Nothing else on a page before a pick changes apart from chunk names. **This meets the design's stop condition ("any page before a pick changes by more than its chunk names"), so it is taken to the owner** before task 5.2 is ticked; the alternatives are to accept it, or to fold the list's few rules into existing global classes (which also loads before a pick).
+- **Tool worker entry** (`tool.worker-*.js`): 5,864 → 7,277 B, **+1,413 B** (the outcome check, `form-limits.ts` and `marks.ts`, inlined). It still has no static import; engines import from it as before.
+- **`option-values-*.js`**: 1,531 → 1,586 B, +55 B (the two plain-letter sets). Imported by the same seven engine files as before (add-page-numbers, compress-to-target, flatten-pdf, protect-pdf, resize-pdf, sign-pdf, watermark-pdf).
+- **Files appearing or disappearing:** none. `marks.ts` was inlined into `pdf-to-text-*.js` (2,618 → 2,510 B) and now sits in the worker entry, which PDF to text and Flatten PDF already imported; `form-limits.ts` is inlined into the worker entry (option-values.ts imports only its type). So `check:worker`'s and `uniform-requests.spec.ts`'s expectations need no change.
+- **Most fetched after a pick:** 2,085.3 → 2,091.1 KB (47 files, unchanged count).
+
 ## Risks / Trade-offs
 
 - [The page checks a large outcome on the main thread] → counts first, one regular-expression test per string; measured by Fill a form's performance test at CPU ×4, which stops that build if a task passes 100 ms.
@@ -242,3 +253,5 @@ Nothing loads before a pick that did not before. The island before a pick is unc
 ## Migration Plan
 
 None. No page uses it. Rollback is reverting the pull request; no tool depends on it until Fill a form.
+
+**Owner's answer (2 Dec 2026):** shown the 0.2 KB that `FormFieldList.module.css` adds before a pick to every tool and hub page (through `ToolWorkspace-*.css`, as every earlier option component's CSS already does; `/merge-pdf` 79.7 → 79.9 KB), the owner chose "Accept 0.2 KB". Task 5.2 is done on that answer.

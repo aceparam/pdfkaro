@@ -1,0 +1,213 @@
+// The page's rules for a form's fields (add-form-fields, design decision 6), as plain functions tested in Node: the form
+// the state holds, what each field shows, whether an answer is changed or has a problem, what holds the main button,
+// what is sent, the sentences, and where focus goes. No hooks and no page.
+
+import type { FormField } from '../engines/types';
+import type { FormFieldsWords } from '../tools/registry';
+import { answerProblem, type Answer, type AnswerProblem } from './form-answers';
+import { fieldBatch, type FieldCharacterRule } from './form-limits';
+import { number } from './format';
+import { cleanText } from './option-values';
+import { refusedCharactersSentence } from './options';
+
+/**
+ * The form the state holds for one listed file, worked out once when its reading arrives (`prepareForm`): its fields,
+ * its key, each text box's cleaned starting value (null for other kinds), whether any field can be filled, and whether
+ * a standard-font text box is listed (for the character note).
+ */
+export type PreparedForm = {
+  fileId: string;
+  fields: readonly FormField[];
+  formKey: string;
+  starts: readonly (string | null)[];
+  fillable: boolean;
+  hasStandardText: boolean;
+};
+
+/** The answers held, by field number (from 0) as an own key. Only fields the visitor touched are held. */
+export type Answers = Readonly<Record<string, Answer>>;
+
+/** The form for a file's reading: run once, by the reducer, when it arrives, so nothing here is worked out again. */
+export function prepareForm(fileId: string, fields: readonly FormField[], formKey: string): PreparedForm {
+  const starts: (string | null)[] = [];
+  let fillable = false;
+  let hasStandardText = false;
+  for (let index = 0; index < fields.length; index += 1) {
+    const field = fields[index]!;
+    starts.push(field.kind === 'text' ? cleanText(field.value) : null);
+    if (field.kind !== 'left') fillable = true;
+    if (field.kind === 'text' && field.characters === 'standard-font') hasStandardText = true;
+  }
+  return { fileId, fields, formKey, starts, fillable, hasStandardText };
+}
+
+/** Whether a field's answer is held: an own key, so `__proto__` or `toString` never counts. */
+const isHeld = (answers: Answers, n: number) => Object.hasOwn(answers, String(n));
+
+/** What a field shows: the answer held for it, else what the file holds now (a text's value, a tick, the chosen choice). */
+export function answerOf(form: PreparedForm, n: number, answers: Answers): Answer {
+  if (isHeld(answers, n)) return answers[String(n)] ?? null;
+  const field = form.fields[n];
+  if (!field) return null;
+  if (field.kind === 'text') return field.value;
+  if (field.kind === 'check') return field.checked;
+  if (field.kind === 'radio' || field.kind === 'choice') return field.chosen;
+  return null;
+}
+
+/**
+ * Whether an answer differs from what the file holds: a text compared after cleaning on both sides (an emptied box is
+ * changed), a tick against `checked`, a choice against `chosen` (back on "No choice" is unchanged). A left field never is.
+ */
+export function isChanged(form: PreparedForm, n: number, answer: Answer): boolean {
+  const field = form.fields[n];
+  if (!field || field.kind === 'left') return false;
+  if (field.kind === 'text') return typeof answer === 'string' && cleanText(answer) !== form.starts[n];
+  if (field.kind === 'check') return answer !== field.checked;
+  return answer !== field.chosen;
+}
+
+/** A field's problem: only for a changed text answer, so a current value the box's rule does not take never holds the button. */
+export function fieldProblem(form: PreparedForm, n: number, answers: Answers): AnswerProblem | null {
+  const field = form.fields[n];
+  if (!field || field.kind !== 'text' || !isHeld(answers, n)) return null;
+  const answer = answers[String(n)];
+  if (typeof answer !== 'string' || !isChanged(form, n, answer)) return null;
+  return answerProblem(answer, field);
+}
+
+/** The held field numbers, as numbers, in field order. Only these are walked, so the cost follows what was typed, not the form. */
+function heldNumbers(form: PreparedForm, answers: Answers): number[] {
+  const numbers: number[] = [];
+  for (const key of Object.keys(answers)) {
+    const n = Number(key);
+    if (Number.isInteger(n) && n >= 0 && n < form.fields.length && String(n) === key) numbers.push(n);
+  }
+  return numbers.sort((a, b) => a - b);
+}
+
+/** What holds a form tool's main button, in this order; null when nothing does. */
+export type FormHold = { kind: 'no-fields' } | { kind: 'nothing-fillable' } | { kind: 'answer'; field: number } | { kind: 'unchanged' };
+
+/**
+ * What holds the main button: no fields; every field left as it is; the first held answer with a problem (named by its
+ * field); or no held answer changed. Reads the field count and the cached `fillable`, then walks only the held answers.
+ */
+export function formHold(form: PreparedForm, answers: Answers): FormHold | null {
+  if (form.fields.length === 0) return { kind: 'no-fields' };
+  if (!form.fillable) return { kind: 'nothing-fillable' };
+  let changed = false;
+  for (const n of heldNumbers(form, answers)) {
+    if (!isChanged(form, n, answers[String(n)] ?? null)) continue;
+    changed = true;
+    if (fieldProblem(form, n, answers) !== null) return { kind: 'answer', field: n };
+  }
+  return changed ? null : { kind: 'unchanged' };
+}
+
+/** What a form tool's job carries: the changed answers as `[field, value]` pairs in field order (texts cleaned), the field count and the form key. */
+export type FormJobOptions = { answers: [number, string | boolean | number][]; fieldCount: number; formKey: string };
+
+/** The job's form options from the held answers: only the changed ones, in field order, texts cleaned. `{}` with no form. */
+export function answersToSend(form: PreparedForm | null, answers: Answers): FormJobOptions | Record<string, never> {
+  if (!form) return {};
+  const sent: [number, string | boolean | number][] = [];
+  for (const n of heldNumbers(form, answers)) {
+    const answer = answers[String(n)] ?? null;
+    if (answer === null || !isChanged(form, n, answer)) continue;
+    sent.push([n, typeof answer === 'string' ? cleanText(answer) : answer]);
+  }
+  return { answers: sent, fieldCount: form.fields.length, formKey: form.formKey };
+}
+
+// ---------------------------------------------------------------------------
+// Words. The shared ones are drafts for the owner's text review. None holds an answer or a word of it: at most three
+// refused characters and a length.
+
+/** "Up to 9 characters." / "Up to 1 character." */
+export function limitHint(maxLength: number): string {
+  return maxLength === 1 ? 'Up to 1 character.' : `Up to ${number(maxLength)} characters.`;
+}
+
+/** "Also on page 3", "Also on pages 3 and 5", "Also on pages 3, 5, 7 and more". */
+export function alsoOnWords(pages: readonly number[], more = false): string {
+  const said = pages.map((page) => number(page));
+  if (said.length === 0) return '';
+  if (said.length === 1 && !more) return `Also on page ${said[0]}`;
+  if (more) return `Also on pages ${said.join(', ')} and more`;
+  return `Also on pages ${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}`;
+}
+
+/** The label as shown and read: " (required)" added for a field the file marks as required. */
+export function requiredLabel(label: string, required: boolean | undefined): string {
+  return required ? `${label} (required)` : label;
+}
+
+/** Tied to the main button while an answer has a problem: "“Email address” on page 2 needs a change." */
+export function needsChangeSentence(label: string, page: number): string {
+  return `“${label}” on page ${number(page)} needs a change.`;
+}
+
+/** "This answer has 10 characters. Use 9 or fewer." (the shape of a text option's sentence). */
+export function tooLongSentence(length: number, maxLength: number): string {
+  return `This answer has ${number(length)} characters. Use ${number(maxLength)} or fewer.`;
+}
+
+/** Curly quote marks and long dashes in a plain-letter box, in words, never the marks themselves. */
+export function curlyMarksSentence(characters: FieldCharacterRule): string {
+  return characters === 'plain-ascii-no-quotes'
+    ? 'Curly quote marks and long dashes cannot be used. Type straight double quotes and short dashes.'
+    : 'Curly quote marks and long dashes cannot be used. Type straight ones.';
+}
+
+/** Apostrophes (and the backtick, and curly single quotes) in a box without quote marks. */
+export const apostrophesSentence = 'Apostrophes cannot be used in this field.';
+
+/**
+ * The sentence for a text box's problem: too long; a marks-only case in words, with no other advice; else the shared
+ * refused-character sentence followed by the tool's character advice.
+ */
+export function problemSentence(problem: AnswerProblem, field: { maxLength: number; characters: FieldCharacterRule }, words: Pick<FormFieldsWords, 'charactersAdvice'>): string {
+  if (problem.kind === 'too-long') return tooLongSentence(problem.length, field.maxLength);
+  switch (problem.marksOnly) {
+    case 'curly':
+      return curlyMarksSentence(field.characters);
+    case 'apostrophes':
+      return apostrophesSentence;
+    case 'both':
+      return `${apostrophesSentence} ${curlyMarksSentence(field.characters)}`;
+    default:
+      return `${refusedCharactersSentence(problem.refused)} ${words.charactersAdvice}`;
+  }
+}
+
+/** "Show the next 200 fields", or fewer at the end, "Show the next field" for one. */
+export function showMoreFieldsLabel(shown: number, total: number): string {
+  const next = Math.max(0, Math.min(fieldBatch, total - shown));
+  return next === 1 ? 'Show the next field' : `Show the next ${number(next)} fields`;
+}
+
+/** Said after "Show the next …": "Showing 400 of 2,000 fields". */
+export function shownFieldsAnnouncement(shown: number, total: number): string {
+  return `Showing ${number(Math.min(shown, total))} of ${number(total)} fields`;
+}
+
+/**
+ * The key for saying a field's sentence: it changes when a problem first appears, moves to another field or changes
+ * kind, and not for each further character past the limit or each new refused letter. Null with no problem.
+ */
+export function announceKey(n: number, problem: AnswerProblem | null): string | null {
+  return problem ? `${n}:${problem.kind}` : null;
+}
+
+/** Where Enter in field `index` sends focus: the next shown field that can be filled, else "Show the next …" while fields remain, else the main button. */
+export function nextTarget(fields: readonly FormField[], shown: number, index: number): number | 'more' | 'main' {
+  const last = Math.min(shown, fields.length);
+  for (let n = index + 1; n < last; n += 1) if (fields[n]!.kind !== 'left') return n;
+  return shown < fields.length ? 'more' : 'main';
+}
+
+/** The field that takes focus after "Show the next …": the first one added, whatever its kind; undefined past the end. */
+export function firstAdded(fields: readonly FormField[], from: number): number | undefined {
+  return from >= 0 && from < fields.length ? from : undefined;
+}

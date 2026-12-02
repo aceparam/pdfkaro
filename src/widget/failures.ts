@@ -1,7 +1,7 @@
 // What the page says when a job fails, and on the line above the bar while it
 // runs. Plain functions over the registry's words, tested in Node.
 
-import type { Progress } from '../engines/types';
+import type { Progress, TurnedAwayReason } from '../engines/types';
 import type { DrawingOption, NewPasswordOption, PictureOption, TextOption, ToolWidgetWords } from '../tools/registry';
 import { fileCount, formatSize, number, progressLine } from './format';
 import { chosenPicture, shownOptions, type Choices } from './options';
@@ -87,6 +87,9 @@ export const pictureRefusedSentence = 'The picture could not be used. Choose ano
 /** What the page says when the engine refuses a new password, for a tool with no words of its own for it. It never holds the password. */
 export const passwordRefusedSentence = 'The password could not be used. Go back to your file and type it again.';
 
+/** What the page says when a form engine refuses the job's answers (`AnswerRefused`). It holds nothing of any answer. A draft for the owner. */
+export const answerRefusedSentence = 'An answer could not be used. Go back to your file and check the fields.';
+
 /** The step after "… is too large to place on these pages.", for a tool with no words of its own for it. */
 export const pictureTooLargeAdvice = 'Choose a smaller picture.';
 
@@ -118,6 +121,7 @@ export function failureSentence(
   if (kind === 'over-budget') return overBudgetSentence;
   if (kind === 'file-damaged') return fileDamagedSentence;
   if (kind === 'output-too-large') return outputTooLargeSentence(limit ?? undefined, words.outputTooLarge);
+  if (kind === 'answer-refused') return answerRefusedSentence;
   // The page should never send a text the engine refuses; if the two disagree, the first shown text's own words, else the shared ones.
   // A hidden text is never sent, so its words never apply (shownOptions decides what is shown, in one place).
   if (kind === 'text-refused') {
@@ -260,12 +264,15 @@ export const repairLinkLabel = 'Go to Repair PDF';
 export function unreadableNotice(
   name: string,
   status: 'damaged' | 'unsupported',
-  words: Pick<ToolWidgetWords, 'damagedAdvice' | 'unsupportedAdvice' | 'unsupportedHeading'>,
+  words: Pick<ToolWidgetWords, 'damagedAdvice' | 'unsupportedAdvice' | 'unsupportedHeading' | 'formFields'>,
   repair = false,
+  turnedAway?: TurnedAwayReason,
 ): { heading: string; advice?: string; repair?: string; announcement: string } {
   const heading =
     status === 'damaged' ? `${name} is damaged and cannot be read.` : `${name} ${words.unsupportedHeading ?? 'is saved in a way this tool cannot read.'}`;
-  const advice = status === 'damaged' ? words.damagedAdvice : words.unsupportedAdvice;
+  // A form tool that turned the file away for a named reason gives that reason's own advice (add-form-fields).
+  const ownAdvice = status === 'unsupported' && turnedAway && words.formFields && Object.hasOwn(words.formFields.turnedAway, turnedAway) ? words.formFields.turnedAway[turnedAway] : undefined;
+  const advice = status === 'damaged' ? words.damagedAdvice : (ownAdvice ?? words.unsupportedAdvice);
   const linked = repair && status === 'damaged' ? repairSentence : undefined;
   const announcement = [heading, advice, linked].filter(Boolean).join(' ');
   return { heading, ...(advice ? { advice } : {}), ...(linked ? { repair: linked } : {}), announcement };
