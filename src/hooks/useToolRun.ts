@@ -552,6 +552,11 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     client.current?.end();
     releaseResult();
     dispatch({ type: 'started' });
+    // The working step is shown in the press's own task; the job's options, its fresh worker and the message carrying
+    // the files are made in the next task, so the press stays short however long the form (Fill a form, stage 2,
+    // round 2). Cancel, "Start again" or leaving in between ends the job before any worker starts.
+    await browserPace.pause();
+    if (!jobTurn.current.isCurrent(turn)) return;
     try {
       keptFile.current = null;
       // A tool that can give several files always says how to name them in a zip, so the worker fetches the
