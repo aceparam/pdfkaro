@@ -69,7 +69,7 @@ WebAssembly and engine code SHALL be fetched when the visitor picks a file, not 
 
 ### Requirement: The library for each job
 
-Engines SHALL use the library that the tech stack table in `SPEC.md` names for the job, or the owner's later choice. A different choice MUST be justified in the change's design. (SPEC.md: Architecture and tech stack; CLAUDE.md: Owner decisions, 13 Nov 2026 and 28 Nov 2026)
+Engines SHALL use the library that the tech stack table in `SPEC.md` names for the job, or the owner's later choice. A different choice MUST be justified in the change's design. (SPEC.md: Architecture and tech stack; CLAUDE.md: Owner decisions, 13 Nov 2026, 28 Nov 2026 and 1 Dec 2026)
 
 #### Scenario: A page-structure tool is designed
 
@@ -86,9 +86,14 @@ Engines SHALL use the library that the tech stack table in `SPEC.md` names for t
 - **WHEN** Flatten PDF draws a file's form fields and comments into its pages
 - **THEN** it uses qpdf's own flattening and field drawing, with our own steps before and after it, and no pdf-lib; the tech stack table names no library for flattening, and the choice is justified in `add-flatten-pdf`'s design
 
+#### Scenario: A form is filled
+
+- **WHEN** Fill a form sets a form's field values and draws them in their boxes, keeping the form
+- **THEN** it uses qpdf's own field drawing, with our own steps before and after it that set aside every field not changed, and no pdf-lib, by the owner's decision of 1 Dec 2026, which departs from the tech stack table's pdf-lib for form filling
+
 #### Scenario: A drawing tool is designed
 
-- **WHEN** a tool adds page numbers, a watermark or a signature, turns images into a PDF, or fills a form
+- **WHEN** a tool adds page numbers, a watermark or a signature, or turns images into a PDF
 - **THEN** it uses `@cantoo/pdf-lib`
 
 #### Scenario: A rendering tool is designed
@@ -956,7 +961,7 @@ An engine that declares form fields SHALL give, for every file it reads as ready
 
 ### Requirement: Both sides check a reading outcome
 
-The limits SHALL be written once, in one plain module. The worker, before it posts, and the page, when it receives, SHALL accept a reading outcome only in exactly its shape and within those limits; any other outcome SHALL end the read as the engine's failure. Only an engine that declares form fields MAY give fields or a turned-away reason, and it SHALL give fields with every ready outcome. (SPEC.md: Rules for the code, 3; Privacy, limits and security, Browser tools)
+The limits SHALL be written once, in one plain module. The worker, before it posts, and the page, before it takes the reading, SHALL accept a reading outcome only in exactly its shape and within those limits; any other outcome SHALL end the read as the engine's failure. Only an engine that declares form fields MAY give fields or a turned-away reason, and it SHALL give fields with every ready outcome. (SPEC.md: Rules for the code, 3; Privacy, limits and security, Browser tools)
 
 #### Scenario: A well-formed outcome
 
@@ -1002,6 +1007,16 @@ The limits SHALL be written once, in one plain module. The worker, before it pos
 
 - **WHEN** every existing engine reads every file in `tests/fixtures/`
 - **THEN** each outcome passes the worker's check unchanged, and no tool's behaviour changes
+
+#### Scenario: A form's fields in parts
+
+- **WHEN** a form engine gives fields (Fill a form's task 6.3)
+- **THEN** the worker sends them in messages of at most 10, in order, then the outcome with an empty list and the number of parts; the page puts them back together, and a count that does not match, or more parts than 2,000 fields need, ends the read as the engine's failure
+
+#### Scenario: The page's check in slices
+
+- **WHEN** the page receives a form outcome
+- **THEN** it checks the outcome's shape at once and every field in slices of about 8 ms, starting after one pause, with the same answers as the worker's one pass; a form the full check refuses ends the read as the engine's failure
 
 ### Requirement: Answers are checked again by the engine
 

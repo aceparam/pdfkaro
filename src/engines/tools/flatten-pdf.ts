@@ -26,7 +26,7 @@
 // Errors are fixed sentences; nothing of the file, and nothing qpdf printed,
 // goes into one.
 
-import { daFont, daLimit, flag, fontDraws, measureDrawings, reachedFields, resolverFor, textOf, widgetSettingsReader } from '../fields';
+import { daFont, daLimit, flag, fontDraws, fullNameWork, measureDrawings, reachedFieldsOf, resolverFor, textOf, widgetSettingsReader } from '../fields';
 import { readPdf } from '../inspect';
 import { outOfMemory } from '../../widget/memory';
 import { pageUpdateWriter, readPages, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
@@ -72,6 +72,12 @@ export const limits = {
    * qpdf's WebAssembly fails at job time from about 200.
    */
   sharedDrawing: 50,
+  /**
+   * The most work qpdf's flattening call may take naming fields, in name units: for every node /Fields reaches and every
+   * widget on a page (each reference once, each direct widget once per page listing), its full name's length plus the
+   * steps of its climb (fix-flatten-full-names; set by measurement, design "As built").
+   */
+  fullNames: 8 * 1024 * 1024,
 } as const;
 
 export type Limits = { readonly [K in keyof typeof limits]: number };
@@ -98,7 +104,7 @@ const annotationKinds: ReadonlySet<string> = new Set([
 ]);
 
 /** Why a file is turned away; a fixed code, for tests, never shown. */
-export type Doubt = 'catalog' | 'per-page' | 'total' | 'set-aside' | 'widget' | 'text-work' | 'options' | 'xfa' | 'layer' | 'name-work' | 'resource-names' | 'radio-work';
+export type Doubt = 'catalog' | 'per-page' | 'total' | 'set-aside' | 'widget' | 'text-work' | 'options' | 'xfa' | 'layer' | 'name-work' | 'resource-names' | 'radio-work' | 'full-names';
 
 /** The one sentence the job throws when the plan turns a file away; the page shows the tool's own notice at read time. */
 export const refusedSentence = 'The file cannot be flattened by this tool.';
@@ -264,6 +270,22 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   if (acroForm && acroForm['/XFA'] !== undefined && !anyWidget) return { kind: 'doubt', doubt: 'xfa' };
   if (!anyWidget && !pageArrays.some(({ read: found }) => found.drawn)) return { kind: 'nothing' };
 
+  // 1b. The full names qpdf builds whenever it flattens, with or without widgets or field drawing: every node /Fields
+  // reaches and every widget on a page, each name's length plus its climb (fix-flatten-full-names, decision 1). A /Kids
+  // tree deeper than the walk goes, or a /Parent chain that loops or is too long, cannot be counted: qpdf would walk and
+  // name it all, so it counts as past the bound.
+  const { reached, cut } = reachedFieldsOf(resolve, acroForm);
+  if (cut) return { kind: 'doubt', doubt: 'full-names' };
+  // One set of references, so a widget that is also reached, or listed on many pages, is counted once, as qpdf names it
+  // once; each direct widget dictionary is given after it, once per page listing, so none is deduplicated away.
+  const namedNodes = new Set<string>(reached);
+  for (const { read: found } of pageArrays) for (const widget of found.widgets) if (isRef(widget)) namedNodes.add(widget);
+  function* named(): Generator<string | Dict> {
+    yield* namedNodes;
+    for (const { read: found } of pageArrays) for (const widget of found.widgets) if (isDict(widget)) yield widget;
+  }
+  if (fullNameWork(resolve, named(), bounds.fullNames) > bounds.fullNames) return { kind: 'doubt', doubt: 'full-names' };
+
   // 2. Whether qpdf draws text and choice fields itself.
   const settings = widgetSettingsReader(resolve, acroForm);
   const textOrChoice = (ft: unknown) => ft === '/Tx' || ft === '/Ch';
@@ -287,8 +309,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   }
   const generating = asked || setNeed;
 
-  // 3. Each widget judged once; its text work counted for every page that lists it.
-  const reached = reachedFields(resolve, acroForm);
+  // 3. Each widget judged once; its text work counted for every page that lists it (the nodes /Fields reaches are `reached`, from step 1b).
   const dr = acroForm ? resolve(acroForm['/DR']) : undefined;
   const fonts = isDict(dr) ? resolve(dr['/Font']) : undefined;
   type Judged = { doubt: boolean; work: number; options: number; drawn: boolean; radio?: number; drawing?: string };

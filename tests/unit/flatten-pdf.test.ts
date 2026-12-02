@@ -98,7 +98,9 @@ describe('the plan: widgets qpdf would draw itself', { timeout: 60_000 }, () => 
 
   it('turns away a widget whose /Parent chain loops', async () => {
     const bytes = form(['<< /Parent 7 0 R /FT /Tx >>', '<< /Parent 6 0 R >>', '<< /Type /Annot /Subtype /Widget /Parent 6 0 R /Rect [0 0 1 1] /P 3 0 R /F 4 >>'], { annots: '8 0 R', fields: '6 0 R' });
-    expect(await planOf(bytes)).toEqual({ kind: 'doubt', doubt: 'widget' });
+    // The full-name count meets the loop first (fix-flatten-full-names, decision 1): turned away with the same words.
+    expect(await planOf(bytes)).toEqual({ kind: 'doubt', doubt: 'full-names' });
+    expect(await inspect(bytes, undefined, tools)).toEqual({ kind: 'unsupported' });
   });
 
   it('asks qpdf to draw fields when a field with a value has no drawing, and then judges every text field', async () => {
