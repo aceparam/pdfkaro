@@ -154,7 +154,9 @@ describe('the damaged kinds', () => {
 
 describe('time in proportion to the file', () => {
   // Each hostile input of the threats table at 1 MB and 4 MB: the larger takes at most about four times as long, with
-  // slack for timer noise, and each finishes well within a fixed time.
+  // slack for timer noise, and each finishes well within a fixed time. Small and large are timed back to back in three
+  // rounds and the shortest time of each is compared, so a pause from other work on a loaded machine does not decide
+  // it and cannot widen the ratio bound.
   const cases: [string, (size: number) => Uint8Array][] = [
     ['unclosed objects', hostile.unclosedObjects],
     ['unclosed streams', hostile.unclosedStreams],
@@ -168,7 +170,7 @@ describe('time in proportion to the file', () => {
     ['a space run after endobj inside a string', hostile.pastPrepassSpaces],
   ];
   for (const [name, make] of cases) {
-    it(`reads ${name} in linear time`, () => {
+    it(`reads ${name} in linear time`, { timeout: 30_000 }, () => {
       const small = make(M);
       const large = make(4 * M);
       rebuild(small);
@@ -177,10 +179,17 @@ describe('time in proportion to the file', () => {
         rebuild(input);
         return performance.now() - started;
       };
-      const smallTime = Math.max(5, timed(small));
-      const largeTime = timed(large);
+      // Three rounds, each timing the small input then the large one back to back; the shortest of each is compared.
+      // Load from other test files only ever adds time, so the shortest times are the truest, and a slowed small run
+      // cannot widen the ratio bound.
+      let smallTime = Infinity;
+      let largeTime = Infinity;
+      for (let round = 0; round < 3; round++) {
+        smallTime = Math.min(smallTime, timed(small));
+        largeTime = Math.min(largeTime, timed(large));
+      }
       expect(largeTime).toBeLessThan(2000);
-      expect(largeTime).toBeLessThan(smallTime * 8 + 50);
+      expect(largeTime).toBeLessThan(Math.max(5, smallTime) * 8 + 50);
     });
   }
 

@@ -1,11 +1,13 @@
-// Fill a form: lists one PDF's form fields as plain inputs and fills the one-line text boxes, check boxes, radio
-// buttons and drop-downs it can draw as a reader shows them, keeping the form (the owner's decisions of 1 Dec 2026: a
-// plain list; text, ticks and choices; keep the form; Western European letters, plain ASCII where the font draws only
-// that; several-line, comb, centred, right-aligned and list boxes listed and left for now; qpdf; XFA removed; and of 2
-// Dec 2026: straight quotes refused where qpdf would curl them).
+// Fill a form: lists one PDF's form fields as plain inputs and fills the text boxes, check boxes, radio buttons and
+// drop-downs it can draw as a reader shows them, keeping the form (the owner's decisions of 1 Dec 2026: a plain list;
+// text, ticks and choices; keep the form; Western European letters, plain ASCII where the font draws only that; list
+// boxes listed and left for now; qpdf; XFA removed; "Ship now, draw next"; and of 2 Dec 2026: straight quotes refused
+// where qpdf would curl them).
 //
 // qpdf does the drawing (`--generate-appearances`), with our own steps around it (design decisions 3 to 9 of
-// add-fill-pdf-form):
+// add-fill-pdf-form), except for centred, right-aligned, comb and several-line text boxes, which qpdf cannot place
+// without font metrics: those widgets are drawn here, measured with their own font (text-box.ts), and set aside from
+// qpdf's call like untouched widgets (add-form-box-drawing, decisions 1 to 7):
 //
 // 1. A plan from every object's dictionary: each page's /Annots read entry by entry and counted against the bounds;
 //    each widget's field found up its own /Parent chain (fields.ts); each field judged once, the first reason that
@@ -44,6 +46,7 @@ import { pageUpdateWriter, readPages, writePageUpdate, type PagesRead, type Plai
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { oneFileLimit, OutputLimit } from '../qpdf';
 import { isDict, isRef, type Dict } from '../qpdf-json';
+import { codesOf, daParts, fontWidths, layoutAnswer, textPart, type Box, type DaParts, type Shape, type Widths } from '../text-box';
 import type { DeclaredOutcome, Engine, EngineModule, EngineTools, FormField, InspectOutcome, Inspector, LeftReason, TurnedAwayReason } from '../types';
 import { acceptedAnswers, AnswerRefused, formKeyOf, type AcceptedAnswer } from '../../widget/form-answers';
 import { hasRefusedCharacter, maxAllChoices, maxAlsoOn, maxAnswer, maxChoices, maxFields, maxLabel, withinCodePoints, type FieldCharacterRule } from '../../widget/form-limits';
@@ -116,18 +119,18 @@ export function drawingTextPart(data: Uint8Array): boolean {
     operators: drawingOperators,
     edit(operator, run, bytes) {
       if (operator === 'BMC' || operator === 'BDC') {
-        if (inside >= 0) return 'doubt';
+        // Only the one /Tx part: any other marked content outside it can hold the old value (/ActualText) or name a
+        // /Properties resource, so it is doubt (stage 2, privacy); and BMC takes exactly one name (stage 2, security).
+        if (inside >= 0 || operator === 'BDC') return 'doubt';
         const tag = run.count === 1 && run.last[0]!.kind === 'name' ? nameValue(bytes, run.last[0]!) : undefined;
-        if (operator === 'BMC' && tag === '/Tx') {
-          if (parts > 0) return 'doubt';
-          parts += 1;
-          inside = depth;
-        }
+        if (tag !== '/Tx' || parts > 0) return 'doubt';
+        parts += 1;
+        inside = depth;
         depth += 1;
         return null;
       }
       if (operator === 'EMC') {
-        if (depth === 0) return 'doubt';
+        if (depth === 0 || run.count !== 0) return 'doubt';
         depth -= 1;
         if (depth === inside) inside = -1;
         return null;
@@ -137,6 +140,156 @@ export function drawingTextPart(data: Uint8Array): boolean {
   };
   const read = editContent(data, editor, 'alone', () => undefined);
   return read.kind === 'unchanged' && parts === 1 && depth === 0 && inside === -1;
+}
+
+// ---------------------------------------------------------------------------
+// The drawing checks of a box this tool draws (add-form-box-drawing, decisions 2 and 5).
+
+/** How the engine puts its answer into a box's old drawing: in place of its one /Tx part, or after the whole drawing. */
+export type DrawnMode = 'part' | 'append';
+
+/**
+ * The two marks the engine's editor writes around the /Tx part's inside, so the inside can be cut out and the answer put
+ * in its place (content.ts' editor writes no strings). A drawing that holds the marks' common bytes anywhere is left.
+ */
+const startMark = ' /PDFkaroTxStart Do ';
+const endMark = ' /PDFkaroTxEnd Do ';
+const markBytes = [...'/PDFkaroTx'].map((character) => character.charCodeAt(0));
+
+/** Whether `data` holds `needle` anywhere, from `from`; gives its position or -1. */
+function indexOf(data: Uint8Array, needle: readonly number[], from = 0): number {
+  outer: for (let at = from; at + needle.length <= data.length; at++) {
+    for (let index = 0; index < needle.length; index++) if (data[at + index] !== needle[index]) continue outer;
+    return at;
+  }
+  return -1;
+}
+
+const drawnOperators: ReadonlySet<string> = new Set(['BMC', 'BDC', 'EMC', 'Tj', 'TJ', "'", '"', 'Do', 'q', 'Q', 'BT', 'ET', 'BX', 'EX']);
+
+/**
+ * How a decoded drawing of a box this tool draws can take the answer (decision 2), read with certainty by the strict
+ * tokenizer: `'part'` when it holds exactly one `/Tx BMC … EMC`, with no marked content inside it, its `q`/`Q` and
+ * `BT`/`ET` balanced inside it, no text object open where it starts, and outside it no text shown, no `Do` and no
+ * inline picture; `'append'` when it holds no marked content, shows no text or picture, and its `q`/`Q` and `BT`/`ET`
+ * balance; undefined for anything else, or any doubt, so the field is left.
+ */
+export function drawnMode(data: Uint8Array): DrawnMode | undefined {
+  if (mayHoldInlinePicture(data) || indexOf(data, markBytes) >= 0) return undefined;
+  let depth = 0;
+  let inside = -1;
+  let parts = 0;
+  let marked = false;
+  let saved = 0;
+  let savedAtPart = 0;
+  let text = false;
+  const editor: Editor = {
+    operators: drawnOperators,
+    edit(operator, run, bytes) {
+      switch (operator) {
+        case 'BMC':
+        case 'BDC': {
+          // Only the one /Tx part, with exactly one name: any other marked content can hold the old value (/ActualText)
+          // or name a /Properties resource (stage 2, privacy and security).
+          if (inside >= 0 || operator === 'BDC') return 'doubt';
+          marked = true;
+          const tag = run.count === 1 && run.last[0]!.kind === 'name' ? nameValue(bytes, run.last[0]!) : undefined;
+          if (tag !== '/Tx' || parts > 0 || text) return 'doubt';
+          parts += 1;
+          inside = depth;
+          savedAtPart = saved;
+          depth += 1;
+          return null;
+        }
+        case 'EMC':
+          if (depth === 0 || run.count !== 0) return 'doubt';
+          depth -= 1;
+          if (depth === inside) {
+            if (saved !== savedAtPart || text) return 'doubt';
+            inside = -1;
+          }
+          return null;
+        case 'q':
+          saved += 1;
+          return null;
+        case 'Q':
+          if (saved === 0 || (inside >= 0 && saved === savedAtPart)) return 'doubt';
+          saved -= 1;
+          return null;
+        case 'BT':
+          if (text) return 'doubt';
+          text = true;
+          return null;
+        case 'ET':
+          if (!text) return 'doubt';
+          text = false;
+          return null;
+        case 'BX':
+        case 'EX':
+          return 'doubt';
+        default:
+          // Text shown or a Do: only inside the part.
+          return inside >= 0 ? null : 'doubt';
+      }
+    },
+  };
+  if (editContent(data, editor, 'alone', () => undefined).kind !== 'unchanged' || depth !== 0 || inside !== -1 || text) return undefined;
+  if (parts === 1) return 'part';
+  return parts === 0 && !marked && saved === 0 ? 'append' : undefined;
+}
+
+/**
+ * The 73 operators of ISO 32000-2 Table A.1, as content.ts' `operandCounts` holds them (a test keeps the two equal).
+ * Written here, not imported, so content-*.js, shared with Grayscale PDF and Repair PDF, is built byte for byte as before.
+ */
+export const everyOperator: ReadonlySet<string> = new Set(
+  'w J j M d ri i gs q Q cm m l c v y h re S s f F f* B B* b b* n W W* BT ET Tc Tw Tz TL Tf Tr Ts Td TD Tm T* Tj TJ \' " d0 d1 CS cs SC SCN sc scn G g RG rg K k sh BI ID EI Do MP DP BMC BDC EMC BX EX'.split(' '),
+);
+const markSentence = 'A field drawing could not be edited.';
+
+/**
+ * A drawing in `'part'` mode with its /Tx part's inside replaced by `inside` (decision 5): every command inside the
+ * part removed by the strict editor, marks written after `/Tx BMC` and before its `EMC`, then everything between the
+ * marks (only whitespace and comments by then) replaced. Every byte outside the part is kept. `spend` counts the
+ * edited copy before it is made.
+ */
+export function replacePart(data: Uint8Array, inside: string, spend: (bytes: number) => void): Uint8Array {
+  let depth = 0;
+  let within = -1;
+  const editor: Editor = {
+    operators: everyOperator,
+    edit(operator, run, bytes) {
+      if (operator === 'BMC' || operator === 'BDC') {
+        const tag = run.count === 1 && run.last[0]!.kind === 'name' ? nameValue(bytes, run.last[0]!) : undefined;
+        depth += 1;
+        if (within < 0 && operator === 'BMC' && tag === '/Tx') {
+          within = depth;
+          return { after: startMark };
+        }
+      } else if (operator === 'EMC') {
+        if (depth === within) {
+          within = -1;
+          depth -= 1;
+          return { before: endMark };
+        }
+        depth -= 1;
+      } else if (within >= 0) return run.count > 0 ? { operands: '', operator: '' } : { operator: '' };
+      return null;
+    },
+  };
+  const read = editContent(data, editor, 'alone', spend);
+  if (read.kind !== 'edited') throw new Error(markSentence);
+  const edited = read.data;
+  const start = indexOf(edited, [...startMark].map((character) => character.charCodeAt(0)));
+  const end = indexOf(edited, [...endMark].map((character) => character.charCodeAt(0)));
+  if (start < 0 || end < start || indexOf(edited, markBytes, end + endMark.length) >= 0) throw new Error(markSentence);
+  const middle = inside === '' ? ' ' : ` ${inside} `;
+  const tail = edited.subarray(end + endMark.length);
+  const out = new Uint8Array(start + middle.length + tail.length);
+  out.set(edited.subarray(0, start));
+  for (let index = 0; index < middle.length; index++) out[start + index] = middle.charCodeAt(index);
+  out.set(tail, start + middle.length);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -151,6 +304,21 @@ type WidgetPlan = {
   drawing?: string;
   /** Its one on state (check boxes and radio buttons). */
   onState?: string;
+  /** How this tool draws it, when it is one of the four kinds qpdf cannot place (add-form-box-drawing, decision 2). */
+  drawn?: DrawnWidget;
+};
+
+/** What drawing one widget needs: where, how, measured with what, and where its font is found. */
+type DrawnWidget = {
+  shape: Shape;
+  box: Box;
+  widths: Widths;
+  /** The /DA font's value as found (a reference stays a reference), the dictionary it holds, and whether only /AcroForm /DR holds it. */
+  font: unknown;
+  fontDict: Dict;
+  fromDr: boolean;
+  /** How the old drawing takes the answer, once `finish` has read it. */
+  mode?: DrawnMode;
 };
 
 /** One listing of a widget on a page's /Annots. */
@@ -158,7 +326,7 @@ type Listing = { page: number; position: number; ref: string; visible: boolean }
 
 /** What the job needs of a field it may fill. */
 type Fillable =
-  | { kind: 'text'; maxLength: number; characters: FieldCharacterRule; da: string }
+  | { kind: 'text'; maxLength: number; characters: FieldCharacterRule; da: string; parts?: DaParts }
   | { kind: 'choice'; stored: string[]; characters: FieldCharacterRule; da: string }
   | { kind: 'check'; on: string }
   | { kind: 'radio'; states: string[] };
@@ -283,6 +451,15 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
   listed.sort((a, b) => a.firstVisible - b.firstVisible);
   if (listed.length === 0 && acroForm && acroForm['/XFA'] !== undefined) return { kind: 'turned-away', reason: 'xfa-only' };
 
+  // Each font's widths for a rule, worked out once per font object and rule, so reading stays linear (decision 7).
+  const widthsMemo = new Map<Dict, Map<FieldCharacterRule, Widths | undefined>>();
+  const widthsOf = (font: Dict, rule: FieldCharacterRule): Widths | undefined => {
+    let byRule = widthsMemo.get(font);
+    if (!byRule) widthsMemo.set(font, (byRule = new Map()));
+    if (!byRule.has(rule)) byRule.set(rule, fontWidths(font, characterRules[rule], resolve));
+    return byRule.get(rule);
+  };
+
   const calculated = new Set<string>();
   const order = acroForm ? resolve(acroForm['/CO']) : undefined;
   if (Array.isArray(order)) for (const item of order) if (isRef(item)) calculated.add(item);
@@ -341,8 +518,7 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
     const nodes = [field.key, ...field.below];
     if (widgets.some((widget) => widget.settings.actions) || nodes.some((ref) => calculated.has(ref))) return left('script');
     const ft = first.ft;
-    const anyQ = widgets.some((widget) => widget.settings.q !== undefined && widget.settings.q !== 0);
-    if (ft === '/Tx' && ((ff & flag.multiline) !== 0 || (ff & flag.comb) !== 0 || anyQ)) return left('cannot-fill-yet');
+    // List boxes are left for now; the four text kinds qpdf cannot place are drawn here (add-form-box-drawing).
     if (ft === '/Ch' && (ff & flag.combo) === 0) return left('cannot-fill-yet');
     if ((ff & flag.readOnly) !== 0) return left('read-only');
     if (ft !== '/Tx' && ft !== '/Ch' && ft !== '/Btn') return left('cannot-check');
@@ -416,6 +592,7 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
     // The /DA, its font and that font's characters, and the drawing, for every widget.
     let characters: FieldCharacterRule | undefined;
     let da: string | undefined;
+    const fonts = new Map<WidgetPlan, { dict: Dict; drawingDict: Dict | undefined; name: string }>();
     for (const widget of widgets) {
       const ownDa = textOf(widget.settings.da, daLimit);
       const font = ownDa === undefined ? undefined : daFont(ownDa, daLimit);
@@ -439,6 +616,7 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
       const rule = fontDict ? fontRule(fontDict, resolve) : undefined;
       if (rule === undefined) return left('cannot-check');
       characters = stricter(characters, rule);
+      fonts.set(widget, { dict: fontDict!, drawingDict, name: font });
     }
     const rule = characters!;
     if (text) {
@@ -448,11 +626,17 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
       const value = first.v;
       let current = '';
       if (value !== undefined && value !== null) {
+        // A value holding a line break is refused here too, so a several-line box holding one is left (decision 2).
         const read = textWithin(value, maxLength);
         if (read === undefined || hasRefusedCharacter(read)) return left('cannot-check');
         current = read;
       }
-      return { description: { kind: 'text', value: current, maxLength, characters: rule }, fill: { kind: 'text', maxLength, characters: rule, da: da! } };
+      const drawnParts = judgeDrawn(widgets, ff, own, da!, rule, fonts);
+      if (drawnParts === 'left') return left('cannot-check');
+      return {
+        description: { kind: 'text', value: current, maxLength, characters: rule },
+        fill: { kind: 'text', maxLength, characters: rule, da: da!, ...(drawnParts ? { parts: drawnParts } : {}) },
+      };
     }
     // A drop-down: every choice a text string whose stored and shown words are the same, in the field's characters.
     const opt = first.opt;
@@ -483,6 +667,115 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
     }
     return { description: { kind: 'choice', choices: words, chosen }, fill: { kind: 'choice', stored, characters: rule, da: da! } };
   }
+
+  /**
+   * Which widgets of a text field this tool draws, and whether it can (add-form-box-drawing, decision 2): a several-line
+   * or comb field, or a widget whose /Q is 1 or 2. Any doubt about one leaves the whole field: a /Q other than 0, 1 or
+   * 2; a comb with no whole /MaxLen from 1 to `maxAnswer`; a /DA size other than 0 or above 0 to 1,000; a font with no
+   * width for some character of the field's rule; a box or /BBox that is not four finite numbers giving a width and
+   * height above 0 and at most 14,400, or a box with no drawing turned by /MK /R. Gives the /DA's parts when any widget
+   * is drawn, undefined when none is, or 'left'. The old drawings are checked in `finish`.
+   */
+  function judgeDrawn(
+    widgets: WidgetPlan[],
+    ff: number,
+    maxLen: unknown,
+    da: string,
+    rule: FieldCharacterRule,
+    fonts: ReadonlyMap<WidgetPlan, { dict: Dict; drawingDict: Dict | undefined; name: string }>,
+  ): DaParts | undefined | 'left' {
+    const lines = (ff & flag.multiline) !== 0;
+    const comb = !lines && (ff & flag.comb) !== 0;
+    const qOf = (widget: WidgetPlan): 0 | 1 | 2 | undefined => {
+      const q = widget.settings.q;
+      return q === undefined || q === 0 ? 0 : q === 1 || q === 2 ? q : undefined;
+    };
+    if (widgets.some((widget) => qOf(widget) === undefined)) return 'left';
+    const drawnWidgets = widgets.filter((widget) => lines || comb || qOf(widget) !== 0);
+    if (drawnWidgets.length === 0) return undefined;
+    if (comb && !(typeof maxLen === 'number' && Number.isInteger(maxLen) && maxLen >= 1 && maxLen <= maxAnswer)) return 'left';
+    const parts = daParts(da);
+    if (!parts || !(parts.size === 0 || (parts.size > 0 && parts.size <= maxDaSize))) return 'left';
+    for (const widget of drawnWidgets) {
+      const font = fonts.get(widget)!;
+      const widths = widthsOf(font.dict, rule);
+      if (!widths) return 'left';
+      const area = widget.drawing !== undefined ? boxOf(resolve(font.drawingDict?.['/BBox'])) : boxOf(resolve(widget.annotation['/Rect']));
+      if (!area) return 'left';
+      if (widget.drawing === undefined) {
+        const mk = resolve(widget.annotation['/MK']);
+        if (isDict(mk) && Object.hasOwn(mk, '/R') && resolve(mk['/R']) !== 0) return 'left';
+        area.x = 0;
+        area.y = 0;
+      }
+      const q = qOf(widget)!;
+      const shape: Shape = lines ? { kind: 'lines', q } : comb ? { kind: 'comb', q, cells: maxLen as number } : { kind: 'line', q: q as 1 | 2, inset: insetOf(widget.annotation) };
+      const place = fontPlace(font.name, font.drawingDict, acroForm, resolve);
+      if (!place) return 'left';
+      widget.drawn = { shape, box: area, widths, font: place.value, fontDict: place.dict, fromDr: place.fromDr };
+    }
+    return parts;
+  }
+}
+
+/** The largest page side ISO 32000 allows, in points: the most a drawn box may be wide or high (decision 2). */
+const maxBoxSide = 14_400;
+/** The largest /DA size a drawn box takes, in points (decision 2). */
+const maxDaSize = 1000;
+
+/**
+ * How far a one-line box's answer stays from its left and right edges: two border widths, as Acrobat pads, from /BS /W
+ * or else /Border's third number, a border of less than 1 pt counted as 1 (so 2 pt by default); a width that is not a
+ * number from 0 to 100 counts as 1 (stage 2, UX: a right-aligned answer touched a 1 pt frame).
+ */
+function insetOf(annotation: Dict): number {
+  let width: unknown;
+  const style = annotation['/BS'];
+  if (isDict(style) && Object.hasOwn(style, '/W')) width = style['/W'];
+  else if (Array.isArray(annotation['/Border'])) width = (annotation['/Border'] as unknown[])[2];
+  const good = typeof width === 'number' && Number.isFinite(width) && width >= 0 && width <= 100 ? width : 1;
+  return 2 * Math.max(1, good);
+}
+
+/**
+ * A /Rect or /BBox as a box: four finite numbers, each within ±14,400, giving a width and height above 0 and at most
+ * 14,400; else undefined. The corners are held too, so no number written from them can pass what the number writer
+ * takes (stage 2, code and security: one bound for both).
+ */
+function boxOf(value: unknown): Box | undefined {
+  if (!Array.isArray(value) || value.length !== 4 || !value.every((item) => typeof item === 'number' && Number.isFinite(item) && Math.abs(item) <= maxBoxSide)) return undefined;
+  const [a, b, c, d] = value as number[];
+  const w = Math.abs(c! - a!);
+  const h = Math.abs(d! - b!);
+  if (!(w > 0 && h > 0 && w <= maxBoxSide && h <= maxBoxSide)) return undefined;
+  return { x: Math.min(a!, c!), y: Math.min(b!, d!), w, h };
+}
+
+/**
+ * Where a box's /DA font is found, in the order `fieldFont` looks (the drawing's own /Resources /Font, else /AcroForm
+ * /DR /Font), and its value as written there, so a reference stays a reference.
+ */
+export function fontPlace(
+  fontName: string,
+  drawingDict: Dict | undefined,
+  acroForm: Dict | undefined,
+  resolve: (value: unknown) => unknown,
+): { value: unknown; dict: Dict; fromDr: boolean } | undefined {
+  // The same lookup as fieldFont in fields.ts (a test holds the two equal); fix-flatten-font-lookup must change both.
+  const key = `/${fontName}`;
+  const from = (resources: unknown): { value: unknown; dict: Dict } | undefined => {
+    const dict = resolve(resources);
+    const list = isDict(dict) ? resolve(dict['/Font']) : undefined;
+    if (!isDict(list) || !Object.hasOwn(list, key)) return undefined;
+    const font = resolve(list[key]);
+    return isDict(font) ? { value: list[key], dict: font } : undefined;
+  };
+  if (drawingDict) {
+    const own = from(drawingDict['/Resources']);
+    if (own) return { ...own, fromDr: false };
+  }
+  const shared = acroForm ? from(acroForm['/DR']) : undefined;
+  return shared ? { ...shared, fromDr: true } : undefined;
 }
 
 /**
@@ -502,6 +795,23 @@ export function finish(plan: FormPlan, drawings: ReadonlyMap<string, Uint8Array 
     }
     return known;
   };
+  // The drawings of boxes this tool draws, each read once (add-form-box-drawing, decision 2).
+  const modes = new Map<string, DrawnMode | undefined>();
+  const modeOf = (id: string) => {
+    if (!modes.has(id)) {
+      const bytes = drawings === 'over' ? undefined : drawings.get(id);
+      modes.set(id, bytes === undefined ? undefined : drawnMode(bytes));
+    }
+    return modes.get(id);
+  };
+  const takes = (widget: WidgetPlan): boolean => {
+    if (widget.drawing === undefined) return true;
+    if (!widget.drawn) return drawable(widget.drawing);
+    const mode = modeOf(widget.drawing);
+    if (mode === undefined) return false;
+    widget.drawn.mode = mode;
+    return true;
+  };
   let choices = 0;
   const fields = plan.fields.map((field): FieldPlan => {
     if (!field.fill) return field;
@@ -514,7 +824,7 @@ export function finish(plan: FormPlan, drawings: ReadonlyMap<string, Uint8Array 
         description: { label, page, ...(alsoOn ? { alsoOn } : {}), ...(alsoOnMore ? { alsoOnMore } : {}), ...(required ? { required } : {}), kind: 'left', why: 'cannot-check' },
       };
     };
-    if (field.widgets.some((widget) => widget.drawing !== undefined && !drawable(widget.drawing))) return leave();
+    if (!field.widgets.every(takes)) return leave();
     if (field.description.kind === 'radio' || field.description.kind === 'choice') {
       if (choices + field.description.choices.length > maxAllChoices) return leave();
       choices += field.description.choices.length;
@@ -552,8 +862,12 @@ type Changes = {
   buttonStates: Map<string, string | undefined>;
   /** Pages whose /Annots are set aside for the call. */
   recorded: number;
-  /** The drawing bytes copied. */
+  /** The drawing bytes copied, and drawn by this tool. */
   copied: number;
+  /** The widgets this tool draws (add-form-box-drawing). */
+  drawnCount: number;
+  /** The bytes of the new resources and font objects, as JSON. */
+  added: number;
 };
 
 /** Works out the first update's objects from the plan and the accepted answers. */
@@ -575,6 +889,57 @@ function changesFor(read: PagesRead, plan: Extract<FormPlan, { kind: 'form' }>, 
   let next = read.max + 1;
   let work = 0;
   let copied = 0;
+  let drawnCount = 0;
+  let added = 0;
+  const spend = (bytes: number) => {
+    work += bytes;
+    if (work > bounds.textWork) throw new OutputLimit();
+  };
+  // New resources objects, one per (source resources, font) pair, and /DR fonts given inline, each written once.
+  const resourcesMade = new Map<string, string>();
+  const fontsMade = new Map<string, string>();
+  const resourcesFor = (widget: WidgetPlan, drawn: DrawnWidget, fontName: string): string | undefined => {
+    const dict = widget.drawing !== undefined ? streamDict(widget.drawing) : undefined;
+    const source = dict ? dict['/Resources'] : undefined;
+    // A reference holding the font already is kept as it is.
+    if (!drawn.fromDr && isRef(source)) return undefined;
+    // The source keyed by its own id, or by the drawing stream holding it when direct (stage 1 round 2, architect).
+    const sourceKey = source === undefined ? 'none' : isRef(source) ? source : widget.drawing!;
+    const key = `${sourceKey}|${drawn.fromDr ? fontName : ''}`;
+    const known = resourcesMade.get(key);
+    if (known) return known;
+    const resolved = resolve(source);
+    const sourceDict = isDict(resolved) ? resolved : {};
+    let made: Dict;
+    if (drawn.fromDr) {
+      const fontList = resolve(sourceDict['/Font']);
+      const fontDict = isDict(fontList) ? fontList : {};
+      let font = drawn.font;
+      if (!isRef(font)) {
+        let id = fontsMade.get(fontName);
+        if (!id) {
+          id = `${next++} 0 R`;
+          fontsMade.set(fontName, id);
+          // What is written, counted before it is copied (decision 7; stage 2, security).
+          const cost = copyCost(drawn.fontDict, bounds.textWork - work);
+          spend(cost);
+          objects.set(id, { ...drawn.fontDict });
+          added += cost + 64;
+        }
+        font = id;
+      }
+      made = { ...sourceDict, '/Font': { ...fontDict, [`/${fontName}`]: font } };
+    } else made = { ...sourceDict };
+    // The whole new object, values included, counted before it is handed to the writer: one bounded walk that stops once
+    // past the room left, so a large shared /Font dictionary copied for many boxes stops the job (stage 2, security).
+    const cost = copyCost(made, bounds.textWork - work);
+    spend(cost);
+    const id = `${next++} 0 R`;
+    objects.set(id, made);
+    added += cost + 64;
+    resourcesMade.set(key, id);
+    return id;
+  };
   // Every button widget's state as read; changed ones are set below.
   const buttonStates = new Map<string, string | undefined>();
   for (const field of plan.fields) {
@@ -612,6 +977,10 @@ function changesFor(read: PagesRead, plan: Extract<FormPlan, { kind: 'form' }>, 
     const text = fill.kind === 'text' ? (value as string) : fill.stored[value as number]!;
     edit(field.key)['/V'] = `u:${text}`;
     for (const widget of field.widgets) {
+      if (widget.drawn) {
+        drawBox(widget, widget.drawn, fill as Extract<Fillable, { kind: 'text' }>, text);
+        continue;
+      }
       redrawn.add(widget.ref);
       // The text work qpdf does for this widget: its drawing read decoded, its /DA and its value.
       work += fill.da.length + text.length;
@@ -634,6 +1003,58 @@ function changesFor(read: PagesRead, plan: Extract<FormPlan, { kind: 'form' }>, 
       }
       if (work > bounds.textWork) throw new OutputLimit();
     }
+  }
+
+  /**
+   * One widget this tool draws (decisions 4 to 7): the answer placed and written, into its old drawing's /Tx part, after
+   * its whole old drawing inside `q … Q`, or as a new drawing; its own new stream; /AP with only /N. It is not added to
+   * the widgets qpdf redraws, so qpdf's call sets it aside like an untouched widget. Everything is counted in the text
+   * work before it is made.
+   */
+  function drawBox(widget: WidgetPlan, drawn: DrawnWidget, fill: Extract<Fillable, { kind: 'text' }>, text: string): void {
+    const parts = fill.parts!;
+    spend(fill.da.length + text.length);
+    const placed = layoutAnswer(drawn.box, drawn.shape, codesOf(text), drawn.widths, parts.size);
+    spend(placed.work);
+    const part = textPart(parts, placed);
+    let data: Uint8Array;
+    let dict: Dict;
+    if (widget.drawing !== undefined) {
+      const old = drawings.get(widget.drawing);
+      const own = streamDict(widget.drawing);
+      if (!old || !own || !drawn.mode) throw new Error('The form could not be read.');
+      spend(old.length);
+      if (drawn.mode === 'part') {
+        const inside = part === '/Tx BMC EMC' ? '' : part.slice('/Tx BMC '.length, -' EMC'.length);
+        data = replacePart(old, inside, spend);
+      } else {
+        // The old drawing kept byte for byte in its own saved state, the part after it (stage 1 round 2, security).
+        const before = 'q\n';
+        const after = `\nQ\n${part}`;
+        spend(before.length + after.length);
+        data = new Uint8Array(before.length + old.length + after.length);
+        for (let index = 0; index < before.length; index++) data[index] = before.charCodeAt(index);
+        data.set(old, before.length);
+        for (let index = 0; index < after.length; index++) data[before.length + old.length + index] = after.charCodeAt(index);
+      }
+      dict = { ...own };
+      delete dict['/Filter'];
+      delete dict['/DecodeParms'];
+      delete dict['/Length'];
+    } else {
+      spend(part.length);
+      data = new Uint8Array(part.length);
+      for (let index = 0; index < part.length; index++) data[index] = part.charCodeAt(index);
+      dict = { '/Type': '/XObject', '/Subtype': '/Form', '/BBox': [0, 0, drawn.box.w, drawn.box.h] };
+    }
+    const resources = resourcesFor(widget, drawn, parts.font);
+    if (resources !== undefined) dict['/Resources'] = resources;
+    const id = `${next++} 0 R`;
+    streams.set(id, { dict, data });
+    copied += data.length;
+    drawnCount += 1;
+    // Only the new normal drawing, as for every changed box.
+    edit(widget.ref)['/AP'] = { '/N': id };
   }
 
   // The form asks qpdf to draw; /XFA, with its copy of the old answers, is removed (owner, "Remove the XFA part").
@@ -677,12 +1098,51 @@ function changesFor(read: PagesRead, plan: Extract<FormPlan, { kind: 'form' }>, 
       recorded += 1;
     }
   }
-  return { objects, streams, redrawn, buttonStates, recorded, copied };
+  return { objects, streams, redrawn, buttonStates, recorded, copied, drawnCount, added };
 }
 
-/** The size budget of each write (decision 8). */
-export function budgetFor(plainBytes: number, changes: Pick<Changes, 'copied' | 'redrawn' | 'recorded'>): number {
-  return oneFileLimit(plainBytes) + Math.ceil((changes.copied * 4) / 3) + 2048 * changes.redrawn.size + 64 * changes.recorded;
+/**
+ * About what a direct value takes as qpdf's JSON, counted without writing it, by one iterative walk that stops as soon
+ * as it passes `room` (and gives a number past it): each key its length + 3, each string its length + 3, each
+ * reference a fixed 12, each number or other value its text + 1, each array or dictionary 2. References are not
+ * followed: only what is copied counts (stage 2, security).
+ */
+export function copyCost(value: unknown, room: number): number {
+  let cost = 0;
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    if (cost > room) return cost;
+    const item = stack.pop();
+    if (typeof item === 'string') {
+      const length = item.length;
+      cost += isRef(item) ? 12 : length + 3;
+    }
+    else if (Array.isArray(item)) {
+      cost += 2;
+      for (let at = item.length - 1; at >= 0; at--) {
+        const each: unknown = item[at];
+        if (typeof each === 'number') cost += String(each).length + 1;
+        else stack.push(each);
+        if (cost > room) return cost;
+      }
+    } else if (isDict(item)) {
+      cost += 2;
+      for (const key of Object.keys(item)) {
+        cost += key.length + 3;
+        stack.push(item[key]);
+        if (cost > room) return cost;
+      }
+    } else cost += String(item).length + 1;
+  }
+  return cost;
+}
+
+/**
+ * The size budget of each write (decision 8): the file's own limit, the drawing bytes copied or drawn as base64, 2 KiB
+ * a widget qpdf redraws or this tool draws, the new resources objects as written, and 64 bytes a page set aside.
+ */
+export function budgetFor(plainBytes: number, changes: Pick<Changes, 'copied' | 'redrawn' | 'recorded' | 'drawnCount' | 'added'>): number {
+  return oneFileLimit(plainBytes) + Math.ceil((changes.copied * 4) / 3) + 2048 * (changes.redrawn.size + changes.drawnCount) + changes.added + 64 * changes.recorded;
 }
 
 /**

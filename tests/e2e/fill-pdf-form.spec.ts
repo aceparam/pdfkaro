@@ -83,6 +83,26 @@ async function fillAndDownload(page: Page): Promise<{ download: Download; bytes:
 
 const qpdf = () => createQpdf(async () => require('@neslinesli93/qpdf-wasm'), require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm'));
 
+/** Each widget's normal drawing, decoded, by its field's /T, as qpdf's JSON gives them (add-form-box-drawing). */
+async function drawingsOf(bytes: Uint8Array): Promise<Record<string, string>> {
+  const reader = await qpdf();
+  reader.write('/r.pdf', bytes);
+  const { out } = reader.call(['--json=2', '--json-key=qpdf', '--decode-level=generalized', '--json-stream-data=inline', '/r.pdf']);
+  const objects = (JSON.parse(out) as { qpdf: [unknown, Record<string, { value?: Record<string, unknown>; stream?: { data?: string } }>] }).qpdf[1];
+  const value = (ref: unknown) => (typeof ref === 'string' ? objects[`obj:${ref}`]?.value : undefined);
+  const found: Record<string, string> = {};
+  for (const entry of Object.values(objects)) {
+    const widget = entry.value;
+    if (!widget || widget['/Subtype'] !== '/Widget') continue;
+    const named = typeof widget['/T'] === 'string' ? widget : value(widget['/Parent']);
+    const ap = (typeof widget['/AP'] === 'string' ? value(widget['/AP']) : widget['/AP']) as Record<string, unknown> | undefined;
+    const normal = ap?.['/N'];
+    if (!named || typeof normal !== 'string') continue;
+    found[String(named['/T']).replace(/^u:/, '')] = Buffer.from(objects[`obj:${normal}`]?.stream?.data ?? '', 'base64').toString('latin1');
+  }
+  return found;
+}
+
 /** The file's form fields as qpdf's JSON lists them, its encryption, and qpdf's check. */
 async function readBack(bytes: Uint8Array) {
   const tool = await qpdf();
@@ -176,10 +196,6 @@ test.describe('filling', () => {
       ['script', reasons.script],
       ['readonly', reasons.readOnly],
       ['list', reasons.notYet],
-      ['lines', reasons.notYet],
-      ['comb', reasons.notYet],
-      ['centred', reasons.notYet],
-      ['right', reasons.notYet],
       ['password', reasons.cannot],
       ['rich', reasons.cannot],
       ['subset', reasons.cannot],
@@ -332,6 +348,51 @@ test.describe('Cancel, Start again and leaving the page', () => {
     await expect(page.locator('input[type=text]')).toHaveCount(0);
   });
 
+  test('fill-kinds.pdf’s several-line, letter-box, centred and right-aligned boxes: listed as text fields, filled by keyboard, drawn and read back', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openPage(page);
+    await pickForm(page, 'fill-kinds.pdf');
+    const lines = page.getByLabel('lines', { exact: true });
+    const comb = page.getByLabel('comb', { exact: true });
+    const centred = page.getByLabel('centred', { exact: true });
+    const right = page.getByLabel('right', { exact: true });
+    for (const field of [lines, centred, right]) await expect(field).toHaveAccessibleDescription('Up to 1,000 characters.');
+    await expect(comb).toHaveAccessibleDescription('Up to 5 characters.');
+    for (const field of [lines, comb, centred, right]) await expect(field).toHaveAttribute('type', 'text');
+    const address = 'Flat 4, Riverside House, 12 Long Street, Townsville, North County, AB1 2CD, Englan';
+    await lines.focus();
+    await page.keyboard.type(address);
+    // Enter in the several-line box moves on, as in every field; no line break is typed.
+    await page.keyboard.press('Enter');
+    await expect(comb).toBeFocused();
+    await expect(lines).toHaveValue(address);
+    await page.keyboard.type('AB1');
+    await page.keyboard.press('Enter');
+    await expect(centred).toBeFocused();
+    await page.keyboard.type('Zoë 42');
+    await page.keyboard.press('Enter');
+    await expect(right).toBeFocused();
+    await page.keyboard.type('12,345.67');
+    const { bytes } = await fillAndDownload(page);
+    const back = await readBack(bytes);
+    expect(back.checked).toBe(0);
+    expect(back.values.lines).toBe(`u:${address}`);
+    expect(back.values.comb).toBe('u:AB1');
+    expect(back.values.centred).toBe('u:Zoë 42');
+    expect(back.values.right).toBe('u:12,345.67');
+    const drawn = await drawingsOf(bytes);
+    // Worked by hand from Helvetica's widths (unit tests hold the same numbers): centred at 81.322, right-aligned at
+    // 144.624 (2 pt in), the letter box's three cells at 15.998, 55.998 and 96.664, the address from 2 points in.
+    expect(drawn.centred).toContain('1 0 0 1 81.322 6.2 Tm (Zo\\353 42) Tj');
+    expect(drawn.right).toContain('1 0 0 1 144.624 6.2 Tm (12,345.67) Tj');
+    expect(drawn.comb).toContain('1 0 0 1 15.998 6.2 Tm (A) Tj 1 0 0 1 55.998 6.2 Tm (B) Tj 1 0 0 1 96.664 6.2 Tm (1) Tj');
+    expect(drawn.lines).toContain('1 0 0 1 2 10.4 Tm (Flat 4,');
+    for (const name of ['lines', 'comb', 'centred', 'right']) {
+      expect(drawn[name], name).toMatch(/^0 0 0 RG 0\.5 0\.5 199 21 re S \/Tx BMC q BT 0 Tr 0 Tc 0 Tw 100 Tz 0 Ts 0 g \/Helv 12 Tf/);
+      expect(drawn[name], name).not.toContain('Old');
+    }
+  });
+
   test('keyboard only: Enter moves to the next field, Space ticks, arrows move through a radio group, and Enter on the main button runs the job', async ({ page }) => {
     test.setTimeout(120_000);
     await openPage(page);
@@ -402,6 +463,9 @@ test.describe('the words below the tool', () => {
   test('the questions are in the served page with the draft mark and no banned word', async ({ request }) => {
     const html = await (await request.get('/fill-pdf-form')).text();
     expect(html).toContain('Why can some fields not be filled?');
+    expect(html).toContain('What if my answer is longer than its box?');
+    expect(html).toContain('type your answer on one line; it is split into lines to fit the box');
+    for (const gone of ['boxes with one letter in each square', 'centred or right-aligned text', 'cannot yet draw these']) expect(html).not.toContain(gone);
     expect(html).toContain('Are my answers sent anywhere?');
     for (const banned of ['seamless', 'effortless', 'powerful', 'unlock', '100%']) expect(html.toLowerCase()).not.toContain(banned);
   });
@@ -526,12 +590,16 @@ test.describe('nothing is uploaded', () => {
 
   test('fill-kinds.pdf and fill-xfa.pdf: no field name, value, signature data or XFA data leaves', async ({ page, context, baseURL }) => {
     test.setTimeout(180_000);
-    const secrets = withEncoded(['SECRET-NAME-full', 'SECRET-VALUE-old name', 'SECRET-OLD', 'SECRET-WIDGET', 'SECRET-SIGNER', 'SECRET-CERTIFICATE', 'SECRET-HIDDEN', 'SECRET-XFA', 'Typed answer', 'A form to fill in']);
+    const secrets = withEncoded(['SECRET-NAME-full', 'SECRET-VALUE-old name', 'SECRET-OLD', 'SECRET-WIDGET', 'SECRET-SIGNER', 'SECRET-CERTIFICATE', 'SECRET-HIDDEN', 'SECRET-XFA', 'Typed answer', 'A form to fill in', 'SECRET-ANSWER', 'SECRET-LINES', 'Q7W']);
     const heard = listen(page);
     await openPage(page);
     const seen = watch(context, page);
     await pickForm(page, 'fill-kinds.pdf');
     await page.getByLabel('Your full name').fill('Typed answer');
+    // Boxes this tool draws itself (add-form-box-drawing): a centred, a letter and a several-line box.
+    await page.getByLabel('centred', { exact: true }).fill('SECRET-ANSWER');
+    await page.getByLabel('comb', { exact: true }).fill('Q7W');
+    await page.getByLabel('lines', { exact: true }).fill('SECRET-LINES SECRET-ANSWER across several lines of the box');
     await fillAndDownload(page);
     await startAgain(page).click();
     await pickForm(page, 'fill-xfa.pdf');

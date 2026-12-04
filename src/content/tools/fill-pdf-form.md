@@ -12,11 +12,15 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 
 ### Which fields can I fill in?
 
-Text boxes of one line, check boxes, radio buttons and drop-down lists. Each field is listed with its own name from the form, under the page it is on.
+Text boxes, check boxes, radio buttons and drop-down lists. Each field is listed with its own name from the form, under the page it is on. In a box of several lines, type your answer on one line; it is split into lines to fit the box.
 
 ### Why can some fields not be filled?
 
-Some fields are listed but left as they are, each with its reason: signature fields, fields that run a script, fields the form does not allow you to change, text boxes of several lines, boxes with one letter in each square, centred or right-aligned text, list boxes and password fields. This tool cannot yet draw these the way your PDF reader shows them. You can fill them in a PDF reader afterwards.
+Some fields are listed but left as they are, each with its reason: signature fields, fields that run a script, fields the form does not allow you to change, list boxes, password fields and some fields this tool cannot fill correctly. You can fill them in a PDF reader afterwards.
+
+### What if my answer is longer than its box?
+
+The whole answer is saved in the field. The new file draws only the part that fits in the box, so only that part shows and is printed. Some boxes make the text smaller first. A PDF reader may draw the box again itself and show it differently. Check the new file before you print or send it.
 
 ### Can I change the answers later?
 

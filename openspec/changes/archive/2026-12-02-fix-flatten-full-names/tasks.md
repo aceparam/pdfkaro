@@ -39,9 +39,9 @@ A fix to a shipped tool's engine, not a new tool: no registry entry, page text, 
 
 ## 7. Checks
 
-- [ ] 7.1 Run `npm run lint`, `npm run check`, `npm test`, `npm run e2e -- --trace off` (after the build, nothing building meanwhile) and `npm run spec`. All pass, with no test skipped, disabled or loosened.
+- [x] 7.1 Run `npm run lint`, `npm run check`, `npm test`, `npm run e2e -- --trace off` (after the build, nothing building meanwhile) and `npm run spec`. All pass, with no test skipped, disabled or loosened.
 - [x] 7.2 No dependency is added or changed. Verify `git diff main -- package.json package-lock.json LICENSES.md` is empty.
-- [ ] 7.3 Write the `CLAUDE.md` "Where the project stands" line for this change once merged, saying that item 1 of `add-fill-pdf-form` design "Found, not changed" (Flatten PDF's full-name bound) is done, and that the PDF.js widget-name cost is handed to the shared thumbnail cap. Do not edit the archived `add-fill-pdf-form` artifacts.
+- [x] 7.3 Write the `CLAUDE.md` "Where the project stands" line for this change once merged, saying that item 1 of `add-fill-pdf-form` design "Found, not changed" (Flatten PDF's full-name bound) is done, and that the PDF.js widget-name cost is handed to the shared thumbnail cap. Do not edit the archived `add-fill-pdf-form` artifacts.
 
 ## 8. Review
 

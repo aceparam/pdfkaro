@@ -1780,9 +1780,10 @@ export const tools: Tool[] = [
   {
     // The first Phase 2 row of "Edit and sign": a form's fields listed as plain inputs, filled with qpdf's own field
     // drawing, the form kept (the owner's decisions of 1 Dec 2026: a plain list; text, ticks and choices; keep the form;
-    // Western European letters, plain ASCII where the font draws only that; several-line, comb, centred, right-aligned
-    // and list boxes listed and left for now; qpdf; XFA removed; and of 2 Dec 2026: straight quotes refused where qpdf
-    // would curl them). The words are drafts for the owner's review.
+    // Western European letters, plain ASCII where the font draws only that; list boxes listed and left for now; qpdf;
+    // XFA removed; "Ship now, draw next", so several-line, comb, centred and right-aligned boxes are drawn by the engine
+    // itself, while drop-downs are drawn by qpdf as before; and of 2 Dec 2026: straight quotes refused where qpdf would
+    // curl them). The words are drafts for the owner's review.
     id: 'fill-pdf-form',
     group: 'edit',
     runsIn: 'browser',

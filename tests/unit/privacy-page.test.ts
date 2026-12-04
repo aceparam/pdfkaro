@@ -248,6 +248,7 @@ describe('the Privacy page', () => {
       expect(paragraph).toBeDefined();
       for (const words of [
         'as the field’s value and drawn in its box',
+        'Where an answer is longer than its box, the whole answer is still kept as the field’s value, though the box shows only part of it',
         'Every other field keeps its value as it was, including fields that are hidden',
         'The new file has no password and no restrictions',
         'If the form was also made with Adobe’s XFA, that part is removed, with its copy of the old answers',
