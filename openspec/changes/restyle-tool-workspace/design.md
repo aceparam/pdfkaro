@@ -21,7 +21,7 @@ Styles today live in `src/styles/site.css` (one global stylesheet, `site` layer)
 
    Every text pair, `--link` included (it is also the focus outline), is at least 4.5 to 1 on both `--bg` and `--surface`; `--control` at least 3 to 1 on both. A unit test (`tests/unit/palette.test.ts`) reads the tokens from `site.css` and checks these ratios, so the palette cannot drift below them.
 
-2. **Frame.** `.page` is renamed `.frame` and becomes `max-width: 72rem; margin: 0 auto; padding: 0 1rem` (1.5rem from 48rem). The header becomes a full-width bar outside `.page`, with an inner `.frame` row, so its white band runs edge to edge. Not sticky.
+2. **Frame.** `.page` is renamed `.frame` and becomes `max-width: 72rem; margin: 0 auto; padding: 0 1rem` (1.5rem from 48rem). The header becomes a full-width bar outside `.frame`, with an inner `.frame` row, so its white band runs edge to edge. Not sticky.
 
 3. **Boxes.** One class, `.box`: `--surface` fill, `1px solid var(--line)`, `border-radius: 4px`, padding `1.25rem` (0.75rem below 30rem, so the widget loses as little width as possible on a phone). No shadow.
 
