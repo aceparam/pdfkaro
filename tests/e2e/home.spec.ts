@@ -132,7 +132,8 @@ test.describe('home page', () => {
   test('draws the edge of the filter box dark enough to see', async ({ page }) => {
     await page.goto('/');
     const edge = await page.getByLabel(filterBox).evaluate((element) => getComputedStyle(element).borderTopColor);
-    expect(edge).toBe('rgb(92, 92, 92)');
+    // #6b7280, the control edge of the Tool workspace look (restyle-tool-workspace, 4 Dec 2026).
+    expect(edge).toBe('rgb(107, 114, 128)');
   });
 
   test('keeps the registry out of the script it ships', async ({ page, request }) => {
