@@ -217,7 +217,7 @@ export function pictureSize(width: number, height: number, maxPixels: number): {
  * A page past PDF.js's bounds for one drawing (add-thumbnail-cap; scripts/pdfjs-guard.mjs): known to the worker by its
  * name, as content.ts's is, and reported as `page-too-large`. A commented copy of content.ts's class, with the same name
  * and message: importing content.ts here would add its built file to every PDF page's files fetched after a pick. It
- * differs only in also allowing no page, for a file whose opening or page lookup passed a bound.
+ * differs only in also allowing no page, for a file whose opening passed a bound (before any page was asked for).
  */
 export class PageTooLarge extends Error {
   override name = 'PageTooLarge';
@@ -445,25 +445,25 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
     throw new PageTooLarge();
   }
 
-  /** The pages whose lookup passed PDF.js's bounds. */
-  const unfindable = new Set<number>();
-
   /**
-   * The page, after the checks every drawing makes. Finding a page that passes PDF.js's bounds is too large, but not
-   * that page's drawing: the page itself could not be found, so `PageTooLarge` carries no page.
+   * The pages a step passed PDF.js's bounds on, in this document. Each is refused again without asking PDF.js: what
+   * PDF.js kept of that page from the refused step (a failed page lookup, which it gives again with no new work and so no
+   * new signal, or anything else it keeps for a page) must never be drawn or measured as if it were the whole page.
    */
+  const tooLarge = new Set<number>();
+
+  /** The page, after the checks every drawing makes. Finding a page that passes PDF.js's bounds refuses that page. */
   const pageOf = async (page: number) => {
     if (closed) throw new Error('The document is closed.');
     if (!Number.isInteger(page) || page < 1 || page > doc.numPages) throw new Error('No such page.');
-    // PDF.js keeps a failed page lookup and gives it again, with no new work and so no new signal.
-    if (unfindable.has(page)) throw new PageTooLarge();
+    if (tooLarge.has(page)) throw new PageTooLarge(page);
     const before = limited;
     try {
       return await guard(doc.getPage(page));
     } catch (error) {
       if (limited === before) throw error;
-      unfindable.add(page);
-      throw new PageTooLarge();
+      tooLarge.add(page);
+      throw new PageTooLarge(page);
     }
   };
 
@@ -477,10 +477,14 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
     try {
       value = await step();
     } catch (error) {
+      if (limited > before) tooLarge.add(page);
       if (limited > before && !(error instanceof PageTooLarge)) throw new PageTooLarge(page);
       throw error;
     }
-    if (limited > before) throw new PageTooLarge(page);
+    if (limited > before) {
+      tooLarge.add(page);
+      throw new PageTooLarge(page);
+    }
     return value;
   }
 
@@ -550,6 +554,7 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
     // From the first refusal on, a font or map PDF.js could not load may be used on any later page, undrawn.
     if (refused > 0) return { kind: 'unsafe', refused: true };
     // A page past PDF.js's bounds is left as it is, that page only: unlike a refusal, it says nothing of later pages.
+    if (tooLarge.has(page)) return { kind: 'unsafe' };
     const before = limited;
     let pdfPage: Awaited<ReturnType<typeof pageOf>> | undefined;
     let ink: Box | null | 'unsafe';
@@ -589,10 +594,16 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
       });
     } catch (error) {
       pdfPage?.cleanup();
-      if (limited > before) return { kind: 'unsafe' };
+      if (limited > before) {
+        tooLarge.add(page);
+        return { kind: 'unsafe' };
+      }
       return { kind: 'unsafe', error };
     }
-    if (limited > before) return { kind: 'unsafe' };
+    if (limited > before) {
+      tooLarge.add(page);
+      return { kind: 'unsafe' };
+    }
     // Counted after the drawing: a request refused while drawing this page makes this page unsafe too.
     if (refused > 0) return { kind: 'unsafe', refused: true };
     if (ink === 'unsafe') return { kind: 'unsafe' };

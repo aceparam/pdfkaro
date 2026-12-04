@@ -155,17 +155,20 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
     const cuts = new Map<number, Box>();
     // Set from the first refused helper-data request on, across runs: every later page is left as it was.
     let refused = false;
-    for (let start = 0; start < total && !refused; start += runPages) {
+    // Set when opening a run's copy passed PDF.js's bounds (add-thumbnail-cap). Every run opens the same bytes in a
+    // fresh document, whose counts start afresh, so every later opening would be refused the same way: each page of
+    // that run and of every later run is left as it is, without opening the file again.
+    let openingRefused = false;
+    for (let start = 0; start < total && !refused && !openingRefused; start += runPages) {
       // A fresh document for each run: PDF.js keeps every page it has opened until its document is destroyed.
       let doc: OpenDocument;
       try {
         doc = await openDocument(source.plain!.slice(), undefined, tools);
       } catch (error) {
-        // Opening this run's copy passed PDF.js's bounds (add-thumbnail-cap): every page of the run is left as it is,
-        // and the job goes on with the next run. Anything else ends the job, as before.
+        // Anything else ends the job, as before.
         if (!(error instanceof PageTooLarge)) throw error;
-        progress(Math.min(total, start + runPages));
-        continue;
+        openingRefused = true;
+        break;
       }
       try {
         if (doc.pages !== total) throw new Error('The pages could not be read.');
@@ -192,8 +195,8 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
         await doc.close().catch(() => {});
       }
     }
-    // The pages left after a refusal are counted at once: none of them is measured.
-    if (refused) progress(total);
+    // The pages left after a refusal, or after an opening past the bounds, are counted at once: none of them is measured.
+    if (refused || openingRefused) progress(total);
     if (cuts.size === 0) return [];
 
     // The page boxes held in other objects, for the pages that are cut.

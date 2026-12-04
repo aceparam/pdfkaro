@@ -1,74 +1,21 @@
 // Each of PDF.js's bounds at its edge (add-thumbnail-cap, task 3.5): a small crafted file whose count is known is drawn
 // with the bound set exactly at that count, which draws, and one under it, which is refused. Each set of bounds is its
-// own guarded worker, built here by guardPdfjsWorker, with its own copy of PDF.js (PDF.js takes its fake worker from
-// `globalThis.pdfjsWorker` once per copy). The counts were measured with a measuring copy of the guard (never in the
-// suite) on pdfjs-dist 6.5.438 in Node; a PDF.js upgrade that changes them fails here, which is what the upgrade
-// procedure in scripts/pdfjs-guard.mjs asks to be looked at.
+// own guarded worker, built by guardPdfjsWorker, with its own copy of PDF.js (`toolsWith` in guarded-pdfjs.ts). The
+// counts were measured with a measuring copy of the guard (never in the suite) on pdfjs-dist 6.5.438 in Node; a PDF.js
+// upgrade that changes them fails here, which is what the upgrade procedure in scripts/pdfjs-guard.mjs asks to be
+// looked at.
 
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { createCanvas } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
-import { defaultBounds, guardPdfjsWorker } from '../../scripts/pdfjs-guard.mjs';
 import { openDocument, type OpenDocument } from '../../src/engines/thumbnail';
 import type { EngineTools } from '../../src/engines/types';
+import { toolsWith } from './guarded-pdfjs';
 import * as bombs from './pdfjs-bombs';
-import { box, tools } from './thumbnail-helpers';
+import { box } from './thumbnail-helpers';
 
 const M = 2 ** 20;
 const ttf = new Uint8Array(readFileSync(require.resolve('pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf')));
-const legacy = readFileSync(require.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs'), 'utf8');
-const pdfMjs = pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')).href;
-const folder = join(__dirname, '../../node_modules/.cache/pdfkaro/edges');
-type Bounds = Record<string, number>;
-
-let made = 0;
-let chain: Promise<unknown> = Promise.resolve();
-const byBounds = new Map<string, Promise<EngineTools>>();
-
-/** A worker file under node_modules (so it is loaded as it is), guarded with `bounds`, or PDF.js's own worker with none. */
-function workerFile(bounds: Bounds | null): string {
-  const source = bounds ? guardPdfjsWorker(legacy, bounds) : legacy;
-  const text = source.replace(/\n\/\/# sourceMappingURL=\S+\s*$/, '\n');
-  const file = join(folder, `w-${createHash('sha256').update(text).digest('hex').slice(0, 16)}.mjs`);
-  if (!existsSync(file)) {
-    mkdirSync(folder, { recursive: true });
-    const temporary = `${file}.${process.pid}.tmp`;
-    writeFileSync(temporary, text);
-    renameSync(temporary, file);
-  }
-  return file;
-}
-
-/** The drawing step's tools with a copy of PDF.js whose worker is guarded with the default bounds and `over`, or unguarded with `null`. */
-function toolsWith(over: Partial<Bounds> | null): Promise<EngineTools> {
-  const key = JSON.stringify(over);
-  let found = byBounds.get(key);
-  if (!found) {
-    found = chain.then(async () => {
-      const worker = await import(pathToFileURL(workerFile(over === null ? null : { ...defaultBounds, ...over })).href);
-      const scope = globalThis as { pdfjsWorker?: unknown };
-      const before = scope.pdfjsWorker;
-      scope.pdfjsWorker = { WorkerMessageHandler: worker.WorkerMessageHandler };
-      try {
-        const pdfjs = await import(`${pdfMjs}?edges=${++made}`);
-        // PDF.js reads globalThis.pdfjsWorker when this copy sets up its first fake worker: done now, while it is set.
-        // The file may pass this worker's bounds (some are set below a plain page's): only the set-up matters.
-        const task = pdfjs.getDocument({ data: await bombs.onePage(bombs.plainPage()), verbosity: 0 });
-        await task.promise.catch(() => {});
-        await task.destroy();
-        return { ...tools, pdfjs: async () => pdfjs } as EngineTools;
-      } finally {
-        scope.pdfjsWorker = before;
-      }
-    }) as Promise<EngineTools>;
-    chain = found.catch(() => {});
-    byBounds.set(key, found);
-  }
-  return found;
-}
 
 async function withDocument<T>(file: Uint8Array, given: EngineTools, step: (doc: OpenDocument) => Promise<T>): Promise<T> {
   const doc = await openDocument(file.slice(), undefined, given);

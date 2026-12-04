@@ -138,6 +138,26 @@ test.describe('a page past the bounds in a job', () => {
     });
   }
 
+  test('/pdf-to-jpg: a file whose opening passes the bounds stops the job naming no page to delete', async ({ page, context, baseURL }) => {
+    test.setTimeout(180_000);
+    await open(page, '/pdf-to-jpg');
+    const seen = watch(context, page);
+    // Page 1's dictionary holds 1.3 million empty dictionaries: qpdf reads it, PDF.js's opening passes the reading bound.
+    await picker(page).setInputFiles(asFile('qz7opening', await bombs.onePage(bombs.objectStreamPage(1_300_000))));
+    await expect(rows(page)).toHaveCount(1);
+    const button = page.getByRole('button', { name: 'Convert to JPG and download' });
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true', { timeout: 60_000 });
+    await button.click();
+    const failed = page.getByRole('heading', { name: 'The conversion did not finish.' });
+    await expect(failed).toBeFocused({ timeout: 30_000 });
+    const sentence = 'A page of this file has too much drawing on it to convert here. Split the file, and convert the parts one at a time.';
+    await expect(page.locator('astro-island section', { has: failed })).toContainText(sentence);
+    await expect(page.getByText('Delete that page')).toHaveCount(0);
+    await noSidewaysScroll(page);
+    await headersRead(seen);
+    expect(violations(seen, new URL(baseURL!).origin, ['qz7opening.pdf', 'qz7opening'], toolFiles('pdf-to-images').all)).toEqual([]);
+  });
+
   test('/crop-pdf: pages 1 and 3 are cut and page 2, past the bounds, is left as it was', async ({ page, context, baseURL }) => {
     test.setTimeout(180_000);
     await open(page, '/crop-pdf');

@@ -12,7 +12,7 @@ When reading a page's text passes PDF.js's bounds for one reading (tool-engines:
 #### Scenario: Opening the file passes a bound
 
 - **WHEN** PDF.js passes a bound while opening the file for the job
-- **THEN** the job stops, no file is given, and the page says "A page has too much drawing on it to convert here. Delete that page, or split the file, and convert the rest."
+- **THEN** the job stops, no file is given, and the page says "A page of this file has too much drawing on it to convert here. Split the file, and convert the parts one at a time.", naming no page to delete
 
 #### Scenario: Keyboard and screen reader
 

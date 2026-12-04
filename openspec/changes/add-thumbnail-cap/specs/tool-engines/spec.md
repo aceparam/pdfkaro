@@ -212,6 +212,35 @@ PDF.js SHALL keep a count for each document, started afresh only when a file is 
 - **WHEN** Crop PDF or PDF to text opens the file again for its next run of 2,000 pages
 - **THEN** the document's count starts afresh
 
+### Requirement: Nothing made from a refused step is kept
+
+What PDF.js makes while a bound is passed (a stand-in font, a picture marked as missing, field objects, annotations, layers or any value it works out once) SHALL NOT be used by a later drawing of the same document: it SHALL be made again, and charged again, or refused. A page that passed a bound SHALL be refused again by the drawing step for the rest of that document. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: A font shared by two pages, refused on the first
+
+- **WHEN** pages 1 and 2 share one embedded TrueType or Type 3 font, and page 1 passes a bound while the font is translated or its glyph is read, but page 2 alone does not
+- **THEN** page 2 drawn or measured after page 1 in the same document is the same as in a fresh document, with its text
+
+#### Scenario: A font that alone passes a bound
+
+- **WHEN** pages 1 and 2 share a font whose translation or glyph alone passes a bound
+- **THEN** both pages are refused, never drawn or measured without the font's text
+
+#### Scenario: A picture shared by three pages, refused on the second
+
+- **WHEN** pages 1, 2 and 3 draw one picture, and page 2 passes a bound while the picture is decoded
+- **THEN** pages 1 and 3 are drawn and measured with the picture, as in a fresh document
+
+#### Scenario: A page drawn again
+
+- **WHEN** a page that passed a bound is drawn, drawn whole or measured again in the same document
+- **THEN** it is refused again, never drawn from what PDF.js kept of it, such as its annotations
+
+#### Scenario: The layers read after a refused step
+
+- **WHEN** a step passes a bound and PDF.js is then asked for the file's layers before a new drawing starts
+- **THEN** the layers are read with counts of their own, or refused, and never given as "no layers", so a hidden layer is never shown
+
 ### Requirement: Pictures unpack only what they show
 
 A picture whose size PDF.js knows SHALL stop unpacking once it has the bytes it shows, and the browser's own inflater SHALL be given packed data in pieces of at most 16 KiB, each only when the last has been taken, so it never unpacks a whole stream at once. What every picture shows SHALL NOT change. (SPEC.md: Privacy, limits and security; Definition of done, "Leaves alone what it was not asked to change")
@@ -254,6 +283,11 @@ When a drawing passes a bound, PDF.js SHALL tell the drawing step once, before t
 
 - **WHEN** PDF.js passes a bound while opening a file
 - **THEN** the document is closed and opening fails with `PageTooLarge` carrying no page, which the worker reports as `page-too-large` with no page
+
+#### Scenario: A page that cannot be found
+
+- **WHEN** finding page 3 passes a bound (its page dictionary is past the bounds)
+- **THEN** the step on page 3 fails with `PageTooLarge` carrying page 3, as for its drawing
 
 #### Scenario: Refused helper data is still told apart
 

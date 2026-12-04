@@ -25,16 +25,18 @@ export const outputLimitSentence = 'The new file would be far larger than expect
 export const unsafePageSentence = 'A page of this file could not be resized, so no new file was made. The file may be damaged. Try another copy of it.';
 
 /**
- * What the page says when page `page`'s drawing instructions are too large to work on here (content.ts's
- * `PageTooLarge`): Grayscale PDF converts, Repair PDF repairs (`action`, the tool's `pageTooLargeAction`; every tool that
- * can stop with it names its own, which the registry test checks, so the neutral default is never shown). A genuine
- * dense map or drawing can reach it, so it names deleting the page or splitting the file, not damage. The number is
- * the only thing from the file in it.
+ * What the page says when page `page`'s drawing instructions are too large to work on here (content.ts's or
+ * thumbnail.ts's `PageTooLarge`): Grayscale PDF converts, Repair PDF repairs (`action`, the tool's `pageTooLargeAction`;
+ * every tool that can stop with it names its own, which the registry test checks, so the neutral default is never
+ * shown). A genuine dense map or drawing can reach it, so it names deleting the page or splitting the file, not damage.
+ * The number is the only thing from the file in it. With no page (PDF.js's bounds passed while opening the file, before
+ * any page was asked for), it names no page to delete and asks for the file to be split instead.
  */
 export function pageTooLargeSentence(page?: number, action = 'work on'): string {
-  // One template: with no page (never expected), the same words name "A page".
-  const which = page !== undefined && Number.isSafeInteger(page) && page >= 1 ? `Page ${number(page)}` : 'A page';
-  return `${which} has too much drawing on it to ${action} here. Delete that page, or split the file, and ${action} the rest.`;
+  if (page !== undefined && Number.isSafeInteger(page) && page >= 1) {
+    return `Page ${number(page)} has too much drawing on it to ${action} here. Delete that page, or split the file, and ${action} the rest.`;
+  }
+  return `A page of this file has too much drawing on it to ${action} here. Split the file, and ${action} the parts one at a time.`;
 }
 
 /**

@@ -19,6 +19,11 @@
 // the drawing step (src/engines/thumbnail.ts) counts apart from refused helper data. Every error made here is fixed
 // text; nothing from the file is ever put into one. The inserted code makes no request.
 //
+// PDF.js turns many errors into a stand-in (an empty font, a missing picture, no layers) and keeps it for the document.
+// A stand-in made while a bound is passed is never kept: a font, the document's field objects and annotation globals,
+// a page's annotations and any value PDF.js keeps once (`shadow`) are worked out again by the next drawing, a refused
+// picture is not marked as failed, and a refused colour profile or layer list is refused rather than replaced.
+//
 // Upgrade procedure, when `pdfjs-dist` changes:
 // 1. Run `npx vitest run tests/unit/pdfjs-guard.test.ts`. It names every place that is no longer found the expected
 //    number of times, in order, in `build/pdf.worker.mjs` and `legacy/build/pdf.worker.mjs`, and checks the version.
@@ -27,9 +32,9 @@
 //    `pdfjsVersion` below.
 // 3. A place that no longer exists in PDF.js, or whose work has moved somewhere else, is a design question, not a text
 //    fix: stop and update the OpenSpec change first.
-// 4. Run the crafted-file tests (tests/unit/thumbnail-cap.test.ts, tests/unit/thumbnail-cap-edges.test.ts) and the
-//    fixture comparisons (tests/unit/thumbnail-cap-fixtures.test.ts and the fixture loops of every PDF.js tool) again
-//    before merging, and the end-to-end specs in Chromium and Firefox.
+// 4. Run the crafted-file tests (tests/unit/thumbnail-cap.test.ts, tests/unit/thumbnail-cap-edges.test.ts,
+//    tests/unit/thumbnail-cap-caches.test.ts) and the fixture comparisons (tests/unit/thumbnail-cap-fixtures.test.ts and
+//    the fixture loops of every PDF.js tool) again before merging, and the end-to-end specs in Chromium and Firefox.
 
 /** The `pdfjs-dist` version these places were written for. */
 export const pdfjsVersion = '6.5.438';
@@ -141,6 +146,27 @@ function __pkJpeg(frame, draw) {
   n += (draw > 0 ? 1 : 2) * spl * lines * frame.components.length;
   if (draw > 0) __pkPictures(Math.max(0, n - ${b.jpegPictureAllowance} * draw));
   else __pkBytes(n);
+}
+// A value PDF.js works out once and keeps (\`shadow\`) is not kept while a bound is passed: it may be a stand-in PDF.js
+// made from a refused step. Read through a try, as PDF.js may call \`shadow\` before this state is set up.
+function __pkUnsettled() { try { return __pk.over; } catch { return false; } }
+// A value PDF.js keeps as a promise (field objects, annotation globals, a page's annotations) is forgotten when it
+// settles while a bound is passed, so the next drawing works it out again rather than use a stand-in.
+function __pkSettled(obj, prop, promise) {
+  const forget = () => { if (__pk.over && Object.getOwnPropertyDescriptor(obj, prop)?.value === promise) delete obj[prop]; };
+  promise.then(forget, forget);
+  return promise;
+}
+// A font whose translation ended while a bound is passed (an ErrorFont, or a font missing what a refused step would
+// have read: a Type 3 glyph, a character map) is forgotten under every key that holds it, and its alias entry with it,
+// so a later page translates it again under a new id, charged again, rather than draw with the stand-in.
+function __pkForgetFont(cache, promise, font, isRef, hash, descriptor) {
+  try {
+    for (const [key, value] of cache.items()) if (key && value === promise) cache.remove(key);
+    if (!isRef && font.cacheKey) { if (cache.get(font.cacheKey) === promise) cache.remove(font.cacheKey); delete font.cacheKey; }
+    const aliases = descriptor?.fontAliases;
+    if (hash && aliases?.[hash]) delete aliases[hash];
+  } catch {}
 }
 function __pkU32(a, i) { return (a[i] << 24 | a[i + 1] << 16 | a[i + 2] << 8 | a[i + 3]) >>> 0; }
 // Walks a JBIG2 stream's segment headers and charges each page, region, symbol dictionary and text region they
@@ -609,6 +635,70 @@ function __pkJbig2(a) {
       `    const pkFnBefore = __pk.unpacked;
     const fnObj = this.xref.fetchIfRef(fn);
     if (Array.isArray(fnObj)) {`,
+    ],
+    [
+      'kept value',
+      `shadow(obj, prop, value, nonSerializable = false) {
+  Object.defineProperty(obj, prop, {`,
+      `shadow(obj, prop, value, nonSerializable = false) {
+  if (typeof obj !== "function" && __pkUnsettled()) {
+    return value;
+  }
+  Object.defineProperty(obj, prop, {`,
+    ],
+    ...['fieldObjects', '_parsedAnnotations'].map((v) => [`kept promise (${v})`, `shadow(this, "${v}", promise);`, `shadow(this, "${v}", __pkSettled(this, "${v}", promise));`]),
+    [
+      'kept promise (annotationGlobals)',
+      `shadow(this, "annotationGlobals", AnnotationFactory.createGlobals(this.pdfManager));`,
+      `shadow(this, "annotationGlobals", __pkSettled(this, "annotationGlobals", AnnotationFactory.createGlobals(this.pdfManager)));`,
+    ],
+    [
+      'font forgotten',
+      `        font: new ErrorFont(reason?.message),
+        dict: font
+      }));
+    });
+    return promise;`,
+      `        font: new ErrorFont(reason?.message),
+        dict: font
+      }));
+    }).finally(() => {
+      if (__pk.over) __pkForgetFont(this.fontCache, promise, font, fontRefIsRef, hash, descriptor);
+    });
+    return promise;`,
+    ],
+    [
+      'picture not kept as failed',
+      `      if (imageRef) {
+        this.globalImageCache.addDecodeFailed(imageRef);
+      }`,
+      `      if (imageRef) {
+        if (__pk.over || reason instanceof PdfkaroLimit) {
+          this.globalImageCache._imageCache.remove(imageRef);
+        } else {
+          this.globalImageCache.addDecodeFailed(imageRef);
+        }
+      }`,
+    ],
+    [
+      'profile refused',
+      `              warn(\`ICCBased color space (\${cs[1]}): "\${ex}".\`);`,
+      `              if (ex instanceof PdfkaroLimit) throw ex;
+              warn(\`ICCBased color space (\${cs[1]}): "\${ex}".\`);`,
+    ],
+    [
+      'layers refused',
+      `      warn(\`Unable to read optional content config: \${ex}\`);`,
+      `      if (ex instanceof PdfkaroLimit) throw ex;
+      warn(\`Unable to read optional content config: \${ex}\`);`,
+    ],
+    [
+      'layers asked',
+      `    handler.on("GetOptionalContentConfig", function () {
+      return pdfManager.ensureCatalog("optionalContentConfig");`,
+      `    handler.on("GetOptionalContentConfig", function () {
+      if (WorkerTasks.size === 0) __pkWindow(handler);
+      return pdfManager.ensureCatalog("optionalContentConfig");`,
     ],
     [
       'window',

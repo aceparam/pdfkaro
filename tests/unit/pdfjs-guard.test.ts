@@ -69,6 +69,15 @@ const order = [
   'type 3 glyph kept',
   'function kept',
   'function start',
+  'kept value',
+  'kept promise (fieldObjects)',
+  'kept promise (_parsedAnnotations)',
+  'kept promise (annotationGlobals)',
+  'font forgotten',
+  'picture not kept as failed',
+  'profile refused',
+  'layers refused',
+  'layers asked',
   'window',
   'page asked',
   'document',
@@ -110,9 +119,9 @@ function helpers(bounds: Bounds = { ...defaultBounds }) {
 }
 
 describe('the places', () => {
-  it('are the 50 places of the design, in order, with 51 matches', () => {
+  it('are the 59 places of the design, in order, with 60 matches', () => {
     expect(all.map((place) => place.name)).toEqual(order);
-    expect(all.reduce((sum, place) => sum + place.count, 0)).toBe(51);
+    expect(all.reduce((sum, place) => sum + place.count, 0)).toBe(60);
   });
 
   it.each(Object.entries(sources))('are each found their expected number of times, in order, in the %s build', (_build, source) => {

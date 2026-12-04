@@ -2,7 +2,7 @@
 
 ### Requirement: A page past PDF.js's bounds is left as it is
 
-A page whose measuring passes PDF.js's bounds for one drawing (tool-engines: PDF.js's work is bounded) SHALL be left as it is, like a page that cannot be measured safely, and every other page SHALL be measured on its own. When opening the copy of the file for a run of pages passes a bound, every page of that run SHALL be left as it is and the job SHALL go on. (SPEC.md: What we are building, rule 4; Privacy, limits and security)
+A page whose measuring passes PDF.js's bounds for one drawing (tool-engines: PDF.js's work is bounded) SHALL be left as it is, like a page that cannot be measured safely, and every other page SHALL be measured on its own. When opening the file passes a bound, every page of that run and of every later run SHALL be left as it is, without opening the file again, and the job SHALL go on. (SPEC.md: What we are building, rule 4; Privacy, limits and security)
 
 #### Scenario: One page past the bounds
 
@@ -17,7 +17,7 @@ A page whose measuring passes PDF.js's bounds for one drawing (tool-engines: PDF
 #### Scenario: Opening past the bounds
 
 - **WHEN** opening the file in PDF.js passes a bound
-- **THEN** no page of that run is cut, the job does not fail with "too much drawing", and when no page is cut the page says "No pages were cropped."
+- **THEN** no page of that run or of any later run is cut, the file is not opened again for the later runs, the job does not fail with "too much drawing", and when no page is cut the page says "No pages were cropped."
 
 #### Scenario: Ordinary files
 

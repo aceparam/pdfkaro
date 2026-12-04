@@ -141,12 +141,12 @@ describe('PDF.js refuses every crafted file of the proposal', () => {
 });
 
 /**
- * Ten-page shapes, drawn in one document, which pages are refused (1-based), and whether a refused page cannot even be
- * found (its dictionary is past the bounds), so that `PageTooLarge` carries no page.
+ * Ten-page shapes, drawn in one document, and which pages are refused (1-based). A refused page carries its number,
+ * also when it cannot even be found (its dictionary is past the bounds): the drawing step asked for that page.
  */
-const tenPageShapes: [string, () => Promise<Uint8Array>, number[], boolean?][] = [
+const tenPageShapes: [string, () => Promise<Uint8Array>, number[]][] = [
   // Pages 1 and 10 hold no dictionaries and draw.
-  ['ten pages whose dictionaries hold 2 million empty dictionaries each', () => bombs.pageDictionaries(10, 2_000_000), [2, 3, 4, 5, 6, 7, 8, 9], true],
+  ['ten pages whose dictionaries hold 2 million empty dictionaries each', () => bombs.pageDictionaries(10, 2_000_000), [2, 3, 4, 5, 6, 7, 8, 9]],
   ['ten pages with one 2-million-dictionary annotation each', () => bombs.pageAnnotations(10, 2_000_000), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
   ['1,500 font dictionaries sharing one raw TrueType file on each of ten pages', () => bombs.sharedFonts(1500, 10, ttf), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
   ['ten pages each with its own Type 3 font whose glyph holds 4 million operators', () => bombs.type3Pages(10, 4_000_000), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
@@ -154,7 +154,7 @@ const tenPageShapes: [string, () => Promise<Uint8Array>, number[], boolean?][] =
 ];
 
 describe('PDF.js refuses crafted pages across one document', () => {
-  it.each(tenPageShapes)('%s: thumbnails, pages drawn whole and pages measured, all ten within the limit', async (_name, make, refusedPages, notFound) => {
+  it.each(tenPageShapes)('%s: thumbnails, pages drawn whole and pages measured, all ten within the limit', async (_name, make, refusedPages) => {
     const file = await make();
     const steps: [string, (doc: OpenDocument, page: number) => Promise<'refused' | 'done'>][] = [
       ['render', async (doc, page) => doc.render(page, box).then(() => 'done' as const, () => 'refused' as const)],
@@ -164,7 +164,7 @@ describe('PDF.js refuses crafted pages across one document', () => {
           doc.draw(page, drawOptions).then(
             () => 'done' as const,
             (error: unknown) => {
-              expect(isPageTooLarge(error, notFound ? undefined : page), String(error)).toBe(true);
+              expect(isPageTooLarge(error, page), String(error)).toBe(true);
               return 'refused' as const;
             },
           ),
@@ -276,4 +276,20 @@ describe('the drawing step past a bound', () => {
     expect(outputs).toEqual([]);
     expect(progress).toContainEqual(expect.objectContaining({ stage: 'working', done: 1, total: 1 }));
   }, 60000);
+
+  it('lets Crop PDF open the file once when its opening passes a bound, leaving every run without opening it again', async () => {
+    const { run } = await import('../../src/engines/tools/crop-pdf');
+    const { qpdfTools } = await import('./content-helpers');
+    // Page 1's dictionary is past the bounds, and PDF.js reads it while opening: every run of 2,000 pages would be
+    // refused the same way, so the file is opened once for its 4,001 pages, not three times.
+    const file = await bombs.pages([bombs.objectStreamPage(1_300_000), ...Array.from({ length: 4000 }, () => bombs.plainPage())]);
+    const pdfjs = await tools.pdfjs!();
+    let opened = 0;
+    const counted = { ...(pdfjs as object), getDocument: (...given: unknown[]) => (opened++, (pdfjs as { getDocument: (...a: unknown[]) => unknown }).getDocument(...given)) };
+    const progress: { done?: number; total?: number }[] = [];
+    const outputs = await run([file], {}, (step) => progress.push(step as { done?: number; total?: number }), { ...tools, pdfjs: async () => counted, qpdf: qpdfTools.qpdf! });
+    expect(outputs).toEqual([]);
+    expect(opened).toBe(1);
+    expect(progress.at(-1)).toMatchObject({ done: 4001, total: 4001 });
+  }, 120000);
 });
