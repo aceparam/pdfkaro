@@ -1,0 +1,51 @@
+# Design
+
+## Context
+
+Styles today live in `src/styles/site.css` (one global stylesheet, `site` layer) and CSS Modules beside each component. `Base.astro` wraps every page in `.page` (44rem). This change rewrites the tokens and the frame, and gives pages a way to say which layout they use.
+
+## Decisions
+
+1. **Tokens.** In `site.css`:
+
+   | Token | Light | Dark |
+   | --- | --- | --- |
+   | `--bg` | `#f4f5f7` | `#121316` |
+   | `--surface` (new) | `#ffffff` | `#1c1e22` |
+   | `--text` | `#16181d` | `#eceef1` |
+   | `--muted` | `#5b6170` | `#a3a8b3` |
+   | `--link` | `#0b4fa8` | `#8ab4f0` |
+   | `--line` | `#dde0e5` | `#30333a` |
+   | `--control` | `#6b7280` | `#8b919c` |
+   | `--button-bg` / `--button-text` | `#16181d` / `#fff` | `#eceef1` / `#121316` |
+
+   Every text pair is at least 4.5 to 1 on both `--bg` and `--surface`; `--control` at least 3 to 1 on both. A unit test (`tests/unit/palette.test.ts`) reads the tokens from `site.css` and checks these ratios, so the palette cannot drift below them.
+
+2. **Frame.** `.page` becomes `max-width: 72rem; margin: 0 auto; padding: 0 1rem` (1.5rem from 48rem). The header becomes a full-width bar outside `.page`, with an inner `.page`-width row, so its white band runs edge to edge. Not sticky.
+
+3. **Boxes.** One class, `.box`: `--surface` fill, `1px solid var(--line)`, `border-radius: 4px`, padding `1.25rem` (1rem on a phone). No shadow.
+
+4. **Layouts.** `Base.astro` gains a `layout` prop: `'text'` (default; the slot inside one `.box` with `max-width: 44rem`), `'tool'` and `'directory'` (the slot as is; the page places its own boxes). Home passes `directory`, tool pages `tool`, hub pages keep `text`.
+
+5. **Home.** `ToolDirectory` wraps the group sections in a `.groups` grid: `grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1.25rem; align-items: start`. Each group section is a `.box`; its `h2` sits at the top of the box. A group hidden by the filter keeps `hidden`, so the grid closes up. The filter field stays above the grid, at most 28rem wide.
+
+6. **Tool page.** `ToolShell` puts the heading and sentence first, then a `.workspace` element holding the tool `.box` and the below `.box`. From 64rem: `display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1.75rem; align-items: start`. Below: one column, `gap: 1.25rem`. When a page has no text below, the tool box takes the full width but at most 44rem. The tool box at 72rem is about 41rem of content, close to today's 44rem, so the widget (page grid, file rows, drawing pad) needs no internal change; this is checked at 1280px on Merge, Split, Rotate and Sign PDF.
+
+7. **Tool lists.** `ToolList` items: name then description on its own line (`display: block` for both at every width), `border-top: 1px solid var(--line)` between items, first item none. Touch target of the link stays at least 44px tall.
+
+8. **Inner boxes inside a white box.** Widget parts that draw their own edge (result box, notices, page cells) keep `--line` edges; parts that fill with `--bg` keep that fill, which now reads as a light grey well on white. No component colour is hard-coded; a grep for `#` colours in `src/components/**/*.css` must find none outside tokens.
+
+9. **What does not change.** Font stack, 17px and 1.55, heading sizes, underline on links, main button shape, focus outline, no motion. The home page keeps "nothing else". Page order in HTML is unchanged, so screen reader and keyboard order are unchanged.
+
+## Page weight
+
+CSS only; expected under +1.5 KB gzip on every page. Measured with `npm run weigh` before and after and recorded in the pull request. No WebAssembly timing change.
+
+## Threats
+
+None new: no parsing, no request, no script, no dependency. The Content Security Policy is unaffected (no inline style; `check:csp` runs as before).
+
+## Risks
+
+- A widget part may look cramped at 41rem or between 64rem and 72rem. Mitigation: screenshots at 1024px as well as 360px and 1280px of a page grid tool and Sign PDF.
+- Tests that read layout (Rotate's slowed-CPU timing test, thumbnail visibility tests) may shift with a narrower tool column. Mitigation: run the full e2e suite; any change of behaviour is a defect in this change, not a reason to edit a test's threshold.
