@@ -1,0 +1,54 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Tool workspace</title><style>
+*{box-sizing:border-box} body{margin:0} button{font:inherit;cursor:pointer}
+.thumb{width:52px;height:68px;flex:none;background:#fff;border:1px solid #ccc;padding:8px 6px;display:flex;flex-direction:column;gap:4px}
+.thumb i{display:block;height:3px;background:#bbb}
+.files{list-style:none;margin:0;padding:0} .files li{display:flex;gap:14px;align-items:center;padding:12px 0}
+.meta{flex:1;min-width:0;display:flex;flex-direction:column} .meta span{font-size:.9em}
+.acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.row{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:16px 0 22px}
+button.link{background:none;border:0;padding:0;text-decoration:underline}
+footer{display:flex;flex-wrap:wrap;gap:6px 20px}
+@media (max-width:600px){ .files li{flex-wrap:wrap} .acts{width:100%;justify-content:flex-start;padding-left:66px} }
+
+body{background:#f4f5f7;color:#16181d;font:16px/1.5 'Helvetica Neue', Arial, 'Liberation Sans', system-ui, sans-serif}
+.top{background:#fff;border-bottom:1px solid #dde0e5;display:flex;gap:24px;align-items:center;padding:12px max(16px,4vw)}
+.brand{font-weight:800;color:#16181d;text-decoration:none;font-size:1.1em} .top nav{margin-left:auto} a{color:#1a56c4}
+.search{flex:1;max-width:28rem;border:1px solid #9aa0aa;border-radius:4px;padding:7px 10px;color:#6b7280;background:#fff}
+.wrap{max-width:72rem;margin:0 auto;padding:28px max(16px,4vw)}
+h1{font-size:1.8em;margin:0 0 4px} .lede{color:#4b5160;margin:0 0 22px}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;align-items:start}
+.tool{background:#fff;border:1px solid #dde0e5;border-radius:6px;padding:20px}
+.files{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.files li{flex-direction:column;align-items:flex-start;border:1px solid #e3e6ea;border-radius:4px;padding:12px}
+.files .thumb{width:100%;height:120px;padding:14px 12px;gap:7px} .files .thumb i{height:4px}
+.acts{justify-content:flex-start;width:100%} .meta span,.muted{color:#5b6170}
+.sec{background:#fff;border:1px solid #9aa0aa;border-radius:4px;padding:5px 10px;font-size:.9em;color:#16181d}
+button.link{color:#1a56c4;font-size:.9em}
+.main{background:#16181d;color:#fff;border:0;border-radius:4px;padding:13px 22px;font-weight:700;width:100%}
+.below{background:#fff;border:1px solid #dde0e5;border-radius:6px;padding:4px 20px 16px;font-size:.95em}
+h2{font-size:1.1em;margin:18px 0 8px} h3{font-size:1em;margin:14px 0 2px} p{margin:0 0 8px} .steps{padding-left:1.2em;margin:0}
+footer{max-width:72rem;margin:0 auto;padding:20px max(16px,4vw) 40px;font-size:.9em;color:#4b5160}
+@media (max-width:800px){ .grid{grid-template-columns:1fr} .search{display:none} .files{grid-template-columns:1fr 1fr} .files li{flex-wrap:nowrap} .acts{padding-left:0} }
+</style><header class="top"><a class="brand" href="#">PDFkaro</a><div class=search>What do you need to do?</div><nav><a href="#">All tools</a></nav></header><main class="wrap"><h1>Merge PDF files</h1><p class="lede">Combine several PDFs into one. Files stay on your device.</p><div class="grid">
+<section class="tool">
+  <ol class="files">
+    <li><div class="thumb"><i style="width:80%"></i><i style="width:95%"></i><i style="width:90%"></i><i style="width:60%"></i><i style="width:92%"></i><i style="width:85%"></i><i style="width:40%"></i></div><div class="meta"><b>invoice-march.pdf</b><span>3 pages · 412 KB</span></div>
+      <div class="acts"><button class="sec">Move down</button><button class="link">Remove</button></div></li>
+    <li><div class="thumb"><i style="width:80%"></i><i style="width:95%"></i><i style="width:90%"></i><i style="width:60%"></i><i style="width:92%"></i><i style="width:85%"></i><i style="width:40%"></i></div><div class="meta"><b>receipts-scan.pdf</b><span>6 pages · 2.1 MB</span></div>
+      <div class="acts"><button class="sec">Move up</button><button class="link">Remove</button></div></li>
+  </ol>
+  <div class="row"><button class="sec">Add more files</button><span class="muted">2 files, 9 pages</span></div>
+  <button class="main">Merge and download</button>
+</section>
+<section class="below">
+  <h2>How to merge PDF files</h2>
+  <ol class="steps"><li>Choose two or more PDF files, or drop them on the page.</li>
+  <li>Put them in the order you want with Move up and Move down.</li>
+  <li>Press Merge and download, then Download.</li></ol>
+  <h2>Questions</h2>
+  <h3>Are my files uploaded?</h3>
+  <p>No. The files are joined inside your browser and never leave your device.</p>
+  <h3>Is there a limit on size?</h3>
+  <p>No fixed limit. Above 100 MB the page warns that a phone may run out of memory.</p>
+  <p class="related">Related: <a href="#">Split PDF</a> · <a href="#">Compress PDF</a> · <a href="#">Reorder pages</a> · <a href="#">Rotate PDF</a></p>
+</section></div></main><footer><a href="#">About</a><a href="#">Privacy</a><a href="#">Changes</a><a href="#">Known problems</a><a href="#">Contact</a></footer>

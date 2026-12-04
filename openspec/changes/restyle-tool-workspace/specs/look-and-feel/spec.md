@@ -2,7 +2,7 @@
 
 ### Requirement: Layout
 
-By the owner's choice of 4 Dec 2026 ("Tool workspace"), pages SHALL sit in one centred frame at most 72rem wide, with a gutter of at least 16px on each side. Content SHALL sit in white boxes with a thin edge. The home page SHALL show its groups as boxes in a grid of at most three columns. A tool page at 64rem wide or more SHALL show the tool in one box and the text below the tool in a second box beside it; narrower, the boxes SHALL stack in the served order. Text pages, hub pages and the 404 page SHALL keep their content in one box at most 44rem wide. Sidebars other than a tool page's text box MUST NOT be used. The order of content in the HTML SHALL NOT change with the layout. (SPEC.md: What to build, overridden by CLAUDE.md: Owner decisions, 4 Dec 2026)
+By the owner's choice of 4 Dec 2026 ("Tool workspace"), pages SHALL sit in one centred frame at most 72rem wide, with a gutter of at least 16px on each side. Content SHALL sit in white boxes with a thin edge. The home page SHALL show its groups as boxes in a grid of at most three columns. A tool page at 64rem wide or more SHALL show the tool in one box and the text below the tool in a second box beside it; narrower, the boxes SHALL stack in the served order. Text pages, hub pages and the 404 page SHALL keep their content in one box at most 44rem wide. Sidebars other than a tool page's text box MUST NOT be used. The order of content in the HTML SHALL NOT change with the layout. Spacing SHALL be generous and uneven where content calls for it. (SPEC.md: What to build, overridden by CLAUDE.md: Owner decisions, 4 Dec 2026)
 
 #### Scenario: A page is viewed at 1280px
 
@@ -12,7 +12,7 @@ By the owner's choice of 4 Dec 2026 ("Tool workspace"), pages SHALL sit in one c
 #### Scenario: A page is viewed at 360px
 
 - **WHEN** any page is opened at 360px wide
-- **THEN** every box is one column, nothing overflows sideways and every control can be reached with one thumb
+- **THEN** every box is one column, nothing overflows sideways, every control can be reached with one thumb, and on a tool page the file picker is visible without scrolling
 
 #### Scenario: The home page is viewed at 1280px
 

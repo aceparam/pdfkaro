@@ -6,6 +6,18 @@ The owner judged the site's look "not good" and asked for other directions (4 De
 
 The chosen look: a cool light-grey page with a white header bar; content in white boxes with a thin edge on a wider (72rem) centred frame; the home page's groups as boxes in a grid of up to three columns; each tool page in two columns on a wide screen, the tool on the left and the text below the tool on the right; everything one column on a phone.
 
+## What the owner saw, and what the agent added
+
+The chosen mockup is saved in `design/chosen-2026-12-04/` (the HTML and the picture of the tool page and the home page, light mode only; no dark mockup was shown). From the mockup: background `#f4f5f7`, white boxes with a `#dde0e5` edge, text `#16181d`, secondary `#5b6170`, a white header bar, a 72rem centred frame, group boxes in three columns, two columns on a tool page (1.6 to 1), one column on a phone.
+
+Added by the agent, to be listed in `CLAUDE.md` under "Decisions the agent made for the owner" so the owner can overturn them:
+- Links stay `#0b4fa8` (the mockup used `#1a56c4`; the old colour is darker on white).
+- Control edges `#6b7280` (the mockup's `#9aa0aa` is under 3 to 1 on white).
+- Corners stay at 4px (the mockup used 6px), within `SPEC.md`'s limit.
+- The system font stack stays (the mockup used a Helvetica-first stack; `SPEC.md` asks for system fonts).
+- The dark palette, the 64rem two-column breakpoint and the 44rem text box are the agent's.
+- No search box in the header (the desktop mockup showed one; see below).
+
 ## What Changes
 
 - **Colours (owner's choice).** Page background `#f4f5f7`; boxes `#ffffff` with a 1px `#dde0e5` edge; text `#16181d`, secondary text `#5b6170`; links stay `#0b4fa8`, underlined; the main button stays near-black with white text; control edges `#6b7280` (at least 3 to 1 on white and on the page). A matching dark palette. Corners stay at 4px at most.

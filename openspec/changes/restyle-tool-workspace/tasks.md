@@ -3,7 +3,10 @@
 ## 1. Owner decision and records
 
 - [ ] 1.1 Add "Tool workspace look (4 Dec 2026)" to `CLAUDE.md`, "Owner decisions since the last SPEC.md export", and note in "Decisions the agent made for the owner" that the control edge, dark colours and column position are replaced.
-- [ ] 1.2 Add a line to `design/README.md` that the owner's 4 Dec 2026 choice wins over the screens' layout and colours.
+- [ ] 1.2 Add a line to `design/README.md` that the owner's 4 Dec 2026 choice, saved in `design/chosen-2026-12-04/`, wins over the screens' layout and colours.
+- [ ] 1.3 In `CLAUDE.md`: list the agent-added values (proposal, "What the owner saw") under "Decisions the agent made for the owner"; mark the 10 Nov control edge, dark colours and column position as replaced; say "No white fill for inputs" still holds, with inputs now on white boxes; add to "Questions waiting for the owner" a request to update the working doc's "Look and feel" Layout and colour rows; note the social image still uses the old background.
+- [ ] 1.4 `.claude/agents/ux-designer.md` still names the 44rem column and the old colours. Agent files are not changed without the owner: the stage 2 brief tells the ux-designer about the 4 Dec 2026 override, and the pull request asks the owner whether to update the file.
+- [ ] 1.5 At archive, update the Purpose line of `openspec/specs/look-and-feel/spec.md` ("one plain column") to match.
 
 ## 2. Styles
 
@@ -19,8 +22,8 @@
 ## 3. Checks
 
 - [ ] 3.1 `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh` (record before and after), `npm run check:worker`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run e2e -- --trace off`, `npm run spec`.
-- [ ] 3.2 Screenshots at 360px and 1280px (and 1024px for a page grid tool and Sign PDF) of home, Merge PDF empty and with files, Rotate PDF with a file, Sign PDF, a hub page, Privacy and the 404 page, in light and dark.
-- [ ] 3.3 Check every changed page against "Banned patterns" in `SPEC.md`.
+- [ ] 3.2 Screenshots at 360px and 1280px (and 1024px for a page grid tool and Sign PDF) of home (and home filtered so a group hides), Merge PDF empty and with files, Rotate PDF, Reorder pages and Extract pages with a file (buttons under thumbnails, no sideways overflow), Sign PDF (drawing pad usable at 360px), Remove a password (the longest heading; picker visible without scrolling at 360px), a hub page, Privacy and the 404 page, in light and dark.
+- [ ] 3.3 Check every changed page against "Banned patterns" in `SPEC.md`, and have the ux-designer judge the home page's first row of three group boxes against the screenshot test; if it reads as a startup page, ask the owner rather than change the grid.
 
 ## 4. Review
 

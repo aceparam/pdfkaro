@@ -19,11 +19,11 @@ Styles today live in `src/styles/site.css` (one global stylesheet, `site` layer)
    | `--control` | `#6b7280` | `#8b919c` |
    | `--button-bg` / `--button-text` | `#16181d` / `#fff` | `#eceef1` / `#121316` |
 
-   Every text pair is at least 4.5 to 1 on both `--bg` and `--surface`; `--control` at least 3 to 1 on both. A unit test (`tests/unit/palette.test.ts`) reads the tokens from `site.css` and checks these ratios, so the palette cannot drift below them.
+   Every text pair, `--link` included (it is also the focus outline), is at least 4.5 to 1 on both `--bg` and `--surface`; `--control` at least 3 to 1 on both. A unit test (`tests/unit/palette.test.ts`) reads the tokens from `site.css` and checks these ratios, so the palette cannot drift below them.
 
 2. **Frame.** `.page` becomes `max-width: 72rem; margin: 0 auto; padding: 0 1rem` (1.5rem from 48rem). The header becomes a full-width bar outside `.page`, with an inner `.page`-width row, so its white band runs edge to edge. Not sticky.
 
-3. **Boxes.** One class, `.box`: `--surface` fill, `1px solid var(--line)`, `border-radius: 4px`, padding `1.25rem` (1rem on a phone). No shadow.
+3. **Boxes.** One class, `.box`: `--surface` fill, `1px solid var(--line)`, `border-radius: 4px`, padding `1.25rem` (0.75rem below 30rem, so the widget loses as little width as possible on a phone). No shadow.
 
 4. **Layouts.** `Base.astro` gains a `layout` prop: `'text'` (default; the slot inside one `.box` with `max-width: 44rem`), `'tool'` and `'directory'` (the slot as is; the page places its own boxes). Home passes `directory`, tool pages `tool`, hub pages keep `text`.
 
@@ -33,7 +33,7 @@ Styles today live in `src/styles/site.css` (one global stylesheet, `site` layer)
 
 7. **Tool lists.** `ToolList` items: name then description on its own line (`display: block` for both at every width), `border-top: 1px solid var(--line)` between items, first item none. Touch target of the link stays at least 44px tall.
 
-8. **Inner boxes inside a white box.** Widget parts that draw their own edge (result box, notices, page cells) keep `--line` edges; parts that fill with `--bg` keep that fill, which now reads as a light grey well on white. No component colour is hard-coded; a grep for `#` colours in `src/components/**/*.css` must find none outside tokens.
+8. **Inner boxes inside a white box.** Widget parts that draw their own edge (result box, notices, page cells) keep `--line` edges; parts that fill with `--bg` keep that fill, which now reads as a light grey well on white. No component colour is hard-coded; a grep for `#` colours in `src/components/**/*.css` must find none outside tokens, with one named exception: the page paper behind each thumbnail (`PageGrid.module.css`, `background: #fff`) stays white in both modes, so a page with a transparent background never shows dark grey. It moves to a fixed `--paper: #fff` token that dark mode does not change. Boxes never change on hover. A group box sets no `display` that would defeat `hidden`.
 
 9. **What does not change.** Font stack, 17px and 1.55, heading sizes, underline on links, main button shape, focus outline, no motion. The home page keeps "nothing else". Page order in HTML is unchanged, so screen reader and keyboard order are unchanged.
 

@@ -1,0 +1,34 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Tool workspace</title><style>
+*{box-sizing:border-box} body{margin:0} button{font:inherit;cursor:pointer}
+.thumb{width:52px;height:68px;flex:none;background:#fff;border:1px solid #ccc;padding:8px 6px;display:flex;flex-direction:column;gap:4px}
+.thumb i{display:block;height:3px;background:#bbb}
+.files{list-style:none;margin:0;padding:0} .files li{display:flex;gap:14px;align-items:center;padding:12px 0}
+.meta{flex:1;min-width:0;display:flex;flex-direction:column} .meta span{font-size:.9em}
+.acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.row{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:16px 0 22px}
+button.link{background:none;border:0;padding:0;text-decoration:underline}
+footer{display:flex;flex-wrap:wrap;gap:6px 20px}
+@media (max-width:600px){ .files li{flex-wrap:wrap} .acts{width:100%;justify-content:flex-start;padding-left:66px} }
+
+body{background:#f4f5f7;color:#16181d;font:16px/1.5 'Helvetica Neue', Arial, 'Liberation Sans', system-ui, sans-serif}
+.top{background:#fff;border-bottom:1px solid #dde0e5;display:flex;gap:24px;align-items:center;padding:12px max(16px,4vw)}
+.brand{font-weight:800;color:#16181d;text-decoration:none;font-size:1.1em} .top nav{margin-left:auto} a{color:#1a56c4}
+.search{flex:1;max-width:28rem;border:1px solid #9aa0aa;border-radius:4px;padding:7px 10px;color:#6b7280;background:#fff}
+.wrap{max-width:72rem;margin:0 auto;padding:28px max(16px,4vw)}
+h1{font-size:1.8em;margin:0 0 4px} .lede{color:#4b5160;margin:0 0 22px}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;align-items:start}
+.tool{background:#fff;border:1px solid #dde0e5;border-radius:6px;padding:20px}
+.files{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.files li{flex-direction:column;align-items:flex-start;border:1px solid #e3e6ea;border-radius:4px;padding:12px}
+.files .thumb{width:100%;height:120px;padding:14px 12px;gap:7px} .files .thumb i{height:4px}
+.acts{justify-content:flex-start;width:100%} .meta span,.muted{color:#5b6170}
+.sec{background:#fff;border:1px solid #9aa0aa;border-radius:4px;padding:5px 10px;font-size:.9em;color:#16181d}
+button.link{color:#1a56c4;font-size:.9em}
+.main{background:#16181d;color:#fff;border:0;border-radius:4px;padding:13px 22px;font-weight:700;width:100%}
+.below{background:#fff;border:1px solid #dde0e5;border-radius:6px;padding:4px 20px 16px;font-size:.95em}
+h2{font-size:1.1em;margin:18px 0 8px} h3{font-size:1em;margin:14px 0 2px} p{margin:0 0 8px} .steps{padding-left:1.2em;margin:0}
+footer{max-width:72rem;margin:0 auto;padding:20px max(16px,4vw) 40px;font-size:.9em;color:#4b5160}
+@media (max-width:800px){ .grid{grid-template-columns:1fr} .search{display:none} .files{grid-template-columns:1fr 1fr} .files li{flex-wrap:nowrap} .acts{padding-left:0} }
+.flt{display:none}.groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.grp{background:#fff;border:1px solid #dde0e5;border-radius:6px;padding:4px 18px 14px}.grp h2{font-size:1.05em;margin:14px 0 8px}.grp ul{list-style:none;margin:0;padding:0}.grp li{padding:6px 0;border-top:1px solid #eef0f2;display:flex;flex-direction:column}.grp li a{font-weight:600}.grp li span{color:#5b6170;font-size:.9em}
+@media (max-width:800px){.groups{grid-template-columns:1fr}.flt{display:block;margin:0 0 18px}.flt span{display:none}.flt input{font:inherit;width:100%;padding:10px 12px;border:1px solid #9aa0aa;border-radius:4px}}</style><header class="top"><a class="brand" href="#">PDFkaro</a><div class=search>What do you need to do?</div><nav></nav></header><main class="wrap"><h1 class="home">PDFkaro</h1><p class="lede">Every PDF job, done in your browser. Your files stay on your device.</p><label class="flt"><span>What do you need to do?</span><input placeholder="For example: merge, smaller, sign"></label><div class="groups"><section class="grp"><h2>Organise pages</h2><ul><li><a href="#">Merge PDF</a><span>Combine several PDFs into one.</span></li><li><a href="#">Split PDF</a><span>Cut one PDF into several files.</span></li><li><a href="#">Extract pages</a><span>Make a new PDF from the pages you pick.</span></li><li><a href="#">Delete pages</a><span>Remove pages from a PDF.</span></li><li><a href="#">Reorder pages</a><span>Change the order of pages.</span></li><li><a href="#">Rotate PDF</a><span>Turn pages the right way up.</span></li></ul></section><section class="grp"><h2>Make smaller and fix</h2><ul><li><a href="#">Compress PDF</a><span>Make a PDF file smaller.</span></li><li><a href="#">Repair PDF</a><span>Fix a PDF that will not open.</span></li><li><a href="#">Flatten PDF</a><span>Make form fields part of the page.</span></li></ul></section><section class="grp"><h2>Convert to PDF</h2><ul><li><a href="#">JPG to PDF</a><span>Turn photos into a PDF.</span></li><li><a href="#">PNG to PDF</a><span>Turn screenshots into a PDF.</span></li><li><a href="#">WebP and TIFF to PDF</a><span>Turn other pictures into a PDF.</span></li></ul></section><section class="grp"><h2>Convert from PDF</h2><ul><li><a href="#">PDF to JPG</a><span>Save each page as a picture.</span></li><li><a href="#">PDF to PNG</a><span>Save each page as a sharp picture.</span></li><li><a href="#">PDF to text</a><span>Copy the text out of a PDF.</span></li><li><a href="#">Extract images</a><span>Save the pictures inside a PDF.</span></li></ul></section><section class="grp"><h2>Edit and sign</h2><ul><li><a href="#">Add page numbers</a><span>Number every page.</span></li><li><a href="#">Watermark</a><span>Write a word across every page.</span></li><li><a href="#">Sign PDF</a><span>Add your signature to a page.</span></li><li><a href="#">Fill a form</a><span>Type into a PDF form.</span></li></ul></section><section class="grp"><h2>Protect</h2><ul><li><a href="#">Protect with a password</a><span>Lock a PDF with a password.</span></li><li><a href="#">Remove a password</a><span>Remove a password you know.</span></li></ul></section></div></main><footer><a href="#">About</a><a href="#">Privacy</a><a href="#">Changes</a><a href="#">Known problems</a><a href="#">Contact</a></footer>
