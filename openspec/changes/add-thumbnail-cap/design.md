@@ -415,6 +415,15 @@ The built sites (`main` at 8cf4e93 and this branch), served by a plain file serv
 
 JBIG2 and fax headers are refused before their decoders (no picture, about +70 MB, as today's 100 × 100 draw).
 
+### Checks (task 8.1, 4 Dec 2026)
+
+On f884886 (code as 65a59eb): `lint`, `check` (0 errors, 0 warnings), the unit suite (task 3.2), `build`, `weigh` (most fetched after a pick 2,102.8 KB), `check:worker`, `check:csp`, `check:seo`, `check:base` and `spec` pass. Screenshots (task 5.4) were taken from this build on port 4333 (`.github/pr-screenshots/thumbnail-cap/`); the container's `system-ui` resolves to Inter, which the site does not name or ship.
+
+The full `npm run e2e -- --trace off` (repository config, port 4321 free) ran twice and each time failed one CPU ×4 timing test, a different one, with every other test passing (1,331 of 1,332, 30.8 and 30.5 min):
+
+- Run 1: Fill a form, the all-emoji form at the page check's limits, one task of 102 ms. Ten runs alone: this branch 10 of 10 (longest 100 ms), `main` (8cf4e93) 8 of 10 (122 and 118 ms). The performance project then ran alone three times: once failing WebP and TIFF to PDF's 20,001-page TIFF (one task of 114 ms; five runs alone each: this branch 5 of 5, longest 87 ms; `main` 5 of 5, longest 78 ms), twice 20 of 20.
+- Run 2: Rotate PDF, "Turn every page" at 1,000 pages, one task of 120 ms (the second measure). Ten runs alone: this branch 8 of 10 (102 and 119 ms), `main` 10 of 10; then interleaved in batches of five, 20 of 20 on each. A probe script (`scratchpad/fin/probe/`) swapping the PDF.js worker file between the two builds gave runs over 100 ms with the guarded worker 6 of 40 (on `main`'s page too) and with PDF.js's own 0 of 40, and 0 of 15 with PDF.js's own source minified by our minifier without the guards; but the long tasks are the page's own layout and paint of the 1,000-page grid, the same thumbnails arrive at the same times, and the two workers together use at most 136 ms of CPU in the 1.5 s measured on either build. Cause not established; this test has failed on `main` before (CLAUDE.md entries 9 and 17). Not loosened.
+
 ## Migration Plan
 
 None for data. Rolling back is importing `pdf.worker.min.mjs?url` again and removing the plugin, the Vitest setup and the `limited` count; the three `pageTooLargeAction` words can stay.
