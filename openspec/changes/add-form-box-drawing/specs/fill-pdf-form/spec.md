@@ -41,7 +41,7 @@ Each field that can be filled SHALL show what the file holds now, as an ordinary
 
 ### Requirement: Fields listed but left as they are
 
-Signature fields, fields that run scripts and list boxes SHALL be listed with their reason, as the owner decided. Fields set not to be changed and fields this tool cannot fill safely, including boxes whose font it cannot measure and boxes of several lines whose current value holds a line break, SHALL be listed the same way. Each SHALL be left exactly as it is in the new file. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices", "List, leave for now" and "Ship now, draw next")
+Signature fields, fields that run scripts and list boxes SHALL be listed with their reason, as the owner decided. Fields set not to be changed and fields this tool cannot fill safely, including boxes whose font it cannot measure, boxes of several lines whose current value holds a line break, and text boxes and drop-downs whose drawing holds marked content other than its one text part, SHALL be listed the same way. Each SHALL be left exactly as it is in the new file. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices", "List, leave for now" and "Ship now, draw next")
 
 #### Scenario: The owner's reasons
 
@@ -60,8 +60,13 @@ Signature fields, fields that run scripts and list boxes SHALL be listed with th
 
 #### Scenario: Boxes the tool cannot measure or place
 
-- **WHEN** a centred box's font has no widths and is not a standard font, a letter box has no `/MaxLen`, a right-aligned box with no drawing is turned a quarter by its settings, a box's drawing leaves a text object open before its text part, or a letter box's drawing with no text part does not close what it opens
+- **WHEN** a centred box's font has no widths and is not a standard font, a letter box has no `/MaxLen`, a right-aligned box with no drawing is turned a quarter by its settings, a box's alignment (`/Q`) is not 0, 1 or 2, a box's drawing leaves a text object open before its text part, or a letter box's drawing with no text part does not close what it opens
 - **THEN** each says "This field cannot be filled here. Left as it is. You can fill it in a PDF reader afterwards."
+
+#### Scenario: Marked content beside the text part
+
+- **WHEN** a text box's drawing wraps its text part in other marked content whose `/ActualText` holds its old value, or marks a part of its drawing for a layer
+- **THEN** it says "This field cannot be filled here. Left as it is. You can fill it in a PDF reader afterwards.", whether this tool or qpdf would draw it, so the old value is never kept beside the answer
 
 #### Scenario: Left exactly as they were
 
@@ -96,7 +101,7 @@ The text below the tool SHALL be 250 to 500 words, marked as a draft for the own
 
 ### Requirement: Aligned boxes are drawn where readers put them
 
-When a widget of a changed text box is centred or right-aligned, the new file SHALL draw the answer in that widget measured with the box's own font, centred or ending one point from the right edge, on the baseline qpdf uses for one-line boxes. An answer wider than the box SHALL start at its left edge. Drop-downs and the field's other widgets SHALL be drawn as before. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Ship now, draw next"; SPEC.md: Definition of done, Each tool)
+When a widget of a changed text box is centred or right-aligned, the new file SHALL draw the answer in that widget measured with the box's own font, centred or ending two border widths from the right edge, on the baseline qpdf uses for one-line boxes. An answer wider than the room SHALL start at the left inset. Drop-downs and the field's other widgets SHALL be drawn as before. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Ship now, draw next"; SPEC.md: Definition of done, Each tool)
 
 #### Scenario: A centred box
 
@@ -106,7 +111,7 @@ When a widget of a changed text box is centred or right-aligned, the new file SH
 #### Scenario: A right-aligned box
 
 - **WHEN** a visitor fills the right-aligned box with "12,345.67"
-- **THEN** the drawn text ends one point from the box's right edge
+- **THEN** the drawn text ends two points from the box's right edge, clear of a 1 point border (the border's width read from `/BS /W`, else `/Border`, at least 1 point), and six points from it in a box whose border is 3 points wide
 
 #### Scenario: A centred drop-down stays as before
 
@@ -121,7 +126,7 @@ When a widget of a changed text box is centred or right-aligned, the new file SH
 #### Scenario: Too wide
 
 - **WHEN** a right-aligned box 60 points wide is given an answer 200 points wide at its size
-- **THEN** the answer is drawn from the box's left edge, the box shows what fits, and the field's value holds the whole answer
+- **THEN** the answer is drawn from two points inside the box's left edge, the box shows what fits, and the field's value holds the whole answer
 
 ### Requirement: Letter boxes put one character in each cell
 
@@ -206,7 +211,7 @@ The answer SHALL be measured with the widths of the font qpdf would use for the 
 #### Scenario: A font with its own widths
 
 - **WHEN** a right-aligned box uses a TrueType Arial with its own widths, as on SF 2809
-- **THEN** the answer is measured with those widths, takes plain letters only as before, and is drawn ending one point from the right edge
+- **THEN** the answer is measured with those widths, takes plain letters only as before, and is drawn ending two points from the right edge
 
 #### Scenario: A standard font with no widths
 
@@ -236,7 +241,12 @@ Each drawn box SHALL count its old drawing, answer, wrapping passes, bytes drawn
 - **WHEN** 1,000 changed boxes need a font found only in the form's own font list, and their drawings share resources holding 1,000,000 fonts
 - **THEN** those resources are copied once, not once per box, the copy is counted before it is built, and the job gives the file or stops with the shared output-limit sentence, in time proportional to the file
 
+#### Scenario: A large shared font list
+
+- **WHEN** many changed boxes each have their own drawing whose font list is one shared dictionary holding a large value, and their font is found only in the form's own font list
+- **THEN** each copy of that list is counted with its values against the 32 MiB of text work before it is written, and past it the job stops with the shared output-limit sentence and no file
+
 #### Scenario: Hostile sizes
 
-- **WHEN** a drawn box's font has widths that are negative, not numbers or too many, or its box or size is not a finite number within the page's largest size
+- **WHEN** a drawn box's font has widths that are negative, not numbers or too many, its box has a corner, width or height that is not a finite number within the page's largest size (14,400 points either way), or its size is not a finite number from 0 to 1,000
 - **THEN** that field is listed as left as it is, and the rest of the form can be filled

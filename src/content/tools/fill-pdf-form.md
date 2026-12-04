@@ -20,7 +20,7 @@ Some fields are listed but left as they are, each with its reason: signature fie
 
 ### What if my answer is longer than its box?
 
-The whole answer is saved in the field. The box on the page shows only what fits, and only that part is printed. Some boxes make the text smaller first. Check the new file before you print or send it.
+The whole answer is saved in the field. The new file draws only the part that fits in the box, so only that part shows and is printed. Some boxes make the text smaller first. A PDF reader may draw the box again itself and show it differently. Check the new file before you print or send it.
 
 ### Can I change the answers later?
 
