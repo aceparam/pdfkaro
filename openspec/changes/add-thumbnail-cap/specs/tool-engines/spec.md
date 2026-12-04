@@ -52,12 +52,12 @@ For each drawing (a thumbnail, a page drawn or measured, or its text), and for o
 #### Scenario: Many font dictionaries sharing one font file
 
 - **WHEN** a page uses 5,000 font dictionaries, told apart only by their widths, that share one raw TrueType file
-- **THEN** each translation is charged 4 bytes a byte of its data before the next is made, and the drawing is refused once the unpacked count is passed, with the browser's memory rising by under 500 MB
+- **THEN** each translation is charged 4 bytes a byte of its data before the next is made, and the drawing is refused once the unpacked count is passed, with PDF.js's own memory rising by under 500 MB
 
 #### Scenario: A mesh shading of many patches
 
 - **WHEN** a 1 KB file draws a patch mesh of 16,000 patches
-- **THEN** the points read and split are refused once they pass the bound, with the browser's memory rising by under 500 MB
+- **THEN** the points read and split are refused once they pass the bound, with PDF.js's own memory rising by under 500 MB
 
 #### Scenario: A mesh shading whose data ends inside a patch
 
@@ -67,7 +67,7 @@ For each drawing (a thumbnail, a page drawn or measured, or its text), and for o
 #### Scenario: Nested objects in one operand
 
 - **WHEN** a page's drawing holds one operand of nested arrays holding 12 million empty dictionaries
-- **THEN** parsing stops once the dictionaries pass the reading units, each dictionary counting 17, with the browser's memory rising by under 500 MB
+- **THEN** parsing stops once the dictionaries pass the reading units, each dictionary counting 17, with PDF.js's own memory rising by under 500 MB
 
 #### Scenario: A very long string or name
 
@@ -87,7 +87,7 @@ For each drawing (a thumbnail, a page drawn or measured, or its text), and for o
 #### Scenario: Sampled functions on many pages
 
 - **WHEN** ten pages of a 40 KB file each draw their own sampled function of 28 million samples as thumbnails in one document
-- **THEN** each page's samples are refused before they are made, and the browser's memory rises by under 500 MB over all ten
+- **THEN** each page's samples are refused before they are made, and PDF.js's own memory rises by under 500 MB over all ten
 
 #### Scenario: A character map declaring millions of entries
 
@@ -102,7 +102,7 @@ For each drawing (a thumbnail, a page drawn or measured, or its text), and for o
 #### Scenario: Many annotations from little data
 
 - **WHEN** a 6 MB file's page holds 250,000 small annotations in one object stream, sharing one drawing
-- **THEN** the object stream's entries and the annotations made are counted, and the drawing is refused with the browser's memory rising by under 500 MB
+- **THEN** the object stream's entries and the annotations made are counted, and the drawing is refused with PDF.js's own memory rising by under 500 MB
 
 #### Scenario: Structures whose headers ask for more than their dictionary
 
@@ -146,7 +146,7 @@ The drawing counts SHALL start afresh only when a drawing starts, when a page is
 #### Scenario: The same bomb behind padding
 
 - **WHEN** the same page dictionary sits behind 100 MB of padding
-- **THEN** finding the page stops at the same reading bound, with no allowance for the file's size, and the browser's memory rises by under 500 MB
+- **THEN** finding the page stops at the same reading bound, with no allowance for the file's size, and PDF.js's own memory rises by under 500 MB
 
 #### Scenario: A very large ordinary file
 
@@ -180,22 +180,22 @@ PDF.js SHALL keep a count for each document, started afresh only when a file is 
 #### Scenario: Large page dictionaries over many thumbnails
 
 - **WHEN** ten pages of a 69 KB file, each with a page dictionary holding 2 million empty dictionaries in its own object stream, are drawn as thumbnails in one document
-- **THEN** the pages past the document's count get no thumbnail, and the browser's memory rises by under 500 MB over all ten
+- **THEN** the pages past the document's count get no thumbnail, and PDF.js's own memory rises by under 500 MB over all ten
 
 #### Scenario: Large annotations over many thumbnails
 
 - **WHEN** ten pages of a 69 KB file, each with one annotation holding 2 million empty dictionaries, are drawn as thumbnails in one document
-- **THEN** each annotation past the document's count is refused, and the browser's memory rises by under 500 MB over all ten
+- **THEN** each annotation past the document's count is refused, and PDF.js's own memory rises by under 500 MB over all ten
 
 #### Scenario: Fonts over many thumbnails
 
 - **WHEN** ten pages of a 2.8 MB file, each with 1,500 font dictionaries sharing one raw TrueType file, are drawn as thumbnails in one document
-- **THEN** the translations past the counts are refused, and the browser's memory rises by under 500 MB over all ten
+- **THEN** the translations past the counts are refused, and PDF.js's own memory rises by under 500 MB over all ten
 
 #### Scenario: Type 3 glyphs over many thumbnails
 
 - **WHEN** ten pages of a 162 KB file, each with its own Type 3 font whose glyph holds 4 million operators, are drawn as thumbnails in one document
-- **THEN** each glyph is charged to the document's count, 8 for each reading unit it used, the glyphs past it are refused, and the browser's memory rises by under 500 MB over all ten
+- **THEN** each glyph is charged to the document's count, 8 for each reading unit it used, the glyphs past it are refused, and PDF.js's own memory rises by under 500 MB over all ten
 
 #### Scenario: A second document while one is open
 
