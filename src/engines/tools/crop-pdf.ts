@@ -26,7 +26,7 @@ import { passwordFrom, freshQpdf, plainCopy } from '../plain';
 import { callWithArgumentFile, isRef, objectArg, objectsPerCall, updateJson, type Dict } from '../qpdf-json';
 import { finished, OutputLimit } from '../qpdf';
 import { readPages, runPages, sizeLimit, writePageUpdate, type PagePlace, type PlainSource } from '../pages';
-import { boxFrom, intersect, maxImagePixels, openDocument, type Box, type Measured } from '../thumbnail';
+import { boxFrom, intersect, maxImagePixels, openDocument, PageTooLarge, type Box, type Measured, type OpenDocument } from '../thumbnail';
 import type { Engine, EngineModule, EngineTools, Inspector } from '../types';
 import { outOfMemory } from '../../widget/memory';
 
@@ -157,7 +157,16 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
     let refused = false;
     for (let start = 0; start < total && !refused; start += runPages) {
       // A fresh document for each run: PDF.js keeps every page it has opened until its document is destroyed.
-      const doc = await openDocument(source.plain!.slice(), undefined, tools);
+      let doc: OpenDocument;
+      try {
+        doc = await openDocument(source.plain!.slice(), undefined, tools);
+      } catch (error) {
+        // Opening this run's copy passed PDF.js's bounds (add-thumbnail-cap): every page of the run is left as it is,
+        // and the job goes on with the next run. Anything else ends the job, as before.
+        if (!(error instanceof PageTooLarge)) throw error;
+        progress(Math.min(total, start + runPages));
+        continue;
+      }
       try {
         if (doc.pages !== total) throw new Error('The pages could not be read.');
         const end = Math.min(total, start + runPages);

@@ -24,10 +24,11 @@ const stepLimit = 5000;
 type TextOutcome = 'refused' | { pieces: number };
 
 /**
- * One-page shapes: how the page is refused (`page`: its drawing; `find`: finding the page, so `PageTooLarge` carries no
- * page; `open`: opening the file), and what reading its text does.
+ * One-page shapes: how the page is refused (`page`: its drawing; `open`: opening the file, so `PageTooLarge` carries no
+ * page), and what reading its text does. A page dictionary past the bounds is refused at opening: PDF.js reads the
+ * first page's dictionary while it opens a file (`checkFirstPage`).
  */
-const onePageShapes: [string, () => Promise<Uint8Array>, 'page' | 'find' | 'open', TextOutcome][] = [
+const onePageShapes: [string, () => Promise<Uint8Array>, 'page' | 'open', TextOutcome][] = [
   // Round 1
   ['a page drawing that unpacks to 1 GiB', () => bombs.onePage(bombs.pageDrawing(G)), 'page', 'refused'],
   ["a form field's drawing that unpacks to 1 GiB", () => bombs.onePage(bombs.widgetDrawing(G)), 'page', { pieces: 0 }],
@@ -43,7 +44,7 @@ const onePageShapes: [string, () => Promise<Uint8Array>, 'page' | 'find' | 'open
   ['a 100 MiB string shown with Tj', () => bombs.onePage(bombs.longString(100 * M)), 'page', 'refused'],
   ['a 64 MiB hex string shown with Tj', () => bombs.onePage(bombs.longHexString(64 * M)), 'page', 'refused'],
   ['a 100 MiB name', () => bombs.onePage(bombs.longName(100 * M)), 'page', 'refused'],
-  ['a page dictionary in a packed object stream holding 12 million empty dictionaries', () => bombs.onePage(bombs.objectStreamPage(12_000_000)), 'find', 'refused'],
+  ['a page dictionary in a packed object stream holding 12 million empty dictionaries', () => bombs.onePage(bombs.objectStreamPage(12_000_000)), 'open', 'refused'],
   // Round 2
   ['a picture /Width of −1,000,000,000 then a 1 GiB form', () => bombs.onePage(bombs.badSize('negative-width')), 'page', 'refused'],
   ['a picture /Width of −10⁴⁰⁰ then a 1 GiB form', () => bombs.onePage(bombs.badSize('infinite-width')), 'page', 'refused'],
@@ -57,8 +58,8 @@ const onePageShapes: [string, () => Promise<Uint8Array>, 'page' | 'find' | 'open
   ['250,000 Squares in one object stream', () => bombs.onePage(bombs.annotations(250_000)), 'page', { pieces: 0 }],
   ['250,000 Widgets in one object stream', () => bombs.onePage(bombs.annotations(250_000, 'Widget')), 'page', { pieces: 0 }],
   ['400,000 Squares in one object stream', () => bombs.onePage(bombs.annotations(400_000)), 'page', { pieces: 0 }],
-  ['the object-stream page dictionary behind 50 MB of padding', () => bombs.paddedObjectStreamPage(12_000_000, 50), 'find', 'refused'],
-  ['the object-stream page dictionary behind 100 MB of padding', () => bombs.paddedObjectStreamPage(12_000_000, 100), 'find', 'refused'],
+  ['the object-stream page dictionary behind 50 MB of padding', () => bombs.paddedObjectStreamPage(12_000_000, 50), 'open', 'refused'],
+  ['the object-stream page dictionary behind 100 MB of padding', () => bombs.paddedObjectStreamPage(12_000_000, 100), 'open', 'refused'],
   ['text read through a small form drawn 4 million times', () => bombs.onePage(bombs.textThroughForm(4_000_000)), 'page', 'refused'],
   ['4 million one-byte cross-reference entries', () => bombs.crossReferenceEntries(4_000_000), 'open', 'refused'],
   // Round 3
@@ -105,7 +106,7 @@ describe('PDF.js refuses every crafted file of the proposal', () => {
       }
       return;
     }
-    const page = how === 'page' ? 1 : undefined;
+    const page = 1;
     await withDocument(file.slice(), async (doc) => {
       const rendered = await timed(() => doc.render(1, box));
       expect(rendered.error, 'a thumbnail gives no picture').toBeDefined();
@@ -130,7 +131,7 @@ describe('PDF.js refuses every crafted file of the proposal', () => {
     await withDocument(file, async (doc) => {
       let pieces = 0;
       const read = await timed(() => doc.text(1, (got) => (pieces += got.length)));
-      if (text === 'refused') expect(isPageTooLarge(read.error, how === 'page' ? 1 : undefined), String(read.error)).toBe(true);
+      if (text === 'refused') expect(isPageTooLarge(read.error, 1), String(read.error)).toBe(true);
       else {
         expect(read.error).toBeUndefined();
         expect(pieces).toBe(text.pieces);
@@ -139,10 +140,13 @@ describe('PDF.js refuses every crafted file of the proposal', () => {
   }, 60000);
 });
 
-/** Ten-page shapes, drawn in one document, and which pages are refused (1-based). */
-const tenPageShapes: [string, () => Promise<Uint8Array>, number[]][] = [
+/**
+ * Ten-page shapes, drawn in one document, which pages are refused (1-based), and whether a refused page cannot even be
+ * found (its dictionary is past the bounds), so that `PageTooLarge` carries no page.
+ */
+const tenPageShapes: [string, () => Promise<Uint8Array>, number[], boolean?][] = [
   // Pages 1 and 10 hold no dictionaries and draw.
-  ['ten pages whose dictionaries hold 2 million empty dictionaries each', () => bombs.pageDictionaries(10, 2_000_000), [2, 3, 4, 5, 6, 7, 8, 9]],
+  ['ten pages whose dictionaries hold 2 million empty dictionaries each', () => bombs.pageDictionaries(10, 2_000_000), [2, 3, 4, 5, 6, 7, 8, 9], true],
   ['ten pages with one 2-million-dictionary annotation each', () => bombs.pageAnnotations(10, 2_000_000), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
   ['1,500 font dictionaries sharing one raw TrueType file on each of ten pages', () => bombs.sharedFonts(1500, 10, ttf), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
   ['ten pages each with its own Type 3 font whose glyph holds 4 million operators', () => bombs.type3Pages(10, 4_000_000), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
@@ -150,7 +154,7 @@ const tenPageShapes: [string, () => Promise<Uint8Array>, number[]][] = [
 ];
 
 describe('PDF.js refuses crafted pages across one document', () => {
-  it.each(tenPageShapes)('%s: thumbnails, pages drawn whole and pages measured, all ten within the limit', async (_name, make, refusedPages) => {
+  it.each(tenPageShapes)('%s: thumbnails, pages drawn whole and pages measured, all ten within the limit', async (_name, make, refusedPages, notFound) => {
     const file = await make();
     const steps: [string, (doc: OpenDocument, page: number) => Promise<'refused' | 'done'>][] = [
       ['render', async (doc, page) => doc.render(page, box).then(() => 'done' as const, () => 'refused' as const)],
@@ -160,7 +164,7 @@ describe('PDF.js refuses crafted pages across one document', () => {
           doc.draw(page, drawOptions).then(
             () => 'done' as const,
             (error: unknown) => {
-              expect(isPageTooLarge(error, page), String(error)).toBe(true);
+              expect(isPageTooLarge(error, notFound ? undefined : page), String(error)).toBe(true);
               return 'refused' as const;
             },
           ),
@@ -200,5 +204,76 @@ describe('pictures and meshes PDF.js can draw', () => {
       await doc.render(1, box);
       expect(performance.now() - started).toBeLessThan(1000);
     });
+  }, 60000);
+});
+
+describe('the drawing step past a bound', () => {
+  it('draws the other pages of a file whose page 2 passes a bound, and names page 2', async () => {
+    const file = await bombs.threePages(bombs.pageDrawing(G));
+    await withDocument(file.slice(), async (doc) => {
+      expect((await look(await doc.render(1, box))).ink).toBeGreaterThan(0.1);
+      await expect(doc.render(2, box)).rejects.toMatchObject({ name: 'PageTooLarge', page: 2 });
+      // Page 3 is asked for after a refused drawing: the counts start afresh and it draws.
+      expect((await look(await doc.render(3, box))).ink).toBeGreaterThan(0.1);
+    });
+    await withDocument(file.slice(), async (doc) => {
+      expect((await doc.measure(1)).kind).toBe('box');
+      expect(await doc.measure(2)).toEqual({ kind: 'unsafe' });
+      expect((await doc.measure(3)).kind).toBe('box');
+    });
+    await withDocument(file.slice(), async (doc) => {
+      expect((await doc.draw(1, drawOptions)).width).toBeGreaterThan(0);
+      const failed = await doc.draw(2, drawOptions).catch((error: unknown) => error);
+      expect(isPageTooLarge(failed, 2), String(failed)).toBe(true);
+      expect((await doc.draw(3, drawOptions)).width).toBeGreaterThan(0);
+    });
+    await withDocument(file.slice(), async (doc) => {
+      let pieces = 0;
+      await doc.text(1, (got) => (pieces += got.length));
+      const failed = await doc.text(2, () => {}).catch((error: unknown) => error);
+      expect(isPageTooLarge(failed, 2), String(failed)).toBe(true);
+      await doc.text(3, (got) => (pieces += got.length));
+    });
+  }, 60000);
+
+  it('refuses to open a second document while one is open, leaving the first as it was', async () => {
+    const first = await openDocument(await bombs.onePage(bombs.plainPage()), undefined, tools);
+    await expect(openDocument(await bombs.onePage(bombs.plainPage()), undefined, tools)).rejects.toThrow('Another document is still open in PDF.js.');
+    expect((await look(await first.render(1, box))).ink).toBeGreaterThan(0.1);
+    await first.close();
+    const second = await openDocument(await bombs.onePage(bombs.plainPage()), undefined, tools);
+    await second.close();
+  });
+
+  it('lets Crop PDF cut pages 1 and 3 of a file whose page 2 passes a bound, leaving page 2, within 10 s', async () => {
+    const { run } = await import('../../src/engines/tools/crop-pdf');
+    const { qpdfTools } = await import('./content-helpers');
+    const { PDFDocument } = await import('@cantoo/pdf-lib');
+    // 300 MiB, past the 256 MiB bound: qpdf's own check of the written file runs out of memory on a 1 GiB drawing
+    // (std::bad_alloc), whatever PDF.js does, as on main (CLAUDE.md entry 34).
+    const file = await bombs.threeCroppable(bombs.pageDrawing(300 * M));
+    const started = performance.now();
+    const [output] = await run([file], {}, () => {}, { ...tools, qpdf: qpdfTools.qpdf! });
+    expect(performance.now() - started).toBeLessThan(10000);
+    const doc = await PDFDocument.load(output!);
+    const boxes = doc.getPages().map((page) => page.getCropBox());
+    // Pages 1 and 3 draw a 100-point square in the middle of a 600 by 800 page: cut to it and its margin.
+    for (const index of [0, 2]) {
+      expect(boxes[index]!.width, `page ${index + 1}`).toBeLessThan(200);
+      expect(boxes[index]!.height, `page ${index + 1}`).toBeLessThan(200);
+    }
+    expect(boxes[1]).toEqual({ x: 0, y: 0, width: 600, height: 800 });
+  }, 60000);
+
+  it('lets Crop PDF leave every page of a run whose opening passes a bound: no file', async () => {
+    const { run } = await import('../../src/engines/tools/crop-pdf');
+    const { qpdfTools } = await import('./content-helpers');
+    // 1.3 million empty dictionaries (about 22 million reading units): qpdf still reads the page, PDF.js's opening refuses
+    // it. The 12-million shape is refused by qpdf's own reading first ("The pages could not be read."), as on main.
+    const file = await bombs.onePage(bombs.objectStreamPage(1_300_000));
+    const progress: unknown[] = [];
+    const outputs = await run([file], {}, (step) => progress.push(step), { ...tools, qpdf: qpdfTools.qpdf! });
+    expect(outputs).toEqual([]);
+    expect(progress).toContainEqual(expect.objectContaining({ stage: 'working', done: 1, total: 1 }));
   }, 60000);
 });

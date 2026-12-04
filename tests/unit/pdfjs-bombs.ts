@@ -385,23 +385,26 @@ export const photos =
   };
 
 /**
- * A baseline JPEG of `w` by `h` whose blocks are all empty: one grey component, a few bits a block, so a 32,000 by
- * 32,000 frame is 4 MB. `sampling` sets the component's sampling factors (h, v).
+ * A baseline JPEG of `w` by `h` whose blocks are all empty (a flat colour): `components` components (1 grey, 3 RGB, 4
+ * CMYK), each sampled 1 by 1 unless `sampling` gives the first one's factors (h, v); a few bits a block, so a 32,000 by
+ * 32,000 grey frame is 4 MB.
  */
-export function emptyJpeg(w: number, h: number, sampling: [number, number] = [1, 1]): Uint8Array {
+export function emptyJpeg(w: number, h: number, sampling: [number, number] = [1, 1], components = 1): Uint8Array {
   const segment = (marker: number, body: number[]) => [0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 255, ...body];
   const counts = (symbol: number) => [1, ...new Array<number>(15).fill(0), symbol];
+  const ids = Array.from({ length: components }, (_, i) => i + 1);
   const head = [
     0xff,
     0xd8,
     ...segment(0xdb, [0, ...new Array<number>(64).fill(1)]),
-    ...segment(0xc0, [8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, (sampling[0] << 4) | sampling[1], 0]),
+    ...segment(0xc0, [8, h >> 8, h & 255, w >> 8, w & 255, components, ...ids.flatMap((id) => [id, id === 1 ? (sampling[0] << 4) | sampling[1] : 0x11, 0])]),
     ...segment(0xc4, [0x00, ...counts(0)]),
     ...segment(0xc4, [0x10, ...counts(0)]),
-    ...segment(0xda, [1, 1, 0x00, 0, 63, 0]),
+    ...segment(0xda, [components, ...ids.flatMap((id) => [id, 0x00]), 0, 63, 0]),
   ];
   // Each block is two one-bit codes ("0": no DC difference, "0": end of block), all zero bits.
-  const blocks = Math.ceil(w / 8) * Math.ceil(h / 8) * sampling[0] * sampling[1];
+  const mcus = Math.ceil(w / 8 / sampling[0]) * Math.ceil(h / 8 / sampling[1]);
+  const blocks = mcus * (sampling[0] * sampling[1] + components - 1);
   const data = new Uint8Array(Math.ceil((blocks * 2) / 8) + 1);
   return concat([new Uint8Array(head), data, new Uint8Array([0xff, 0xd9])]);
 }

@@ -213,6 +213,33 @@ export function pictureSize(width: number, height: number, maxPixels: number): {
   return { width: w, height: h, shrink };
 }
 
+/**
+ * A page past PDF.js's bounds for one drawing (add-thumbnail-cap; scripts/pdfjs-guard.mjs): known to the worker by its
+ * name, as content.ts's is, and reported as `page-too-large`. A commented copy of content.ts's class, with the same name
+ * and message: importing content.ts here would add its built file to every PDF page's files fetched after a pick. It
+ * differs only in also allowing no page, for a file whose opening or page lookup passed a bound.
+ */
+export class PageTooLarge extends Error {
+  override name = 'PageTooLarge';
+  readonly page: number | undefined;
+  constructor(page?: number) {
+    if (page !== undefined && (!Number.isSafeInteger(page) || page < 1)) throw new Error('A page number must be a whole number from 1 up.');
+    super('A page has too much drawing on it to work on here.');
+    this.page = page;
+  }
+}
+
+/** Thrown when a document is opened while another this step opened is not yet closed (one document at a time). */
+const oneDocumentSentence = 'Another document is still open in PDF.js.';
+
+/**
+ * The PDF.js modules with a document this step opened and has not yet closed. PDF.js's bounds keep one document count
+ * in its worker, made afresh when a document is opened, so a second document open at once would start the first one's
+ * count again. A tool worker has one PDF.js module and one PDF.js worker; every caller opens one document at a time,
+ * and this holds them to it. In a Node test, PDF.js's fake workers share one count too, so the same rule applies there.
+ */
+const documentOpen = new WeakSet<object>();
+
 /** Thrown when one drawing would hold more canvas than its budget. Exported for the unit test. */
 export class CanvasBudgetError extends Error {
   override name = 'CanvasBudgetError';
@@ -268,9 +295,20 @@ function canvasBudget() {
  * the caller must not use it after. Close the result when done with it.
  */
 export async function openDocument(file: Uint8Array, password: string | undefined, tools: EngineTools): Promise<OpenDocument> {
+  const pdfjs = await need<PdfjsModule>(tools, 'pdfjs');
+  if (documentOpen.has(pdfjs)) throw new Error(oneDocumentSentence);
+  documentOpen.add(pdfjs);
+  try {
+    return await openOne(pdfjs, file, password, tools);
+  } catch (error) {
+    documentOpen.delete(pdfjs);
+    throw error;
+  }
+}
+
+async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | undefined, tools: EngineTools): Promise<OpenDocument> {
   // The guard is given by the worker; a Node test may leave it out, and then nothing is raced.
   const guard: PdfjsGuard = tools.pdfjsGuard ? await need<PdfjsGuard>(tools, 'pdfjsGuard') : (drawing) => drawing;
-  const pdfjs = await need<PdfjsModule>(tools, 'pdfjs');
   const canvases = await need<CanvasMaker>(tools, 'canvas');
   const data = await need<HelperData>(tools, 'pdfjsData');
   // Every live canvas of this document, PDF.js's own temporary ones for transparency and soft masks
@@ -278,6 +316,9 @@ export async function openDocument(file: Uint8Array, password: string | undefine
   const budget = canvasBudget();
   // Every helper-data request refused (a character map, which is never shipped, or anything else not in the set).
   let refused = 0;
+  // Every time PDF.js's bounds were passed (scripts/pdfjs-guard.mjs): its worker says so once a drawing, through a
+  // helper-data request of its own kind that asks for no data. Counted apart from refusals: it is not missing data.
+  let limited = 0;
 
   // PDF.js makes these with `new`, with options it chooses; ours ignore them.
   class CanvasFactory {
@@ -357,6 +398,10 @@ export async function openDocument(file: Uint8Array, password: string | undefine
   // shipped; PDF.js leaves such text out when this refuses one.
   class BinaryDataFactory {
     async fetch({ kind, filename }: { kind: string; filename: string }): Promise<Uint8Array> {
+      if (kind === 'pdfkaroLimit') {
+        limited++;
+        return new Uint8Array(0);
+      }
       const found = kind === 'standardFontDataUrl' ? data.font(filename) : kind === 'wasmUrl' ? data.decoder(filename) : undefined;
       if (!found) {
         refused++;
@@ -376,26 +421,68 @@ export async function openDocument(file: Uint8Array, password: string | undefine
     BinaryDataFactory,
   });
   let closed = false;
-  // Closing waits for PDF.js's worker to answer, so it is raced too: a stopped worker never answers.
+  // Closing waits for PDF.js's worker to answer, so it is raced too: a stopped worker never answers. The document counts
+  // as closed once PDF.js has destroyed it or the race has given up on it, and only then may another be opened.
   const close = async () => {
     if (closed) return;
     closed = true;
-    await guard(task.destroy());
+    try {
+      await guard(task.destroy());
+    } finally {
+      documentOpen.delete(pdfjs);
+    }
   };
   let doc: Awaited<typeof task.promise>;
   try {
     doc = await guard(task.promise);
   } catch (error) {
     await close().catch(() => {});
-    throw error;
+    throw limited > 0 ? new PageTooLarge() : error;
+  }
+  // A bound passed while opening, even one PDF.js recovered from: the file is too large to draw.
+  if (limited > 0) {
+    await close().catch(() => {});
+    throw new PageTooLarge();
   }
 
-  /** The page, after the checks every drawing makes. */
+  /** The pages whose lookup passed PDF.js's bounds. */
+  const unfindable = new Set<number>();
+
+  /**
+   * The page, after the checks every drawing makes. Finding a page that passes PDF.js's bounds is too large, but not
+   * that page's drawing: the page itself could not be found, so `PageTooLarge` carries no page.
+   */
   const pageOf = async (page: number) => {
     if (closed) throw new Error('The document is closed.');
     if (!Number.isInteger(page) || page < 1 || page > doc.numPages) throw new Error('No such page.');
-    return guard(doc.getPage(page));
+    // PDF.js keeps a failed page lookup and gives it again, with no new work and so no new signal.
+    if (unfindable.has(page)) throw new PageTooLarge();
+    const before = limited;
+    try {
+      return await guard(doc.getPage(page));
+    } catch (error) {
+      if (limited === before) throw error;
+      unfindable.add(page);
+      throw new PageTooLarge();
+    }
   };
+
+  /**
+   * Runs one step of page `page` and throws `PageTooLarge` with that page when PDF.js's bounds were passed during it,
+   * whether PDF.js then failed or swallowed its error and finished (it ignores errors inside a drawing).
+   */
+  async function bounded<T>(page: number, step: () => Promise<T>): Promise<T> {
+    const before = limited;
+    let value: T;
+    try {
+      value = await step();
+    } catch (error) {
+      if (limited > before && !(error instanceof PageTooLarge)) throw new PageTooLarge(page);
+      throw error;
+    }
+    if (limited > before) throw new PageTooLarge(page);
+    return value;
+  }
 
   /**
    * The one paint step: draws the page at `scale`, held to `maxPixels`, on white, onto a canvas counted by the
@@ -462,6 +549,8 @@ export async function openDocument(file: Uint8Array, password: string | undefine
     if (!pixels) throw new Error('No pixel reader was given.');
     // From the first refusal on, a font or map PDF.js could not load may be used on any later page, undrawn.
     if (refused > 0) return { kind: 'unsafe', refused: true };
+    // A page past PDF.js's bounds is left as it is, that page only: unlike a refusal, it says nothing of later pages.
+    const before = limited;
     let pdfPage: Awaited<ReturnType<typeof pageOf>> | undefined;
     let ink: Box | null | 'unsafe';
     let annotations: Awaited<ReturnType<NonNullable<NonNullable<typeof pdfPage>['getAnnotations']>>>;
@@ -500,8 +589,10 @@ export async function openDocument(file: Uint8Array, password: string | undefine
       });
     } catch (error) {
       pdfPage?.cleanup();
+      if (limited > before) return { kind: 'unsafe' };
       return { kind: 'unsafe', error };
     }
+    if (limited > before) return { kind: 'unsafe' };
     // Counted after the drawing: a request refused while drawing this page makes this page unsafe too.
     if (refused > 0) return { kind: 'unsafe', refused: true };
     if (ink === 'unsafe') return { kind: 'unsafe' };
@@ -519,7 +610,11 @@ export async function openDocument(file: Uint8Array, password: string | undefine
     return { kind: 'box', box, shown };
   }
 
-  async function readText(page: number, take: (pieces: TextPiece[]) => void): Promise<{ refused: boolean }> {
+  function readText(page: number, take: (pieces: TextPiece[]) => void): Promise<{ refused: boolean }> {
+    return bounded(page, () => readPageText(page, take));
+  }
+
+  async function readPageText(page: number, take: (pieces: TextPiece[]) => void): Promise<{ refused: boolean }> {
     const pdfPage = await pageOf(page);
     try {
       if (!pdfPage.streamTextContent) throw new Error('This PDF.js cannot read text.');
@@ -569,19 +664,23 @@ export async function openDocument(file: Uint8Array, password: string | undefine
       if (!(bytes instanceof Uint8Array)) throw new Error('This PDF.js cannot give the file back.');
       return bytes;
     },
-    async render(page, box) {
-      const pdfPage = await pageOf(page);
-      const natural = pdfPage.getViewport({ scale: 1 });
-      const scale = Math.min(box.width / natural.width, box.height / natural.height);
-      // Thumbnails keep the way PDF.js draws annotations by default.
-      return (await drawPage(pdfPage, scale, { maxPixels: maxImagePixels, format: 'png', annotationMode: pdfjs.AnnotationMode.ENABLE })).bytes;
-    },
+    // A thumbnail past PDF.js's bounds throws, so it gives no picture, as any failed thumbnail.
+    render: (page, box) =>
+      bounded(page, async () => {
+        const pdfPage = await pageOf(page);
+        const natural = pdfPage.getViewport({ scale: 1 });
+        const scale = Math.min(box.width / natural.width, box.height / natural.height);
+        // Thumbnails keep the way PDF.js draws annotations by default.
+        return (await drawPage(pdfPage, scale, { maxPixels: maxImagePixels, format: 'png', annotationMode: pdfjs.AnnotationMode.ENABLE })).bytes;
+      }),
     async draw(page, options) {
       if (options.format !== 'jpg' && options.format !== 'png') throw new Error('The picture format is not valid.');
       if (!(options.scale > 0) || !Number.isFinite(options.scale)) throw new Error('The scale is not valid.');
-      const pdfPage = await pageOf(page);
-      // Form fields with their values, from the document's own storage, and other annotations as their appearances show them.
-      return drawPage(pdfPage, options.scale, { ...options, annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE });
+      return bounded(page, async () => {
+        const pdfPage = await pageOf(page);
+        // Form fields with their values, from the document's own storage, and other annotations as their appearances show them.
+        return drawPage(pdfPage, options.scale, { ...options, annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE });
+      });
     },
     measure: measurePage,
   };
