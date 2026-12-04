@@ -107,7 +107,7 @@ export function places(b) {
   const state = `
 ${changedFileNotice}
 const __pkB = { unpacked: ${written(b.unpacked)}, pictures: ${written(b.pictures)}, readingUnits: ${written(b.readingUnits)}, nameUnits: ${written(b.nameUnits)}, keptUnits: ${written(b.keptUnits)}, tokenCharacters: ${written(b.tokenCharacters)}, nameBytes: ${written(b.nameBytes)}, postScriptBytes: ${written(b.postScriptBytes)} };
-const __pk = { unpacked: 0, pictures: 0, units: 0, names: 0, kept: 0, keeping: 0, over: false, told: false, handler: null };
+const __pk = { unpacked: 0, pictures: 0, units: 0, names: 0, kept: 0, keeping: 0, objectKept: 0, streams: new Set(), over: false, told: false, handler: null };
 class PdfkaroLimit extends Error { constructor() { super("PDFkaro: past a bound"); this.name = "PdfkaroLimit"; } }
 function __pkRefuse() {
   __pk.over = true;
@@ -289,7 +289,7 @@ function __pkJbig2(a) {
       `    while (true) {
       let charBuffered = false;`,
       `    while (true) {
-      if (strBuf.length >= __pkB.tokenCharacters) __pkRefuse();
+      if (strBuf.length > __pkB.tokenCharacters) __pkRefuse();
       __pkUnits(1);
       let charBuffered = false;`,
     ],
@@ -299,7 +299,7 @@ function __pkJbig2(a) {
     while (true) {`,
       `    this._hexStringNumWarn = 0;
     while (true) {
-      if (strBuf.length >= __pkB.tokenCharacters) __pkRefuse();
+      if (strBuf.length > __pkB.tokenCharacters) __pkRefuse();
       __pkUnits(1);`,
     ],
     [
@@ -465,11 +465,23 @@ function __pkJbig2(a) {
     [
       'kept objects',
       `      xrefEntry = xrefEntry.uncompressed ? this.fetchUncompressed(ref, xrefEntry, suppressEncryption) : this.fetchCompressed(ref, xrefEntry, suppressEncryption);`,
-      `      __pk.keeping++;
+      // What PDF.js keeps for the document: the reading units of every object it fetches are charged as they are read,
+      // so a document past its count refuses a new object at once; a stream, which PDF.js never caches and reads again
+      // each time, gives back its own units once known, and a stream read before is read again without being charged.
+      // Nested fetches are counted once.
+      `      const pkKnown = __pk.streams.has(num), pkKeeping = __pk.keeping, pkKept = __pk.kept, pkObject = __pk.objectKept;
+      if (!pkKnown && __pk.kept > __pkB.keptUnits) __pkRefuse();
+      __pk.keeping = pkKnown ? 0 : pkKeeping + 1;
       try {
         xrefEntry = xrefEntry.uncompressed ? this.fetchUncompressed(ref, xrefEntry, suppressEncryption) : this.fetchCompressed(ref, xrefEntry, suppressEncryption);
       } finally {
-        __pk.keeping--;
+        __pk.keeping = pkKeeping;
+      }
+      if (xrefEntry instanceof BaseStream) {
+        __pk.streams.add(num);
+        __pk.kept = pkKept + (__pk.objectKept - pkObject);
+      } else {
+        __pk.objectKept = pkObject + (__pk.kept - pkKept);
       }`,
     ],
     [
@@ -621,6 +633,7 @@ function __pkJbig2(a) {
       `        pdfManagerArgs.source = data;
         __pkWindow(handler);
         __pk.kept = 0;
+        __pk.streams.clear();
         return new LocalPdfManager(pdfManagerArgs);`,
     ],
     [
