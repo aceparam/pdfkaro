@@ -32,7 +32,7 @@ const loadedLater = [
   { name: 'qpdf', type: 'js', why: 'the qpdf wrapper, and qpdf compiled to WebAssembly, which the worker loads' },
   { name: 'thumbnail', type: 'js', why: "draws a page thumbnail, started with PDF.js after every pick on a PDF tool's page, whatever the file, whole pages for PDF to JPG and PNG, measures pages for Crop PDF and reads a page's text for PDF to text" },
   { name: 'pdf', type: 'js', why: "PDF.js, which the worker starts after every pick on a PDF tool's page, damaged, protected and wrong-kind files included, once the reading libraries have loaded" },
-  { name: 'pdf.worker.min', type: 'mjs', why: "PDF.js's own worker, started by the tool worker in the same step as PDF.js, after every pick on a PDF tool's page" },
+  { name: 'pdf.worker.min', type: 'mjs', why: "PDF.js's own worker with PDFkaro's bounds on its work added at build time (scripts/pdfjs-guard-plugin.mjs), started by the tool worker in the same step as PDF.js, after every pick on a PDF tool's page" },
   { name: 'pdfjs-data', type: 'js', why: "PDF.js's fonts and decoders, one fixed set, loaded with PDF.js after every pick on a PDF tool's page" },
   { name: 'fflate', type: 'js', why: "fflate's inflater, deflater and zip step: loaded at every pick on Image to PDF and Sign PDF, and at the start of every job of Split, Compress, PDF to JPG and PNG, Image to PDF, Sign PDF and Extract images, whatever the file; pdf-lib imports it" },
   { name: 'picture', type: 'js', why: "reads a JPG or PNG without decoding it, for Image to PDF and Sign PDF's signature picture, and walks and rebuilds JPGs for Extract images; shared by their engines and Image to PDF's thumbnails" },
