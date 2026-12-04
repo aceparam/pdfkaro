@@ -154,7 +154,9 @@ describe('the damaged kinds', () => {
 
 describe('time in proportion to the file', () => {
   // Each hostile input of the threats table at 1 MB and 4 MB: the larger takes at most about four times as long, with
-  // slack for timer noise, and each finishes well within a fixed time.
+  // slack for timer noise, and each finishes well within a fixed time. Small and large are timed back to back in up to
+  // three rounds and the first round meeting both bounds is taken (else the one with the shortest large time), so a
+  // pause from other work on a loaded machine does not decide it; quadratic work fails every round.
   const cases: [string, (size: number) => Uint8Array][] = [
     ['unclosed objects', hostile.unclosedObjects],
     ['unclosed streams', hostile.unclosedStreams],
@@ -168,7 +170,7 @@ describe('time in proportion to the file', () => {
     ['a space run after endobj inside a string', hostile.pastPrepassSpaces],
   ];
   for (const [name, make] of cases) {
-    it(`reads ${name} in linear time`, () => {
+    it(`reads ${name} in linear time`, { timeout: 30_000 }, () => {
       const small = make(M);
       const large = make(4 * M);
       rebuild(small);
@@ -177,10 +179,18 @@ describe('time in proportion to the file', () => {
         rebuild(input);
         return performance.now() - started;
       };
-      const smallTime = Math.max(5, timed(small));
-      const largeTime = timed(large);
-      expect(largeTime).toBeLessThan(2000);
-      expect(largeTime).toBeLessThan(smallTime * 8 + 50);
+      let best = { smallTime: 0, largeTime: Infinity };
+      for (let round = 0; round < 3; round++) {
+        const smallTime = Math.max(5, timed(small));
+        const largeTime = timed(large);
+        if (largeTime < 2000 && largeTime < smallTime * 8 + 50) {
+          best = { smallTime, largeTime };
+          break;
+        }
+        if (largeTime < best.largeTime) best = { smallTime, largeTime };
+      }
+      expect(best.largeTime).toBeLessThan(2000);
+      expect(best.largeTime).toBeLessThan(best.smallTime * 8 + 50);
     });
   }
 

@@ -191,50 +191,103 @@ type Edit = { at: number; to: number; text: string };
 /** The kinds of token kept in a window, to find `<int> <int> obj` among tokens. */
 type TokenKind = 'digits' | 'space' | 'other';
 
-/** The last four tokens, oldest first. */
+/** The last four tokens, oldest first, held in fixed fields so a push allocates nothing. */
 class TokenWindow {
-  private kinds: TokenKind[] = [];
-  private starts: number[] = [];
+  private count = 0;
+  private kind0: TokenKind = 'other';
+  private kind1: TokenKind = 'other';
+  private kind2: TokenKind = 'other';
+  private kind3: TokenKind = 'other';
+  private start0 = 0;
+  private start1 = 0;
+  private start2 = 0;
+  private start3 = 0;
   push(kind: TokenKind, start: number) {
     // Whitespace next to whitespace (a comment between) is one gap.
-    if (kind === 'space' && this.kinds[this.kinds.length - 1] === 'space') return;
-    this.kinds.push(kind);
-    this.starts.push(start);
-    if (this.kinds.length > 4) {
-      this.kinds.shift();
-      this.starts.shift();
+    if (kind === 'space' && this.count > 0 && this.newest() === 'space') return;
+    if (this.count < 4) {
+      this.set(this.count++, kind, start);
+      return;
+    }
+    this.kind0 = this.kind1;
+    this.start0 = this.start1;
+    this.kind1 = this.kind2;
+    this.start1 = this.start2;
+    this.kind2 = this.kind3;
+    this.start2 = this.start3;
+    this.kind3 = kind;
+    this.start3 = start;
+  }
+  private newest(): TokenKind {
+    return this.count === 1 ? this.kind0 : this.count === 2 ? this.kind1 : this.count === 3 ? this.kind2 : this.kind3;
+  }
+  private set(slot: number, kind: TokenKind, start: number) {
+    if (slot === 0) {
+      this.kind0 = kind;
+      this.start0 = start;
+    } else if (slot === 1) {
+      this.kind1 = kind;
+      this.start1 = start;
+    } else if (slot === 2) {
+      this.kind2 = kind;
+      this.start2 = start;
+    } else {
+      this.kind3 = kind;
+      this.start3 = start;
     }
   }
   clear() {
-    this.kinds = [];
-    this.starts = [];
+    this.count = 0;
   }
   /** Where a header starts, when the four tokens before an `obj` are digits, space, digits, space; else -1. */
   headerStart(): number {
-    const [a, b, c, d] = this.kinds;
-    return this.kinds.length === 4 && a === 'digits' && b === 'space' && c === 'digits' && d === 'space' ? this.starts[0]! : -1;
+    return this.count === 4 && this.kind0 === 'digits' && this.kind1 === 'space' && this.kind2 === 'digits' && this.kind3 === 'space' ? this.start0 : -1;
   }
 }
 
-/** The new file, built from spans of the input and short inserted texts, joined once at the end. */
+/**
+ * The new file, built from spans of the input and short inserted texts, joined once at the end. Spans are kept as
+ * offsets in one growing array and texts as bytes in one growing buffer, so a file of very many small objects makes
+ * no allocation per object (tests: rebuild.test.ts, "time in proportion to the file").
+ */
 class Builder {
-  private parts: Uint8Array[] = [];
+  // Each part is three numbers: 0 for a span of the input or 1 for inserted text, then its start and end.
+  private parts = new Float64Array(3 * 64);
+  private count = 0;
+  private texts = new Uint8Array(256);
+  private textSize = 0;
   size = 0;
   constructor(private readonly input: Uint8Array) {}
+  private part(kind: number, start: number, end: number) {
+    if (this.count + 3 > this.parts.length) {
+      const grown = new Float64Array(this.parts.length * 2);
+      grown.set(this.parts);
+      this.parts = grown;
+    }
+    this.parts[this.count++] = kind;
+    this.parts[this.count++] = start;
+    this.parts[this.count++] = end;
+    this.size += end - start;
+  }
   span(start: number, end: number) {
     if (end <= start) return;
-    this.parts.push(this.input.subarray(start, end));
-    this.size += end - start;
+    this.part(0, start, end);
   }
   text(text: string) {
     if (text.length === 0) return;
-    const bytes = ascii(text);
-    this.parts.push(bytes);
-    this.size += bytes.length;
+    if (this.textSize + text.length > this.texts.length) {
+      const grown = new Uint8Array(Math.max(this.texts.length * 2, this.textSize + text.length));
+      grown.set(this.texts.subarray(0, this.textSize));
+      this.texts = grown;
+    }
+    const start = this.textSize;
+    for (let index = 0; index < text.length; index++) this.texts[start + index] = text.charCodeAt(index);
+    this.textSize += text.length;
+    this.part(1, start, this.textSize);
   }
   /** Writes `[start, end)` with the edits, which lie inside it, in order of where they start. */
   withEdits(start: number, end: number, edits: Edit[]) {
-    edits.sort((a, b) => a.at - b.at);
+    if (edits.length > 1) edits.sort((a, b) => a.at - b.at);
     let at = start;
     for (const edit of edits) {
       this.span(at, Math.min(edit.at, end));
@@ -247,9 +300,15 @@ class Builder {
     spend(this.size);
     const out = new Uint8Array(this.size);
     let at = 0;
-    for (const part of this.parts) {
-      out.set(part, at);
-      at += part.length;
+    for (let index = 0; index < this.count; index += 3) {
+      const source = this.parts[index] === 0 ? this.input : this.texts;
+      const start = this.parts[index + 1]!;
+      const end = this.parts[index + 2]!;
+      if (end - start <= 16) for (let from = start; from < end; from++) out[at++] = source[from]!;
+      else {
+        out.set(source.subarray(start, end), at);
+        at += end - start;
+      }
     }
     return out;
   }
@@ -268,9 +327,27 @@ export function rebuild(input: Uint8Array, spend: (bytes: number) => void = () =
   const out = new Builder(input);
   let changed = false;
   let encrypt = false;
-  // Where each object starts and ends, in the input and in the new copy.
-  const inputEnds = new Map<number, number>();
-  const outputEnds = new Map<number, number>();
+  // Where each object starts and ends, in the input and in the new copy, four numbers an object; only the map
+  // given back is made, at the end.
+  let spans = new Float64Array(4 * 64);
+  let spanCount = 0;
+  const record = (inputStart: number, inputEnd: number, outputStart: number, outputEnd: number) => {
+    if (spanCount + 4 > spans.length) {
+      const grown = new Float64Array(spans.length * 2);
+      grown.set(spans);
+      spans = grown;
+    }
+    spans[spanCount++] = inputStart;
+    spans[spanCount++] = inputEnd;
+    spans[spanCount++] = outputStart;
+    spans[spanCount++] = outputEnd;
+  };
+  /** The recorded starts and ends, in the input (`at` 0) or in the new copy (`at` 2), in the order found. */
+  const endsIn = (at: number) => {
+    const ends = new Map<number, number>();
+    for (let index = at; index < spanCount; index += 4) ends.set(spans[index]!, spans[index + 1]!);
+    return ends;
+  };
 
   // The header: `%PDF-` and its version, as pdf-lib finds it; else `%PDF-1.7` in front.
   let at = -1;
@@ -571,8 +648,7 @@ export function rebuild(input: Uint8Array, spend: (bytes: number) => void = () =
       const written = out.size;
       out.withEdits(objectStart, ended.end, edits);
       out.text(ended.close);
-      inputEnds.set(objectStart, ended.end);
-      outputEnds.set(written, out.size);
+      record(objectStart, ended.end, written, out.size);
       i = ended.end;
       window.clear();
       gapBenign = true;
@@ -599,5 +675,5 @@ export function rebuild(input: Uint8Array, spend: (bytes: number) => void = () =
     window.push('other', start);
   }
   if (!gapBenign) changed = true;
-  return changed ? { bytes: out.join(spend), encrypt, changed, ends: outputEnds } : { bytes: input, encrypt, changed, ends: inputEnds };
+  return changed ? { bytes: out.join(spend), encrypt, changed, ends: endsIn(2) } : { bytes: input, encrypt, changed, ends: endsIn(0) };
 }
