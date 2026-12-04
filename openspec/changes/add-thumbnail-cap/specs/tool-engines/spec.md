@@ -2,7 +2,7 @@
 
 ### Requirement: PDF.js's work is bounded for each drawing
 
-For each drawing (a thumbnail, one page drawn or measured, or one page's text), and for opening a file or finding a page, PDF.js SHALL refuse work before it passes 256 MiB unpacked, the owner's picture count, 20,000,000 reading units or 8 MiB of field-name units, each counted as design decision 5 lists. Every charge SHALL be a finite number of at least 0, or the drawing SHALL be refused. (SPEC.md: Privacy, limits and security; Definition of done)
+For each drawing (a thumbnail, a page drawn or measured, or its text), and for opening a file or finding a page, PDF.js SHALL refuse work before it passes 256 MiB unpacked, 512 MiB (536,870,912 bytes) of pictures at 4 bytes a pixel after PDF.js's own 16,777,216-pixel limit, 20,000,000 reading units or 8 MiB of field-name units, as design decisions 5 and 5a count them. A charge that is not finite or is negative SHALL refuse the drawing. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: A page drawing that unpacks to 1 GiB
 
@@ -31,8 +31,28 @@ For each drawing (a thumbnail, one page drawn or measured, or one page's text), 
 
 #### Scenario: A page of phone photos
 
-- **WHEN** a page draws six 12-megapixel JPG photos
-- **THEN** it is drawn as today when the owner's picture count is 512 MiB, and refused when it is 256 MiB
+- **WHEN** a page draws six, or ten, 12-megapixel JPG photos
+- **THEN** it is drawn as today, with nothing refused, whether the browser or PDF.js's own decoder decodes them
+
+#### Scenario: A page of pictures past 512 MiB
+
+- **WHEN** a page draws twelve 4096 by 4096 JPG pictures (67,108,864 bytes each at 4 bytes a pixel; eight fill 512 MiB exactly)
+- **THEN** the picture count is passed at the ninth picture, before it is decoded, and the drawing step is told the drawing was past the bounds
+
+#### Scenario: JPEG data that is not a picture
+
+- **WHEN** a form XObject, or an embedded font file, is filtered with `/DCTDecode` and its 4 MB of data is a 32,000 by 32,000 frame
+- **THEN** what PDF.js's JPEG decoder would make for the frame is charged to the unpacked count from the frame's header, before any of it is made, and the drawing is refused
+
+#### Scenario: A JPEG picture whose frame asks more than its dictionary
+
+- **WHEN** a picture's dictionary says 100 by 100 and its JPEG frame is 32,000 by 32,000, decoded by PDF.js's own decoder
+- **THEN** what the frame asks past 12 bytes a drawn pixel is charged to the picture count before it is made, and the drawing is refused
+
+#### Scenario: Many font dictionaries sharing one font file
+
+- **WHEN** a page uses 5,000 font dictionaries, told apart only by their widths, that share one raw TrueType file
+- **THEN** each translation is charged 4 bytes a byte of its data before the next is made, and the drawing is refused once the unpacked count is passed, with the browser's memory rising by under 500 MB
 
 #### Scenario: A mesh shading of many patches
 
@@ -62,7 +82,12 @@ For each drawing (a thumbnail, one page drawn or measured, or one page's text), 
 #### Scenario: A sampled function with a huge declared size
 
 - **WHEN** a 1 KB file draws a shading through a sampled function that declares 12,000 by 12,000 samples
-- **THEN** the samples are refused before any room is made for them
+- **THEN** the samples are refused before any room is made for them, at 16 bytes a sample
+
+#### Scenario: Sampled functions on many pages
+
+- **WHEN** ten pages of a 40 KB file each draw their own sampled function of 28 million samples as thumbnails in one document
+- **THEN** each page's samples are refused before they are made, and the browser's memory rises by under 500 MB over all ten
 
 #### Scenario: A character map declaring millions of entries
 
@@ -150,7 +175,7 @@ The drawing counts SHALL start afresh only when a drawing starts, when a page is
 
 ### Requirement: What PDF.js keeps for a document is bounded
 
-PDF.js SHALL keep a count for each document, started afresh only when a file is opened, of what it keeps across drawings (objects read into its cross-reference cache, cross-reference entries, annotations and character-map entries). Past 32,000,000, any step that would add to it SHALL be refused, and a page that needs only objects already read SHALL still draw. (SPEC.md: Privacy, limits and security)
+PDF.js SHALL keep a count for each document, started afresh only when a file is opened, of what it keeps across drawings (design decision 4: cached objects, cross-reference entries, annotations, character-map entries, translated fonts, Type 3 glyphs, cached functions). Past 32,000,000, any step that would add to it SHALL be refused, and a page that needs nothing new kept SHALL still draw. The drawing step SHALL open one document at a time. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: Large page dictionaries over many thumbnails
 
@@ -161,6 +186,21 @@ PDF.js SHALL keep a count for each document, started afresh only when a file is 
 
 - **WHEN** ten pages of a 69 KB file, each with one annotation holding 2 million empty dictionaries, are drawn as thumbnails in one document
 - **THEN** each annotation past the document's count is refused, and the browser's memory rises by under 500 MB over all ten
+
+#### Scenario: Fonts over many thumbnails
+
+- **WHEN** ten pages of a 2.8 MB file, each with 1,500 font dictionaries sharing one raw TrueType file, are drawn as thumbnails in one document
+- **THEN** the translations past the counts are refused, and the browser's memory rises by under 500 MB over all ten
+
+#### Scenario: Type 3 glyphs over many thumbnails
+
+- **WHEN** ten pages of a 162 KB file, each with its own Type 3 font whose glyph holds 4 million operators, are drawn as thumbnails in one document
+- **THEN** each glyph is charged to the document's count, 8 for each reading unit it used, the glyphs past it are refused, and the browser's memory rises by under 500 MB over all ten
+
+#### Scenario: A second document while one is open
+
+- **WHEN** the drawing step is asked to open a document while another it opened is not yet closed
+- **THEN** it refuses with a fixed error, and the open document's count is unchanged
 
 #### Scenario: A long session on a very large ordinary file
 
