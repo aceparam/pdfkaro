@@ -28,4 +28,4 @@
 
 ## 4. Review
 
-- [ ] 4.1 Run the review panel stage 2 and resolve its findings.
+- [x] 4.1 Run the review panel stage 2 and resolve its findings.
