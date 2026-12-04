@@ -57,7 +57,7 @@ A change to a shipped tool's engine and page text, not a new tool: no registry e
 
 ## 11. Review
 
-- [ ] 11.1 Run the review panel, stage 2 (`review-panel` skill), settle every must-fix finding with failing-first tests, and put the verdicts, the three owner questions (proposal; defaults; none blocking) and the agent's choices of design decision 11 in the pull request description, with the owner's "Yes, build it now" quoted as the basis for building before the cap.
+- [x] 11.1 Run the review panel, stage 2 (`review-panel` skill), settle every must-fix finding with failing-first tests, and put the verdicts, the three owner questions (proposal; defaults; none blocking) and the agent's choices of design decision 11 in the pull request description, with the owner's "Yes, build it now" quoted as the basis for building before the cap.
 
 ## Workflow follow-up
 
