@@ -18,12 +18,13 @@
 - [x] 2.6 `ToolShell`: `.workspace` with the tool box and the below box (decision 6); `[slug].astro` tool pages pass `layout="wide"`.
 - [x] 2.7 `ToolList`: stacked items with lines between (decision 7).
 - [x] 2.8 Check every component CSS Module for hard-coded colours or fills that look wrong on white, and fix them through tokens only; `PageGrid`'s thumbnail paper uses `--paper`.
+- [x] 2.9 Found when building (design decision 6): at 1024px "Turn left"/"Turn right" wrapped under six 80px cells, so `PageGrid`'s smallest cell goes from 5rem to 5.5rem (five cells at 1024px, three at 360px, six at 1280px).
 
 ## 3. Checks
 
 - [x] 3.1 `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh` (record before and after), `npm run check:worker`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run e2e -- --trace off`, `npm run spec`.
 - [x] 3.2 Screenshots at 360px and 1280px (and 1024px for a page grid tool and Sign PDF) of home (and home filtered so a group hides), Merge PDF empty and with files, Rotate PDF, Reorder pages and Extract pages with a file (buttons under thumbnails, no sideways overflow), Sign PDF (drawing pad usable at 360px), Remove a password (the longest heading; picker visible without scrolling at 360px), a hub page, Privacy and the 404 page, in light and dark.
-- [ ] 3.3 Check every changed page against "Banned patterns" in `SPEC.md`, and have the ux-designer judge the home page's first row of three group boxes against the screenshot test; if it reads as a startup page, ask the owner rather than change the grid.
+- [x] 3.3 Check every changed page against "Banned patterns" in `SPEC.md`, and have the ux-designer judge the home page's first row of three group boxes against the screenshot test; if it reads as a startup page, ask the owner rather than change the grid.
 
 ## 4. Review
 
