@@ -79,6 +79,7 @@ const order = [
   'profile refused',
   'layers refused',
   'layers asked',
+  'annotations stop',
   'window',
   'page asked',
   'document',
@@ -121,9 +122,9 @@ function helpers(bounds: Bounds = { ...defaultBounds }) {
 }
 
 describe('the places', () => {
-  it('are the 60 places of the design, in order, with 61 matches', () => {
+  it('are the 61 places of the design, in order, with 62 matches', () => {
     expect(all.map((place) => place.name)).toEqual(order);
-    expect(all.reduce((sum, place) => sum + place.count, 0)).toBe(61);
+    expect(all.reduce((sum, place) => sum + place.count, 0)).toBe(62);
   });
 
   it.each(Object.entries(sources))('are each found their expected number of times, in order, in the %s build', (_build, source) => {

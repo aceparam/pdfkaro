@@ -17,8 +17,43 @@ const ttf = new Uint8Array(readFileSync(require.resolve('pdfjs-dist/standard_fon
 /** PDF to JPG and PNG's settings. */
 const drawOptions = { scale: 150 / 72, maxPixels: maxImagePixels, format: 'png' as const };
 
-/** How long one step may take, in milliseconds of wall time. */
+/** How long one step may take, in milliseconds of wall time, on a machine doing nothing else. */
 const stepLimit = 5000;
+
+/**
+ * Under load (CI runs other files beside this one), a step past `stepLimit` is judged against a plain reference pass
+ * timed right after it in the same process: drawing an ordinary page of 16 MiB of `0 0 m` (about 8.4 million reading
+ * units, under the bound), best of two. The step may take at most `referenceFactor` reference passes: unloaded the
+ * reference takes about 0.6 to 0.7 s, so the factor matches `stepLimit`, while work that grows past the bounds (as the
+ * 400,000 annotations did before PDF.js stopped making them) fails either way. Unloaded, the slowest shapes take about
+ * 3 s (one small form drawn 1,000,000 times) and 2.6 s (64 MiB of `0 0 m`): PDF.js's own parsing up to the bound.
+ */
+const referenceFactor = 7;
+let referenceFile: Promise<Uint8Array> | undefined;
+
+/** The best of two plain reference passes, in milliseconds, timed now. */
+async function referencePass(): Promise<number> {
+  const file = await (referenceFile ??= bombs.onePage(bombs.shortInstructions(16 * M)));
+  let best = Infinity;
+  for (let i = 0; i < 2; i++) {
+    const doc = await openDocument(file.slice(), undefined, tools);
+    const started = performance.now();
+    try {
+      await doc.render(1, box);
+    } finally {
+      best = Math.min(best, performance.now() - started);
+      await doc.close();
+    }
+  }
+  return best;
+}
+
+/** Fails when `elapsed` is past `stepLimit` and also past `referenceFactor` reference passes timed now. */
+async function inTime(elapsed: number): Promise<void> {
+  if (elapsed < stepLimit) return;
+  const reference = await referencePass();
+  expect(elapsed, `past ${stepLimit} ms, judged against a reference pass of ${Math.round(reference)} ms`).toBeLessThan(referenceFactor * reference);
+}
 
 /** What reading a page's text does with a shape: stops the same way, or reads as today (`pieces` pieces of text). */
 type TextOutcome = 'refused' | { pieces: number };
@@ -71,16 +106,36 @@ const onePageShapes: [string, () => Promise<Uint8Array>, 'page' | 'open', TextOu
   ['5,000 font dictionaries sharing one raw TrueType file', () => bombs.sharedFonts(5000, 1, ttf), 'page', 'refused'],
 ];
 
-/** Times one step, failing past the limit. */
+/** Times one step, failing past the limit (`inTime`). Nothing may be left open in PDF.js by `step`. */
 async function timed<T>(step: () => Promise<T>): Promise<{ value?: T; error?: unknown }> {
   const started = performance.now();
+  let result: { value?: T; error?: unknown };
   try {
-    return { value: await step() };
+    result = { value: await step() };
   } catch (error) {
-    return { error };
-  } finally {
-    expect(performance.now() - started).toBeLessThan(stepLimit);
+    result = { error };
   }
+  await inTime(performance.now() - started);
+  return result;
+}
+
+/**
+ * Opens `file`, times one step of it, and closes it before judging the time (`inTime` may open its reference file, and
+ * the drawing step opens one document at a time). Opening is not timed.
+ */
+async function timedIn<T>(file: Uint8Array, step: (doc: OpenDocument) => Promise<T>): Promise<{ value?: T; error?: unknown }> {
+  const doc = await openDocument(file, undefined, tools);
+  const started = performance.now();
+  let result: { value?: T; error?: unknown };
+  try {
+    result = { value: await step(doc) };
+  } catch (error) {
+    result = { error };
+  }
+  const elapsed = performance.now() - started;
+  await doc.close();
+  await inTime(elapsed);
+  return result;
 }
 
 const isPageTooLarge = (error: unknown, page: number | undefined) =>
@@ -107,19 +162,34 @@ describe('PDF.js refuses every crafted file of the proposal', () => {
       return;
     }
     const page = 1;
-    await withDocument(file.slice(), async (doc) => {
-      const rendered = await timed(() => doc.render(1, box));
-      expect(rendered.error, 'a thumbnail gives no picture').toBeDefined();
-    });
-    await withDocument(file.slice(), async (doc) => {
-      const drawn = await timed(() => doc.draw(1, drawOptions));
-      expect(isPageTooLarge(drawn.error, page), String(drawn.error)).toBe(true);
-    });
-    await withDocument(file.slice(), async (doc) => {
-      const measured = await timed(() => doc.measure(1));
-      expect(measured.value?.kind).toBe('unsafe');
-    });
-  }, 60000);
+    const rendered = await timedIn(file.slice(), (doc) => doc.render(1, box));
+    expect(rendered.error, 'a thumbnail gives no picture').toBeDefined();
+    const drawn = await timedIn(file.slice(), (doc) => doc.draw(1, drawOptions));
+    expect(isPageTooLarge(drawn.error, page), String(drawn.error)).toBe(true);
+    const measured = await timedIn(file.slice(), (doc) => doc.measure(1));
+    expect(measured.value?.kind).toBe('unsafe');
+    // Under load a slow step is followed by two reference passes: room for three steps and six passes at about four
+    // times their unloaded time. The time each step may take is judged by `inTime`, not by this.
+  }, 180000);
+
+  it('stops making annotations once a bound is passed: 400,000 entries take no longer than 100,000', async () => {
+    // Every annotation PDF.js makes costs 500 reading units, so at most 40,000 can be made, and fewer here as the object
+    // stream's entries are charged first. Past the bound PDF.js used to go on asking for one annotation for each entry
+    // of the page's list, each refused with a new error and its stack: 1.5 s for 100,000 entries, 3.2 s for 400,000.
+    // Timed back to back, best of three, so the comparison holds whatever else the machine is doing.
+    const files = { few: await bombs.onePage(bombs.annotations(100_000)), many: await bombs.onePage(bombs.annotations(400_000)) };
+    const best = { few: Infinity, many: Infinity };
+    for (let round = 0; round < 3; round++) {
+      for (const which of ['few', 'many'] as const) {
+        await withDocument(files[which].slice(), async (doc) => {
+          const started = performance.now();
+          await expect(doc.render(1, box)).rejects.toMatchObject({ name: 'PageTooLarge', page: 1 });
+          best[which] = Math.min(best[which], performance.now() - started);
+        });
+      }
+    }
+    expect(best.many, JSON.stringify(best)).toBeLessThan(1.5 * best.few + 100);
+  }, 120000);
 
   it.each(onePageShapes)("%s: the page's text", async (_name, make, how, text) => {
     const file = await make();
@@ -128,16 +198,16 @@ describe('PDF.js refuses every crafted file of the proposal', () => {
       expect(isPageTooLarge(opened.error, undefined), String(opened.error)).toBe(true);
       return;
     }
-    await withDocument(file, async (doc) => {
+    {
       let pieces = 0;
-      const read = await timed(() => doc.text(1, (got) => (pieces += got.length)));
+      const read = await timedIn(file, (doc) => doc.text(1, (got) => (pieces += got.length)));
       if (text === 'refused') expect(isPageTooLarge(read.error, 1), String(read.error)).toBe(true);
       else {
         expect(read.error).toBeUndefined();
         expect(pieces).toBe(text.pieces);
       }
-    });
-  }, 60000);
+    }
+  }, 180000);
 });
 
 /**
@@ -178,7 +248,7 @@ describe('PDF.js refuses crafted pages across one document', () => {
         for (let page = 1; page <= 10; page++) if ((await step(doc, page)) === 'refused') refused.push(page);
       });
       expect(refused, name).toEqual(refusedPages);
-      expect(performance.now() - started, name).toBeLessThan(stepLimit);
+      await inTime(performance.now() - started);
     }
   }, 120000);
 });

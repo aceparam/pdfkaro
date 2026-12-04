@@ -114,7 +114,7 @@ export function places(b) {
   const state = `
 ${changedFileNotice}
 const __pkB = { unpacked: ${written(b.unpacked)}, pictures: ${written(b.pictures)}, readingUnits: ${written(b.readingUnits)}, nameUnits: ${written(b.nameUnits)}, keptUnits: ${written(b.keptUnits)}, tokenCharacters: ${written(b.tokenCharacters)}, nameBytes: ${written(b.nameBytes)}, postScriptBytes: ${written(b.postScriptBytes)} };
-const __pk = { unpacked: 0, pictures: 0, units: 0, names: 0, kept: 0, keeping: 0, objectKept: 0, streams: new Set(), over: false, told: false, handler: null, refusals: 0 };
+const __pk = { unpacked: 0, pictures: 0, units: 0, names: 0, kept: 0, keeping: 0, objectKept: 0, streams: new Set(), over: false, told: false, handler: null, refusals: 0, error: null };
 class PdfkaroLimit extends Error { constructor() { super("PDFkaro: past a bound"); this.name = "PdfkaroLimit"; } }
 function __pkRefuse() {
   __pk.over = true;
@@ -123,7 +123,9 @@ function __pkRefuse() {
     __pk.told = true;
     try { __pk.handler?.sendWithPromise("FetchBinaryData", { kind: "pdfkaroLimit", filename: "" }).catch(() => {}); } catch {}
   }
-  throw new PdfkaroLimit();
+  // One error, made once and thrown again: past a bound, PDF.js may go on asking for work many thousands of times (an
+  // annotation for each entry of a page's list), and making a new error each time, with its stack, cost seconds.
+  throw (__pk.error ??= new PdfkaroLimit());
 }
 function __pkOk(n) { return typeof n === "number" && Number.isFinite(n) && n >= 0; }
 function __pkBytes(n) { if (__pk.over || !__pkOk(n)) __pkRefuse(); __pk.unpacked += n; if (__pk.unpacked > __pkB.unpacked) __pkRefuse(); }
@@ -711,6 +713,14 @@ function __pkJbig2(a) {
       `    handler.on("GetOptionalContentConfig", function () {
       if (WorkerTasks.size === 0) __pkWindow(handler);
       return pdfManager.ensureCatalog("optionalContentConfig");`,
+    ],
+    [
+      'annotations stop',
+      `      for (const annotationRef of annots) {
+        annotationPromises.push(AnnotationFactory.create(this.xref, annotationRef, annotationGlobals, this._localIdFactory, false, orphanFields, null, this.ref).catch(reason => {`,
+      `      for (const annotationRef of annots) {
+        if (__pk.over) break;
+        annotationPromises.push(AnnotationFactory.create(this.xref, annotationRef, annotationGlobals, this._localIdFactory, false, orphanFields, null, this.ref).catch(reason => {`,
     ],
     [
       'window',
