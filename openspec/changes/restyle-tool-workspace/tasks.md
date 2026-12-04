@@ -10,14 +10,14 @@
 
 ## 2. Styles
 
-- [ ] 2.1 Rewrite the tokens in `src/styles/site.css` (design decision 1), add `.box`, the new `.page` frame and the header bar layout.
+- [ ] 2.1 Rewrite the tokens in `src/styles/site.css` (design decision 1), add `--paper`, `.box`, the `.frame` frame (renamed from `.page`), the `[hidden] { display: none !important; }` rule and the header bar layout.
 - [ ] 2.2 Add `tests/unit/palette.test.ts` checking the contrast ratios of design decision 1 in light and dark.
-- [ ] 2.3 `Base.astro`: `layout` prop (`text` default, `tool`, `directory`); header bar outside `.page`.
+- [ ] 2.3 `Base.astro`: `layout` prop (`text` default, `wide`); header bar outside `.frame`.
 - [ ] 2.4 `SiteHeader` and `SiteFooter` styles for the bar and the wider frame.
-- [ ] 2.5 `ToolDirectory`: `.groups` grid, each group a `.box`; home passes `layout="directory"`.
-- [ ] 2.6 `ToolShell`: `.workspace` with the tool box and the below box (decision 6); `[slug].astro` tool pages pass `layout="tool"`.
+- [ ] 2.5 `ToolDirectory`: `.groups` grid, each group a `.box`; home passes `layout="wide"`.
+- [ ] 2.6 `ToolShell`: `.workspace` with the tool box and the below box (decision 6); `[slug].astro` tool pages pass `layout="wide"`.
 - [ ] 2.7 `ToolList`: stacked items with lines between (decision 7).
-- [ ] 2.8 Check every component CSS Module for hard-coded colours or fills that look wrong on white, and fix them through tokens only.
+- [ ] 2.8 Check every component CSS Module for hard-coded colours or fills that look wrong on white, and fix them through tokens only; `PageGrid`'s thumbnail paper uses `--paper`.
 
 ## 3. Checks
 
