@@ -159,7 +159,7 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
     // fresh document, whose counts start afresh, so every later opening would be refused the same way: each page of
     // that run and of every later run is left as it is, without opening the file again.
     let openingRefused = false;
-    for (let start = 0; start < total && !refused && !openingRefused; start += runPages) {
+    for (let start = 0; start < total && !refused; start += runPages) {
       // A fresh document for each run: PDF.js keeps every page it has opened until its document is destroyed.
       let doc: OpenDocument;
       try {

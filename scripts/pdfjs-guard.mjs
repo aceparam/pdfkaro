@@ -31,7 +31,9 @@
 //    its `replace` text copied from PDF.js) to what PDF.js now says, keeping what the guard adds the same. Update
 //    `pdfjsVersion` below.
 // 3. A place that no longer exists in PDF.js, or whose work has moved somewhere else, is a design question, not a text
-//    fix: stop and update the OpenSpec change first.
+//    fix: stop and update the OpenSpec change first. Also look for new callers of PDF.js's shared `shadow` helper (the
+//    `kept value` place keeps no `shadow` value while a bound is passed, for every caller) and check that
+//    `globalImageCache._imageCache`, an internal field the `picture not kept as failed` place reaches into, still exists.
 // 4. Run the crafted-file tests (tests/unit/thumbnail-cap.test.ts, tests/unit/thumbnail-cap-edges.test.ts,
 //    tests/unit/thumbnail-cap-caches.test.ts) and the fixture comparisons (tests/unit/thumbnail-cap-fixtures.test.ts and
 //    the fixture loops of every PDF.js tool) again before merging, and the end-to-end specs in Chromium and Firefox.
