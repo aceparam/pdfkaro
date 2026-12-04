@@ -65,14 +65,32 @@ export async function flate(parts: Repeat | Uint8Array | string): Promise<Uint8A
       out.push(value);
     }
   })();
+  // Small pieces are gathered into one write of up to 1 MiB; a piece of 1 MiB or more is written as it is, in 1 MiB slices.
+  let staged = new Uint8Array(MiB);
+  let used = 0;
+  const flush = async () => {
+    if (used === 0) return;
+    await writer.ready;
+    void writer.write(staged.subarray(0, used));
+    staged = new Uint8Array(MiB);
+    used = 0;
+  };
   for (const [piece, count] of pieces) {
     for (let i = 0; i < count; i++) {
+      if (piece.length < MiB / 4) {
+        if (used + piece.length > staged.length) await flush();
+        staged.set(piece, used);
+        used += piece.length;
+        continue;
+      }
+      await flush();
       for (let at = 0; at < piece.length; at += MiB) {
         await writer.ready;
-        void writer.write(piece.subarray(at, at + MiB));
+        void writer.write(piece.subarray(at, at + MiB) as Uint8Array<ArrayBuffer>);
       }
     }
   }
+  await flush();
   await writer.ready;
   await writer.close();
   await reading;
@@ -169,7 +187,7 @@ export class PdfWriter {
       rows.push(`trailer\n<< /Size ${size} /Root ${root} 0 R >>\nstartxref\n${length}\n%%EOF\n`);
       push(latin1(rows.join('')));
     } else {
-      const xrefNum = next++;
+      const xrefNum = next;
       const xrefAt = length;
       const row = (type: number, a: number, b: number) => {
         const r = new Uint8Array(9);
@@ -484,12 +502,16 @@ export const postScript =
     return { page: contents(pdf, 'q /S sh Q', `/Shading << /S ${shading} 0 R >>`) };
   };
 
-/** A one-bit grey patch mesh (type 6) of `k` patches, each spanning the page; with `endsInside`, one byte more, ending part way through a patch. */
+/**
+ * A one-bit grey patch mesh (type 6) of `k` patches, each spanning the page. A patch is 30 bits, so the data, whole
+ * bytes, ends part way through a further patch unless `k` is a multiple of 4: 546 patches fill 2,048 bytes and leave 4
+ * zero bits, the start of a patch the data does not finish.
+ */
 export const patchMesh =
-  (k: number, endsInside = false): PageShape =>
+  (k: number): PageShape =>
   async (pdf) => {
     // A patch is 2 flag bits, 12 points of 2 one-bit coordinates and 4 one-bit colours: 30 bits.
-    const bytes = new Uint8Array(Math.ceil((k * 30) / 8) + (endsInside ? 1 : 0));
+    const bytes = new Uint8Array(Math.ceil((k * 30) / 8));
     let bit = 0;
     const set = (v: number) => {
       if (v) bytes[bit >> 3]! |= 0x80 >> (bit & 7);

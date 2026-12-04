@@ -23,7 +23,7 @@ const shapes: [string, () => Promise<Uint8Array>, number][] = [
   ['grey pictures', () => bombs.onePage(bombs.greyPictures(2, 16)), 1],
   ['picture masks', () => bombs.onePage(bombs.pictureMasks(2, 16)), 1],
   ['patch mesh', () => bombs.onePage(bombs.patchMesh(8)), 1],
-  ['patch mesh ending inside a patch', () => bombs.onePage(bombs.patchMesh(8, true)), 1],
+  ['patch mesh ending inside a patch', () => bombs.onePage(bombs.patchMesh(9)), 1],
   ['nested dictionaries', () => bombs.onePage(bombs.nestedDictionaries(10)), 1],
   ['nested numbers', () => bombs.onePage(bombs.nestedNumbers(10)), 1],
   ['long string', () => bombs.onePage(bombs.longString(100)), 1],
@@ -80,7 +80,7 @@ describe('the crafted files', () => {
       expect(checked.printed).toMatch(/No syntax or stream encoding errors found/);
     }
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-    const task = pdfjs.getDocument({ data: file, verbosity: 0, useWorkerFetch: false, disableFontFace: true, isEvalSupported: false });
+    const task = pdfjs.getDocument({ data: file, verbosity: 0, useWorkerFetch: false, disableFontFace: true });
     try {
       const doc = await task.promise;
       expect(doc.numPages).toBe(pageCount);
