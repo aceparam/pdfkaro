@@ -208,7 +208,7 @@ A field with one centred widget and one left-aligned widget, the centred one set
 | SF 2809 | 59 | 33 | 46 | 13 (8 centred, 5 several-line) | 13 run scripts |
 | **All** | **270** | **90** | **257** | **167** | **13** |
 
-The three IRS comb boxes whose drawing is only a border and cell lines are filled by the appended case (decision 5). Every hard box filled with the planning samples ("Zoë 42", "12,345.67", digits to `/MaxLen`, an 82-character address; "Zoe" where the box takes plain letters) and compared with poppler drawing the same values itself (the same output with those widgets' `/AP` removed and `/NeedAppearances` set), `pdftotext -bbox` on both: 335 words; 326 on the same line in both, across at most 1.00 pt (median 0, the right inset 1 pt against poppler's 2), down at most 2.80 pt (later lines of several-line boxes); 9 words in three SF 2809 several-line boxes wrap one word earlier than poppler ("Somewhere"), from our 2 pt side padding, as the prototype found. Within the stop lines (2 pt across, 3 pt down). PDF.js's text positions (our output flattened by qpdf, so its page text extraction sees the drawn boxes) against poppler reading the same output: 191 words that start a run, across at most 0.001 pt. Comparison images (PDFkaro's drawing by PDF.js through the site's PDF to PNG in Chromium, and by poppler, beside poppler's own drawing) are in the scratch folder for the pull request; `fill-kinds.pdf`'s is committed under `.github/pr-screenshots/fill-pdf-form-boxes/`.
+The three IRS comb boxes whose drawing is only a border and cell lines are filled by the appended case (decision 5). Every hard box filled with the planning samples ("Zoë 42", "12,345.67", digits to `/MaxLen`, an 82-character address; "Zoe" where the box takes plain letters) and compared with poppler drawing the same values itself (the same output with those widgets' `/AP` removed and `/NeedAppearances` set), `pdftotext -bbox` on both: 335 words; 326 on the same line in both, across at most 1.00 pt at round 1 (median 0, our right inset 1 pt against poppler's 2), at most 0.83 pt after stage 2's two-border-width inset (the right-aligned W-4 boxes now 0.00), down at most 2.80 pt (later lines of several-line boxes); 9 words in three SF 2809 several-line boxes wrap one word earlier than poppler ("Somewhere"), from our 2 pt side padding, as the prototype found. Within the stop lines (2 pt across, 3 pt down). PDF.js's text positions (our output flattened by qpdf, so its page text extraction sees the drawn boxes) against poppler reading the same output: 191 words that start a run, across at most 0.001 pt. Comparison images (PDFkaro's drawing by PDF.js through the site's PDF to PNG in Chromium, and by poppler, beside poppler's own drawing) are in the scratch folder for the pull request; `fill-kinds.pdf`'s is committed under `.github/pr-screenshots/fill-pdf-form-boxes/`.
 
 ### Cost (task 3.2), each job in its own process, the read in another
 
@@ -231,7 +231,7 @@ Most of that test's time is qpdf parsing the 16 MB dictionary in each of its ins
 
 ### Built files
 
-The same 64 built files; once chunk hashes are masked, every one but `fill-pdf-form-*.js` is byte for byte as on c5dac24 (`content-*.js` and `fields-*.js` included; some chunk names change with the graph, not their bytes). `fill-pdf-form-*.js`: 6,740 → 12,512 B gzip (+5,772): the width table 1,110 B, Adobe's notices kept in the shipped file 711 B, the rest the engine's new code. The design's "about 3 KB" counted the table and layout only. Pages before a pick: unchanged apart from `/fill-pdf-form`'s new words (80.3 KB).
+The same 64 built files; once chunk hashes are masked, every one but `fill-pdf-form-*.js` is byte for byte as on c5dac24 (`content-*.js` and `fields-*.js` included; some chunk names change with the graph, not their bytes). `fill-pdf-form-*.js`: 6,740 → 12,512 B gzip at round 1 (+5,772: the width table 1,110 B, Adobe's notices kept in the shipped file 711 B, the rest the engine's new code), 12,736 B after the stage 2 fixes (+5,996). The design's "about 3 KB" counted the table and layout only. Pages before a pick: unchanged apart from `/fill-pdf-form`'s new words (80.3 KB). Most fetched after a pick 2,108.3 KB.
 
 ### Departures from the plan
 
@@ -241,10 +241,19 @@ The same 64 built files; once chunk hashes are masked, every one but `fill-pdf-f
 4. **`/Q` other than 0, 1 or 2** (any widget of a text field) now leaves the field as `cannot-check`, where `main` said `cannot-fill-yet` for any non-zero `/Q`.
 5. **`BX`/`EX`** in a drawn box's old drawing leave the field (doubt).
 6. **A several-line line wider than the room** (one glyph) starts at 2 pt whatever its `/Q`.
-7. **Each key copied into a new resources object counts 32** in the text work (`keyWork`).
+7. **A new resources or font object counts what it writes:** `copyCost`, one bounded walk over the copy (each key and string its length + 3, each reference 12, each number its digits + 1, each array or dictionary 2), stopping once past the room left, spent before the object reaches the writer, and the same figure (+64) added to the size budget, so the budget can grow only by what the text work allowed. At round 1 this was 32 per key, which let a shared `/Font` dictionary holding a large value be copied for every box uncounted (stage 2, security: 1.66 MB file, 16.7 s, 2.38 GB, qpdf exit 2).
 8. **The width table's header is a legal comment** (`/*! … */`), which the build keeps, so the shipped engine file carries Adobe's notices and paragraph too; `check:worker` requires them there. Without it the minifier dropped them.
 9. **The several-line line-break rule needed no new code:** a current value holding LF or CR was already refused by the shared value check, so such a box is left with "This field cannot be filled here.", as decision 2 asks.
+11. **The right edge (stage 2, UX).** A one-line answer ends two border widths from the right (`/BS /W`, else `/Border`'s third number, a border under 1 pt counted as 1, a width that is not a number from 0 to 100 counted as 1), so 2 pt by default, and an answer wider than the room starts at that inset; the automatic size's width limit uses the same room. At round 1 the inset was qpdf's 1 pt, which put a right-aligned answer against a 1 pt frame.
+12. **Corners within ±14,400 (stage 2, code and security, one bound).** A `/Rect` or `/BBox` with any coordinate outside ±14,400 leaves the box (`cannot-check`); at round 1 only the width and height were held, and a `/BBox` at 1e16 was listed fillable and then failed the whole job in the number writer, whose sentence now reads "A drawing held a number it cannot write."
+13. **Marked content beside the part is doubt, in both drawing checks (stage 2, privacy and security).** In this tool's check and in qpdf's (`drawingTextPart`), the only marked content allowed is the one `/Tx BMC … EMC`, at the top level: any other `BMC`, any `BDC` (which can carry `/ActualText` holding the old value, or name a `/Properties` resource), an `EMC` with operands and a `BMC` without exactly one name leave the field. This changes shipped behaviour for fields qpdf draws whose drawing has other marked content (none in the fixtures or the five real forms; the counts and every fixture job are unchanged). A `/Q` other than 0, 1 or 2 leaving the field as `cannot-check` (departure 4) is chosen for the same reason, any doubt, and changes that field's words from "cannot fill this kind of field yet" to "cannot be filled here".
+14. **`fontPlace` returns the dictionary it found** and a test holds it equal to `fieldFont` over 108 crafted cases (where the font is, whether a reference, a non-dictionary, a missing key, indirect resources and `/DR`); `DrawnWidget` carries that dictionary, so no cast is needed.
+15. **`budgetFor` takes the drawn count and added bytes as required fields.**
 10. The new keyboard e2e test sits in the same describe block as the existing keyboard test. `uniform-requests.spec.ts` gained one input (`boxes`: `fill-kinds.pdf` with the centred, letter and several-line boxes typed) with the same request set.
+
+### Stage 2 round 1, re-measured
+
+The five real forms: still 257 of 270 text boxes fillable; against poppler across at most 0.83 pt, down at most 2.80 pt, the same nine words wrapping one word earlier; every fixture read and job as before (only `fill-kinds.pdf`'s read differs from `main`). Comparison images regenerated (`fill-kinds-boxes-compare.png` committed; the real forms' in the scratch folder).
 
 ## Migration Plan
 
@@ -255,6 +264,9 @@ None: rebuild and redeploy. Rollback is reverting the pull request; filled files
 None that change the plan. The build may start now by the owner's "Yes, build it now" (2 Dec 2026). The owner questions in `proposal.md` all have defaults this design builds to.
 
 ## Left for later
+
+- `fontPlace` in `fill-pdf-form.ts` repeats `fieldFont`'s lookup (held equal by a test); `fix-flatten-font-lookup` must change both, or give `fieldFont` a way to say where it found the font and delete `fontPlace`.
+- Found at stage 2, not changed: the same many-boxes shape with `/Q 0` (qpdf draws each box) already peaks about 2.0 GB and exits 2 on the shipped path (5.1 s on the 1.66 MB file), for `fix-field-drawing-reads`.
 
 - List boxes (owner question 1); centred and right-aligned drop-downs (drawn by qpdf at the left, as on `main`); typing line breaks in several-line boxes (decision 11); a sentence when an answer was cut (owner question 2).
 - Flatten PDF drawing these kinds (after `fix-flatten-font-lookup`), moving the `/Tx` editing and the drawing checks into a shared engine file beside `text-box.ts` (decision 9).
