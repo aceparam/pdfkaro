@@ -382,9 +382,9 @@ test.describe('Cancel, Start again and leaving the page', () => {
     expect(back.values.right).toBe('u:12,345.67');
     const drawn = await drawingsOf(bytes);
     // Worked by hand from Helvetica's widths (unit tests hold the same numbers): centred at 81.322, right-aligned at
-    // 145.624, the letter box's three cells at 15.998, 55.998 and 96.664, the address from 2 points in.
+    // 144.624 (2 pt in), the letter box's three cells at 15.998, 55.998 and 96.664, the address from 2 points in.
     expect(drawn.centred).toContain('1 0 0 1 81.322 6.2 Tm (Zo\\353 42) Tj');
-    expect(drawn.right).toContain('1 0 0 1 145.624 6.2 Tm (12,345.67) Tj');
+    expect(drawn.right).toContain('1 0 0 1 144.624 6.2 Tm (12,345.67) Tj');
     expect(drawn.comb).toContain('1 0 0 1 15.998 6.2 Tm (A) Tj 1 0 0 1 55.998 6.2 Tm (B) Tj 1 0 0 1 96.664 6.2 Tm (1) Tj');
     expect(drawn.lines).toContain('1 0 0 1 2 10.4 Tm (Flat 4,');
     for (const name of ['lines', 'comb', 'centred', 'right']) {

@@ -5,10 +5,10 @@
 
 import { deflateSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
-import { changedSentence, drawingTextPart, everyOperator, limits, makeInspect, makeRun, setAsideKey, type Limits } from '../../src/engines/tools/fill-pdf-form';
+import { changedSentence, drawingTextPart, drawnMode, everyOperator, fontPlace, limits, makeInspect, makeRun, setAsideKey, type Limits } from '../../src/engines/tools/fill-pdf-form';
 import { OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import { operandCounts } from '../../src/engines/content';
-import { fullNameWork, reachedFieldsOf, resolverFor } from '../../src/engines/fields';
+import { fieldFont, fullNameWork, reachedFieldsOf, resolverFor } from '../../src/engines/fields';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
 import { AnswerRefused } from '../../src/widget/form-answers';
@@ -37,7 +37,6 @@ describe('the /Tx check on a drawing', () => {
   it('takes exactly one /Tx part with nothing shown outside it', () => {
     expect(drawingTextPart(bytesOf('0 0 0 RG 0 0 10 10 re S /Tx BMC q BT /Helv 12 Tf (Old) Tj ET Q EMC'))).toBe(true);
     expect(drawingTextPart(bytesOf('/Tx BMC EMC'))).toBe(true);
-    expect(drawingTextPart(bytesOf('/Other BMC 1 g EMC /Tx BMC (a) Tj EMC 0 g'))).toBe(true);
     expect(drawingTextPart(bytesOf('/Tx BMC q /Im0 Do Q EMC'))).toBe(true);
   });
 
@@ -62,8 +61,41 @@ describe('the /Tx check on a drawing', () => {
       '/Tx BMC EMC EMC',
       '/Tx BMC EMC ) junk',
       '/Tx BMC EMC unknownop',
+      // Marked content outside the part can hold the old value (/ActualText) or name a /Properties resource (stage 2, privacy).
+      '/Other BMC 1 g EMC /Tx BMC (a) Tj EMC 0 g',
+      '/Span <</ActualText (SECRET-OLD)>> BDC /Tx BMC BT (SECRET-OLD) Tj ET EMC EMC',
+      '/OC /MC0 BDC /Tx BMC EMC EMC',
+      // Operands before EMC, or the wrong ones before BMC or BDC, would sit beside the answer (stage 2, security).
+      '/Tx BMC (Old secret) EMC',
+      '/Tx BMC <</A 1>> EMC',
+      '/Tx BMC 1 2 EMC',
+      '/Tx /Other BMC EMC',
+      '/Tx 1 BDC EMC',
     ]) {
       expect(drawingTextPart(bytesOf(bad)), JSON.stringify(bad)).toBe(false);
+    }
+  });
+});
+
+describe('the drawing check of a box this tool draws (stage 2)', () => {
+  it('takes one /Tx part with nothing open before it, or a balanced drawing of lines only', () => {
+    expect(drawnMode(bytesOf('0 0 0 RG 0 0 10 10 re S /Tx BMC q BT (Old) Tj ET Q EMC'))).toBe('part');
+    expect(drawnMode(bytesOf('0 0 0 RG 0 0 10 10 re S'))).toBe('append');
+  });
+
+  it('refuses marked content outside the part and wrong operands on BMC, BDC or EMC', () => {
+    for (const bad of [
+      '/Span <</ActualText (SECRET-OLD)>> BDC /Tx BMC BT (SECRET-OLD) Tj ET EMC EMC',
+      '/OC /MC0 BDC /Tx BMC EMC EMC',
+      '/Other BMC EMC /Tx BMC EMC',
+      '/Tx BMC (Old secret) EMC',
+      '/Tx BMC <</A 1>> EMC',
+      '/Tx BMC 1 2 EMC',
+      '/Tx /Other BMC EMC',
+      '/Tx BMC /Tag BMC EMC EMC',
+      '/Tx BMC q BT (x) Tj ET 1 EMC',
+    ]) {
+      expect(drawnMode(bytesOf(bad)), bad).toBeUndefined();
     }
   });
 });
@@ -666,6 +698,14 @@ describe('boxes this tool draws: which are filled and which are left (decision 2
       ['bboxDraw', stream('/Tx BMC EMC', '/Type /XObject /Subtype /Form /BBox [0 0 14400 22] /Resources << /Font << /Helv 4 0 R >> >>')],
       ['bboxBig', box('bboxBig', '/Q 1 /AP << /N {bboxBigDraw} >>')],
       ['bboxBigDraw', stream('/Tx BMC EMC', '/Type /XObject /Subtype /Form /BBox [0 0 14401 22] /Resources << /Font << /Helv 4 0 R >> >>')],
+      // Corners must sit within ±14,400 too, or numbers written from them pass what the writer takes (stage 2, code).
+      ['bboxEdge', box('bboxEdge', '/Q 1 /AP << /N {bboxEdgeDraw} >>')],
+      ['bboxEdgeDraw', stream('/Tx BMC EMC', '/Type /XObject /Subtype /Form /BBox [14200 -14400 14400 -14378] /Resources << /Font << /Helv 4 0 R >> >>')],
+      ['bboxFar', box('bboxFar', '/Q 1 /AP << /N {bboxFarDraw} >>')],
+      ['bboxFarDraw', stream('/Tx BMC EMC', '/Type /XObject /Subtype /Form /BBox [14201 0 14401 22] /Resources << /Font << /Helv 4 0 R >> >>')],
+      ['bboxHuge', box('bboxHuge', '/Q 1 /AP << /N {bboxHugeDraw} >>')],
+      ['bboxHugeDraw', stream('/Tx BMC EMC', '/Type /XObject /Subtype /Form /BBox [10000000000000000 0 10000000000000200 22] /Resources << /Font << /Helv 4 0 R >> >>')],
+      ['rectFar', box('rectFar', '/Q 1').replace('[20 20 220 42]', '[14300 20 14500 42]')],
       ['size1000', box('size1000', '/Q 1').replace('/Helv 12 Tf', '/Helv 1000 Tf')],
       ['size1000.5', box('size1000.5', '/Q 1').replace('/Helv 12 Tf', '/Helv 1000.5 Tf')],
       ['size0', box('size0', '/Q 1').replace('/Helv 12 Tf', '/Helv 0 Tf')],
@@ -708,6 +748,10 @@ describe('boxes this tool draws: which are filled and which are left (decision 2
       ['markerDraw', look('% /PDFkaroTxStart\n/Tx BMC EMC')],
       ['state', box('state', '/Q 1 /AP << /N {stateDraw} >>')],
       ['stateDraw', look('3 Tr 5 Tc /Tx BMC q BT /Helv 12 Tf 2 6 Td (Old) Tj ET Q EMC')],
+      ['actual', box('actual', '/Q 1 /AP << /N {actualDraw} >>')],
+      ['actualDraw', look('/Span <</ActualText (SECRET-OLD)>> BDC /Tx BMC BT /Helv 12 Tf (SECRET-OLD) Tj ET EMC EMC')],
+      ['layered', box('layered', '/Q 1 /AP << /N {layeredDraw} >>')],
+      ['layeredDraw', look('/OC /MC0 BDC 0 0 0 RG 0 0 m 10 10 l S EMC /Tx BMC EMC')],
       ['drop', `<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /Q 1 /T (drop) /Rect [20 20 220 42] /P 5 0 R /F 4 /DA (/Helv 12 Tf 0 g) /Opt [(India) (Peru)] >>`],
     ];
     const names = parts.map(([name]) => name).filter((name) => !/(Draw|Font)$/.test(name));
@@ -725,6 +769,10 @@ describe('boxes this tool draws: which are filled and which are left (decision 2
       'nan|left:cannot-check',
       'bbox|text:standard-font:1000',
       'bboxBig|left:cannot-check',
+      'bboxEdge|text:standard-font:1000',
+      'bboxFar|left:cannot-check',
+      'bboxHuge|left:cannot-check',
+      'rectFar|left:cannot-check',
       'size1000|text:standard-font:1000',
       'size1000.5|left:cannot-check',
       'size0|text:standard-font:1000',
@@ -749,6 +797,8 @@ describe('boxes this tool draws: which are filled and which are left (decision 2
       'linesText|left:cannot-check',
       'marker|left:cannot-check',
       'state|text:standard-font:1000',
+      'actual|left:cannot-check',
+      'layered|left:cannot-check',
       'drop|choice',
     ]);
   });
@@ -772,8 +822,8 @@ describe('boxes this tool draws: what the new file holds (decisions 1, 4 and 5)'
     const border = '0 0 0 RG 0.5 0.5 199 21 re S ';
     // Centred: “Zoë 42” is 3,113 thousandths, 37.356 pt at 12 pt: (200 − 37.356) / 2 = 81.322. Baseline 6.2.
     expect(byName('centred').drawing).toBe(`${border}${drawn('0 g', 'Helv', 12, [[81.322, 6.2, 'Zo\\353 42']])}`);
-    // Right: “12,345.67” is 4,448 thousandths, 53.376 pt: 200 − 1 − 53.376 = 145.624.
-    expect(byName('right').drawing).toBe(`${border}${drawn('0 g', 'Helv', 12, [[145.624, 6.2, '12,345.67']])}`);
+    // Right: “12,345.67” is 4,448 thousandths, 53.376 pt: 200 − 2 − 53.376 = 144.624, two border widths in (stage 2, UX).
+    expect(byName('right').drawing).toBe(`${border}${drawn('0 g', 'Helv', 12, [[144.624, 6.2, '12,345.67']])}`);
     // Comb of 5 cells of 40 pt: A and B 8.004 pt wide, 1 6.672 pt.
     expect(byName('comb').drawing).toBe(
       `${border}${drawn('0 g', 'Helv', 12, [
@@ -794,7 +844,7 @@ describe('boxes this tool draws: what the new file holds (decisions 1, 4 and 5)'
     near(centred[0]!.y, 6.2);
     const right = await drawnText(output, 'right');
     expect(right.map((item) => item.str).join('')).toBe('12,345.67');
-    near(right[0]!.x, 145.624);
+    near(right[0]!.x, 144.624);
     const comb = await drawnText(output, 'comb');
     expect(comb.map((item) => item.str)).toEqual(['A', 'B', '1']);
     comb.forEach((item, at) => near(item.x, [15.998, 55.998, 96.664][at]!));
@@ -914,16 +964,103 @@ describe('boxes this tool draws: what the new file holds (decisions 1, 4 and 5)'
   });
 });
 
+describe('boxes this tool draws: the right edge follows the border (stage 2, UX)', { timeout: 120_000 }, () => {
+  it('ends a right-aligned answer two border widths from the edge: 2 pt by default, 6 pt for /BS /W 3, 4 pt for /Border [0 0 2]', async () => {
+    const bytes = namedForm(
+      [
+        ['plain', box('plain', '/Q 2')],
+        ['bs', box('bs', '/Q 2 /BS << /W 3 >>')],
+        ['border', box('border', '/Q 2 /Border [0 0 2]')],
+        ['thin', box('thin', '/Q 2 /BS << /W 0 >>')],
+      ],
+      ['plain', 'bs', 'border', 'thin'],
+    );
+    const { output } = await fill(bytes, [
+      [0, 'AB'],
+      [1, 'AB'],
+      [2, 'AB'],
+      [3, 'AB'],
+    ]);
+    // “AB” is 16.008 pt at 12 pt; a border of 0 still keeps the 2 pt of a 1 pt one.
+    for (const [name, x] of [['plain', 200 - 2 - 16.008], ['bs', 200 - 6 - 16.008], ['border', 200 - 4 - 16.008], ['thin', 200 - 2 - 16.008]] as const) {
+      near((await drawnText(output, name))[0]!.x, x);
+    }
+  });
+});
+
+describe('boxes this tool draws: where the font is found (stage 2, architect)', () => {
+  it('finds the same font as fieldFont, in the same place, or neither', () => {
+    const helv = { '/Type': '/Font', '/Subtype': '/Type1', '/BaseFont': '/Helvetica' };
+    const times = { '/Type': '/Font', '/Subtype': '/Type1', '/BaseFont': '/Times-Roman' };
+    const objects = new Map<string, unknown>([
+      ['1 0 R', helv],
+      ['2 0 R', times],
+      ['3 0 R', { '/Font': { '/F': '2 0 R' } }],
+      ['4 0 R', { '/F': '1 0 R' }],
+      ['5 0 R', '(not a font)'],
+    ]);
+    const resolve = (value: unknown) => (typeof value === 'string' && objects.has(value) ? objects.get(value) : value);
+    const drawings: (Record<string, unknown> | undefined)[] = [
+      undefined,
+      {},
+      { '/Resources': { '/Font': { '/F': '2 0 R' } } },
+      { '/Resources': '3 0 R' },
+      { '/Resources': { '/Font': '4 0 R' } },
+      { '/Resources': { '/Font': { '/F': times } } },
+      { '/Resources': { '/Font': { '/F': '5 0 R' } } },
+      { '/Resources': { '/Font': { '/G': '2 0 R' } } },
+      { '/Resources': '(nothing)' },
+    ];
+    const forms: (Record<string, unknown> | undefined)[] = [undefined, {}, { '/DR': { '/Font': { '/F': '1 0 R' } } }, { '/DR': { '/Font': { '/F': helv } } }, { '/DR': { '/Font': '4 0 R' } }, { '/DR': { '/Font': { '/F': '5 0 R' } } }];
+    let found = 0;
+    for (const drawing of drawings) {
+      for (const form of forms) {
+        for (const name of ['F', 'G']) {
+          const expected = fieldFont(name, drawing, form, resolve);
+          const place = fontPlace(name, drawing, form, resolve);
+          expect(place?.dict, JSON.stringify({ drawing, form, name })).toBe(expected);
+          if (place) {
+            found += 1;
+            expect(resolve(place.value)).toBe(expected);
+            expect(place.fromDr).toBe(fieldFont(name, drawing, undefined, resolve) === undefined);
+          }
+        }
+      }
+    }
+    expect(found).toBeGreaterThan(20);
+  });
+});
+
 describe('boxes this tool draws: bounds (decision 7)', { timeout: 300_000 }, () => {
   it('counts its drawing in the text work: the job gives the file at the bound and stops one past it', async () => {
     const bytes = namedForm([['c', box('c', '/Q 1')]], ['c']);
     const data = drawn('0 g', 'Helv', 12, [[91.996, 6.2, 'AB']]);
-    // The /DA (15) and the answer (2), the layout's one pass (2), the drawing written, and the new resources' two keys
-    // (/Font and /Helv) at 32 each.
-    const work = 15 + 2 + 2 + data.length + 2 * 32;
+    // The /DA (15) and the answer (2), the layout's one pass (2), the drawing written, and the new resources object as
+    // copyCost counts it: two dictionaries (2 each), the keys /Font and /Helv (5 + 3 each) and a reference (12).
+    const work = 15 + 2 + 2 + data.length + (2 + 8 + 2 + 8 + 12);
     expect((await fill(bytes, [[0, 'AB']], undefined, { bounds: smaller({ textWork: work }) })).output.length).toBeGreaterThan(0);
     const error = await fill(bytes, [[0, 'AB']], undefined, { bounds: smaller({ textWork: work - 1 }) }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(OutputLimit);
+  });
+
+  it('counts the size of a /Font dictionary it copies, not only its keys, before writing it (stage 2, security)', async () => {
+    // 50 centred boxes, each with its own drawing whose /Resources /Font is one shared dictionary holding a 20,000-number
+    // array; /Helv only in /DR, so each drawing's resources are copied with /Helv added.
+    const big = Array.from({ length: 20_000 }, (_, at) => String(at % 10)).join(' ');
+    const parts: [string, string][] = [['fonts', `<< /Big [${big}] >>`]];
+    const names: string[] = [];
+    for (let at = 0; at < 50; at++) {
+      parts.push([`c${at}`, box(`c${at}`, `/Q 1 /AP << /N {d${at}} >>`)]);
+      parts.push([`d${at}`, stream('/Tx BMC EMC', '/Type /XObject /Subtype /Form /BBox [0 0 200 22] /Resources << /Font {fonts} >>')]);
+      names.push(`c${at}`);
+    }
+    const bytes = namedForm(parts, names);
+    const answers = names.map((_, at): [number, string] => [at, 'AB']);
+    // About 40 KB written per copy, 2 MB in all: past a 1 MiB text work, the job stops before writing.
+    const error = await fill(bytes, answers, undefined, { bounds: smaller({ textWork: 1024 * 1024 }) }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(OutputLimit);
+    // With room for it, the file is given.
+    expect((await fill(bytes, answers)).output.length).toBeGreaterThan(0);
   });
 
   it('copies one shared drawing’s direct resources of 1,000,000 fonts once for 1,000 boxes, in time that follows the file', async () => {

@@ -110,17 +110,20 @@ describe('the /DA parts', () => {
 
 describe('one-line boxes', () => {
   // Every glyph 500 thousandths wide: "AB" at 12 pt is 12 pt wide. Baseline (22 − 14.4) / 2 + 2.4 = 6.2.
-  it('centres, and puts the right edge 1 pt in, on qpdf’s baseline', () => {
+  it('centres, and puts the right edge two border widths in (2 pt by default), on qpdf’s baseline', () => {
     expect(runs(lay({ kind: 'line', q: 1 }, 'AB', flat(500), 12))).toEqual([[94, 6.2, 'AB']]);
-    expect(runs(lay({ kind: 'line', q: 2 }, 'AB', flat(500), 12))).toEqual([[187, 6.2, 'AB']]);
+    expect(runs(lay({ kind: 'line', q: 2 }, 'AB', flat(500), 12))).toEqual([[186, 6.2, 'AB']]);
+    expect(runs(lay({ kind: 'line', q: 2, inset: 6 }, 'AB', flat(500), 12))).toEqual([[182, 6.2, 'AB']]);
   });
 
-  it('starts an answer wider than the box at 1 pt', () => {
+  it('starts an answer wider than the box at the inset, 2 pt by default', () => {
     // 20 glyphs of 6 pt: 120 pt in a 60 pt box.
-    expect(runs(lay({ kind: 'line', q: 2 }, 'x'.repeat(20), flat(500), 12, box(60, 22)))).toEqual([[1, 6.2, 'x'.repeat(20)]]);
-    // Exactly w − 2 wide still fits: 58 pt in 60.
-    const fits = lay({ kind: 'line', q: 1 }, 'x'.repeat(29), flat(1000), 2, box(60, 22));
-    close(fits.runs[0]!.x, 1);
+    expect(runs(lay({ kind: 'line', q: 2 }, 'x'.repeat(20), flat(500), 12, box(60, 22)))).toEqual([[2, 6.2, 'x'.repeat(20)]]);
+    // Exactly w − 4 wide still fits, centred: 56 pt in 60 starts at 2; 58 pt is too wide and starts at 2 as well.
+    close(lay({ kind: 'line', q: 1 }, 'x'.repeat(28), flat(1000), 2, box(60, 22)).runs[0]!.x, 2);
+    close(lay({ kind: 'line', q: 2 }, 'x'.repeat(28), flat(1000), 2, box(60, 22)).runs[0]!.x, 2);
+    close(lay({ kind: 'line', q: 2 }, 'x'.repeat(29), flat(1000), 2, box(60, 22)).runs[0]!.x, 2);
+    close(lay({ kind: 'line', q: 2 }, 'x'.repeat(27), flat(1000), 2, box(60, 22)).runs[0]!.x, 4);
   });
 
   it('places from the drawing’s own /BBox corner', () => {
@@ -136,20 +139,21 @@ describe('one-line boxes', () => {
     expect(lay({ kind: 'line', q: 1 }, 'AB', flat(500), 0).size).toBe(11);
     // (11 − 2) / 1.2 = 7.5 for the height.
     expect(lay({ kind: 'line', q: 1 }, 'AB', flat(500), 0, box(100, 11)).size).toBe(7.5);
-    // 49 glyphs of 0.5 at 1 pt: 24.5; (100 − 2) / 24.5 = 4.
+    // 49 glyphs of 0.5 at 1 pt: 24.5; (100 − 4) / 24.5 = 3.92, so 4.
     expect(lay({ kind: 'line', q: 1 }, 'x'.repeat(49), flat(500), 0, box(100, 30)).size).toBe(4);
-    // (100 − 2) / 17.5 = 5.6: floored to hundredths.
-    expect(lay({ kind: 'line', q: 1 }, 'x'.repeat(35), flat(500), 0, box(100, 30)).size).toBe(5.6);
-    expect(lay({ kind: 'line', q: 1 }, 'x'.repeat(33), flat(500), 0, box(100, 30)).size).toBe(5.93);
+    // (100 − 4) / 16 = 6 and (100 − 4) / 17.5 = 5.485…: floored to hundredths.
+    expect(lay({ kind: 'line', q: 1 }, 'x'.repeat(32), flat(500), 0, box(100, 30)).size).toBe(6);
+    expect(lay({ kind: 'line', q: 1 }, 'x'.repeat(35), flat(500), 0, box(100, 30)).size).toBe(5.48);
     expect(lay({ kind: 'line', q: 1 }, 'x'.repeat(900), flat(500), 0, box(100, 30)).size).toBe(minSize);
     expect(lay({ kind: 'line', q: 1 }, 'AB', flat(500), 0, box(100, 2)).size).toBe(minSize);
   });
 
   it('takes its size from the height alone when every glyph has width 0, even in a box 2 pt wide', () => {
     const placed = lay({ kind: 'line', q: 1 }, 'AB', flat(0), 0, box(2, 22));
-    // 11 pt: baseline (22 − 13.2) / 2 + 2.2 = 6.6; the answer 0 wide, centred at 1.
+    // 11 pt: baseline (22 − 13.2) / 2 + 2.2 = 6.6; the answer 0 wide, but the box has no room inside its 2 pt insets,
+    // so it starts at the inset.
     expect(placed.size).toBe(11);
-    expect(runs(placed)).toEqual([[1, 6.6, 'AB']]);
+    expect(runs(placed)).toEqual([[2, 6.6, 'AB']]);
     expect(textPart({ font: 'F', size: 0, colour: '0 g' }, placed)).not.toMatch(/NaN|Infinity|e[+-]/);
   });
 });
@@ -287,7 +291,7 @@ describe('what is written', () => {
     expect(writeNumber(14_400)).toBe('14400');
     expect(writeNumber(-12.25)).toBe('-12.25');
     expect(writeNumber(98 / 17.5)).toBe('5.6');
-    for (const bad of [Number.NaN, Infinity, -Infinity]) expect(() => writeNumber(bad)).toThrow('A drawing held a number that is not finite.');
+    for (const bad of [Number.NaN, Infinity, -Infinity, 1e15, -1e16]) expect(() => writeNumber(bad)).toThrow('A drawing held a number it cannot write.');
   });
 
   it('reads back as exactly one /Tx part with the strict tokenizer', () => {

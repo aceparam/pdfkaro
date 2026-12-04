@@ -140,7 +140,10 @@ export function daParts(da: string): DaParts | undefined {
 export type Box = { x: number; y: number; w: number; h: number };
 
 /** How a box places its answer. `q` is the box's /Q: 0 left, 1 centred, 2 right. */
-export type Shape = { kind: 'line'; q: 1 | 2 } | { kind: 'comb'; q: 0 | 1 | 2; cells: number } | { kind: 'lines'; q: 0 | 1 | 2 };
+export type Shape = { kind: 'line'; q: 1 | 2; inset?: number } | { kind: 'comb'; q: 0 | 1 | 2; cells: number } | { kind: 'lines'; q: 0 | 1 | 2 };
+
+/** How far a one-line answer stays from the box's edges by default: two widths of a 1 pt border, as Acrobat pads. */
+export const defaultInset = 2;
 
 /** One run of codes and where it starts on its baseline. */
 export type Run = { x: number; y: number; codes: number[] };
@@ -208,8 +211,8 @@ function wrap(codes: readonly number[], widths: Widths, size: number, room: numb
 const halfSizes = Array.from({ length: (autoSize - minSize) * 2 + 1 }, (_, at) => autoSize - at / 2);
 
 /**
- * Places an answer in a box (decision 4). One line: qpdf's baseline, centred or 1 pt from the right, from 1 pt when
- * wider than the box. Comb: one character centred in each of `cells` cells, moved by whole cells for /Q. Several
+ * Places an answer in a box (decision 4). One line: qpdf's baseline, centred or two border widths from the right (2 pt
+ * by default), from the same inset when wider than the room. Comb: one character centred in each of `cells` cells, moved by whole cells for /Q. Several
  * lines: wrapped in the box less 2 pt a side, from the top, each line placed by /Q; lines below the box are left out.
  * `daSize` 0 sizes the answer to the box. Numbers are in the drawing's own space, from the box's corner.
  */
@@ -219,9 +222,11 @@ export function layoutAnswer(box: Box, shape: Shape, codes: readonly number[], w
   const runs: Run[] = [];
   if (shape.kind === 'line') {
     const at1 = widthOf(codes, widths);
-    const size = daSize > 0 ? daSize : Math.max(minSize, toHundredths(Math.min(autoSize, (h - 2) / 1.2, at1 > 0 ? (w - 2) / at1 : Infinity)));
+    const inset = shape.inset ?? defaultInset;
+    const size = daSize > 0 ? daSize : Math.max(minSize, toHundredths(Math.min(autoSize, (h - 2) / 1.2, at1 > 0 ? (w - 2 * inset) / at1 : Infinity)));
     const tw = at1 * size;
-    const x = tw > w - 2 ? 1 : shape.q === 1 ? (w - tw) / 2 : w - 1 - tw;
+    // Two border widths in from the right; an answer wider than the room starts at the inset (stage 2, UX).
+    const x = tw > w - 2 * inset ? inset : shape.q === 1 ? (w - tw) / 2 : w - inset - tw;
     if (codes.length > 0) runs.push({ x: box.x + x, y: box.y + lineBaseline(h, size), codes: [...codes] });
     return { size, runs, work };
   }
@@ -276,7 +281,7 @@ export function layoutAnswer(box: Box, shape: Shape, codes: readonly number[], w
   return { size, runs, work };
 }
 
-const notFinite = 'A drawing held a number that is not finite.';
+const notFinite = 'A drawing held a number it cannot write.';
 
 /**
  * A number as drawing instructions write it: at most three decimals, never an exponent, no minus zero. Throws a fixed

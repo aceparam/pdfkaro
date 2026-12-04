@@ -119,18 +119,18 @@ export function drawingTextPart(data: Uint8Array): boolean {
     operators: drawingOperators,
     edit(operator, run, bytes) {
       if (operator === 'BMC' || operator === 'BDC') {
-        if (inside >= 0) return 'doubt';
+        // Only the one /Tx part: any other marked content outside it can hold the old value (/ActualText) or name a
+        // /Properties resource, so it is doubt (stage 2, privacy); and BMC takes exactly one name (stage 2, security).
+        if (inside >= 0 || operator === 'BDC') return 'doubt';
         const tag = run.count === 1 && run.last[0]!.kind === 'name' ? nameValue(bytes, run.last[0]!) : undefined;
-        if (operator === 'BMC' && tag === '/Tx') {
-          if (parts > 0) return 'doubt';
-          parts += 1;
-          inside = depth;
-        }
+        if (tag !== '/Tx' || parts > 0) return 'doubt';
+        parts += 1;
+        inside = depth;
         depth += 1;
         return null;
       }
       if (operator === 'EMC') {
-        if (depth === 0) return 'doubt';
+        if (depth === 0 || run.count !== 0) return 'doubt';
         depth -= 1;
         if (depth === inside) inside = -1;
         return null;
@@ -189,20 +189,20 @@ export function drawnMode(data: Uint8Array): DrawnMode | undefined {
       switch (operator) {
         case 'BMC':
         case 'BDC': {
-          if (inside >= 0) return 'doubt';
+          // Only the one /Tx part, with exactly one name: any other marked content can hold the old value (/ActualText)
+          // or name a /Properties resource (stage 2, privacy and security).
+          if (inside >= 0 || operator === 'BDC') return 'doubt';
           marked = true;
           const tag = run.count === 1 && run.last[0]!.kind === 'name' ? nameValue(bytes, run.last[0]!) : undefined;
-          if (operator === 'BMC' && tag === '/Tx') {
-            if (parts > 0 || text) return 'doubt';
-            parts += 1;
-            inside = depth;
-            savedAtPart = saved;
-          }
+          if (tag !== '/Tx' || parts > 0 || text) return 'doubt';
+          parts += 1;
+          inside = depth;
+          savedAtPart = saved;
           depth += 1;
           return null;
         }
         case 'EMC':
-          if (depth === 0) return 'doubt';
+          if (depth === 0 || run.count !== 0) return 'doubt';
           depth -= 1;
           if (depth === inside) {
             if (saved !== savedAtPart || text) return 'doubt';
@@ -313,8 +313,9 @@ type DrawnWidget = {
   shape: Shape;
   box: Box;
   widths: Widths;
-  /** The /DA font's value as found (a reference stays a reference), and whether only /AcroForm /DR holds it. */
+  /** The /DA font's value as found (a reference stays a reference), the dictionary it holds, and whether only /AcroForm /DR holds it. */
   font: unknown;
+  fontDict: Dict;
   fromDr: boolean;
   /** How the old drawing takes the answer, once `finish` has read it. */
   mode?: DrawnMode;
@@ -708,10 +709,10 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
         area.y = 0;
       }
       const q = qOf(widget)!;
-      const shape: Shape = lines ? { kind: 'lines', q } : comb ? { kind: 'comb', q, cells: maxLen as number } : { kind: 'line', q: q as 1 | 2 };
+      const shape: Shape = lines ? { kind: 'lines', q } : comb ? { kind: 'comb', q, cells: maxLen as number } : { kind: 'line', q: q as 1 | 2, inset: insetOf(widget.annotation) };
       const place = fontPlace(font.name, font.drawingDict, acroForm, resolve);
       if (!place) return 'left';
-      widget.drawn = { shape, box: area, widths, font: place.value, fromDr: place.fromDr };
+      widget.drawn = { shape, box: area, widths, font: place.value, fontDict: place.dict, fromDr: place.fromDr };
     }
     return parts;
   }
@@ -722,9 +723,27 @@ const maxBoxSide = 14_400;
 /** The largest /DA size a drawn box takes, in points (decision 2). */
 const maxDaSize = 1000;
 
-/** A /Rect or /BBox as a box: four finite numbers giving a width and height above 0 and at most 14,400; else undefined. */
+/**
+ * How far a one-line box's answer stays from its left and right edges: two border widths, as Acrobat pads, from /BS /W
+ * or else /Border's third number, a border of less than 1 pt counted as 1 (so 2 pt by default); a width that is not a
+ * number from 0 to 100 counts as 1 (stage 2, UX: a right-aligned answer touched a 1 pt frame).
+ */
+function insetOf(annotation: Dict): number {
+  let width: unknown;
+  const style = annotation['/BS'];
+  if (isDict(style) && Object.hasOwn(style, '/W')) width = style['/W'];
+  else if (Array.isArray(annotation['/Border'])) width = (annotation['/Border'] as unknown[])[2];
+  const good = typeof width === 'number' && Number.isFinite(width) && width >= 0 && width <= 100 ? width : 1;
+  return 2 * Math.max(1, good);
+}
+
+/**
+ * A /Rect or /BBox as a box: four finite numbers, each within ±14,400, giving a width and height above 0 and at most
+ * 14,400; else undefined. The corners are held too, so no number written from them can pass what the number writer
+ * takes (stage 2, code and security: one bound for both).
+ */
 function boxOf(value: unknown): Box | undefined {
-  if (!Array.isArray(value) || value.length !== 4 || !value.every((item) => typeof item === 'number' && Number.isFinite(item))) return undefined;
+  if (!Array.isArray(value) || value.length !== 4 || !value.every((item) => typeof item === 'number' && Number.isFinite(item) && Math.abs(item) <= maxBoxSide)) return undefined;
   const [a, b, c, d] = value as number[];
   const w = Math.abs(c! - a!);
   const h = Math.abs(d! - b!);
@@ -736,19 +755,27 @@ function boxOf(value: unknown): Box | undefined {
  * Where a box's /DA font is found, in the order `fieldFont` looks (the drawing's own /Resources /Font, else /AcroForm
  * /DR /Font), and its value as written there, so a reference stays a reference.
  */
-function fontPlace(fontName: string, drawingDict: Dict | undefined, acroForm: Dict | undefined, resolve: (value: unknown) => unknown): { value: unknown; fromDr: boolean } | undefined {
+export function fontPlace(
+  fontName: string,
+  drawingDict: Dict | undefined,
+  acroForm: Dict | undefined,
+  resolve: (value: unknown) => unknown,
+): { value: unknown; dict: Dict; fromDr: boolean } | undefined {
+  // The same lookup as fieldFont in fields.ts (a test holds the two equal); fix-flatten-font-lookup must change both.
   const key = `/${fontName}`;
-  const from = (resources: unknown): unknown => {
+  const from = (resources: unknown): { value: unknown; dict: Dict } | undefined => {
     const dict = resolve(resources);
     const list = isDict(dict) ? resolve(dict['/Font']) : undefined;
-    return isDict(list) && Object.hasOwn(list, key) && isDict(resolve(list[key])) ? list[key] : undefined;
+    if (!isDict(list) || !Object.hasOwn(list, key)) return undefined;
+    const font = resolve(list[key]);
+    return isDict(font) ? { value: list[key], dict: font } : undefined;
   };
   if (drawingDict) {
     const own = from(drawingDict['/Resources']);
-    if (own !== undefined) return { value: own, fromDr: false };
+    if (own) return { ...own, fromDr: false };
   }
   const shared = acroForm ? from(acroForm['/DR']) : undefined;
-  return shared === undefined ? undefined : { value: shared, fromDr: true };
+  return shared ? { ...shared, fromDr: true } : undefined;
 }
 
 /**
@@ -887,29 +914,29 @@ function changesFor(read: PagesRead, plan: Extract<FormPlan, { kind: 'form' }>, 
     if (drawn.fromDr) {
       const fontList = resolve(sourceDict['/Font']);
       const fontDict = isDict(fontList) ? fontList : {};
-      // The keys copied, counted before the copy is made (decision 7).
-      spend(keyWork * (Object.keys(sourceDict).length + Object.keys(fontDict).length + 2));
       let font = drawn.font;
       if (!isRef(font)) {
         let id = fontsMade.get(fontName);
         if (!id) {
           id = `${next++} 0 R`;
           fontsMade.set(fontName, id);
-          const inline = resolve(font) as Dict;
-          spend(keyWork * (Object.keys(inline).length + 1));
-          objects.set(id, { ...inline });
-          added += JSON.stringify(inline).length + 64;
+          // What is written, counted before it is copied (decision 7; stage 2, security).
+          const cost = copyCost(drawn.fontDict, bounds.textWork - work);
+          spend(cost);
+          objects.set(id, { ...drawn.fontDict });
+          added += cost + 64;
         }
         font = id;
       }
       made = { ...sourceDict, '/Font': { ...fontDict, [`/${fontName}`]: font } };
-    } else {
-      spend(keyWork * (Object.keys(sourceDict).length + 1));
-      made = { ...sourceDict };
-    }
+    } else made = { ...sourceDict };
+    // The whole new object, values included, counted before it is handed to the writer: one bounded walk that stops once
+    // past the room left, so a large shared /Font dictionary copied for many boxes stops the job (stage 2, security).
+    const cost = copyCost(made, bounds.textWork - work);
+    spend(cost);
     const id = `${next++} 0 R`;
     objects.set(id, made);
-    added += JSON.stringify(made).length + 64;
+    added += cost + 64;
     resourcesMade.set(key, id);
     return id;
   };
@@ -1074,15 +1101,48 @@ function changesFor(read: PagesRead, plan: Extract<FormPlan, { kind: 'form' }>, 
   return { objects, streams, redrawn, buttonStates, recorded, copied, drawnCount, added };
 }
 
-/** The text work each key copied into a new resources object counts (add-form-box-drawing, decision 7). */
-export const keyWork = 32;
+/**
+ * About what a direct value takes as qpdf's JSON, counted without writing it, by one iterative walk that stops as soon
+ * as it passes `room` (and gives a number past it): each key its length + 3, each string its length + 3, each
+ * reference a fixed 12, each number or other value its text + 1, each array or dictionary 2. References are not
+ * followed: only what is copied counts (stage 2, security).
+ */
+export function copyCost(value: unknown, room: number): number {
+  let cost = 0;
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    if (cost > room) return cost;
+    const item = stack.pop();
+    if (typeof item === 'string') {
+      const length = item.length;
+      cost += isRef(item) ? 12 : length + 3;
+    }
+    else if (Array.isArray(item)) {
+      cost += 2;
+      for (let at = item.length - 1; at >= 0; at--) {
+        const each: unknown = item[at];
+        if (typeof each === 'number') cost += String(each).length + 1;
+        else stack.push(each);
+        if (cost > room) return cost;
+      }
+    } else if (isDict(item)) {
+      cost += 2;
+      for (const key of Object.keys(item)) {
+        cost += key.length + 3;
+        stack.push(item[key]);
+        if (cost > room) return cost;
+      }
+    } else cost += String(item).length + 1;
+  }
+  return cost;
+}
 
 /**
  * The size budget of each write (decision 8): the file's own limit, the drawing bytes copied or drawn as base64, 2 KiB
  * a widget qpdf redraws or this tool draws, the new resources objects as written, and 64 bytes a page set aside.
  */
-export function budgetFor(plainBytes: number, changes: Pick<Changes, 'copied' | 'redrawn' | 'recorded'> & Partial<Pick<Changes, 'drawnCount' | 'added'>>): number {
-  return oneFileLimit(plainBytes) + Math.ceil((changes.copied * 4) / 3) + 2048 * (changes.redrawn.size + (changes.drawnCount ?? 0)) + (changes.added ?? 0) + 64 * changes.recorded;
+export function budgetFor(plainBytes: number, changes: Pick<Changes, 'copied' | 'redrawn' | 'recorded' | 'drawnCount' | 'added'>): number {
+  return oneFileLimit(plainBytes) + Math.ceil((changes.copied * 4) / 3) + 2048 * (changes.redrawn.size + changes.drawnCount) + changes.added + 64 * changes.recorded;
 }
 
 /**
