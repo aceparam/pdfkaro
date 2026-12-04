@@ -23,6 +23,7 @@ import { targetFiles, targetPassword } from './target-files';
 import { toolFiles } from './tool-files';
 import { madeFile, manyFields, xfaOnly } from './fill-files';
 import { hostile } from '../unit/repair-helpers';
+import * as bombs from '../unit/pdfjs-bombs';
 import { sizeTargets, type SizeTargetKey } from '../../src/widget/option-values';
 import { overHeading, pageTarget, underHeading } from '../../src/widget/target';
 
@@ -63,8 +64,9 @@ type Input = {
   /** A pick only, of a file already at or under the page's target: held, the main button unavailable, no job set fetched. */
   held?: true;
   /**
-   * A file PDF.js cannot draw but the tool reads (Repair PDF and a file cut off part way): the pick has shown its
-   * outcome once its row says its pages, as no thumbnail comes. The phase still waits for every file it expects.
+   * A file PDF.js cannot draw but the tool reads (Repair PDF, a file cut off part way, or one past PDF.js's bounds):
+   * the pick has shown its outcome once its row says its pages, as no thumbnail comes. The phase still waits for every
+   * file it expects.
    */
   noThumbnail?: true;
 };
@@ -93,6 +95,16 @@ if (!existsSync(repairFailing)) writeFileSync(repairFailing, hostile.metadataBom
 /** Fill a form's turned-away forms, made once outside the repo: XFA alone, and 2,001 fields. */
 const fillXfaOnly = await madeFile('pdfkaro-fill-xfa-only-v1.pdf', xfaOnly);
 const fillTooMany = await madeFile('pdfkaro-fill-2001-fields-v1.pdf', () => manyFields(2001));
+
+/**
+ * Files past PDF.js's bounds (add-thumbnail-cap), made once outside the repo: a page drawing that unpacks to 1 GiB, 800
+ * widgets under a 1 MiB parent name, three pages whose page 2 unpacks to 1 GiB, and three pages with wide margins whose
+ * page 2 unpacks to 300 MiB (Crop PDF's job, which a 1 GiB drawing would fail at qpdf's own check of the written file).
+ */
+const capDrawing = await madeFile('pdfkaro-cap-drawing-1g-v1.pdf', () => bombs.onePage(bombs.pageDrawing(2 ** 30)));
+const capWidgets = await madeFile('pdfkaro-cap-widgets-800-v1.pdf', () => bombs.onePage(bombs.sharedNames(800, 2 ** 20)));
+const capThree = await madeFile('pdfkaro-cap-three-1g-v1.pdf', () => bombs.threePages(bombs.pageDrawing(2 ** 30)));
+const capCrop = await madeFile('pdfkaro-cap-crop-300m-v1.pdf', () => bombs.threeCroppable(bombs.pageDrawing(300 * 2 ** 20)));
 
 /**
  * Each target page's inputs, over that page's target (target-files.ts): a file that fits once compressed, one still
@@ -124,6 +136,10 @@ const inputs: Record<string, Input[]> = {
     ...pdfPicks,
     ...asPicks(pdfJobs),
     { label: 'text.pdf + rich.pdf + images.pdf', files: ['text.pdf', 'rich.pdf', 'images.pdf'], job: false },
+    // Past PDF.js's bounds: no thumbnail, the same files.
+    { label: 'a page drawing that unpacks to 1 GiB (no thumbnail)', files: [capDrawing], job: false, noThumbnail: true },
+    { label: '800 widgets under a 1 MiB parent name (no thumbnail)', files: [capWidgets], job: false, noThumbnail: true },
+    { label: 'three pages, page 2 past the bounds', files: [capThree], job: false },
     { label: 'text.pdf + rich.pdf', files: ['text.pdf', 'rich.pdf'], job: true },
     { label: 'text.pdf + password.pdf with its password', files: ['text.pdf', 'password.pdf'], password, job: true },
   ],
@@ -141,6 +157,8 @@ const inputs: Record<string, Input[]> = {
     { label: 'form.pdf', files: ['form.pdf'], job: true },
     { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
     { label: 'chinese-unembedded.pdf (a character map asked for; no page cropped)', files: ['chinese-unembedded.pdf'], job: true, expect: 'no-file' },
+    // Page 2 past PDF.js's bounds is left as it is; pages 1 and 3 are cut.
+    { label: 'three pages, page 2 past the bounds (pages 1 and 3 cropped)', files: [capCrop], job: true, expect: 'done' },
   ],
   // Resize reads every object but no content: a form, mixed sizes and turns (a file given), every script and an A4
   // file (no new file with A4), the same A4 file with Letter chosen (a file given), and the page-reading cap failing.
@@ -220,6 +238,8 @@ const inputs: Record<string, Input[]> = {
     // for a character map that is not shipped. Neither may lead to a request (add-multilingual-fixture, decision 7).
     { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
     { label: 'chinese-unembedded.pdf (a character map asked for)', files: ['chinese-unembedded.pdf'], job: true, expect: 'done' },
+    // Page 2 past PDF.js's bounds: the job fails naming the page, with the same files.
+    { label: 'three pages, page 2 past the bounds (the job fails)', files: [capThree], job: true },
   ],
   '/pdf-to-png': [...pdfPicks, ...pdfJobs, { label: 'form.pdf (one page, one picture)', files: ['form.pdf'], job: true }],
   // PDF to text reads every page's text with PDF.js in its job, never qpdf there: every script, and two jobs that give
@@ -230,6 +250,7 @@ const inputs: Record<string, Input[]> = {
     { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
     { label: 'scanned.pdf (no text; no new file)', files: ['scanned.pdf'], job: true, expect: 'no-file' },
     { label: 'chinese-unembedded.pdf (a character map asked for; no text; no new file)', files: ['chinese-unembedded.pdf'], job: true, expect: 'no-file' },
+    { label: 'three pages, page 2 past the bounds (the job fails)', files: [capThree], job: true },
   ],
   // Extract images reads every picture a page draws (add-extract-images, 7.2): the same files after every pick, a
   // multilingual file included, and after jobs that give files (a zip of JPGs and a PNG; every kind) or none (text
