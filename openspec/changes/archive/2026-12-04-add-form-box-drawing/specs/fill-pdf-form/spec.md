@@ -41,7 +41,7 @@ Each field that can be filled SHALL show what the file holds now, as an ordinary
 
 ### Requirement: Fields listed but left as they are
 
-Signature fields, fields that run scripts and list boxes SHALL be listed with their reason, as the owner decided. Fields set not to be changed and fields this tool cannot fill safely, including boxes whose font it cannot measure, boxes of several lines whose current value holds a line break, and text boxes and drop-downs whose drawing holds marked content other than its one text part, SHALL be listed the same way. Each SHALL be left exactly as it is in the new file. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices", "List, leave for now" and "Ship now, draw next")
+Signature fields, fields that run scripts and list boxes SHALL be listed with their reason, as the owner decided. Fields set not to be changed and fields this tool cannot fill safely (a font it cannot measure, a several-line value holding a line break, a drawing holding marked content other than its one text part) SHALL be listed the same way. Each SHALL be left exactly as it is in the new file. (CLAUDE.md: Owner decisions, 1 Dec 2026, "Text, ticks, choices", "List, leave for now" and "Ship now, draw next")
 
 #### Scenario: The owner's reasons
 
