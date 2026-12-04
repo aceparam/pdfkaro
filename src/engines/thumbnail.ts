@@ -66,6 +66,8 @@ export type PdfjsModule = {
       cleanup?(): Promise<void>;
       /** The file's bytes as PDF.js holds them, a copy (`data`). The tests' stand-ins may leave it out. */
       getData?(): Promise<Uint8Array>;
+      /** The file's layers, asked for once while opening. The tests' stand-ins may leave it out. */
+      getOptionalContentConfig?(): Promise<unknown>;
     }>;
     destroy(): Promise<void>;
   };
@@ -443,6 +445,21 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
   if (limited > 0) {
     await close().catch(() => {});
     throw new PageTooLarge();
+  }
+  // The layers, asked for now as part of opening. PDF.js's page side asks for them once a document and keeps the
+  // answer, a refusal kept as "no layers", so every later drawing would show every hidden layer with no new signal. A
+  // layer list past the bounds therefore refuses the opening, like the rest of the file's structure.
+  if (doc.getOptionalContentConfig) {
+    try {
+      await guard(doc.getOptionalContentConfig());
+    } catch (error) {
+      await close().catch(() => {});
+      throw limited > 0 ? new PageTooLarge() : error;
+    }
+    if (limited > 0) {
+      await close().catch(() => {});
+      throw new PageTooLarge();
+    }
   }
 
   /**

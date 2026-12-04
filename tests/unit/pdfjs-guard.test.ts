@@ -73,6 +73,7 @@ const order = [
   'kept promise (fieldObjects)',
   'kept promise (_parsedAnnotations)',
   'kept promise (annotationGlobals)',
+  'font start',
   'font forgotten',
   'picture not kept as failed',
   'profile refused',
@@ -101,7 +102,7 @@ function inserted(place: Place): string {
 function helpers(bounds: Bounds = { ...defaultBounds }) {
   const first = places(bounds)[0]!;
   const state = first.replace.slice(0, first.replace.length - first.find.length);
-  const make = new Function('BaseStream', 'RefSet', 'Dict', `${state}\nreturn { __pk, __pkBytes, __pkPictures, __pkUnits, __pkKeep, __pkNames, __pkWindow, __pkJpeg, PdfkaroLimit };`);
+  const make = new Function('BaseStream', 'RefSet', 'Dict', `${state}\nreturn { __pk, __pkBytes, __pkPictures, __pkUnits, __pkKeep, __pkNames, __pkWindow, __pkJpeg, __pkSettled, PdfkaroLimit };`);
   const made = make(class {}, class {}, class {}) as {
     __pk: { unpacked: number; pictures: number; units: number; names: number; kept: number; over: boolean };
     __pkBytes(n: unknown): void;
@@ -111,6 +112,7 @@ function helpers(bounds: Bounds = { ...defaultBounds }) {
     __pkNames(n: unknown): boolean;
     __pkWindow(handler: unknown): void;
     __pkJpeg(frame: unknown, draw: number): void;
+    __pkSettled(obj: object, prop: string, promise: Promise<unknown>): Promise<unknown>;
     PdfkaroLimit: new () => Error;
   };
   const sent: unknown[][] = [];
@@ -119,9 +121,9 @@ function helpers(bounds: Bounds = { ...defaultBounds }) {
 }
 
 describe('the places', () => {
-  it('are the 59 places of the design, in order, with 60 matches', () => {
+  it('are the 60 places of the design, in order, with 61 matches', () => {
     expect(all.map((place) => place.name)).toEqual(order);
-    expect(all.reduce((sum, place) => sum + place.count, 0)).toBe(60);
+    expect(all.reduce((sum, place) => sum + place.count, 0)).toBe(61);
   });
 
   it.each(Object.entries(sources))('are each found their expected number of times, in order, in the %s build', (_build, source) => {
@@ -355,5 +357,39 @@ describe('the JPEG frame charge', () => {
     // A frame of 32,000 by 32,000 under a 100 by 100 dictionary.
     const large = helpers();
     expect(() => large.__pkJpeg({ samplesPerLine: 32000, scanLines: 32000, maxH: 1, maxV: 1, components: [{ h: 1, v: 1 }] }, 100 * 100)).toThrow(large.PdfkaroLimit);
+  });
+});
+
+describe('kept promises', () => {
+  /** An object holding `promise` as PDF.js's `shadow` keeps it, and a way to settle it. */
+  function kept(made: ReturnType<typeof helpers>) {
+    let settle!: () => void;
+    const promise = new Promise<void>((resolve) => (settle = resolve));
+    const obj = {};
+    Object.defineProperty(obj, 'value', { value: promise, configurable: true });
+    made.__pkSettled(obj, 'value', promise);
+    return { obj, promise, settle };
+  }
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('are forgotten when a refusal was made while they were worked out, even after the counts started afresh', async () => {
+    const made = helpers();
+    const { obj, settle } = kept(made);
+    expect(() => made.__pkBytes(Infinity)).toThrow(made.PdfkaroLimit);
+    // A new drawing or a page asked for starts the counts afresh before the promise settles.
+    made.__pkWindow(null);
+    settle();
+    await flush();
+    expect(Object.hasOwn(obj, 'value')).toBe(false);
+  });
+
+  it('are kept when no refusal was made while they were worked out', async () => {
+    const made = helpers();
+    expect(() => made.__pkBytes(Infinity)).toThrow(made.PdfkaroLimit);
+    made.__pkWindow(null);
+    const { obj, settle } = kept(made);
+    settle();
+    await flush();
+    expect(Object.hasOwn(obj, 'value')).toBe(true);
   });
 });

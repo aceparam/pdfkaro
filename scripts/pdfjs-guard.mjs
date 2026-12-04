@@ -114,10 +114,11 @@ export function places(b) {
   const state = `
 ${changedFileNotice}
 const __pkB = { unpacked: ${written(b.unpacked)}, pictures: ${written(b.pictures)}, readingUnits: ${written(b.readingUnits)}, nameUnits: ${written(b.nameUnits)}, keptUnits: ${written(b.keptUnits)}, tokenCharacters: ${written(b.tokenCharacters)}, nameBytes: ${written(b.nameBytes)}, postScriptBytes: ${written(b.postScriptBytes)} };
-const __pk = { unpacked: 0, pictures: 0, units: 0, names: 0, kept: 0, keeping: 0, objectKept: 0, streams: new Set(), over: false, told: false, handler: null };
+const __pk = { unpacked: 0, pictures: 0, units: 0, names: 0, kept: 0, keeping: 0, objectKept: 0, streams: new Set(), over: false, told: false, handler: null, refusals: 0 };
 class PdfkaroLimit extends Error { constructor() { super("PDFkaro: past a bound"); this.name = "PdfkaroLimit"; } }
 function __pkRefuse() {
   __pk.over = true;
+  __pk.refusals++;
   if (!__pk.told) {
     __pk.told = true;
     try { __pk.handler?.sendWithPromise("FetchBinaryData", { kind: "pdfkaroLimit", filename: "" }).catch(() => {}); } catch {}
@@ -152,15 +153,18 @@ function __pkJpeg(frame, draw) {
 // A value PDF.js works out once and keeps (\`shadow\`) is not kept while a bound is passed: it may be a stand-in PDF.js
 // made from a refused step. Read through a try, as PDF.js may call \`shadow\` before this state is set up.
 function __pkUnsettled() { try { return __pk.over; } catch { return false; } }
-// A value PDF.js keeps as a promise (field objects, annotation globals, a page's annotations) is forgotten when it
-// settles while a bound is passed, so the next drawing works it out again rather than use a stand-in.
+// A value PDF.js keeps as a promise (field objects, annotation globals, a page's annotations) is forgotten when any
+// refusal was made while it was worked out, so the next drawing works it out again rather than use a stand-in. Judged
+// by \`refusals\`, which only goes up, not by \`over\`, which a new drawing or page asked for resets before the promise
+// may settle.
 function __pkSettled(obj, prop, promise) {
-  const forget = () => { if (__pk.over && Object.getOwnPropertyDescriptor(obj, prop)?.value === promise) delete obj[prop]; };
+  const before = __pk.refusals;
+  const forget = () => { if (__pk.refusals !== before && Object.getOwnPropertyDescriptor(obj, prop)?.value === promise) delete obj[prop]; };
   promise.then(forget, forget);
   return promise;
 }
-// A font whose translation ended while a bound is passed (an ErrorFont, or a font missing what a refused step would
-// have read: a Type 3 glyph, a character map) is forgotten under every key that holds it, and its alias entry with it,
+// A font whose translation saw a refusal (an ErrorFont, or a font missing what a refused step would have read: a Type 3
+// glyph, a character map), judged by \`refusals\` as for kept promises, is forgotten under every key that holds it, and its alias entry with it,
 // so a later page translates it again under a new id, charged again, rather than draw with the stand-in.
 function __pkForgetFont(cache, promise, font, isRef, hash, descriptor) {
   try {
@@ -655,6 +659,12 @@ function __pkJbig2(a) {
       `shadow(this, "annotationGlobals", __pkSettled(this, "annotationGlobals", AnnotationFactory.createGlobals(this.pdfManager)));`,
     ],
     [
+      'font start',
+      `    font.loadedName = \`\${this.idFactory.getDocId()}_\${fontID}\`;`,
+      `    font.loadedName = \`\${this.idFactory.getDocId()}_\${fontID}\`;
+    const pkFontRefusals = __pk.refusals;`,
+    ],
+    [
       'font forgotten',
       `        font: new ErrorFont(reason?.message),
         dict: font
@@ -665,7 +675,7 @@ function __pkJbig2(a) {
         dict: font
       }));
     }).finally(() => {
-      if (__pk.over) __pkForgetFont(this.fontCache, promise, font, fontRefIsRef, hash, descriptor);
+      if (__pk.refusals !== pkFontRefusals) __pkForgetFont(this.fontCache, promise, font, fontRefIsRef, hash, descriptor);
     });
     return promise;`,
     ],

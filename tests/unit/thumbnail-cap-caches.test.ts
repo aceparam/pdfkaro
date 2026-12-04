@@ -231,3 +231,37 @@ describe('values PDF.js works out once for the document', () => {
     }
   }, 60000);
 });
+
+describe('a layer list that itself passes a bound', () => {
+  // The catalog's /OCGs is an indirect array of one hidden group and `nulls` nulls; page 2 fills blue inside the hidden
+  // layer. PDF.js's page side asks for the layers once a document and keeps its answer, a refusal kept as "no layers".
+  async function hiddenLayerList(nulls: number): Promise<Uint8Array> {
+    const shared = { group: 0 };
+    return bombs.pages([
+      async (pdf) => {
+        shared.group = pdf.add('<< /Type /OCG /Name (Hidden) >>');
+        const list = pdf.add(`[${shared.group} 0 R ${'null '.repeat(nulls)}]`);
+        return { page: `${mediaBox} /Contents ${pdf.add(bombs.stream('', '1 0 0 rg 0 0 50 50 re f'))} 0 R`, catalog: `/OCProperties << /OCGs ${list} 0 R /D << /OFF [${shared.group} 0 R] >> >>` };
+      },
+      async (pdf) => ({ page: `${mediaBox} /Contents ${pdf.add(bombs.stream('', '/OC /L BDC 0 0 1 rg 0 0 600 800 re f EMC'))} 0 R /Resources << /Properties << /L ${shared.group} 0 R >> >>` }),
+    ]);
+  }
+
+  it('refuses the opening, so no page is ever drawn with the hidden layer shown', async () => {
+    const given = await toolsWith({ readingUnits: 20_000 });
+    // Within the bounds, the hidden layer stays hidden: page 2 is blank.
+    const blank = await withDocument(await bombs.onePage(bombs.plainPage('1 1 1')), given, (doc) => doc.render(1, box));
+    expect(same(await withDocument(await hiddenLayerList(0), given, (doc) => doc.render(2, box)), blank)).toBe(true);
+    const failed = await openDocument((await hiddenLayerList(40_000)).slice(), undefined, given).then(
+      async (doc) => {
+        // Page 1's drawing asks for the layers and is refused; page 2 then reuses what the page side kept.
+        await doc.render(1, box).catch(() => {});
+        const drawn = await doc.render(2, box).then((bytes) => (same(bytes, blank) ? 'hidden' : 'shown'), (error: unknown) => (error as Error).name);
+        await doc.close();
+        return drawn;
+      },
+      (error: unknown) => error,
+    );
+    expect(failed).toMatchObject({ name: 'PageTooLarge', page: undefined });
+  }, 60000);
+});

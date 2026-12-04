@@ -241,6 +241,11 @@ What PDF.js makes while a bound is passed (a stand-in font, a picture marked as 
 - **WHEN** a step passes a bound and PDF.js is then asked for the file's layers before a new drawing starts
 - **THEN** the layers are read with counts of their own, or refused, and never given as "no layers", so a hidden layer is never shown
 
+#### Scenario: A layer list that itself passes a bound
+
+- **WHEN** a file's list of layers passes a bound (an indirect `/OCGs` of one hidden group and 40,000 nulls, at a reading bound of 20,000)
+- **THEN** opening the file is refused with `PageTooLarge` carrying no page, and no page is ever drawn or measured with the hidden layer shown
+
 ### Requirement: Pictures unpack only what they show
 
 A picture whose size PDF.js knows SHALL stop unpacking once it has the bytes it shows, and the browser's own inflater SHALL be given packed data in pieces of at most 16 KiB, each only when the last has been taken, so it never unpacks a whole stream at once. What every picture shows SHALL NOT change. (SPEC.md: Privacy, limits and security; Definition of done, "Leaves alone what it was not asked to change")
