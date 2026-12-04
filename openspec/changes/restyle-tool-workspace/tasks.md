@@ -2,22 +2,22 @@
 
 ## 1. Owner decision and records
 
-- [ ] 1.1 Add "Tool workspace look (4 Dec 2026)" to `CLAUDE.md`, "Owner decisions since the last SPEC.md export", and note in "Decisions the agent made for the owner" that the control edge, dark colours and column position are replaced.
-- [ ] 1.2 Add a line to `design/README.md` that the owner's 4 Dec 2026 choice, saved in `design/chosen-2026-12-04/`, wins over the screens' layout and colours.
-- [ ] 1.3 In `CLAUDE.md`: list the agent-added values (proposal, "What the owner saw") under "Decisions the agent made for the owner"; mark the 10 Nov control edge, dark colours and column position as replaced; say "No white fill for inputs" still holds, with inputs now on white boxes; add to "Questions waiting for the owner" a request to update the working doc's "Look and feel" Layout and colour rows; note the social image still uses the old background.
+- [x] 1.1 Add "Tool workspace look (4 Dec 2026)" to `CLAUDE.md`, "Owner decisions since the last SPEC.md export", and note in "Decisions the agent made for the owner" that the control edge, dark colours and column position are replaced.
+- [x] 1.2 Add a line to `design/README.md` that the owner's 4 Dec 2026 choice, saved in `design/chosen-2026-12-04/`, wins over the screens' layout and colours.
+- [x] 1.3 In `CLAUDE.md`: list the agent-added values (proposal, "What the owner saw") under "Decisions the agent made for the owner"; mark the 10 Nov control edge, dark colours and column position as replaced; say "No white fill for inputs" still holds, with inputs now on white boxes; add to "Questions waiting for the owner" a request to update the working doc's "Look and feel" Layout and colour rows; note the social image still uses the old background.
 - [ ] 1.4 `.claude/agents/ux-designer.md` still names the 44rem column and the old colours. Agent files are not changed without the owner: the stage 2 brief tells the ux-designer about the 4 Dec 2026 override, and the pull request asks the owner whether to update the file.
 - [ ] 1.5 At archive, update the Purpose line of `openspec/specs/look-and-feel/spec.md` ("one plain column") to match.
 
 ## 2. Styles
 
-- [ ] 2.1 Rewrite the tokens in `src/styles/site.css` (design decision 1), add `--paper`, `.box`, the `.frame` frame (renamed from `.page`), the `[hidden] { display: none !important; }` rule and the header bar layout.
-- [ ] 2.2 Add `tests/unit/palette.test.ts` checking the contrast ratios of design decision 1 in light and dark.
-- [ ] 2.3 `Base.astro`: `layout` prop (`text` default, `wide`); header bar outside `.frame`.
-- [ ] 2.4 `SiteHeader` and `SiteFooter` styles for the bar and the wider frame.
-- [ ] 2.5 `ToolDirectory`: `.groups` grid, each group a `.box`; home passes `layout="wide"`.
-- [ ] 2.6 `ToolShell`: `.workspace` with the tool box and the below box (decision 6); `[slug].astro` tool pages pass `layout="wide"`.
-- [ ] 2.7 `ToolList`: stacked items with lines between (decision 7).
-- [ ] 2.8 Check every component CSS Module for hard-coded colours or fills that look wrong on white, and fix them through tokens only; `PageGrid`'s thumbnail paper uses `--paper`.
+- [x] 2.1 Rewrite the tokens in `src/styles/site.css` (design decision 1), add `--paper`, `.box`, the `.frame` frame (renamed from `.page`), the `[hidden] { display: none !important; }` rule and the header bar layout.
+- [x] 2.2 Add `tests/unit/palette.test.ts` checking the contrast ratios of design decision 1 in light and dark.
+- [x] 2.3 `Base.astro`: `layout` prop (`text` default, `wide`); header bar outside `.frame`.
+- [x] 2.4 `SiteHeader` and `SiteFooter` styles for the bar and the wider frame.
+- [x] 2.5 `ToolDirectory`: `.groups` grid, each group a `.box`; home passes `layout="wide"`.
+- [x] 2.6 `ToolShell`: `.workspace` with the tool box and the below box (decision 6); `[slug].astro` tool pages pass `layout="wide"`.
+- [x] 2.7 `ToolList`: stacked items with lines between (decision 7).
+- [x] 2.8 Check every component CSS Module for hard-coded colours or fills that look wrong on white, and fix them through tokens only; `PageGrid`'s thumbnail paper uses `--paper`.
 
 ## 3. Checks
 
