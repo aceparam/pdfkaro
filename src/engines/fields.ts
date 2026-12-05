@@ -756,3 +756,68 @@ export function fullNameWork(resolve: Resolve, nodes: Iterable<string | Dict>, m
   }
   return total;
 }
+
+// ---------------------------------------------------------------------------
+// qpdf's copies of resources, weighed (fix-flatten-font-lookup, decision 6; moved here from Flatten PDF's step 3b by
+// fix-field-drawing-reads task 0.2, so Fill a form can charge the same copies).
+
+/** The bytes one unit of a copied string, name or number stands for. */
+const copyTextUnits = 32;
+
+/** A length of text in copy units: at least one. */
+export const copyUnitsOf = (length: number) => Math.max(1, Math.ceil(length / copyTextUnits));
+
+/**
+ * The weigher of what qpdf 12.2's `shallowCopy()` copies, which is every direct descendant down to the next indirect
+ * object: each dictionary and array 1, each key its bytes, each leaf 1, but a string's, name's or number's bytes in
+ * units of 32 and a reference 1. JSON.parse keeps none of a long number's digits, so every number is charged as the
+ * longest the file holds (`longestNumber`). Walked iteratively, stopped once past `cap` (the weight given is then at
+ * most `cap`), and remembered by the object walked, so direct objects, which form a tree, are each walked once.
+ */
+export function copyWeigher(cap: number, longestNumber: number | undefined): (value: unknown) => number {
+  const numberUnits = copyUnitsOf(longestNumber ?? 0);
+  const leafUnits = (value: unknown): number => {
+    if (typeof value === 'number') return numberUnits;
+    if (typeof value !== 'string') return 1;
+    const text: string = value;
+    if (isRef(value)) return 1;
+    // A string: two hex digits a byte, or at most two bytes a character of decoded text; a name: its characters.
+    if (text.startsWith('b:')) return copyUnitsOf(Math.ceil((text.length - 2) / 2));
+    if (text.startsWith('u:')) return copyUnitsOf(2 * (text.length - 2));
+    return copyUnitsOf(text.length);
+  };
+  const weights = new Map<object, number>();
+  return (value: unknown): number => {
+    if (!isDict(value) && !Array.isArray(value)) return leafUnits(value);
+    const known = weights.get(value);
+    if (known !== undefined) return known;
+    let total = 0;
+    const stack: unknown[] = [value];
+    while (stack.length > 0 && total <= cap) {
+      const item = stack.pop();
+      if (Array.isArray(item)) {
+        total += 1;
+        for (const child of item) stack.push(child);
+      } else if (isDict(item)) {
+        total += 1;
+        for (const [key, child] of Object.entries(item)) {
+          total += copyUnitsOf(key.length);
+          stack.push(child);
+        }
+      } else total += leafUnits(item);
+    }
+    const weight = Math.min(total, cap);
+    weights.set(value, weight);
+    return weight;
+  };
+}
+
+/**
+ * What qpdf copies when it draws a field with a font found only in /AcroForm /DR (`generateTextAppearance`): the
+ * drawing's /Resources again when it is indirect (`indirect`), and its /Font when that is indirect, or 1 for the /Font
+ * it makes when there is none (missing or null).
+ */
+export function drFontCopies(resources: Dict, indirect: boolean, resolve: Resolve, weigh: (value: unknown) => number): number {
+  const fontRaw = Object.hasOwn(resources, '/Font') ? resources['/Font'] : undefined;
+  return (indirect ? weigh(resources) : 0) + (fontRaw === undefined || fontRaw === null ? 1 : isRef(fontRaw) ? weigh(resolve(fontRaw)) : 0);
+}

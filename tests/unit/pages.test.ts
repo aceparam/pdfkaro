@@ -2,7 +2,7 @@
 // Resize pages: where a page is shown, how numbers are written, the size budget and the capped write (moved here
 // unchanged from stamp.test.ts), and what `readPages` gives with and without `{ objects: true }`.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { plainCopy } from '../../src/engines/plain';
 import { OutputLimit } from '../../src/engines/qpdf';
 import { pageBox, pageUpdateWriter, pdfNumber, readPages, sizeLimit, writePageUpdate } from '../../src/engines/pages';
@@ -86,14 +86,21 @@ describe('the update', { timeout: 60_000 }, () => {
       };
       return { bytes: writePageUpdate(qpdf, 1e8, undefined, options), calls };
     };
-    const shared = await write();
-    expect(shared.calls).toEqual([
-      ['--progress', '/in.pdf', '--update-from-json=/update.json', '--object-streams=generate', '/out.pdf'],
-      ['--check', '/out.pdf'],
-    ]);
-    expect(Buffer.from((await write({})).bytes).equals(Buffer.from(shared.bytes))).toBe(true);
-    const own = await write({ flags: ['--flatten-annotations=print'], objectStreams: 'disable', intermediate: true });
-    expect(own.calls).toEqual([['--progress', '/in.pdf', '--update-from-json=/update.json', '--flatten-annotations=print', '--object-streams=disable', '/out.pdf']]);
+    // qpdf seeds the trailer /ID from the clock, so two writes compared byte for byte
+    // must see the same time, or a second ticking over between them fails the test.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      const shared = await write();
+      expect(shared.calls).toEqual([
+        ['--progress', '/in.pdf', '--update-from-json=/update.json', '--object-streams=generate', '/out.pdf'],
+        ['--check', '/out.pdf'],
+      ]);
+      expect(Buffer.from((await write({})).bytes).equals(Buffer.from(shared.bytes))).toBe(true);
+      const own = await write({ flags: ['--flatten-annotations=print'], objectStreams: 'disable', intermediate: true });
+      expect(own.calls).toEqual([['--progress', '/in.pdf', '--update-from-json=/update.json', '--flatten-annotations=print', '--object-streams=disable', '/out.pdf']]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('the shared update writer counts every piece against its limit before it goes in', async () => {
