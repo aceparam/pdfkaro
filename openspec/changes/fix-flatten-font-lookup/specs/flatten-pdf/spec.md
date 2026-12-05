@@ -128,8 +128,13 @@ The read and the job SHALL take time and memory proportional to the file: dictio
 - **WHEN** 1,000 drawn square comments' drawings share one font list of 30,000 entries, with no form field
 - **THEN** nothing is counted for them, as qpdf copies the form's resources only into field drawings, and the file is flattened
 
+#### Scenario: The form's own resources copied into every field drawing
+
+- **WHEN** 1,000 text widgets' drawings have empty resources and the form's resource list (`/AcroForm /DR`) holds a font list of 1,000 entries, a `/ProcSet` of 100,000 names, a direct array of 100,000 items or a string of 1 MB; or 1,000 text widgets with values and no normal drawing (no `/AP`, an empty `/AP`, or an `/AP` holding only a down drawing) are drawn by qpdf with a form font list of 1,000 entries
+- **THEN** what qpdf would copy from the form's list into each drawing, the drawing it makes for a widget with none included, is counted for every widget entry, passes the bound, and the file is turned away at read time in about a second, with the tool's existing notice, and qpdf is never asked to flatten it (on `main` these files ran up to about 12 s, or failed at about 2 GB)
+
 #### Scenario: Ordinary forms and their font lists
 
-- **WHEN** a form's field drawings each hold the few resources they use, as the fixtures and the measured real forms do (at most 217 counted in a whole file)
+- **WHEN** a form's field drawings each hold the few resources they use, as the fixtures and the measured real forms do (at most 198 counted in a whole file)
 - **THEN** the copy count stays far below the bound and the file is judged as before
 

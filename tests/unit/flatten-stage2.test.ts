@@ -23,6 +23,7 @@ import {
   namedResources,
   nestedNamesForm,
   drawnFieldsForm,
+  drMergeForm,
   orphanWidgets,
   parentLoop,
   pdfBytes,
@@ -260,10 +261,14 @@ describe('round 2: /AcroForm /DR copied into each flattened widget', { timeout: 
   };
 
   it('counts widget entries × the names in /AcroForm /DR into the name work', async () => {
-    expect(await planOf(drFile(20_000, 1000))).toMatchObject({ kind: 'flatten' });
-    expect(await planOf(drFile(20_001, 1000))).toEqual({ kind: 'doubt', doubt: 'name-work' });
-    expect(await planOf(drFile(4_000, 1000, 5))).toMatchObject({ kind: 'flatten' });
-    expect(await planOf(drFile(4_001, 1000, 5))).toEqual({ kind: 'doubt', doubt: 'name-work' });
+    // The copy bound (fix-flatten-font-lookup, stage 2 security F1) turns these files away first, as qpdf copies the 20,000
+    // /DR fonts into each of the 1,000 drawings; the name work is checked with it lifted.
+    expect(await planOf(drFile(20_000, 1000))).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    const names = { ...limits, drawingCopies: Infinity };
+    expect(await planOf(drFile(20_000, 1000), names)).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drFile(20_001, 1000), names)).toEqual({ kind: 'doubt', doubt: 'name-work' });
+    expect(await planOf(drFile(4_000, 1000, 5), names)).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drFile(4_001, 1000, 5), names)).toEqual({ kind: 'doubt', doubt: 'name-work' });
   });
 });
 
@@ -577,7 +582,7 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
       ['own', sharedFontForm(1000, 30_000, { own: true })],
     ];
     for (const [label, bytes] of shapes) expect(await turnedAway(bytes, label), label).toBeLessThan(2_000);
-    expect(limits.drawingCopies).toBe(60_000);
+    expect(limits.drawingCopies).toBe(50_000);
   });
 
   it('turns away 1,000 widgets whose drawings share one /Resources of 30,000 top-level keys and no /Font, drawn or not (stage 1, round 2)', async () => {
@@ -586,12 +591,65 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
   });
 
   it('flattens a file at exactly the bound and turns away the next step past it', async () => {
-    // 1,000 widget entries × (1 top-level key + 1 for /Font looked at + 58 entries) = 60,000, not drawn.
-    expect(await planOf(sharedFontForm(1000, 58, { need: false }))).toMatchObject({ kind: 'flatten' });
-    expect(await planOf(sharedFontForm(1000, 59, { need: false }))).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
-    // Drawn with /DR's font, every charge counts twice: 2 × 1,000 × (1 + 1 + 28) = 60,000.
-    expect(await planOf(sharedFontForm(1000, 28))).toMatchObject({ kind: 'flatten' });
-    expect(await planOf(sharedFontForm(1000, 29))).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    // 1,000 widget entries × (1 top-level key + 1 for /Font looked at + 52 drawing entries + /DR's 1 entry − 5 not counted) = 50,000, not drawn.
+    expect(await planOf(sharedFontForm(1000, 52, { need: false }))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(sharedFontForm(1000, 53, { need: false }))).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    // Drawn with /DR's font, every counted charge counts twice: 2 × 1,000 × (1 + 1 + 27 + 1 − 5) = 50,000.
+    expect(await planOf(sharedFontForm(1000, 27))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(sharedFontForm(1000, 28))).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+  });
+
+  it('charges the /DR side qpdf merges into every flattened widget\'s drawing, and drawings qpdf makes for widgets with none (stage 2 security, F1)', async () => {
+    const shapes: [string, Uint8Array][] = [
+      // Empty drawing resources, a /DR /Font of 1,000 entries: on main 11.6 s at 560 MB, flattened.
+      ['/DR /Font of 1,000 entries', drMergeForm(1000, 'dr-font', 1000)],
+      // Widgets with no /AP that qpdf draws, merged with the same /DR: 11.7 s.
+      ['no drawing, /DR /Font of 1,000 entries', drMergeForm(1000, 'no-drawing', 1000)],
+      // The same with /AP << >> and with an /AP holding only /D: on 9292121 12.5 s and a 12 MB output (stage 2 code review).
+      ['/AP << >>, /DR /Font of 1,000 entries', drMergeForm(1000, 'empty-ap', 1000)],
+      ['/AP with only /D, /DR /Font of 1,000 entries', drMergeForm(1000, 'down-only', 1000)],
+      // A /DR /ProcSet of 100,000 names: qpdf exit 2 at 2,063 MB.
+      ['/DR /ProcSet of 100,000 names', drMergeForm(1000, 'procset', 100_000)],
+      // A direct 100,000-item array in /DR /Font: qpdf exit 2 at 2,098 MB.
+      ['a direct array of 100,000 items in /DR /Font', drMergeForm(1000, 'direct-array', 100_000)],
+      // A 1 MB string in /DR: 1,322 MB.
+      ['a 1 MB string in /DR', drMergeForm(1000, 'string', 1024 * 1024)],
+    ];
+    for (const [label, bytes] of shapes) expect(await turnedAway(bytes, label), label).toBeLessThan(2_000);
+  });
+
+  it('counts each /DR shape exactly: the bound flattens, one less turns the file away', async () => {
+    // Each entry's first 5 units are not counted (the merge of an ordinary drawing qpdf makes with one /DR font).
+    const exact: [string, Uint8Array, number][] = [
+      // No drawing resources; /DR /Font looked at (1) and its 6 entries copied whole (references: no children).
+      ['dr-font', drMergeForm(10, 'dr-font', 5), 10 * (0 + 1 + 6 - 5)],
+      // qpdf's own drawing (/ProcSet and /Font, 2 keys); /Font both hold: 1 + its 1 entry + /DR's 6; drawn with /DR's font, twice.
+      ['no-drawing', drMergeForm(10, 'no-drawing', 5), 10 * 2 * (2 + 1 + 1 + 6 - 5)],
+      ['empty-ap', drMergeForm(10, 'empty-ap', 5), 10 * 2 * (2 + 1 + 1 + 6 - 5)],
+      ['down-only', drMergeForm(10, 'down-only', 5), 10 * 2 * (2 + 1 + 1 + 6 - 5)],
+      // /Font: 1 + /DR's 1 entry; /ProcSet the drawing lacks: 1 + 5 names.
+      ['procset', drMergeForm(10, 'procset', 5), 10 * (0 + 1 + 1 + 1 + 5 - 5)],
+      // Drawing resources of 1 key (/Font, empty); /Font both hold: 1 + 0 + /DR's 2 entries + the direct array's 5 items.
+      ['direct-array', drMergeForm(10, 'direct-array', 5), 10 * (1 + 1 + 0 + 2 + 5 - 5)],
+      // /Font: 1 + 1; /Zz the drawing lacks: 1 + 640 characters counted as at most 2 bytes each, in units of 64.
+      ['string', drMergeForm(10, 'string', 640), 10 * (0 + 1 + 1 + 1 + 20 - 5)],
+    ];
+    for (const [label, bytes, copies] of exact) {
+      const { plain } = await plainCopy(tools, bytes, undefined);
+      const read = await readPages(tools, plain, { objects: true });
+      expect(plan(read, { ...limits, drawingCopies: copies }), label).toMatchObject({ kind: 'flatten' });
+      expect(plan(read, { ...limits, drawingCopies: copies - 1 }), label).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    }
+  });
+
+  it('does not turn away the /DR shapes when /DR is small', async () => {
+    expect(await planOf(drMergeForm(1000, 'dr-font', 1))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'no-drawing', 1))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'empty-ap', 1))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'down-only', 1))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'procset', 2))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'direct-array', 2))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'string', 64))).toMatchObject({ kind: 'flatten' });
   });
 
   it('does not turn away the same shapes with one-entry lists', async () => {
@@ -613,8 +671,8 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
     const bytes = sharedPageResources(10, 20);
     const { plain } = await plainCopy(tools, bytes, undefined);
     const read = await readPages(tools, plain, { objects: true });
-    // Copies: per widget entry, 1 top-level key, 1 for the /DR type /Font looked at, and its 21 entries.
-    const copies = 10 * (1 + 1 + 21);
+    // Copies: per widget entry, 1 top-level key, 1 for the /DR type /Font looked at, its 21 entries and /DR's 1 entry, less the 5 not counted.
+    const copies = 10 * (1 + 1 + 21 + 1 - 5);
     expect(plan(read, { ...limits, drawingCopies: copies })).toMatchObject({ kind: 'flatten' });
     expect(plan(read, { ...limits, drawingCopies: copies - 1 })).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
     // Name work: 10 entries × the page's 21 names, and 10 widgets × /DR's 1 name.

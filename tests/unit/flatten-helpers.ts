@@ -110,6 +110,7 @@ export function sharedList(pages: number, drawn: number, links: number): Uint8Ar
 export {
   deepKids,
   directWidgets,
+  drMergeForm,
   fieldsFile,
   fontObjects,
   fontPlaceCases,
@@ -125,6 +126,7 @@ export {
   sharedLongName,
   sharedPageResources,
   utf16Zoe,
+  type DrMergeShape,
   type FlattenedKind,
   type FontPlaceOptions,
   type SharedFontOptions,

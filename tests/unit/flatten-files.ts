@@ -425,3 +425,47 @@ export function sharedJunkResources(pages: number, keys: number): Uint8Array {
   for (let n = 0; n < pages; n++) bodies.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources 6 0 R /Annots 3 0 R >>');
   return pdf(bodies);
 }
+
+/** The `/AcroForm /DR` shapes of stage 2 security finding F1, each merged by qpdf into every flattened widget's drawing. */
+export type DrMergeShape = 'dr-font' | 'no-drawing' | 'empty-ap' | 'down-only' | 'procset' | 'direct-array' | 'string';
+
+/**
+ * `widgets` text widgets with value `abc` on one page (objects 7 on, each followed by its drawing), whose `/AcroForm /DR`
+ * qpdf merges into each one's drawing resources (stage 2 security, F1): `dr-font`, empty drawing resources and a `/DR
+ * /Font` of `size` entries beside `/Helv`; `no-drawing`, the same `/DR` with widgets that have no `/AP` in a form asking
+ * readers to draw its fields, so qpdf makes each drawing; `empty-ap` and `down-only`, the same with `/AP << >>` or an
+ * `/AP` holding only a `/D` drawing, which qpdf also draws afresh (stage 2 code review); `procset`, a `/DR /ProcSet` of `size` names; `direct-array`,
+ * drawing resources `<< /Font << >> >>` and a `/DR /Font /X` given as a direct array of `size` items; `string`, a `/DR
+ * /Zz` string of `size` bytes.
+ */
+export function drMergeForm(widgets: number, shape: DrMergeShape, size: number): Uint8Array {
+  const first = 7;
+  const ids = Array.from({ length: widgets }, (_, k) => `${first + 2 * k} 0 R`).join(' ');
+  const fonts = Array.from({ length: size }, (_, k) => `/F${k} 4 0 R`).join(' ');
+  const dr = {
+    'dr-font': `<< /Font << ${fonts} /Helv 4 0 R >> >>`,
+    'no-drawing': `<< /Font << ${fonts} /Helv 4 0 R >> >>`,
+    'empty-ap': `<< /Font << ${fonts} /Helv 4 0 R >> >>`,
+    'down-only': `<< /Font << ${fonts} /Helv 4 0 R >> >>`,
+    procset: `<< /Font << /Helv 4 0 R >> /ProcSet [${Array.from({ length: size }, (_, k) => `/P${k}`).join(' ')}] >>`,
+    'direct-array': `<< /Font << /Helv 4 0 R /X [${Array(size).fill('0').join(' ')}] >> >>`,
+    string: `<< /Font << /Helv 4 0 R >> /Zz (${'a'.repeat(size)}) >>`,
+  }[shape];
+  const resources = shape === 'direct-array' ? '<< /Font << >> >>' : '<< >>';
+  const noDrawing = shape === 'no-drawing' || shape === 'empty-ap' || shape === 'down-only';
+  const bodies = [
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${ids}] /DR ${dr} /DA (/Helv 0 Tf 0 g) ${noDrawing ? '/NeedAppearances true' : ''} >> >>`,
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> /Annots [${ids}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    stream('BT /F1 12 Tf 20 770 Td (Page text) Tj ET'),
+    '<< >>',
+  ];
+  for (let k = 0; k < widgets; k++) {
+    const x = 20 + (k % 4) * 140;
+    const y = 20 + Math.floor(k / 4) * 3;
+    bodies.push(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (w${k}) /V (abc) /DA (/Helv 9 Tf 0 g) /Rect [${x} ${y} ${x + 130} ${y + 12}] /P 3 0 R /F 4${shape === 'empty-ap' ? ' /AP << >>' : shape === 'down-only' ? ` /AP << /D ${first + 2 * k + 1} 0 R >>` : noDrawing ? '' : ` /AP << /N ${first + 2 * k + 1} 0 R >>`} >>`);
+    bodies.push(stream(`/Tx BMC EMC % ${k}`, `/Type /XObject /Subtype /Form /BBox [0 0 130 12] /Resources ${resources}`));
+  }
+  return pdf(bodies);
+}

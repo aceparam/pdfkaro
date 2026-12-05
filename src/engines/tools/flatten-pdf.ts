@@ -80,14 +80,15 @@ export const limits = {
   fullNames: 8 * 1024 * 1024,
   /**
    * The most drawing-resource entries qpdf may copy while it flattens widgets (fix-flatten-font-lookup, decision 6): for
-   * every flattened widget entry, counted on every page that lists it, the top-level keys of the resources of the drawing
-   * qpdf flattens (it copies an indirect /Resources once per widget) plus the entries of each sub-dictionary of a type
-   * /AcroForm /DR also holds (merging /DR makes each local), one more for each such type looked at; all of it once more
-   * when qpdf draws the field with a font from /DR. Set by measurement: at the bound the costliest shape (1,000 widgets
-   * whose drawings share small font lists, written out in full) takes about 1.24 s, under 5 s at the phone estimate of
-   * desktop × 3.5 (design "As built"); 100,000 took 1.79 s.
+   * every flattened widget entry, counted on every page that lists it, both sides of qpdf's merge of /AcroForm /DR into
+   * the resources of the drawing it flattens or makes: the drawing's top-level keys and the entries of each sub-dictionary
+   * of a type /DR also holds, and every /DR value copied in (entries with their direct values, array items, string bytes
+   * in units of 64; stage 2 security, F1), one more for each /DR type looked at, less 5 units an entry; all of it once
+   * more when qpdf draws the field with a font from /DR. Set by measurement: at the bound the costliest shape (1,000
+   * widgets with empty drawing resources and a /DR font list of 53 entries, written out in full) takes about 1.30 s,
+   * under 5 s at the phone estimate of desktop × 3.5 (design "As built"); 60,000 took 1.49 s there.
    */
-  drawingCopies: 60_000,
+  drawingCopies: 50_000,
 } as const;
 
 export type Limits = { readonly [K in keyof typeof limits]: number };
@@ -477,13 +478,51 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
     }
   }
   // 3b. The drawing resources qpdf copies for each flattened widget entry, counted on every page that lists it
-  // (fix-flatten-font-lookup, decision 6). Before merging /AcroForm /DR into the drawing it flattens (the /N stream, or
-  // the state /AS names in a /N dictionary), qpdf shallow-copies an indirect /Resources, every top-level key; merging
-  // makes each sub-dictionary of a type /DR holds local, every entry; drawing the field with a /DR font does both again.
-  // Charged per entry, never memoised, as qpdf copies per widget; only key counts are remembered (`keysOf`). Each type
-  // looked at counts one, so the walk over types is bounded by the charge and stops at the bound. Comments are not
-  // charged: qpdf merges /DR only into widgets.
-  const formTypes = formResources ? Object.keys(formResources).filter((type) => isDict(resolve(formResources[type]))) : [];
+  // (fix-flatten-font-lookup, decision 6). qpdf merges /AcroForm /DR into the resources of every widget drawing it
+  // flattens (the /N stream, or the state /AS names in a /N dictionary, or the drawing it makes for a text or choice
+  // field it draws with no /N stream). Both sides are charged:
+  // - the drawing's: an indirect /Resources is shallow-copied, every top-level key; a sub-dictionary of a type /DR also
+  //   holds is made local, every entry;
+  // - /DR's (stage 2 security, F1): a type the drawing lacks, or holds as another kind, gets /DR's whole value copied
+  //   (`drSizeOf`: a dictionary's keys and its direct values' own sizes, an array's items, a string's bytes in units of
+  //   64); a dictionary type both hold gets each /DR entry, a direct one with its children; an array both hold is
+  //   scanned and appended, both lengths.
+  // Each /DR type looked at counts one more, so the walk over types is bounded by the charge and stops at the bound.
+  // Drawing the field with a /DR font copies the drawing again, so then all of it counts twice. Each entry's first
+  // `copyAllowance` units are not counted: they are the merge every widget of an ordinary form qpdf draws already makes
+  // (a drawing qpdf makes, with one /DR font), part of the per-widget flattening cost the entry bounds already hold, so a
+  // form of many plain fields is not turned away for it (`total` caps the entries at 100,000). Charged per entry,
+  // never memoised, as qpdf copies per widget; only sizes are remembered (`keysOf` key counts, `drSizes` per /DR
+  // value). A drawing whose /Resources is not a dictionary counts as empty resources. Comments are not charged: qpdf
+  // merges /DR only into widgets.
+  const textUnits = 64;
+  const copyAllowance = 5;
+  const sizeOf = (value: unknown): number => {
+    if (isDict(value)) return keysOf(value);
+    if (Array.isArray(value)) return value.length;
+    if (typeof value === 'string' && (value.startsWith('u:') || value.startsWith('b:'))) {
+      // Bytes: two hex digits a byte, or at most two bytes a character of decoded text.
+      const bytes = value.startsWith('b:') ? Math.ceil((value.length - 2) / 2) : 2 * (value.length - 2);
+      return Math.max(1, Math.ceil(bytes / textUnits));
+    }
+    return 1;
+  };
+  const dr: Dict = formResources ?? {};
+  const drTypes = Object.keys(dr);
+  const drSizes = new Map<string, number>();
+  const drSizeOf = (type: string, value: unknown): number => {
+    let size = drSizes.get(type);
+    if (size === undefined) {
+      size = sizeOf(value);
+      if (isDict(value)) for (const child of Object.values(value)) if (!isRef(child) && (isDict(child) || Array.isArray(child) || typeof child === 'string')) size += sizeOf(child);
+      drSizes.set(type, size);
+    }
+    return size;
+  };
+  const kindOf = (value: unknown) => (isDict(value) ? 'dict' : Array.isArray(value) ? 'array' : typeof value);
+  // The resources qpdf starts a drawing it makes from, and those of a drawing whose /Resources is not a dictionary.
+  const madeResources: Dict = { '/ProcSet': ['/PDF', '/Text'], '/Font': { '/F': null } };
+  const emptyResources: Dict = {};
   const flattenedDrawing = (annotation: Dict): Dict | undefined => {
     const ap = resolve(annotation['/AP']);
     if (!isDict(ap)) return undefined;
@@ -499,18 +538,29 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
     for (const widget of found.widgets) {
       const annotation = resolve(widget);
       if (!isDict(annotation)) continue;
+      const result = judged.get(widget);
       const drawingDict = flattenedDrawing(annotation);
-      const resources = drawingDict ? resolve(drawingDict['/Resources']) : undefined;
-      if (!isDict(resources)) continue;
-      const times = judged.get(widget)?.fromDr === true ? 2 : 1;
+      let resources: Dict;
+      if (drawingDict) {
+        const own = resolve(drawingDict['/Resources']);
+        resources = isDict(own) ? own : emptyResources;
+      } else if (result?.drawn === true) {
+        // A text or choice field qpdf draws with no /N stream (no /AP, `/AP << >>`, or only /D): qpdf makes a new drawing
+        // and merges /DR into it (stage 2 code review).
+        resources = madeResources;
+      } else continue;
+      const times = result?.fromDr === true ? 2 : 1;
       let charge = keysOf(resources);
-      for (const type of formTypes) {
+      for (const type of drTypes) {
         charge += 1;
-        const sub = Object.hasOwn(resources, type) ? resolve(resources[type]) : undefined;
-        if (isDict(sub)) charge += keysOf(sub);
-        if (copies + times * charge > bounds.drawingCopies) return { kind: 'doubt', doubt: 'drawing-copies' };
+        const drValue = resolve(dr[type]);
+        const mine = Object.hasOwn(resources, type) ? resolve(resources[type]) : undefined;
+        if (mine === undefined || kindOf(mine) !== kindOf(drValue)) charge += drSizeOf(type, drValue);
+        else if (isDict(mine)) charge += keysOf(mine) + drSizeOf(type, drValue);
+        else charge += sizeOf(mine) + sizeOf(drValue);
+        if (copies + times * (charge - copyAllowance) > bounds.drawingCopies) return { kind: 'doubt', doubt: 'drawing-copies' };
       }
-      copies += times * charge;
+      copies += times * Math.max(0, charge - copyAllowance);
       if (copies > bounds.drawingCopies) return { kind: 'doubt', doubt: 'drawing-copies' };
     }
   }
