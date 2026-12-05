@@ -118,8 +118,18 @@ The read and the job SHALL take time and memory proportional to the file: dictio
 - **WHEN** 1,000 text widgets' drawings share one font list of 30,000 entries, the form's own font list naming the field font, whether or not fields are drawn, whether the drawings' resources are shared or each their own, and whether the shared list also holds the field font
 - **THEN** the copies qpdf would make of that list, counted for every widget entry and once more for each field qpdf draws with a font from the form's list, pass the bound and the file is turned away at read time in about a second, with the tool's existing notice ("<name> cannot be flattened by this tool."), and qpdf is never asked to flatten it (on `main` this file ran 15 to 25 s and 1.4 to 2.2 GB, then failed)
 
+#### Scenario: One resources list shared by many field drawings
+
+- **WHEN** 1,000 text widgets' drawings share one resources list of 30,000 entries holding no fonts, the form's own font list naming the field font, whether or not fields are drawn
+- **THEN** the copies qpdf would make of that list, counted for every widget entry and once more for each field qpdf draws with a font from the form's list, pass the bound and the file is turned away at read time in about a second, with the tool's existing notice, and qpdf is never asked to flatten it (on `main` this file ran 10 to 10.5 s at 2.2 GB, then failed)
+
+#### Scenario: Comments sharing a font list
+
+- **WHEN** 1,000 drawn square comments' drawings share one font list of 30,000 entries, with no form field
+- **THEN** nothing is counted for them, as qpdf copies the form's resources only into field drawings, and the file is flattened
+
 #### Scenario: Ordinary forms and their font lists
 
-- **WHEN** a form's field drawings each hold the few fonts they use, as the fixtures and the measured real forms do (at most 124 copied entries in a whole file)
+- **WHEN** a form's field drawings each hold the few resources they use, as the fixtures and the measured real forms do (at most 217 counted in a whole file)
 - **THEN** the copy count stays far below the bound and the file is judged as before
 
