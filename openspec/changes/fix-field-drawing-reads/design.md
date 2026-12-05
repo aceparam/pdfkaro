@@ -81,7 +81,7 @@ Where the two readers differ (one crafted file per shape, each drawing a widget'
 
 ### 1. One qpdf, one call, raw data inline, capped by the stated sizes
 
-`readDrawings` and `measureDrawings` keep their one fresh qpdf per call (also started when there is nothing to read) and their one call naming every id through an argument file. Before the call, the readers add up each named stream's stated `/Length` (direct and whole after the plain copy). A missing or bad `/Length` counts as past the budget. Bad means anything other than a direct whole number from 0 up: a reference, a string, a negative number or a fraction (stage 1, security L1). The cap is checked to be a finite whole number before `capFile` is called; otherwise the result is `'over'`. If the sum passes the budget, they give `'over'` without asking qpdf anything, but the fresh qpdf is still started, so the instance count stays the same (stage 1, security S3). Otherwise the call asks for `--decode-level=none --json-stream-data=inline` into a file capped at `ceil(sum × 4 / 3) + 1,024 × ids + 4,096`, so qpdf can write no more raw data than the dictionaries said. The data is turned from base64 into bytes one drawing at a time, then unpacked (decision 2) and let go, except for the bytes Fill keeps.
+`readDrawings` and `measureDrawings` keep their one fresh qpdf per call (also started when there is nothing to read) and their one call naming every id through an argument file. Before the call, the readers add up each named stream's stated `/Length` (direct and whole after the plain copy). A missing or bad `/Length` counts as past the budget. Bad means anything other than a direct whole number from 0 up: a reference, a string, a negative number or a fraction (stage 1, security L1). The cap is checked to be a finite whole number before `capFile` is called; otherwise the result is `'over'`. If the sum passes the budget, they give `'over'` without asking qpdf anything, but the fresh qpdf is still started, so the instance count stays the same (stage 1, security S3). Otherwise the call asks for `--decode-level=none --json-stream-data=inline` into a file capped at `ceil(sum × 4 / 3) + Σ dictionaryRoom + 1,024 × ids + 4,096`, so qpdf can write no more raw data than the dictionaries said. `dictionaryRoom(dict, longestNumber)` is twice the dictionary as qpdf lays it out (indented by two spaces, a line a key or item), counted in UTF-8 bytes with every number at the read's longest, plus 12 bytes a line: qpdf writes each dictionary indented beside its data, in UTF-8, numbers as the file wrote them, and a deeply nested one takes many times its compact JSON (measured at build: 27 times at 60 levels). As planned, the cap left no room for dictionaries; the build's failing test showed it (see "As built", departures). The data is turned from base64 into bytes one drawing at a time, then unpacked (decision 2) and let go, except for the bytes Fill keeps.
 
 - *Alternative: raw data to files* (`--json-stream-data=file`, as `readRawStreams` does): measured slower on many small drawings (8.3–8.6 s against 6.8–7.1 s at 80,000), as qpdf writes and we read one file per drawing.
 - *Alternative: `readRawStreams` with `rawBatches`*: the instance count would follow the drawings' sizes and count. Both tools promise one qpdf to read the drawings whatever the file (`add-flatten-pdf` question 10, `add-fill-pdf-form` decision 10).
@@ -115,8 +115,8 @@ With qpdf no longer unpacking, one bad drawing no longer fails the call. For Fil
 
 ### 5. Budgets and what is held
 
-- Fill: the budget is `limits.textWork` (32 MiB), as now. `spend` counts every unpacked byte, with the 64 MiB step cap as a backstop. The bytes kept are at most the budget. The raw JSON is at most `ceil(sum × 4 / 3) + 1,024 × ids + 4,096`, with the stated sum at most 32 MiB (decision 1), so never more than the unpacked JSON could be today. Each drawing's raw bytes are made from base64, unpacked and dropped in turn.
-- Flatten: the same, keeping only sizes. The same budget, and the same `'over'` when it is passed.
+- Fill: the budget is `limits.textWork` (32 MiB), as now. `spend` counts every unpacked byte, with the 64 MiB step cap as a backstop. The bytes kept are at most the budget. The raw JSON is at most `ceil(sum × 4 / 3) + Σ dictionaryRoom + 1,024 × ids + 4,096`, with the stated sum at most 32 MiB (decision 1 and departure 1), so the data part is never more than the unpacked JSON's could be today, and each dictionary's part is about twice what qpdf writes for it. Each drawing's raw bytes are made from base64, unpacked and dropped in turn.
+- Flatten: the same, keeping only sizes: the reads hand each drawing to a callback, and Flatten keeps its length alone, so no drawing's bytes outlive their own turn (stage 2, architect). The same budget, and the same `'over'` when it is passed.
 - `ids` are bounded as now: Fill by its 100,000 box entries, Flatten by `limits.total` (100,000).
 
 ### 6. Fill a form counts qpdf's copies, with Flatten's weigher
@@ -124,7 +124,7 @@ With qpdf no longer unpacking, one bad drawing no longer fails the call. For Fil
 - **Moved, with no change in behaviour, in task 0.2's pull request** (stage 1, program manager): Flatten's `unitsOf`, `leafUnits` and `weightOf` (iterative, memoised by object, cut past a cap, numbers at the file's longest) become `copyWeigher(cap, longestNumber)` in `fields.ts`. The `/DR`-font drawing charge becomes `drFontCopies(resources, indirect, resolve, weigh)` (with `copyUnitsOf` exported for step 3b's per-type charge) (an indirect `/Resources` copied, plus its `/Font` copied when indirect, or 1 when missing or `null`). Flatten step 3b calls both. Task 0.2 checks its counts (`fill-kinds.pdf` 165, IRS 1040 9, SF 2809 459, every other 0) and its outputs byte for byte, so the later behaviour change sits on code already proven equal.
 - **Fill a form**: `survey` keeps, on each `WidgetPlan` qpdf will draw, whether its font came only from `/AcroForm /DR` (`fromDr`, already worked out by `fontPlace` in `judgeText` and kept today only for the boxes Fill draws itself). `changesFor` charges `drFontCopies(…) − 5` (Flatten's `copyAllowance`), at least 0, for each changed widget added to `redrawn` whose font is `fromDr` and which has a drawing. It does this before anything is written, against `limits.drawingCopies`, and throws `OutputLimit` past it, as the text work does (owner question 2: in the job, on the answers given). A job refused here starts four qpdf instances, as any job refused before writing does today, so the Privacy draft's Fill a form paragraph stays true (task 1.4 checks the count; task 6.4 rereads the paragraph). Widgets with no drawing are not charged, because qpdf starts their drawing with its own direct resources. Measured: the same 1,000 × 30,000 file with the field font in the shared list costs nothing (1.4 s, 217 MB).
 - **Reading numbers**: Fill's `readPages` call gains `numbers: true`, so numbers weigh as the file's longest (Flatten's rule). `plain-*.js` already holds it.
-- **The bound**: starts at Flatten's 80,000. Task 3.3 sets it by Flatten's rule: the costliest shape at the bound takes under 5 s at the phone estimate (desktop × 3.5) and stays within 100 MB of the ordinary 2,000-field form in Node. Every fixture and real form counts 0, so any bound in the measured range keeps them. Measured: about 80,000 units cost 0.5 to 2 s over 2 to 2,000 boxes. About 800,000 units cost 3.3 to 4.9 s, which is over the phone rule.
+- **The bound**: 80,000, Flatten's. Judged as built (departure 5): the copies' share of a job at the bound, beyond the ordinary 2,000-box form (which alone takes about 1.45 s, 5.1 s at the phone estimate of desktop × 3.5), stays small (0.31 s, about 1.1 s at × 3.5, on the costliest shape), and every shape at the bound stays within 100 MB of that ordinary form in Node. Flatten's own rule, the whole job under 5 s at × 3.5, cannot hold for 2,000 boxes whatever the bound. Every fixture and real form counts 0, so any bound in the measured range keeps them. Measured: about 80,000 units cost 0.5 to 2 s over 2 to 2,000 boxes. About 800,000 units cost 3.3 to 4.9 s, which is over the phone rule.
 
 ### 7. Proof: failing first, then byte for byte
 
@@ -135,7 +135,7 @@ With qpdf no longer unpacking, one bad drawing no longer fails the call. For Fil
 
 Today `judge` measures a lone Flate drawing only when the guess (`/Length` × 1,032) passes the text work. Below the guess, qpdf unpacks the drawing in the flattening call. qpdf's PNG and TIFF predictors build their row buffers from `/DecodeParms` before any data is read, so the 1,032 guess does not bound them (security S1: 1.2 KB, 1.92 GB, exit 2). Now `judge` adds a lone Flate drawing whose `/DecodeParms` is present and not `null` (direct or resolved) to the drawings to measure, whatever the guess, and `plan` asks to measure when any such drawing is not yet measured. The decoder refuses predictor rows over 1 MiB, so such a file is `'over'` and turned away before qpdf flattens it.
 
-- *Alternative: measure every redrawn drawing*: simpler to state, but it would unpack every drawing of every form asking to be drawn. On the 80,000-drawing shape that costs the full 6.8 s even where the guess passes today, for no bound gained on parameter-free Flate, which the 1,032 ratio does bound.
+- *Alternative: measure every redrawn drawing*: simpler to state, but it would unpack every drawing of every form asking to be drawn. On the 80,000-drawing shape that costs the full 6.4 to 6.6 s (as built) even where the guess passes today, for no bound gained on parameter-free Flate, which the 1,032 ratio does bound.
 - *Time cost*: only drawings with `/DecodeParms` are added. Across the 38 files, at most 3 streams of any kind carry `/DecodeParms` after the plain copy (`extract-kinds.pdf` 3, SF 2809 2, `compress-kinds.pdf` and `compress-scans.pdf` 1 each), and none of the 510 field drawings carries it (checked on the plain copies). So ordinary forms measure nothing more.
 - Fill a form needs no such change: it already reads every drawing it may redraw with our decoder, and qpdf redraws only Fill's unpacked copies. Task 1.3 adds the huge-row shape to Fill's read and job peak tests (security S4).
 
@@ -145,7 +145,7 @@ Today `judge` measures a lone Flate drawing only when the guess (`/Length` × 1,
 
 ### Page budget, WebAssembly and requests
 
-Nothing changes before a pick, so page weights are unchanged. WebAssembly is fetched at the pick, as now. After a pick, `/fill-pdf-form` gains `fflate-*.js` (6,283 B gzip) and the split overhead (about 0.8 to 0.9 KB); it already fetches `zlib-*.js` through `content-*.js`. `/flatten-pdf` gains `fflate-*.js`, `zlib-*.js` (2,217 B) and `decode-*.js` (estimated about 3.3 KB), about 11.8 KB. Grayscale PDF, Repair PDF and Extract images fetch `decode-*.js` beside a smaller `content-*.js`: one more request and about +0.8 to 0.9 KB each. These are estimates, re-stated after task 2.6 measures them. Task 2.6 records "most fetched after a pick" (2,104.2 KB today) and every chunk's size. The qpdf instance counts are unchanged in both tools (5 at read for Fill, 7 or 4 in a job; Flatten as in its spec).
+Nothing changes before a pick, so page weights are unchanged. WebAssembly is fetched at the pick, as now. As measured (task 2.6, gzip -9 against 3d0fb90): after a pick, `/fill-pdf-form` gains 7,393 B after stage 2 (7,157 B at 47ef644; `fflate-*.js` 6,281 B and the decoder's file 2,764 B, less 2,402 B from `content-*.js`, with `fields-*.js` +355 B and its engine +159 B; it already fetched `zlib-*.js`), one more file for the decoder and one for fflate. `/flatten-pdf` gains 11,913 B after stage 2 (11,672 B at 47ef644; `fflate-*.js`, `zlib-*.js` 2,217 B, `decode-*.js`, `fields-*.js` +355 B, its engine +55 B), three more files. Grayscale PDF, Repair PDF and Extract images each fetch one more file and about 0.38 KB more (the split's overhead, 358 B, and their engines' import names). "Most fetched after a pick" is 2,105.2 KB (51 files), against 2,104.3 KB (50 files) on 3d0fb90; page weights are unchanged. The qpdf instance counts are unchanged in both tools (5 at read for Fill, 7 or 4 in a job; Flatten as in its spec).
 
 ## Threats considered
 
@@ -164,10 +164,11 @@ Nothing changes before a pick, so page weights are unchanged. WebAssembly is fet
 
 - [Crafted Flate that unpacks to less than its raw size is now `'over'` once its raw data passes the cap] → only padding of empty blocks does this. It is turned away or left, the safe direction, and is named in the Fill spec scenario "Raw drawing data past the text work".
 - [Damaged drawings are judged differently (decision 3)] → owner question 1. The safe direction, except that one bad drawing no longer leaves every field in Fill a form. That field is still left, and qpdf never touches it (it is set aside).
-- [Flatten measuring very many drawings is slower] → 4.4 s becomes 6.8 s at 80,000 drawings. This is still "well under a minute" (Flatten's spec). The build may tune the base64 step (task 2.7 records the figure).
-- [More fetched after a pick] → owner question 3. About 7.2 KB on Fill a form, about 11.8 KB on Flatten PDF, and about +0.8 to 0.9 KB and one request on Grayscale PDF, Repair PDF and Extract images.
+- [Flatten measuring very many drawings is slower] → 4.4 s becomes 6.4 to 6.6 s at 80,000 drawings (as built). This is still "well under a minute" (Flatten's spec). The build may tune the base64 step (task 2.7 records the figure).
+- [More fetched after a pick] → owner question 3. Measured: 7.4 KB on Fill a form, 11.9 KB on Flatten PDF, and about 0.4 KB and one request on Grayscale PDF, Repair PDF and Extract images.
 - [Flatten turns away forms whose drawings carry predictors the decoder does not take] → owner question 1. None of the 38 files has a field drawing with `/DecodeParms`.
 - [The copy bound turns away a genuine form] → none of the 38 files counts anything. A genuine form would need many changed boxes whose drawings name a large shared font list without the field's font. The sentence is the shared output-limit one.
+- [One long number makes the dictionary room very generous] → every number counts at the file's longest, so a dictionary of many numbers beside one long number gets far more room than qpdf writes (measured at stage 2: about 200× on 5,000 32-digit numbers beside one of 5,002 digits). Nothing is allocated from the cap, so memory is unaffected; the cap then no longer stops qpdf writing more raw data than stated, which cannot happen after `plainCopy` (lengths are written direct and true). Stage 2 code review.
 
 ## Migration Plan
 
@@ -176,7 +177,7 @@ None: rebuild and redeploy. Rollback is reverting the pull request. Files alread
 ## Found, not changed
 
 - `qpdf --check` does not unpack a field drawing (measured), so it is not this change's subject. Its reading of page drawings stays the shared item of entry 34.
-- `plainCopy` unpacks and packs again filter chains such as `[/FlateDecode /FlateDecode]` (7.8 s from a 2.8 KB file, flat memory, security S2), on every PDF tool. Shared follow-up: refuse or charge chains from the dictionaries before `plainCopy`.
+- `plainCopy` unpacks and packs again filter chains such as `[/FlateDecode /FlateDecode]` (7.8 s from a 2.8 KB file, flat memory, security S2), on every PDF tool. Shared follow-up: refuse or charge chains from the dictionaries before `plainCopy`. The same follow-up should judge row size from `/DecodeParms` before `plainCopy`: a one-item filter array with predictor parameters (`/Filter [/FlateDecode] /DecodeParms [<< /Predictor 12 /Columns 500000000 >>]`) is unpacked by `plainCopy` on every PDF tool, and a 1.2 KB file reaches 3.85 s at 1.07 GB (stage 2, security, recorded only).
 - `fields.ts`'s `need` is the tenth copy (eight private, `shrink.ts`'s exported one, and this). Moving `need` into one shared file is its own change.
 - Repair PDF imports only `decodeContent`, `decodesContent`, `maxContentBytes` and `PageTooLarge` from `content.ts`. Once `decode.ts` exists it could import the first three from there and `PageTooLarge` from wherever it then lives, and drop the tokenizer (architect A6, later).
 - Out of scope, as the proposal says: direct widget dictionaries in Fill a form's `/Annots`, `insetOf` and an indirect `/BS`/`/W`, Fill's own shallow copy before `copyCost`, and cases K, M and N.
@@ -194,3 +195,139 @@ See `proposal.md` "Open decisions and owner questions touched": three new questi
 - **`check:worker`**: the new rule "decode.ts never imports content.ts" passes, and fails on a scratch `import type { Read } from './content'` added to `decode.ts` ("src/engines/decode.ts imports the content reader (./content); the decoder must never bring content.ts with it."), which was not committed.
 - **Built files**: the same 64 files, and no `decode-*.js`. With `content.ts` its only importer, the bundler inlines `decode.ts` into `content-*.js`, so it splits out only in task 2, when `fields.ts` imports it. Gzip sizes against `main` (same build machine): `fields-*.js` 4,093 → 4,359 B (+266, the weigher), `flatten-pdf-*.js` 6,788 → 6,581 B (−207), `content-*.js` 7,161 → 7,157 B. Every other file changed by −4 to +7 B, which is the chunk hashes named inside them. "Most fetched after a pick" is 2,104.3 KB (50 files), against 2,104.2 KB recorded on `main`. Page weights are unchanged.
 - **Checks**: lint, type check (0 errors) and `npm run spec` (34 passed) pass. The touched unit files all pass, run one at a time with `--maxWorkers=2`: `content` 298, `content-decode` 104, `content-generated` 4, `content-box` 14, `fields` 20, `flatten-pdf` 36, `flatten-stage2` 55, `fill-pdf-form` 53, `grayscale-pdf` 120, `repair-pdf` 33, `repair-hostile` 44, `rebuild` 30, `extract-images` 29, `extract-images-fixtures` 17, `extract-images-hostile` 17, `extract-images-text` 5, `multilingual` 24, `engine-loads` 3. The build, `weigh`, `check:worker`, `check:csp` and `check:seo` pass. The e2e specs of the five tools (`grayscale-pdf`, `repair-pdf`, `fill-pdf-form`, `extract-images`, `flatten-pdf`, phone and desktop) gave 183 passed. They ran against a build with `SITE_ORIGIN=http://localhost:4391`, served on port 4391 through a scratch copy of the Playwright config that was not committed, so port 4321 was left alone.
+
+### Tasks 1 to 7: the build
+
+**Failing first (tasks 1.1 to 1.6), run on 3d0fb90 before any engine change.** The writers `drawingBombForm`, `edgeDrawingsForm` and `predictorForm` are in `tests/unit/flatten-files.ts`, re-exported from both helpers. The bomb is packed a MiB at a time with fflate's streaming zlib (1 GiB in about 7 s, cached per size, never whole in memory). Every crafted file passes `qpdf --check`, and the huge-row file is 1,123 bytes. Results on 3d0fb90:
+- `fields.test.ts`, 7 failing:
+  - `--decode-level=generalized` was used;
+  - the 256 MiB bomb was unpacked by qpdf;
+  - the edge set gave `'over'` (raw deflate failed the whole call);
+  - a lying `/Length` was read;
+  - the stated-sum and bad-`/Length` cases made a call;
+  - the huge-row drawing gave `'over'`.
+  
+  The fixture table test and the open-in-qpdf test passed, as expected. `field-drawings-expected.json` holds 69 drawings recorded with 3d0fb90's reader.
+- `fill-pdf-form.test.ts`, 6 failing:
+  - the four many-boxes shapes and the one-box 50,000-entry list drew with qpdf, taking 13.5 to 33.2 s, with one exit 2;
+  - the edge form left every field.
+- `flatten-stage2.test.ts`, 3 failing: the plan did not ask to measure predictor drawings, and the huge-row file planned to flatten.
+- `field-drawing-memory.test.ts`, 4 failing:
+  - Fill a form's read grew 1,071 MB on the bomb and 2,073 MB on the huge rows;
+  - Flatten PDF read 'ready' on the huge rows.
+
+The memory tests rely on Vitest running each test file in its own process. `maxRSS` is a high-water mark, so a case over the bound either raises the peak itself or follows a case that already failed.
+
+**As built, Node, each case in its own process** (scratch `build2/measure.txt`):
+
+| Case | 3d0fb90 | Now |
+| --- | --- | --- |
+| Fill a form, 1 GiB bomb, read | 1.94 s, 1,164 MB | 221 ms, +43 MB |
+| Fill a form, 1 GiB bomb, job | 3.45 s, 1,239 MB | 254 ms, +47 MB in all |
+| Fill a form, huge rows | read 1.64 GB, read and job 2.55 GB (security) | read 54 ms, job 68 ms, +16 MB |
+| Flatten PDF, bomb asked to be drawn | read 1.79 s, 1,160 MB | read 209 ms, job refused in 203 ms, +45 MB |
+| Flatten PDF, huge rows | job 1.92 GB, then exit 2 (security) | turned away at read in 66 ms, job refused in 40 ms, +13 MB |
+
+**Chromium** (scratch `build2/chromium-mem.mjs`): the RSS of the whole browser process tree, sampled every 200 ms, over its level after the page loaded, at 1280px. These figures include PDF.js's capped thumbnail.
+
+| Case | 3d0fb90 | Now |
+| --- | --- | --- |
+| Fill a form, bomb, read then filled | +1,244 MB (read 2.4 s, job 2.4 s) | +191 MB (0.86 s, 0.86 s) |
+| Fill a form, huge rows, read then filled | +1,554 MB | +68 MB |
+| Flatten PDF, bomb asked to be drawn | +1,085 MB, turned away | +185 MB, turned away |
+| Flatten PDF, huge rows | read as ready, job failed at +1,856 MB | turned away at read, +54 MB |
+
+**Task 2.7.** Flatten PDF measuring 80,000 drawings (`drawnFieldsForm(80,000, false, 1000, 20,000)`) took 6,382 and 6,649 ms over two runs, with `judgeFile` at 8.6 to 8.8 s and maxRSS 937 to 981 MB. On 3d0fb90 the same took 4,424 ms at 866 MB. This is under the 10 s stop, and the existing "Many field drawings measured" test passes.
+
+**Task 3.2: copy counts.** On the fixtures and the five real forms the count is 0, with every field that can be filled changed: none of their boxes qpdf draws takes its font only from `/DR`, as measured at the proposal with the same charge. The identity run below also shows every output unchanged. `sharedFontForm(2000, 20)` counts 78,000: each box charges 44 units (the resources 3, the font 41), less 5. That is within the bound, so the file is filled.
+
+**Task 3.3: the bound.** The bound stays at 80,000. Measured in Node, each in its own process, every field answered:
+
+| Shape | Units | Read | Job | maxRSS |
+| --- | --- | --- | --- | --- |
+| Ordinary 2,000-box form (`own`, no copy) | 0 | 0.90 s | 1.45 s | 279 MB |
+| 2 boxes × 20,000 entries | ~79,990 | 0.25 s | 0.71 s | 172 MB |
+| 200 × 200 | ~79,200 | 0.17 s | 0.58 s | 200 MB |
+| 2,000 × 20 | 78,000 | 0.72 s | 1.76 s | 268 MB |
+| A 1.27 MB name in the shared list, 2 boxes | ~79,370 | 0.31 s | 0.75 s | 174 MB |
+| Twelve 100,000-digit numbers in the list, 2 boxes | ~75,000 | 0.19 s | 0.35 s | 180 MB |
+
+A 1,000,000-digit integer, as planned, is read by qpdf as damaged (on 3d0fb90 too), so twelve 100,000-digit reals were measured instead. Past the bound, 1,000 × 30,000 stops in 0.69 s at 235 MB (it was 14.9 s and 1.39 GB), and 2,000 × 100,000 stops in 1.74 s at 265 MB (it was 32 s and 2.24 GB). Every shape stays within 100 MB of the ordinary form.
+
+The costliest at the bound, 2,000 × 20, takes 1.76 s, which is 6.2 s at desktop × 3.5. Only 0.31 s of that is beyond the ordinary 2,000-box form, which itself takes 1.45 s (5.1 s at × 3.5). Copies cost about 1.1 s at the phone estimate. The rest is qpdf drawing 2,000 boxes, which no bound in this change reaches. This is recorded beside `add-fill-pdf-form` question (4) (the bounds), not as a new question.
+
+**Task 4.1: byte for byte.** The task 0.2 harness ran again on all 33 fixtures and the five real forms, with `Date.now` fixed. It covers Grayscale PDF, Repair PDF, Extract images and Flatten PDF (read and job) and Fill a form (read, first field answered), plus Flatten's copy counts. All 228 lines are identical to 3d0fb90's, the trailer `/ID` included. The reader comparison table (`field-drawings-expected.json`) also holds. Task 4.2: the existing fixture loops and instance-count tests pass (Fill 5 / 7 / 4).
+
+**Task 2.3: `check:worker`.** On the build, the decoder sits in `decode-CZAkyW8i.js` alone. Flatten PDF's built imports reach it and do not reach `content-*.js`. The rules pass, and each failed on a scratch change that was not committed:
+- `fields.ts` importing `./content`;
+- `decode.ts` importing `./qpdf-json` at run time;
+- the decoder's marker added to `flatten-pdf-*.js`, which reports two holders, the wrong name and an engine file holding it;
+- `content-*.js` imported from `flatten-pdf-*.js`, which reports that it reaches the tokenizer's file;
+- the marker added to the worker file, which `lateSources` and the single-file rule report.
+
+`scripts/page-weight.mjs` names `decode` in `loadedLater`, and its `fflate` and `zlib` lines now name the new fetches.
+
+**Task 2.6: built files.** The build has 65 files, against 64 on 3d0fb90. Gzip -9 sizes against 3d0fb90:
+
+| File | 3d0fb90 | Now | Change |
+| --- | --- | --- | --- |
+| `decode-*.js` | — | 2,764 B | new (estimated 3.3 KB) |
+| `content-*.js` | 7,157 B | 4,755 B | −2,402 B (estimated 4.8 KB) |
+| `fields-*.js` | 4,359 B | 4,714 B | +355 B |
+| `fill-pdf-form-*.js` | 12,622 B | 12,781 B | +159 B |
+| `flatten-pdf-*.js` | 6,581 B | 6,636 B | +55 B |
+
+The split's overhead is 358 B. `extract-images`, `grayscale-pdf` and `repair-pdf` grow by +16 to +17 B (import names). Every page weight is the same within 0.1 KB. "Most fetched after a pick" (`weigh` counts every file loaded late) is 2,105.2 KB over 51 files, against 2,104.3 KB over 50. Per page, see "Page budget, WebAssembly and requests".
+
+**Departures from the plan, each found in the build:**
+1. **The JSON file's cap gives each dictionary room** (design decision 1). Capped at the stated sizes alone, as planned, qpdf's file had no room for a drawing's dictionary, which qpdf writes beside its data. The existing test "copies one shared drawing's direct resources of 1,000,000 fonts once for 1,000 boxes" then found its field left, where 3d0fb90 filled it. `dictionaryRoom` was first twice the dictionary's two-space-indented JSON plus 12 a line (7.58 MB for a qpdf file of 3.59 MB at 100,000 direct fonts, 67.8 KB for 33.4 KB at 60 levels). Stage 2's code review found that this counted UTF-16 units and numbers as JS reprints them, while qpdf writes UTF-8 and each number as the file wrote it: on 47ef644 a `/Name` of 6,000 Chinese characters (UTF-16BE) or a 20,000-digit `/X` gave `'over'`, where 3d0fb90 read both. Both failed in the test on 47ef644. Now `dictionaryRoom(dict, longestNumber)` walks the dictionary iteratively and counts the same indented layout in UTF-8 bytes (control characters as six-byte escapes), each number at the read's longest (both tools read with `numbers: true`), plus 12 a line, twice over. The test reads all four shapes and checks the room against what qpdf really writes for that stream: never less, and under 2.5 times (with every other number counted as the longest).
+2. **A drawing with no filter is read as its data**, unless it has `/F`, `/FFilter`, `/FDecodeParms`, `/DP` or `/DecodeParms`. The shared decoder reports a stream with no filter as not decoded (its spec). The plain copy packs every such drawing as Flate, so no fixture or real form meets this case.
+3. **`fflate` is asked for only when a drawing must be unpacked.** The worker loads it for both tools by `loads`, so the requests do not change. Tests whose tools held only qpdf are given fflate. Test stubs in `flatten-stage2.test.ts` and `fill-pdf-form.test.ts` now spread the shared tools, and `recordingTools` and `fflateTool` are in `stamp-helpers.ts`.
+4. **One existing expectation changed.** The reading test fed a lone ASCIIHex stream that never reaches the reads, because the plain copy packs it as Flate. qpdf unpacked it before; the shared decoder does not take it, so it is now not read.
+5. **Task 3.3's pass condition failed as written** (stage 2, program manager). "The costliest stays under 5 s at desktop × 3.5": 2,000 × 20 takes 1.76 s, 6.2 s at × 3.5. The ordinary 2,000-box form with no copies takes 1.45 s, 5.1 s at × 3.5, so no copy bound can meet that rule. What was judged instead, and is now the rule in decision 6 and task 3.3: the copies' share beyond the ordinary form (0.31 s, about 1.1 s at × 3.5) and the 100 MB rule. The bound stays 80,000. A follow-up line for Fill a form question (4) is in tasks.md.
+6. **The unfiltered refusal path is tested** (stage 2, code review suggestion): a drawing with no filter carrying `/F`, `/DP` or `/DecodeParms` is not read, and one with none of them is read as its data.
+
+**Tasks 6.1 to 6.4: end-to-end.** The build used `SITE_ORIGIN=http://localhost:4391` and was served on port 4391 through a scratch copy of the Playwright config that was not committed, so port 4321 was left alone.
+- **Full run** (`playwright test --trace off`, every project, nothing else building): 1,319 passed, 5 failed and 20 did not run, in 29.1 min.
+  - Four failures are `sign-pdf.spec.ts:1064` and `:1111` at both widths. That spec hard-codes `localhost:4321` (lines 1013 and 1045, recorded in `CLAUDE.md` entries 42 and 43), so it cannot pass on another port. This change does not touch it.
+  - The fifth is `uniform-requests.spec.ts` `/fill-pdf-form`: the new 1 GiB bomb row waited for a thumbnail. PDF.js's cap refuses that page, as for the cap's own rows, so the row now carries `noThumbnail`.
+  - The 20 that did not run are the `performance` project, which depends on the others passing.
+- **Rerun:** `uniform-requests.spec.ts` for `/fill-pdf-form`, `/flatten-pdf`, `/grayscale-pdf`, `/repair-pdf` and `/extract-images-from-pdf` gave 5 passed. The `performance` project with `--no-deps` gave 20 passed.
+- The new cases passed in the full run: Fill a form's bomb case, Flatten PDF's two turned-away cases at 360px and 1280px, and the required and forbidden file lists of the five tools. The no-upload tests of both tools passed unchanged.
+- The Privacy draft's Fill a form paragraph (line 208 on 3d0fb90) still holds: a job stopped by the copy bound starts four qpdf instances, as `fill-pdf-form.test.ts` checks, which is the "turned away before the new file was written" case it names. No words on any page changed; no screenshots.
+
+**Task 7.1: checks** (left unticked: its end-to-end item is completed by CI's full run on port 4321, which includes `sign-pdf.spec.ts` and the `performance` project with its dependencies). These all pass:
+- lint;
+- the type check (0 errors);
+- `npm run spec` (34 passed);
+- the build with `weigh`, `check:worker`, `check:csp` and `check:seo`;
+- every unit file, run one at a time with `--maxWorkers=2`: 110 files, 3,774 tests, none skipped;
+- the end-to-end runs above.
+
+### Stage 2 fixes
+
+These are on top of 47ef644. The code review and the program manager asked for changes; privacy, the architect and security approved with suggestions.
+
+- **`dictionaryRoom` counts what qpdf writes** (code review, must fix; departure 1). It counts UTF-8 bytes and every number at the read's longest; both readers take `longestNumber` from the read.
+  - The test failed on 47ef644 for the 6,000-character Chinese name and for the 20,000-digit number (each returned `'over'`), and passes now.
+  - It checks all four shapes against qpdf's own file for that stream: the room is never less, and under 2.5 times.
+- **Departure 2's refusal path is tested.** An unfiltered stream with `/F`, `/DP` or `/DecodeParms` is not read. This test passed on 47ef644 too; it adds coverage, not a fix.
+- **Flatten keeps sizes only** (architect). The reads hand each drawing to a callback, `readDrawings` keeps the bytes and `measureDrawings` keeps the lengths. That is design decision 5's "only sizes".
+- **Documents** (program manager):
+  - Decision 5's cap formula is corrected.
+  - Departure 5 records task 3.3's failed pass condition; decision 6 and task 3.3 now say what was judged.
+  - The as-built 6.4 to 6.6 s replaces the prototype's 6.8 s.
+  - Task 7.1 is left unticked until CI's full run on port 4321.
+  - The Fill a form (4) line is added under "Workflow follow-up".
+- **Privacy draft comment** (privacy): the copy-bound test block is named in the comment at `src/pages/privacy.astro` line 205. The comment is not emitted: the built page does not hold it, and `/privacy` weighs the same 7.0 KB.
+- **Security, recorded only:** the one-item filter array with predictor parameters is added to the `plainCopy` follow-up under "Found, not changed".
+- **Checks:**
+  - The 228 identity lines (both tools and the three content-reader tools, on every fixture and the five real forms, `Date.now` fixed) are again identical to 3d0fb90's.
+  - The touched unit files pass, run one at a time with `--maxWorkers=2`: `fields` 31, `field-drawing-memory` 4, `fill-pdf-form` 61, `flatten-pdf` 36, `flatten-stage2` 58, `privacy-page` 36 and `engine-loads` 3.
+  - Lint, the type check (0 errors), `npm run spec` (34) and the build with `weigh`, `check:worker`, `check:csp` and `check:seo` pass.
+- **Sizes:**
+  - `fields-*.js` grows from 4,714 B to 4,950 B (+236 B, the layout walk).
+  - `fill-pdf-form-*.js` is 12,785 B (+4 B) and `flatten-pdf-*.js` 6,641 B (+5 B).
+  - "Most fetched after a pick" is 2,105.5 KB, and page weights are unchanged.
+  - Fill a form now fetches 7,393 B more after a pick than on 3d0fb90, and Flatten PDF 11,913 B more.
+- **End-to-end:** `fill-pdf-form.spec.ts`, `flatten-pdf.spec.ts` and `uniform-requests.spec.ts` (phone and desktop) gave 120 passed in 12.1 min. They ran against a build with `SITE_ORIGIN=http://localhost:4391` on port 4391, using a scratch Playwright config that was not committed.

@@ -36,7 +36,7 @@ import { isDict, isRef, type Dict } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, InspectOutcome, Inspector } from '../types';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
-export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['qpdf'] };
+export const loads: EngineModule['loads'] = { read: ['qpdf', 'fflate'], job: ['qpdf', 'fflate'] };
 
 type Options = { passwords?: unknown };
 
@@ -161,7 +161,7 @@ type ArrayRead = {
 
 export type FlattenPlan =
   | { kind: 'doubt'; doubt: Doubt }
-  /** The estimate of redrawn fields' Flate drawings passes the text work: these drawings are measured, then the plan is made again. */
+  /** The estimate of redrawn fields' Flate drawings passes the text work, or one has /DecodeParms: these drawings are measured, then the plan is made again. */
   | { kind: 'measure'; ids: string[] }
   | { kind: 'nothing' }
   | {
@@ -360,6 +360,8 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   const judged = new Map<unknown, Judged>();
   // Flate drawings of redrawn fields not yet measured: when their estimate passes the text work, the caller measures them.
   const unmeasured = new Set<string>();
+  // Those of them with /DecodeParms: measured whatever the estimate (decision 8 of fix-field-drawing-reads).
+  const mustMeasure = new Set<string>();
   // Each radio group's /V, as the first of its widgets judged gives it.
   const groupValues = new Map<string, string>();
   const judge = (widget: unknown): Judged => {
@@ -458,9 +460,15 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
       if (typeof length !== 'number' || !Number.isFinite(length) || length < 0) return away;
       if (filters.length === 0) drawingWork = length;
       else if (filters.length === 1 && filters[0] === '/FlateDecode' && isRef(normal)) {
-        // Measured when asked for (`measureDrawings`); until then, the most Flate can unpack to.
+        // Measured when asked for (`measureDrawings`); until then, the most Flate can unpack to. A drawing with
+        // /DecodeParms is always measured: qpdf's predictors make their row buffers from them before reading any data,
+        // so the guess does not bound them (fix-field-drawing-reads, design decision 8).
         const size = measured?.get(normal);
-        if (size === undefined) unmeasured.add(normal);
+        if (size === undefined) {
+          unmeasured.add(normal);
+          const parms = resolve(dict['/DecodeParms']);
+          if (parms !== undefined && parms !== null) mustMeasure.add(normal);
+        }
         drawingWork = size ?? length * flateMostRatio;
       } else return away;
     }
@@ -701,6 +709,8 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
     }
   }
 
+  // A drawing with /DecodeParms not yet measured: the caller measures every unmeasured drawing before qpdf reads any.
+  if (mustMeasure.size > 0) return { kind: 'measure', ids: [...unmeasured] };
   return { kind: 'flatten', arrays, planted, setNeed, wrappers, drawnWidgets, flattened: total };
 }
 
@@ -712,7 +722,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
  */
 export async function judgeFile(tools: EngineTools, plain: Uint8Array, read: PagesRead, bounds: Limits = limits): Promise<FlattenPlan> {
   const first = plan(read, bounds);
-  const sizes = await measureDrawings(tools, plain, first.kind === 'measure' ? first.ids : [], bounds.textWork);
+  const sizes = await measureDrawings(tools, plain, first.kind === 'measure' ? first.ids : [], bounds.textWork, resolverFor(read), read.longestNumber);
   if (first.kind !== 'measure') return first;
   if (sizes === 'over') return { kind: 'doubt', doubt: 'text-work' };
   const second = plan(read, bounds, sizes);

@@ -15,7 +15,7 @@ import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
-import { fontPlaceCases, fontPlaceForm, sharedFontForm, sharedLongName } from '../unit/flatten-files';
+import { drawingBombForm, fontPlaceCases, fontPlaceForm, predictorForm, sharedFontForm, sharedLongName } from '../unit/flatten-files';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -387,10 +387,13 @@ test.describe('full field names past the bound (fix-flatten-full-names)', () => 
   });
 });
 
-test.describe('where qpdf finds a field\'s font, and the resources it copies (fix-flatten-font-lookup)', () => {
+test.describe('where qpdf finds a field\'s font, the resources it copies (fix-flatten-font-lookup) and the drawings it measures (fix-field-drawing-reads)', () => {
   const cases: [string, string, () => Uint8Array][] = [
     ['a field whose own drawing names its font as Symbol', 'drawing-symbol.pdf', () => fontPlaceForm(fontPlaceCases.B)],
     ['1,000 fields whose drawings share one 30,000-entry font list', 'shared-fonts.pdf', () => sharedFontForm(1000, 30_000)],
+    // fix-field-drawing-reads: drawings measured by the tool's own decoder, never unpacked by qpdf.
+    ['a field drawing that unpacks to 1 GiB, asked to be drawn', 'drawing-bomb.pdf', () => drawingBombForm(1024 * 1024 * 1024, { need: true, value: true })],
+    ['a field drawing whose predictor asks for rows of 500,000,000 columns', 'huge-rows.pdf', () => predictorForm('huge', { need: true, value: true })],
   ];
   for (const [what, name, make] of cases) {
     test(`${what} is turned away with the tool's words, its advice and "Choose another file", with no main button`, async ({ page }) => {
@@ -547,8 +550,8 @@ test.describe('nothing is uploaded', () => {
     await headersRead(seen);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
-    for (const name of [/\/flatten-pdf-/, /\/qpdf-/, /\/inspect-/, /\/plain-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/, /\/option-values-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);
-    for (const other of [/\/repair-pdf-/, /\/fill-pdf-form-/, /\/grayscale-pdf-/, /\/content-/, /\/stamp-/, /\/pdflib-/, /\/fflate-/, /\/picture-/, /\/shrink-/, /\/crop-pdf-/, /\/resize-pdf-/, /\/protect-pdf-/, /\/compress-pdf-/, /\/merge-pdf-/, /\/sign-pdf-/]) {
+    for (const name of [/\/flatten-pdf-/, /\/qpdf-/, /\/inspect-/, /\/plain-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/, /\/option-values-/, /\/fflate-/, /\/zlib-/, /\/decode-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);
+    for (const other of [/\/repair-pdf-/, /\/fill-pdf-form-/, /\/grayscale-pdf-/, /\/content-/, /\/stamp-/, /\/pdflib-/, /\/picture-/, /\/shrink-/, /\/crop-pdf-/, /\/resize-pdf-/, /\/protect-pdf-/, /\/compress-pdf-/, /\/merge-pdf-/, /\/sign-pdf-/]) {
       expect(fetched.some((path) => other.test(path)), String(other)).toBe(false);
     }
     await expectNothingHeld(page, context, secrets, heard.said);

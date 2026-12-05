@@ -80,13 +80,16 @@ export default defineConfig({
           // so no other code can pass those checks under it. Likewise the shared chunk holding the fax
           // decoder (src/engines/ccitt.ts, imported by WebP and TIFF to PDF and Extract images), which
           // the bundler would name after another module in it (budget.ts); check-worker.mjs finds the
-          // decoder by its marker in that file alone.
+          // decoder by its marker in that file alone. The shared drawing decoder (src/engines/decode.ts, imported by
+          // the content reader and the form-field rules) is named the same way, only when its chunk holds it alone.
           chunkFileNames: (chunk) =>
             chunk.moduleIds.length > 0 && chunk.moduleIds.every((id) => id.includes('/node_modules/fflate/'))
               ? '_astro/fflate-[hash].js'
               : chunk.moduleIds.some((id) => id.replaceAll('\\', '/').endsWith('/src/engines/ccitt.ts'))
                 ? '_astro/ccitt-[hash].js'
-                : '_astro/[name]-[hash].js',
+                : chunk.moduleIds.length > 0 && chunk.moduleIds.every((id) => id.replaceAll('\\', '/').endsWith('/src/engines/decode.ts'))
+                  ? '_astro/decode-[hash].js'
+                  : '_astro/[name]-[hash].js',
         },
       },
     },

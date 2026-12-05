@@ -1,18 +1,20 @@
 // Fill a form's tests: forms written by hand for each case the plan must judge, a qpdf that counts its instances, and
 // ways to read a filled file back. Strings only a file holds start SECRET-.
 
-import { makeQpdf, fixture } from './stamp-helpers';
+import { fflateTool, makeQpdf, fixture } from './stamp-helpers';
 import { openPdf, pdf, stream } from './resize-helpers';
 import { inspect, makeInspect, makeRun, run, type Limits } from '../../src/engines/tools/fill-pdf-form';
 import type { EngineTools, FormField, InspectOutcome, Progress } from '../../src/engines/types';
 
 export { fixture, pdf, stream };
+export { drawingBombForm, edgeContent, edgeDrawingsForm, edgeShapes, predictorForm, sharedFontForm, type EdgeShape, type PredictorShape } from './flatten-files';
 
 /** Tools whose qpdf counts each instance made. */
 export function countingTools(): { tools: EngineTools; made: () => number } {
   let made = 0;
   return {
     tools: {
+      fflate: fflateTool,
       qpdf: async () => {
         made += 1;
         return makeQpdf();
@@ -22,7 +24,7 @@ export function countingTools(): { tools: EngineTools; made: () => number } {
   };
 }
 
-export const tools: EngineTools = { qpdf: makeQpdf };
+export const tools: EngineTools = { qpdf: makeQpdf, fflate: fflateTool };
 
 /** A drawing for a text widget: a border and one /Tx part showing `shown`, with /Helv as its font. */
 export const textLook = (shown = 'Old', inside?: string) =>

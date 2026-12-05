@@ -3,9 +3,10 @@
 // which widgets the form's /Fields tree reaches; the field rules qpdf's drawing
 // needs (the /DA grammar, the field flag bits, field text, where qpdf finds a
 // field's font, and the font and encoding check); a resolver over one read's
-// objects; and the measuring of
-// field drawings, the one step here that calls qpdf, through the `tools` it is
-// given. Written for Flatten PDF (design decision 3 of add-flatten-pdf) and
+// objects; and the reading of field drawings, the one step here that calls
+// qpdf, through the `tools` it is given: qpdf gives only their raw data, and they
+// are unpacked here by the shared decoder (decode.ts) within the caller's budget
+// (fix-field-drawing-reads). Written for Flatten PDF (design decision 3 of add-flatten-pdf) and
 // moved here for Fill a form (design decision 2a of add-fill-pdf-form).
 //
 // Every walk is iterative, with a visited set and a depth limit, and each node
@@ -19,7 +20,9 @@ import { maxLabel, type FieldCharacterRule } from '../widget/form-limits';
 import type { PagesRead } from './pages';
 import { freshQpdf } from './plain';
 import { finished } from './qpdf';
+import { decodeContent } from './decode';
 import { callWithArgumentFile, isDict, isRef, objectArg, type Dict } from './qpdf-json';
+import type { InflateClass } from './zlib';
 import type { EngineTools } from './types';
 
 /** How deep a /Parent chain or the /Fields tree is followed; past it a widget is reported as not readable or not reached. */
@@ -304,49 +307,182 @@ export function resolverFor(read: PagesRead): Resolver {
   return { resolve, streamDict };
 }
 
-/** What the JSON file may hold for each measured stream beyond its data: its dictionary and keys (stage 2, round 3). */
+/** What the JSON file may hold for each stream beyond its data: its dictionary and keys (stage 2 round 3 of add-flatten-pdf). */
 const measureAllowance = 1024;
 
+/** Keys PDF.js reads before or instead of qpdf's: a stream with any of them, or with /DecodeParms but no filter, is not read. */
+const unreadKeys = ['/F', '/FFilter', '/FDecodeParms', '/DP', '/DecodeParms'];
+
+/** A text's length in qpdf's JSON as UTF-8 bytes, quotes and escapes included (qpdf writes UTF-8, unescaped). */
+function jsonTextBytes(text: string): number {
+  let bytes = 2;
+  for (let at = 0; at < text.length; at++) {
+    const unit = text.charCodeAt(at);
+    if (unit < 0x20) bytes += 6;
+    else if (unit === 0x22 || unit === 0x5c) bytes += 2;
+    else if (unit < 0x80) bytes += 1;
+    else if (unit < 0x800) bytes += 2;
+    else if (unit >= 0xd800 && unit <= 0xdbff && at + 1 < text.length) {
+      const next = text.charCodeAt(at + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        at++;
+      } else bytes += 3;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
 /**
- * The decoded size of each of these Flate streams in the plain copy, decoded by qpdf in one call into a JSON file in
- * its memory that refuses to grow past what `budget` bytes of decoded data take as base64, plus `measureAllowance` for
- * each stream, so a bomb stops there. One fresh qpdf whether or not there is anything to measure, so how many are
- * started does not follow the file's drawings (owner question 10). The ids are distinct drawings of widget entries the
- * plan counted, so at most Flatten PDF's `limits.total`.
- * Gives the sizes, or 'over' when they pass the budget (or a stream cannot be measured: then the plan cannot be sure).
+ * The most a stream's dictionary can take in qpdf's JSON file. qpdf writes it indented by two spaces, a line for each
+ * key and array item, in UTF-8, with each number as the file wrote it (JSON.parse keeps none of a long number's digits,
+ * so every number counts as the file's longest, `longestNumber`). This works out that indented size as UTF-8 bytes,
+ * walking the dictionary iteratively (no recursion, no string built), with 12 more bytes a line for the levels qpdf's
+ * file adds around a stream's dictionary; twice that is the room given (stage 2, code review: counting UTF-16 units and
+ * numbers as reprinted left a 6,000-character Chinese name or a 20,000-digit number without room).
  */
-export async function measureDrawings(tools: EngineTools, plain: Uint8Array, ids: readonly string[], budget: number): Promise<Map<string, number> | 'over'> {
-  const sizes = new Map<string, number>();
+export function dictionaryRoom(dict: Dict, longestNumber = 0): number {
+  let bytes = 0;
+  let lines = 1;
+  // Each item: a value at a depth; containers add their brackets, each member's indent, its key, separators and a line.
+  const stack: { value: unknown; depth: number }[] = [{ value: dict, depth: 0 }];
+  while (stack.length > 0) {
+    const { value, depth } = stack.pop()!;
+    if (typeof value === 'string') bytes += jsonTextBytes(value);
+    else if (typeof value === 'number') bytes += Math.max(longestNumber, String(value).length);
+    else if (value === null || typeof value === 'boolean') bytes += 5;
+    else if (Array.isArray(value) || isDict(value)) {
+      const entries: [string | undefined, unknown][] = Array.isArray(value) ? value.map((item) => [undefined, item]) : Object.entries(value);
+      bytes += 2;
+      if (entries.length === 0) continue;
+      // The opening line break, and the closing bracket's own line at this depth.
+      bytes += 1 + 2 * depth;
+      lines += 1;
+      for (const [key, member] of entries) {
+        bytes += 2 * (depth + 1) + 2 + (key === undefined ? 0 : jsonTextBytes(key) + 2);
+        lines += 1;
+        stack.push({ value: member, depth: depth + 1 });
+      }
+    } else bytes += 5;
+  }
+  return 2 * (bytes + 12 * lines);
+}
+
+/** Thrown inside `drawingReads` once the unpacked bytes pass the budget; never leaves this module. */
+class OverBudget extends Error {}
+
+/** Takes a library from the tools the worker or a test passes in (the private copy each engine file keeps). */
+async function need<T>(tools: EngineTools, name: string): Promise<T> {
+  const make = tools[name];
+  if (!make) throw new Error(`${name} was not given to the engine.`);
+  return (await make()) as T;
+}
+
+/**
+ * The form tools' field-drawing reads (fix-field-drawing-reads, design decisions 1 to 5): one fresh qpdf, always
+ * started, so how many are started does not follow the file. Each named stream's stated /Length is added up first, from
+ * the plan's own read: any that is not a direct whole number from 0 up counts as past the budget, and past the budget
+ * the answer is 'over' with no call made. Otherwise one call asks qpdf for the raw data only (`--decode-level=none`),
+ * inline, into a file capped at the stated sizes as base64, plus each dictionary's room (`dictionaryRoom`, as qpdf
+ * writes the dictionaries beside the data), `measureAllowance` a stream and 4 KiB, and each drawing
+ * is unpacked here by the shared strict decoder, one at a time, every unpacked byte counted against `budget`. qpdf never
+ * unpacks a drawing for these reads. Hands each drawing's bytes (undefined for one the decoder does not take) to `take`,
+ * which keeps what its caller needs, and gives 'read', or 'over'. `longestNumber` is the read's (`numbers: true`).
+ */
+async function drawingReads(
+  tools: EngineTools,
+  plain: Uint8Array,
+  ids: readonly string[],
+  budget: number,
+  resolver: Resolver,
+  longestNumber: number,
+  take: (id: string, bytes: Uint8Array | undefined) => void,
+): Promise<'read' | 'over'> {
   const qpdf = await freshQpdf(tools, plain);
-  // With no object named, qpdf would write every object: nothing is asked.
-  if (ids.length === 0) return sizes;
-  const cap = Math.ceil((budget * 4) / 3) + measureAllowance * ids.length + 4096;
-  qpdf.capFile('/sizes.json', cap);
-  const args = ['--json=2', '--json-key=qpdf', '--decode-level=generalized', '--json-stream-data=inline', ...ids.map(objectArg), '/in.pdf', '/sizes.json'];
+  if (ids.length === 0) return 'read';
+  let stated = 0;
+  let room = 0;
+  for (const id of ids) {
+    const dict = resolver.streamDict(id);
+    const length = dict?.['/Length'];
+    if (!dict || typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) return 'over';
+    stated += length;
+    if (stated > budget) return 'over';
+    room += dictionaryRoom(dict, longestNumber);
+  }
+  const cap = Math.ceil((stated * 4) / 3) + room + measureAllowance * ids.length + 4096;
+  if (!Number.isSafeInteger(cap)) return 'over';
+  qpdf.capFile('/drawings.json', cap);
+  const args = ['--json=2', '--json-key=qpdf', '--decode-level=none', '--json-stream-data=inline', ...ids.map(objectArg), '/in.pdf', '/drawings.json'];
   const { code } = callWithArgumentFile(qpdf, args);
-  if (qpdf.refused('/sizes.json') || !finished(code) || qpdf.size('/sizes.json') > cap) return 'over';
+  if (qpdf.refused('/drawings.json') || !finished(code) || qpdf.size('/drawings.json') > cap) return 'over';
   let body: unknown;
   try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(qpdf.read('/sizes.json')));
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(qpdf.read('/drawings.json')));
+    qpdf.remove('/drawings.json');
     body = isDict(parsed) && Array.isArray(parsed.qpdf) ? (parsed.qpdf as unknown[])[1] : undefined;
   } catch {
     return 'over';
   }
   if (!isDict(body)) return 'over';
+  let Inflate: InflateClass | undefined;
   let total = 0;
-  for (const id of ids) {
-    const entry = body[`obj:${id}`];
-    const streamEntry = isDict(entry) && isDict(entry.stream) ? entry.stream : undefined;
-    // A stream qpdf could not decode keeps its filter: the plan cannot know what qpdf will read.
-    if (!streamEntry || typeof streamEntry.data !== 'string' || (isDict(streamEntry.dict) && streamEntry.dict['/Filter'] !== undefined)) return 'over';
-    const data = streamEntry.data;
-    const size = Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
-    sizes.set(id, size);
-    total += size;
-    if (total > budget) return 'over';
+  const spend = (bytes: number) => {
+    total += bytes;
+    if (total > budget) throw new OverBudget();
+  };
+  try {
+    for (const id of ids) {
+      const entry = body[`obj:${id}`];
+      const data = isDict(entry) && isDict(entry.stream) ? entry.stream.data : undefined;
+      const dict = resolver.streamDict(id);
+      if (typeof data !== 'string' || !dict) {
+        take(id, undefined);
+        continue;
+      }
+      const binary = atob(data);
+      const raw = new Uint8Array(binary.length);
+      for (let at = 0; at < binary.length; at++) raw[at] = binary.charCodeAt(at);
+      const filter = resolver.resolve(dict['/Filter']);
+      if (filter === undefined || filter === null) {
+        // No filter: the data as it is, unless a key says readers may take it from elsewhere.
+        if (unreadKeys.some((key) => Object.hasOwn(dict, key))) take(id, undefined);
+        else {
+          spend(raw.length);
+          take(id, raw);
+        }
+        continue;
+      }
+      Inflate ??= (await need<{ Inflate: InflateClass }>(tools, 'fflate')).Inflate;
+      const decoded = decodeContent(raw, dict, resolver.resolve, Inflate, spend);
+      if (decoded.kind === 'too-large') return 'over';
+      take(id, decoded.kind === 'decoded' ? decoded.data : undefined);
+    }
+  } catch (error) {
+    if (error instanceof OverBudget) return 'over';
+    throw error;
   }
-  return sizes;
+  return 'read';
 }
+
+/**
+ * The unpacked size of each of these field drawings in the plain copy (Flatten PDF), read by `drawingReads`. Gives the
+ * sizes, or 'over' when they pass the budget or any drawing cannot be read with certainty (then the plan cannot be sure
+ * what qpdf will read). The ids are distinct drawings of widget entries the plan counted, so at most `limits.total`.
+ */
+export async function measureDrawings(tools: EngineTools, plain: Uint8Array, ids: readonly string[], budget: number, resolver: Resolver, longestNumber = 0): Promise<Map<string, number> | 'over'> {
+  // Only each size is kept: no drawing's bytes outlive its own turn (stage 2, architect).
+  const sizes = new Map<string, number>();
+  let unread = false;
+  const read = await drawingReads(tools, plain, ids, budget, resolver, longestNumber, (id, bytes) => {
+    if (bytes === undefined) unread = true;
+    else sizes.set(id, bytes.length);
+  });
+  return read === 'over' || unread ? 'over' : sizes;
+}
+
+/** A resolver over no objects, for a read that names no drawing (Fill a form's call when the pages could not be read). */
+export const noObjects: Resolver = { resolve: () => undefined, streamDict: () => undefined };
 
 // ---------------------------------------------------------------------------
 // Fields as Fill a form lists them (design decisions 3, 4 and 7 of add-fill-pdf-form).
@@ -639,46 +775,14 @@ export function fontRule(font: Dict, resolve: Resolve): FieldCharacterRule | und
 }
 
 /**
- * The decoded bytes of each of these drawing streams in the plain copy, decoded by qpdf in one call into a JSON file in
- * its memory capped as `measureDrawings` caps its file (what `budget` bytes take as base64, plus `measureAllowance` a
- * stream and 4 KiB), so a bomb stops there. One fresh qpdf whether or not there is anything to read, so how many are
- * started does not follow the file (design decision 10 of add-fill-pdf-form). Gives each drawing's bytes (undefined for
- * one qpdf could not decode), or 'over' when they pass the budget. Bytes and sizes only: nothing here reads a drawing's
- * instructions.
+ * The unpacked bytes of each of these field drawings in the plain copy (Fill a form), read by `drawingReads`: each
+ * drawing's bytes, undefined for one the decoder does not take, or 'over' when they pass the budget. Bytes and sizes
+ * only: nothing here reads a drawing's instructions.
  */
-export async function readDrawings(tools: EngineTools, plain: Uint8Array, ids: readonly string[], budget: number): Promise<Map<string, Uint8Array | undefined> | 'over'> {
+export async function readDrawings(tools: EngineTools, plain: Uint8Array, ids: readonly string[], budget: number, resolver: Resolver, longestNumber = 0): Promise<Map<string, Uint8Array | undefined> | 'over'> {
   const drawings = new Map<string, Uint8Array | undefined>();
-  const qpdf = await freshQpdf(tools, plain);
-  if (ids.length === 0) return drawings;
-  const cap = Math.ceil((budget * 4) / 3) + measureAllowance * ids.length + 4096;
-  qpdf.capFile('/drawings.json', cap);
-  const args = ['--json=2', '--json-key=qpdf', '--decode-level=generalized', '--json-stream-data=inline', ...ids.map(objectArg), '/in.pdf', '/drawings.json'];
-  const { code } = callWithArgumentFile(qpdf, args);
-  if (qpdf.refused('/drawings.json') || !finished(code) || qpdf.size('/drawings.json') > cap) return 'over';
-  let body: unknown;
-  try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(qpdf.read('/drawings.json')));
-    qpdf.remove('/drawings.json');
-    body = isDict(parsed) && Array.isArray(parsed.qpdf) ? (parsed.qpdf as unknown[])[1] : undefined;
-  } catch {
-    return 'over';
-  }
-  if (!isDict(body)) return 'over';
-  let total = 0;
-  for (const id of ids) {
-    const entry = body[`obj:${id}`];
-    const streamEntry = isDict(entry) && isDict(entry.stream) ? entry.stream : undefined;
-    // A stream qpdf could not decode keeps its filter: no bytes, so the field is left.
-    if (!streamEntry || typeof streamEntry.data !== 'string' || (isDict(streamEntry.dict) && streamEntry.dict['/Filter'] !== undefined)) {
-      drawings.set(id, undefined);
-      continue;
-    }
-    const bytes = Uint8Array.from(atob(streamEntry.data), (character) => character.charCodeAt(0));
-    total += bytes.length;
-    if (total > budget) return 'over';
-    drawings.set(id, bytes);
-  }
-  return drawings;
+  const read = await drawingReads(tools, plain, ids, budget, resolver, longestNumber, (id, bytes) => drawings.set(id, bytes));
+  return read === 'over' ? 'over' : drawings;
 }
 
 /** A /T's length in qpdf's naming, in UTF-16 units for a text string (`u:`) or bytes for a binary one (`b:`); 0 for anything else. */
