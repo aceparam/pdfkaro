@@ -267,7 +267,7 @@ test.describe('dark mode', () => {
       const style = getComputedStyle(document.body);
       return { background: style.backgroundColor, text: style.color };
     });
-    expect(colours.background).toBe('rgb(23, 22, 20)');
-    expect(colours.text).toBe('rgb(236, 235, 230)');
+    expect(colours.background).toBe('rgb(18, 19, 22)');
+    expect(colours.text).toBe('rgb(236, 238, 241)');
   });
 });

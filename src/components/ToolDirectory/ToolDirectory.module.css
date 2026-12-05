@@ -1,4 +1,18 @@
 .none {
-  margin: 0;
+  margin: 0 0 1rem;
   color: var(--muted);
+}
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 1.25rem;
+  align-items: start;
+  margin-top: 1.5rem;
+}
+/* The group's name at the top of its box, with a line under it, as the chosen look (4 Dec 2026) draws it. */
+.heading {
+  margin: 0;
+  padding-bottom: 0.625rem;
+  font-size: 1.1875rem;
+  border-bottom: 1px solid var(--line);
 }

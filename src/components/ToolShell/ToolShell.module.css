@@ -1,5 +1,19 @@
-.below {
-  margin-top: 4.5rem;
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+@media (min-width: 64rem) {
+  .workspace {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    gap: 1.75rem;
+  }
+}
+/* The tool's own parts start at the top of its box. */
+.tool > :first-child,
+.tool > :first-child > :first-child {
+  margin-top: 0;
 }
 .below ol {
   margin: 0;
@@ -11,7 +25,15 @@
 .below p {
   margin: 0;
 }
+/* Headings in the side box are a step smaller, as the chosen look (4 Dec 2026) draws them. */
+.below h2 {
+  margin: 1.75rem 0 0.5rem;
+  font-size: 1.1875rem;
+}
+.below > h2:first-child {
+  margin-top: 0;
+}
 /* The link to the group's hub page stands apart from the related list, with no heading or border. */
 .below p.hub {
-  margin-top: 2.25rem;
+  margin-top: 1.5rem;
 }

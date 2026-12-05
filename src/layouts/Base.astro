@@ -21,9 +21,14 @@ interface Props {
   path: string | null;
   /** JSON-LD for the page, as an object. It is escaped here, so no page can hand raw text to the script block. */
   structuredData?: object;
+  /**
+   * How the page's content sits in the frame. 'text' (the default) puts it in one white box no wider than
+   * reading text; 'wide' gives the whole frame to the page, which places its own boxes (home and tool pages).
+   */
+  layout?: 'text' | 'wide';
 }
 
-const { title, description, path, structuredData } = Astro.props;
+const { title, description, path, structuredData, layout = 'text' } = Astro.props;
 
 // "/" when the site is at the root of its address; a sub-path for a preview.
 const base = import.meta.env.BASE_URL;
@@ -63,10 +68,18 @@ const based = (links: SiteLink[]) => links.map((link) => ({ ...link, href: withB
     {structuredData && <script type="application/ld+json" set:html={jsonForScript(structuredData)} />}
   </head>
   <body>
-    <div class="page">
-      <SiteHeader siteName={siteName} homeHref={withBase(base, '/')} links={based(headerLinks)} />
+    <SiteHeader siteName={siteName} homeHref={withBase(base, '/')} links={based(headerLinks)} />
+    <div class="frame">
       <main>
-        <slot />
+        {
+          layout === 'text' ? (
+            <div class="box reading">
+              <slot />
+            </div>
+          ) : (
+            <slot />
+          )
+        }
       </main>
       <SiteFooter links={based(footerLinks)} />
     </div>

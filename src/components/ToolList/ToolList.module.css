@@ -3,22 +3,20 @@
   padding: 0;
   list-style: none;
 }
+/* Each tool's name, then its description on its own line, at every width. */
+.list li {
+  padding-bottom: 0.4375rem;
+}
 .list a {
-  display: inline-block;
+  display: block;
   padding: 0.5625rem 0;
 }
 .summary {
+  display: block;
+  margin-top: -0.4375rem;
   color: var(--muted);
 }
-
-/* On a phone the description sits under the link, so each link is a full-width row. */
-@media (max-width: 30rem) {
-  .list a {
-    display: block;
-  }
-  .summary {
-    display: block;
-    margin-top: -0.4375rem;
-    padding-bottom: 0.4375rem;
-  }
+/* A thin line between shown items only, so the filter never leaves a stray line when it hides a first item. */
+.list li:not([hidden]) ~ li {
+  border-top: 1px solid var(--line);
 }
