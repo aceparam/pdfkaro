@@ -9,7 +9,7 @@ A placement SHALL be a list of items, each a page number and a box (left, top, w
 #### Scenario: The engine is sent something that is not a placement
 
 - **WHEN** an engine is sent, for a placement, something that is not a plain list, an empty list, more items than its most, an item that is not a plain object with exactly the keys page, left, top, width and height, a value that is not a whole number (such as 1.5, NaN, Infinity, text, null or a big integer), a negative value, a page of 0, a side below the smallest side, or a number past 10,000,000,000
-- **THEN** it refuses before it reads the file with the refused-placement error, checking the list's length before any item and every key before any number, and writes nothing
+- **THEN** it refuses before it reads the file with the refused-placement error, whose message is fixed text holding no value sent, checking the list's length before any item and every key before any number, and writes nothing
 
 #### Scenario: An item past its page
 
