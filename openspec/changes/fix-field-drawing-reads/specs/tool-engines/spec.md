@@ -7,7 +7,7 @@ The form tools' shared field-drawing reads SHALL ask one fresh qpdf, in one call
 #### Scenario: Stated sizes past the budget
 
 - **WHEN** the drawings named state more raw data together than the budget, or any of them has a `/Length` that is not a direct whole number from 0 up (a reference, a string, a negative number or a fraction)
-- **THEN** the reads report it over the budget without asking qpdf for any data, still starting their one fresh qpdf, and otherwise qpdf's file is capped at the stated sizes as base64 plus a small allowance a drawing
+- **THEN** the reads report it over the budget without asking qpdf for any data, still starting their one fresh qpdf, and otherwise qpdf's file is capped at the stated sizes as base64, plus room for each drawing's dictionary as qpdf writes it and a small allowance a drawing
 
 #### Scenario: A bomb stops at the budget
 

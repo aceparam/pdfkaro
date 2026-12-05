@@ -15,8 +15,8 @@ import { AnswerRefused } from '../../src/widget/form-answers';
 import { hasRefusedCharacter } from '../../src/widget/form-limits';
 import { failureKind } from '../../src/workers/worker-core';
 import { watchFetch } from './resize-helpers';
-import { makeQpdf } from './stamp-helpers';
-import { countingTools, drawnText, fieldsOf, fill, firstObject, fixture, formPdf, namedForm, objectsOf, pdf, shapes, stream, textField, textLook, tools, valueOf, widgetsByName, withoutRefs } from './fill-helpers';
+import { makeQpdf, recordingTools } from './stamp-helpers';
+import { countingTools, drawnText, edgeDrawingsForm, sharedFontForm, fieldsOf, fill, firstObject, fixture, formPdf, namedForm, objectsOf, pdf, shapes, stream, textField, textLook, tools, valueOf, widgetsByName, withoutRefs } from './fill-helpers';
 
 const fetched = watchFetch();
 afterAll(() => {
@@ -382,6 +382,7 @@ describe('forms written by hand', { timeout: 120_000 }, () => {
     // The job judges again and refuses before any drawing call.
     const drawing: string[][] = [];
     const watched = {
+      ...tools,
       qpdf: async () => {
         const qpdf = (await tools.qpdf!()) as Qpdf;
         const call = qpdf.call.bind(qpdf);
@@ -1121,5 +1122,71 @@ describe('boxes this tool draws: instances and messages', { timeout: 120_000 }, 
     const error = await makeRun(smaller({ textWork: 40 }))([bytes], { answers: [[0, 'Zoë SECRET-ANSWER']], fieldCount: fields.length, formKey }, () => undefined, tools).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(OutputLimit);
     for (const secret of ['SECRET', 'Zoë', 'centred']) expect(String((error as Error).message)).not.toContain(secret);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// qpdf's copies when it draws a box with a font found only in /AcroForm /DR, and drawings judged one by one
+// (fix-field-drawing-reads, tasks 1.4 and 1.5).
+
+describe('qpdf\'s copies of a shared font list, counted before qpdf draws', { timeout: 300_000 }, () => {
+  /** Reads the file, answers every text field it can fill (or the first `count`), and runs the job with a recording qpdf. */
+  async function answerAll(bytes: Uint8Array, count = Infinity) {
+    const { fields, formKey } = await fieldsOf(bytes);
+    const answers = fields.flatMap((field, at): [number, string][] => (field.kind === 'text' ? [[at, 'xyz']] : [])).slice(0, count);
+    const given = recordingTools();
+    const started = performance.now();
+    const outcome = await makeRun()([bytes], { answers, fieldCount: fields.length, formKey }, () => {}, given.tools).catch((error: Error) => error);
+    const drew = given.calls.flat().some((args) => args.includes('--generate-appearances'));
+    return { outcome, seconds: (performance.now() - started) / 1000, drew, made: given.made(), answered: answers.length };
+  }
+
+  for (const [label, bytes, answered] of [
+    ['1,000 boxes over one shared 30,000-entry font list', sharedFontForm(1000, 30_000), 1000],
+    ['the same with each drawing\'s own resources naming the shared list', sharedFontForm(1000, 30_000, { direct: true }), 1000],
+    ['2,000 boxes over one shared 100,000-entry font list', sharedFontForm(2000, 100_000), 2000],
+    ['1,000 boxes over shared resources of 30,000 keys and no font list', sharedFontForm(1000, 30_000, { junk: true }), 1000],
+    ['one box over a 50,000-entry font list', sharedFontForm(1, 50_000), 1],
+  ] as const) {
+    it(`stops before qpdf draws: ${label}`, async () => {
+      const result = await answerAll(bytes);
+      expect(result.answered).toBe(answered);
+      expect(result.outcome).toBeInstanceOf(OutputLimit);
+      expect(result.drew).toBe(false);
+      // Plain copy (2), reading pages (1) and the drawing read (1): as any job refused before writing.
+      expect(result.made).toBe(4);
+      expect(result.seconds).toBeLessThan(3);
+    });
+  }
+
+  it('counts nothing when the shared list names the field font, so qpdf copies nothing and the job gives the file', async () => {
+    const result = await answerAll(sharedFontForm(1000, 30_000, { own: true }));
+    expect(result.outcome).toBeInstanceOf(Array);
+    expect(result.drew).toBe(true);
+  });
+
+  it('lets one answered box over the 30,000-entry list through, as one copy is within the bound', async () => {
+    const result = await answerAll(sharedFontForm(1000, 30_000), 1);
+    expect(result.outcome).toBeInstanceOf(Array);
+    expect(result.drew).toBe(true);
+  });
+});
+
+describe('field drawings judged one by one', { timeout: 120_000 }, () => {
+  it('leaves only the fields whose drawing our decoder does not take, and every other field can be filled', async () => {
+    const { fields } = await fieldsOf(edgeDrawingsForm());
+    expect(Object.fromEntries(fields.map((field) => [field.label, field.kind === 'left' ? field.why : field.kind]))).toEqual({
+      good: 'text',
+      cut: 'cannot-check',
+      trailing: 'text',
+      badAdler: 'text',
+      png12: 'text',
+      tiff2: 'text',
+      predictor5: 'cannot-check',
+      rawDeflate: 'cannot-check',
+      fKey: 'cannot-check',
+      arrayFilter: 'text',
+      empty: 'cannot-check',
+    });
   });
 });

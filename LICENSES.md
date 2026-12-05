@@ -21,7 +21,7 @@ The project's own licence is not set yet. It waits on the owner's decision under
 | `node-html-better-parser` | MIT | An HTML parser pdf-lib uses to draw SVG, brought in by `@cantoo/pdf-lib`; the bundler cannot leave it out, so it is inside pdf-lib's file, unused by Image to PDF. Pinned to 1.5.9 under `overrides` |
 | `html-entities` | MIT | Brought in by `node-html-better-parser`. Pinned to 2.6.0 under `overrides` |
 | `tslib` | 0BSD | Helpers for compiled TypeScript, brought in by `@cantoo/pdf-lib`. Pinned to 2.9.1 under `overrides` |
-| `fflate` | MIT | Joins several results into one zip, in the tool worker, by the owner's decision of 12 Nov 2026. Fetched only when a tool that can give several files runs, and with pdf-lib, which imports it; Image to PDF also uses its streaming `Inflate` to read a PNG's colour profile with a size limit, and Sign PDF to check a signature picture's data fits its header. Pinned to an exact version. Last release Jul 2026 |
+| `fflate` | MIT | Joins several results into one zip, in the tool worker, by the owner's decision of 12 Nov 2026. Fetched only when a tool that can give several files runs, and with pdf-lib, which imports it; Image to PDF also uses its streaming `Inflate` to read a PNG's colour profile with a size limit, and Sign PDF to check a signature picture's data fits its header. Fill a form and Flatten PDF fetch it after every pick, and in every job, to unpack form field drawings with its streaming `Inflate` within a limit, so qpdf never unpacks them whole (fix-field-drawing-reads). Pinned to an exact version. Last release Jul 2026 |
 
 ## Used to build and test only
 

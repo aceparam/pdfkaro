@@ -14,6 +14,45 @@ const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
 export const makeQpdf = () => createQpdf(async () => require('@neslinesli93/qpdf-wasm'), wasm);
 export const tools: EngineTools = { qpdf: makeQpdf, pdflib: async () => import('../../src/workers/pdflib') };
+/** fflate's streaming Inflate and Deflate, as the worker gives them. */
+export const fflateTool = async () => {
+  const { Inflate, Deflate } = await import('fflate');
+  return { Inflate, Deflate };
+};
+
+/**
+ * Tools whose qpdf records each instance made and the arguments of every call on it, with fflate as the worker gives it
+ * (fix-field-drawing-reads): `calls[n]` is the list of argument lists of the n-th instance.
+ */
+export function recordingTools(): { tools: EngineTools; made: () => number; calls: string[][][]; caps: { path: string; limit: number }[] } {
+  const calls: string[][][] = [];
+  const caps: { path: string; limit: number }[] = [];
+  return {
+    tools: {
+      fflate: fflateTool,
+      qpdf: async () => {
+        const qpdf = await makeQpdf();
+        const own: string[][] = [];
+        calls.push(own);
+        const call = qpdf.call.bind(qpdf);
+        // An argument file (`@/args`) is recorded as the arguments it holds.
+        qpdf.call = (args: string[]) => {
+          own.push(args.flatMap((arg) => (arg.startsWith('@') ? new TextDecoder().decode(qpdf.read(arg.slice(1))).split('\n').filter(Boolean) : [arg])));
+          return call(args);
+        };
+        const capFile = qpdf.capFile.bind(qpdf);
+        qpdf.capFile = (path: string, limit: number) => {
+          caps.push({ path, limit });
+          return capFile(path, limit);
+        };
+        return qpdf;
+      },
+    },
+    made: () => calls.length,
+    calls,
+    caps,
+  };
+}
 export const fixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, '../fixtures', name)));
 export const password = 'open-sesame';
 

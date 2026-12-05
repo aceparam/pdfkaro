@@ -57,7 +57,7 @@ The read and the job SHALL take time and memory proportional to the file: walks 
 #### Scenario: Many field drawings measured
 
 - **WHEN** a form asks readers to draw 100,000 widget entries, each with its own compressed drawing, or 20 pages of 1,000 such fields
-- **THEN** every drawing's raw data is read in one qpdf call and unpacked in the tool's worker, judging the first in well under a minute (measured on a prototype: 6.8 s for 80,000 drawings, against 4.4 s when qpdf unpacked them), and reading and flattening the second takes time that grows with the file, not its square
+- **THEN** every drawing's raw data is read in one qpdf call and unpacked in the tool's worker, judging the first in well under a minute (measured as built: 6.4 to 6.6 s for 80,000 drawings, against 4.4 s when qpdf unpacked them), and reading and flattening the second takes time that grows with the file, not its square
 
 #### Scenario: One drawing redrawn for many fields
 

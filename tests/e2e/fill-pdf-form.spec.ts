@@ -16,6 +16,7 @@ import { createQpdf } from '../../src/engines/qpdf';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
 import { manyFields, xfaOnly } from './fill-files';
+import { drawingBombForm } from '../unit/flatten-files';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -451,6 +452,21 @@ test.describe('files that are not filled', () => {
     }
   });
 
+  test('a field drawing that unpacks to 1 GiB: that field is left as it is, and the other is filled (fix-field-drawing-reads)', async ({ page }) => {
+    test.setTimeout(180_000);
+    const file = asFile('drawing-bomb.pdf', drawingBombForm());
+    await openPage(page);
+    await pickForm(page, file);
+    await expect(rows(page).filter({ hasText: 'drawing-bomb.pdf' })).toHaveCount(1);
+    await expect(page.getByText(reasons.cannot)).toHaveCount(1);
+    await expect(page.getByLabel('bomb', { exact: true })).toHaveCount(0);
+    await page.getByLabel('plain', { exact: true }).fill('Filled beside the bomb');
+    const { download, bytes } = await fillAndDownload(page);
+    expect(download.suggestedFilename()).toBe('drawing-bomb-filled.pdf');
+    expect((await readBack(bytes)).values.plain).toBe('u:Filled beside the bomb');
+    await noSidewaysScroll(page);
+  });
+
   test('damaged-xref.pdf says it is damaged and links to Repair PDF', async ({ page }) => {
     await openPage(page);
     await pick(page, 'damaged-xref.pdf');
@@ -580,8 +596,8 @@ test.describe('nothing is uploaded', () => {
     await headersRead(seen);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
-    for (const name of [/\/fill-pdf-form-/, /\/qpdf-/, /\/inspect-/, /\/plain-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/, /\/content-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);
-    for (const other of [/\/flatten-pdf-/, /\/repair-pdf-/, /\/grayscale-pdf-/, /\/stamp-/, /\/pdflib-/, /\/fflate-/, /\/picture-/, /\/shrink-/, /\/crop-pdf-/, /\/resize-pdf-/, /\/protect-pdf-/, /\/sign-pdf-/]) {
+    for (const name of [/\/fill-pdf-form-/, /\/qpdf-/, /\/inspect-/, /\/plain-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/, /\/content-/, /\/fflate-/, /\/zlib-/, /\/decode-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);
+    for (const other of [/\/flatten-pdf-/, /\/repair-pdf-/, /\/grayscale-pdf-/, /\/stamp-/, /\/pdflib-/, /\/picture-/, /\/shrink-/, /\/crop-pdf-/, /\/resize-pdf-/, /\/protect-pdf-/, /\/sign-pdf-/]) {
       expect(fetched.some((path) => other.test(path)), String(other)).toBe(false);
     }
     await expectNothingHeld(page, context, secrets, heard.said);

@@ -52,6 +52,8 @@ const lateSources = [
   // shrink.ts's one sentence moved to picture.ts with encodeJpeg, so qpdf's lossless options it alone holds stand in.
   { what: 'the picture steps that make pictures smaller (shrink.ts)', path: join('src', 'engines', 'shrink.ts'), markers: ['--recompress-flate', '--remove-unreferenced-resources=yes'] },
   { what: 'the content reader (content.ts)', path: join('src', 'engines', 'content.ts') },
+  // The decoder holds no sentence of its own; the filter name only it spells with its slash stands in.
+  { what: 'the shared decoder (decode.ts)', path: join('src', 'engines', 'decode.ts'), markers: ['/RunLengthDecode'] },
   // The shared zlib writer's fixed sentences (fix-zlib-writer) are named too, so the check fails if they are reworded away.
   { what: 'the shared zlib steps (zlib.ts)', path: join('src', 'engines', 'zlib.ts'), markers: ['A zlib stream was not the length it was given.', 'A zlib stream was given more data after its end.'] },
   { what: "Repair PDF's pre-pass (rebuild.ts)", path: join('src', 'engines', 'rebuild.ts') },
@@ -253,6 +255,16 @@ for (const specifier of decodeImports) {
     problems.push(`src/engines/decode.ts imports the content reader (${specifier}); the decoder must never bring content.ts with it.`);
   }
 }
+// The decoder's one run-time import is the shared zlib steps; anything else it imports is a type, erased from the build
+// (fix-field-drawing-reads, task 2.3), so it never brings the tokenizer, qpdf or a library with it.
+{
+  const path = join(enginesDir, 'decode.ts');
+  const runtime = [...readFileSync(path, 'utf8').matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+  if (runtime.length === 0) problems.push('No run-time import was found in src/engines/decode.ts, so the rule that it imports only the zlib steps found nothing to check.');
+  for (const specifier of runtime) {
+    if (!specifier.startsWith('.') || targetOf(path, specifier) !== join(enginesDir, 'zlib')) problems.push(`src/engines/decode.ts imports ${specifier} at run time; the decoder may bring only the shared zlib steps (./zlib).`);
+  }
+}
 /** Every engine source that imports `module` (a path under src/engines/, without extension), by file. */
 const importersOf = (module) => engineSources.filter((name) => importsOf(name).some((specifier) => specifier.startsWith('.') && targetOf(name, specifier) === module));
 const toolOf = (name) => (dirname(name) === toolsDir ? name.slice(toolsDir.length + 1, -3) : undefined);
@@ -314,6 +326,43 @@ for (const name of faxHolders) {
   if (!/^ccitt-[A-Za-z0-9_-]{8}\.js$/.test(name)) problems.push(`The fax decoder (ccitt.ts) is in ${name}, not in ccitt-[hash].js.`);
   if (name === workers[0]) problems.push('The worker file holds the fax decoder (ccitt.ts).');
   if (engineFile(name)) problems.push(`The engine file ${name} holds the fax decoder (ccitt.ts); with two importers it is a shared file of its own.`);
+}
+
+// The shared decoder (decode.ts) has importers in several engines' files (through content.ts and fields.ts), so it is
+// one shared file of its own, named decode-[hash].js in astro.config.mjs: found by its marker in exactly one built file,
+// never in the worker file, an engine's file or the tokenizer's file (content-*.js). Flatten PDF's engine reaches the
+// decoder through its static imports and never the tokenizer (fix-field-drawing-reads, task 2.3).
+const decodeMarker = '/RunLengthDecode';
+if (!readFileSync(join('src', 'engines', 'decode.ts'), 'utf8').includes(`'${decodeMarker}'`)) problems.push(`src/engines/decode.ts no longer holds "${decodeMarker}", so this check would find nothing.`);
+const decodeHolders = files.filter((name) => /\.js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(`"${decodeMarker}"`));
+if (decodeHolders.length !== 1) problems.push(`Expected the shared decoder (decode.ts) in one built file, found ${decodeHolders.length} (${decodeHolders.join(', ')}).`);
+for (const name of decodeHolders) {
+  if (!/^decode-[A-Za-z0-9_-]{8}\.js$/.test(name)) problems.push(`The shared decoder (decode.ts) is in ${name}, not in decode-[hash].js.`);
+  if (name === workers[0]) problems.push('The worker file holds the shared decoder (decode.ts).');
+  if (engineFile(name)) problems.push(`The engine file ${name} holds the shared decoder (decode.ts); it is a shared file of its own.`);
+}
+/** Every built file a built file reaches through its static imports, itself left out. */
+const builtImports = (start) => {
+  const reached = new Set();
+  const queue = [start];
+  while (queue.length > 0) {
+    const name = queue.shift();
+    const text = readFileSync(join(assets, name), 'utf8');
+    for (const match of text.matchAll(/(?:\bfrom|\bimport)\s*["']\.\/([^"']+)["']/g)) {
+      if (!reached.has(match[1]) && files.includes(match[1])) {
+        reached.add(match[1]);
+        queue.push(match[1]);
+      }
+    }
+  }
+  return reached;
+};
+const flattenEngine = files.find((name) => /^flatten-pdf-[A-Za-z0-9_-]{8}\.js$/.test(name));
+if (!flattenEngine) problems.push('Flatten PDF has no engine file of its own.');
+else {
+  const reached = [...builtImports(flattenEngine)];
+  if (!reached.some((name) => /^decode-[A-Za-z0-9_-]{8}\.js$/.test(name))) problems.push(`${flattenEngine} does not reach the shared decoder's file (decode-[hash].js) through its imports.`);
+  for (const name of reached) if (/^content-[A-Za-z0-9_-]{8}\.js$/.test(name)) problems.push(`${flattenEngine} reaches the tokenizer's file (${name}); Flatten PDF brings the decoder without it.`);
 }
 
 // The picture reader and the picture thumbnail load late, from files of their own, never inside the worker file.
@@ -567,5 +616,5 @@ for (const path of distFiles) {
 
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js${guardedNote}; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; decode.ts never imports content.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js${guardedNote}; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; decode.ts never imports content.ts and brings only the zlib steps, in decode-[hash].js of its own, which Flatten PDF reaches without the tokenizer; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts.`,
 );

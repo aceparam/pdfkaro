@@ -4,7 +4,8 @@
 // arrays do not overflow the stack; tags lose what pointed at removed objects.
 
 import { deflateSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
 import { inspect, judgeFile, limits, makeInspect, makeRun, plan, refusedSentence } from '../../src/engines/tools/flatten-pdf';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
@@ -43,7 +44,8 @@ import {
   tools,
   zeros,
 } from './flatten-helpers';
-import { qpdfOn } from './stamp-helpers';
+import { qpdfOn, recordingTools } from './stamp-helpers';
+import { predictorForm } from './flatten-files';
 import type { Qpdf } from '../../src/engines/qpdf';
 import type { EngineTools } from '../../src/engines/types';
 
@@ -100,7 +102,7 @@ describe('the read lets running out of memory through', { timeout: 120_000 }, ()
     const oom = () => new RangeError('Array buffer allocation failed');
     for (const failAt of [2, 4]) {
       let calls = 0;
-      const stub = { qpdf: async () => (++calls >= failAt ? Promise.reject(oom()) : tools.qpdf!()) };
+      const stub = { ...tools, qpdf: async () => (++calls >= failAt ? Promise.reject(oom()) : tools.qpdf!()) };
       const read = makeInspect()(form([textWidget('/V (a)')], { annots: '6 0 R', fields: '6 0 R' }), undefined, stub);
       await expect(read, `failing at qpdf ${failAt}`).rejects.toThrow('Array buffer allocation failed');
     }
@@ -371,7 +373,7 @@ describe('round 3: measuring field drawings in one qpdf call', { timeout: 600_00
     const { plain } = await plainCopy(tools, bytes, undefined);
     const read = await readPages(tools, plain, { objects: true });
     let instances = 0;
-    const counting = { qpdf: async () => (instances++, tools.qpdf!()) };
+    const counting = { ...tools, qpdf: async () => (instances++, tools.qpdf!()) };
     const started = performance.now();
     const judged = await judgeFile(counting, plain, read);
     const elapsed = performance.now() - started;
@@ -413,7 +415,7 @@ describe('round 3: measuring field drawings in one qpdf call', { timeout: 600_00
       const { plain } = await plainCopy(tools, bytes, undefined);
       const read = await readPages(tools, plain, { objects: true });
       let instances = 0;
-      const counting = { qpdf: async () => (instances++, tools.qpdf!()) };
+      const counting = { ...tools, qpdf: async () => (instances++, tools.qpdf!()) };
       expect(await judgeFile(counting, plain, read)).toMatchObject({ kind });
       expect(instances).toBe(1);
     }
@@ -434,6 +436,7 @@ describe('full field names qpdf builds, counted before flattening (fix-flatten-f
   const watched = () => {
     const flattening: string[][] = [];
     const counting: EngineTools = {
+      ...tools,
       qpdf: async () => {
         const qpdf = (await tools.qpdf!()) as Qpdf;
         const call = qpdf.call.bind(qpdf);
@@ -551,6 +554,7 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
   const watched = () => {
     const flattening: string[][] = [];
     const counting: EngineTools = {
+      ...tools,
       qpdf: async () => {
         const qpdf = (await tools.qpdf!()) as Qpdf;
         const call = qpdf.call.bind(qpdf);
@@ -875,5 +879,44 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
     const small = await timed(5_000, 50_000);
     const large = await timed(20_000, 200_000);
     expect(large).toBeLessThan(6 * small + 100);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Drawings with predictor parameters are always measured (fix-field-drawing-reads, design decision 8, task 1.6):
+// qpdf's predictors make their row buffers from /DecodeParms before reading any data, so the /Length guess does not
+// bound them.
+
+describe('drawings with /DecodeParms are measured whatever the guess', { timeout: 120_000 }, () => {
+  /** The plan as the engine first makes it, before any measuring. */
+  async function firstPlan(bytes: Uint8Array) {
+    const { plain } = await plainCopy(tools, bytes, undefined);
+    return plan(await readPages(tools, plain, { objects: true, numbers: true }));
+  }
+
+  for (const shape of ['png', 'tiff'] as const) {
+    it(`asks to measure a small ${shape === 'png' ? 'PNG' : 'TIFF'} predictor drawing, and flattens the file with the same bytes as before`, async () => {
+      const bytes = predictorForm(shape, { need: true, value: true });
+      expect(await firstPlan(bytes)).toMatchObject({ kind: 'measure' });
+      expect(await planOf(bytes)).toMatchObject({ kind: 'flatten' });
+      vi.spyOn(Date, 'now').mockReturnValue(1_765_000_000_000);
+      try {
+        const outputs = await makeRun()([bytes], {}, () => {}, tools);
+        // Recorded on 3d0fb90 with the clock fixed: qpdf redraws the field, so both files flatten to the same bytes.
+        expect(createHash('sha256').update(outputs[0]!).digest('hex')).toBe('ffca5abdafda583c2d06e6c85864574b6a899d21ae551b6c29317f0f8349e3ac');
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+  }
+
+  it('turns away a predictor asking for rows of 500,000,000 columns, at read time and in the job, with no flattening call', async () => {
+    const bytes = predictorForm('huge', { need: true, value: true });
+    expect(await planOf(bytes)).toEqual({ kind: 'doubt', doubt: 'text-work' });
+    const read = recordingTools();
+    expect(await inspect(bytes, undefined, read.tools)).toEqual({ kind: 'unsupported' });
+    const job = recordingTools();
+    await expect(makeRun()([bytes], {}, () => {}, job.tools)).rejects.toThrow(refusedSentence);
+    for (const calls of [read.calls, job.calls]) expect(calls.flat().some((args) => args.some((arg) => arg.startsWith('--flatten-annotations')))).toBe(false);
   });
 });

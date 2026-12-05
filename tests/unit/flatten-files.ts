@@ -1,6 +1,10 @@
 // A field-heavy form written by hand, for Flatten PDF's timing test (tests/e2e/performance.spec.ts) and its measurements,
 // and the crafted files for the full names qpdf builds (fix-flatten-full-names), used by the unit and end-to-end tests.
-// Its own small writer, with no import that needs Node's module paths, so the end-to-end tests can load it.
+// Its own small writer, with no import that needs Node's module paths, so the end-to-end tests can load it (Node's own
+// zlib and the site's fflate, for the field-drawing shapes of fix-field-drawing-reads, load there too).
+
+import { deflateRawSync, deflateSync } from 'node:zlib';
+import { Zlib } from 'fflate';
 
 /** A stream object's body, with its content as it is. */
 const stream = (content: string, dict = '') => `<< /Length ${Buffer.byteLength(content, 'latin1')} ${dict} >>\nstream\n${content}\nendstream`;
@@ -589,4 +593,131 @@ export function deepTreeForm(pages: number, levels: number, kind: 'array' | 'xob
   for (let level = 1; level < levels; level++) bodies.push(node(level));
   for (let k = 0; k < pages; k++) bodies.push(`<< /Type /Page /Parent ${leaf} 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>`);
   return pdf(bodies);
+}
+
+// ---------------------------------------------------------------------------
+// Field drawings unpacked by the form tools' own reads (fix-field-drawing-reads, task 1.1).
+
+const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
+
+/** A drawing stream's body: `data` as written (Latin-1 for binary), `/Length` its size, then the dictionary keys given. */
+const drawingStream = (data: string, keys: string) =>
+  `<< /Length ${Buffer.byteLength(data, 'latin1')} ${keys} /Type /XObject /Subtype /Form /BBox [0 0 200 20] >>\nstream\n${data}\nendstream`;
+
+type FieldDrawing = { name: string; drawing?: string; value?: boolean };
+
+/**
+ * A one-page form: 1 catalog (/AcroForm /DR /Helv, /NeedAppearances when `need`), 2 pages, 3 WinAnsi Helvetica, 4 the
+ * page, then one text widget per field (objects 5 on, value `(x)` where asked), then each field's drawing in turn.
+ */
+function drawingsForm(fields: readonly FieldDrawing[], need: boolean): Uint8Array {
+  const widgetIds = fields.map((_, n) => `${5 + n} 0 R`).join(' ');
+  const drawings: string[] = [];
+  const widgets = fields.map((field, n) => {
+    let ap = '';
+    if (field.drawing !== undefined) {
+      drawings.push(field.drawing);
+      ap = `/AP << /N ${5 + fields.length + drawings.length - 1} 0 R >>`;
+    }
+    return `<< /Type /Annot /Subtype /Widget /FT /Tx /T (${field.name}) ${field.value ? '/V (x)' : ''} /Rect [10 ${10 + 25 * n} 210 ${30 + 25 * n}] /P 4 0 R /F 4 /DA (/Helv 10 Tf 0 g) ${ap} >>`;
+  });
+  return pdf([
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${widgetIds}] /DR << /Font << /Helv 3 0 R >> >> ${need ? '/NeedAppearances true' : ''} >> >>`,
+    '<< /Type /Pages /Kids [4 0 R] /Count 1 >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Annots [${widgetIds}] >>`,
+    ...widgets,
+    ...drawings,
+  ]);
+}
+
+/** `bytes` spaces packed as zlib data a MiB at a time, so a 1 GiB drawing never sits whole in memory (no zero byte, so fflate's packing is plain zlib). */
+const packedCache = new Map<number, Uint8Array>();
+function packedSpaces(bytes: number): Uint8Array {
+  const known = packedCache.get(bytes);
+  if (known) return known;
+  const parts: Uint8Array[] = [];
+  const zlib = new Zlib({ level: 9 }, (chunk) => parts.push(chunk));
+  const piece = new Uint8Array(1024 * 1024).fill(0x20);
+  for (let left = bytes; left > 0; left -= piece.length) zlib.push(left > piece.length ? piece : piece.subarray(0, left), left <= piece.length);
+  const packed = Buffer.concat(parts);
+  packedCache.set(bytes, packed);
+  return packed;
+}
+
+/**
+ * The design's drawing bomb: a text field `bomb` whose drawing unpacks to `bytes` spaces (1 GiB by default, about 1 MB
+ * of file), beside a field `plain` with no drawing. `need` asks readers to draw the fields, `value` gives `bomb` a value,
+ * so Flatten PDF redraws it and so measures its drawing.
+ */
+export function drawingBombForm(bytes = 1024 * 1024 * 1024, options: { need?: boolean; value?: boolean } = {}): Uint8Array {
+  const { need = false, value = false } = options;
+  return drawingsForm([{ name: 'bomb', value, drawing: drawingStream(latin1(packedSpaces(bytes)), '/Filter /FlateDecode') }, { name: 'plain' }], need);
+}
+
+/** The drawing the edge shapes and predictor shapes hold, unpacked. */
+export const edgeContent = '/Tx BMC BT /Helv 10 Tf 2 5 Td (Old value here) Tj ET EMC';
+
+/** `edgeContent` packed with each PNG row (four bytes) after filter byte 0 (None), as `/Predictor 12 /Columns 4` reads it. */
+function pngRows(content: Buffer): Buffer {
+  const rows: Buffer[] = [];
+  for (let at = 0; at < content.length; at += 4) {
+    const row = Buffer.alloc(5);
+    content.copy(row, 1, at, Math.min(at + 4, content.length));
+    rows.push(row);
+  }
+  return Buffer.concat(rows);
+}
+
+/** `edgeContent` as TIFF predictor 2 writes it (8 bits, one colour, four columns): each byte less the one before it in its row. */
+function tiffRows(content: Buffer): Buffer {
+  const out = Buffer.alloc(content.length);
+  for (let at = 0; at < content.length; at++) out[at] = at % 4 === 0 ? content[at]! : (content[at]! - content[at - 1]! + 256) % 256;
+  return out;
+}
+
+/** The shapes of design "Measurements", "Where the two readers differ". */
+export const edgeShapes = ['good', 'cut', 'trailing', 'badAdler', 'png12', 'tiff2', 'predictor5', 'rawDeflate', 'fKey', 'arrayFilter', 'empty'] as const;
+export type EdgeShape = (typeof edgeShapes)[number];
+
+function edgeDrawing(shape: EdgeShape): string {
+  const content = Buffer.from(edgeContent, 'latin1');
+  const packed = deflateSync(content);
+  switch (shape) {
+    case 'good': return drawingStream(latin1(packed), '/Filter /FlateDecode');
+    case 'cut': return drawingStream(latin1(packed.subarray(0, packed.length - 8)), '/Filter /FlateDecode');
+    case 'trailing': return drawingStream(latin1(Buffer.concat([packed, Buffer.from('garbage-garbage', 'latin1')])), '/Filter /FlateDecode');
+    case 'badAdler': return drawingStream(latin1(Buffer.concat([packed.subarray(0, packed.length - 1), Buffer.from([packed[packed.length - 1]! ^ 0xff])])), '/Filter /FlateDecode');
+    case 'png12': return drawingStream(latin1(deflateSync(pngRows(content))), '/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >>');
+    case 'tiff2': return drawingStream(latin1(deflateSync(tiffRows(content))), '/Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 4 >>');
+    case 'predictor5': return drawingStream(latin1(packed), '/Filter /FlateDecode /DecodeParms << /Predictor 5 >>');
+    case 'rawDeflate': return drawingStream(latin1(deflateRawSync(content)), '/Filter /FlateDecode');
+    case 'fKey': return drawingStream(latin1(packed), '/Filter /FlateDecode /F (x.bin)');
+    case 'arrayFilter': return drawingStream(latin1(packed), '/Filter [/FlateDecode]');
+    case 'empty': return drawingStream('', '/Filter /FlateDecode');
+  }
+}
+
+/** One text widget per shape, named by it, each with that shape's drawing (no value; not asked to be drawn). */
+export function edgeDrawingsForm(shapes: readonly EdgeShape[] = edgeShapes): Uint8Array {
+  return drawingsForm(shapes.map((shape) => ({ name: shape, drawing: edgeDrawing(shape) })), false);
+}
+
+/** The predictor shapes of design decision 8: a PNG and a TIFF predictor, and a PNG predictor asking for rows of 500,000,000 columns. */
+export type PredictorShape = 'png' | 'tiff' | 'huge';
+
+/**
+ * A field `pred` whose small drawing (below Flatten PDF's guess) has the predictor shape given, beside a field `plain`
+ * with no drawing; `need` and `value` as for `drawingBombForm`. The huge-row file is about 1.2 KB.
+ */
+export function predictorForm(shape: PredictorShape, options: { need?: boolean; value?: boolean } = {}): Uint8Array {
+  const { need = false, value = false } = options;
+  const content = Buffer.from(edgeContent, 'latin1');
+  const drawing =
+    shape === 'png'
+      ? edgeDrawing('png12')
+      : shape === 'tiff'
+        ? edgeDrawing('tiff2')
+        : drawingStream(latin1(deflateSync(pngRows(content))), '/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 500000000 >>');
+  return drawingsForm([{ name: 'pred', value, drawing }, { name: 'plain' }], need);
 }

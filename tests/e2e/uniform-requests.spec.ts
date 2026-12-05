@@ -24,6 +24,7 @@ import { toolFiles } from './tool-files';
 import { madeFile, manyFields, xfaOnly } from './fill-files';
 import { hostile } from '../unit/repair-helpers';
 import * as bombs from '../unit/pdfjs-bombs';
+import { drawingBombForm, edgeDrawingsForm } from '../unit/flatten-files';
 import { sizeTargets, type SizeTargetKey } from '../../src/widget/option-values';
 import { overHeading, pageTarget, underHeading } from '../../src/widget/target';
 
@@ -95,6 +96,15 @@ if (!existsSync(repairFailing)) writeFileSync(repairFailing, hostile.metadataBom
 /** Fill a form's turned-away forms, made once outside the repo: XFA alone, and 2,001 fields. */
 const fillXfaOnly = await madeFile('pdfkaro-fill-xfa-only-v1.pdf', xfaOnly);
 const fillTooMany = await madeFile('pdfkaro-fill-2001-fields-v1.pdf', () => manyFields(2001));
+
+/**
+ * Field drawings the form tools unpack with their own decoder (fix-field-drawing-reads), made once outside the repo: a
+ * drawing that unpacks to 1 GiB (asked to be drawn, with a value, for Flatten PDF's measured path), and one field per
+ * edge shape of the change's design.
+ */
+const drawingBomb = await madeFile('pdfkaro-field-drawing-1g-v1.pdf', async () => drawingBombForm());
+const drawingBombDrawn = await madeFile('pdfkaro-field-drawing-1g-drawn-v1.pdf', async () => drawingBombForm(1024 * 1024 * 1024, { need: true, value: true }));
+const edgeDrawings = await madeFile('pdfkaro-field-drawing-edges-v1.pdf', async () => edgeDrawingsForm());
 
 /**
  * Files past PDF.js's bounds (add-thumbnail-cap), made once outside the repo: a page drawing that unpacks to 1 GiB, 800
@@ -206,6 +216,7 @@ const inputs: Record<string, Input[]> = {
     { label: 'flatten-kinds.pdf', files: ['flatten-kinds.pdf'], job: true, expect: 'done' },
     { label: 'text.pdf (nothing to flatten; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
     { label: 'password.pdf with its password (nothing to flatten; no new file)', files: ['password.pdf'], password, job: true, expect: 'no-file' },
+    { label: 'a field drawing that unpacks to 1 GiB, asked to be drawn (measured, turned away)', files: [drawingBombDrawn], job: false },
   ],
   // Fill a form reads every file qpdf opens with five instances, whatever its fields (one to three for a damaged pick or
   // one waiting for its password; named, add-fill-pdf-form question 9); the browser's cache answers the repeats. Forms
@@ -221,6 +232,8 @@ const inputs: Record<string, Input[]> = {
     { label: 'fill-kinds.pdf with its centred, letter and several-line boxes', files: ['fill-kinds.pdf'], job: true, expect: 'done', boxes: true },
     { label: 'fill-xfa.pdf, filled', files: ['fill-xfa.pdf'], job: true, expect: 'done' },
     { label: 'password.pdf with its password (no fields)', files: ['password.pdf'], password, job: false },
+    { label: 'a field drawing that unpacks to 1 GiB (its field left; no thumbnail: past PDF.js\'s bounds), filled', files: [drawingBomb], job: true, expect: 'done', noThumbnail: true },
+    { label: 'damaged and ordinary field drawings, filled', files: [edgeDrawings], job: true, expect: 'done' },
   ],
   '/compress-pdf': [
     ...pdfPicks,

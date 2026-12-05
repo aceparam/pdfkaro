@@ -546,7 +546,7 @@ test.describe('nothing is uploaded', () => {
     const fetched = fetchedPaths(seen);
     // The engine was fetched with qpdf, fflate, the content reader (its own file since Repair PDF imports it too), the
     // shared zlib steps and the page reading.
-    for (const name of [/\/grayscale-pdf-/, /\/content-/, /\/qpdf-/, /\/fflate-/, /\/zlib-/, /\/inspect-/, /\/plain-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);
+    for (const name of [/\/grayscale-pdf-/, /\/content-/, /\/qpdf-/, /\/fflate-/, /\/zlib-/, /\/inspect-/, /\/plain-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/, /\/decode-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);
     // Nothing of pdf-lib, the drawing step, the picture reader or steps, the option values or another tool.
     for (const other of [/\/repair-pdf-/, /\/stamp-/, /\/option-values-/, /\/pdflib-/, /\/picture-/, /\/shrink-/, /\/crop-pdf-/, /\/resize-pdf-/, /\/protect-pdf-/, /\/compress-pdf-/, /\/compress-to-target-/, /\/merge-pdf-/, /\/sign-pdf-/, /\/flatten-pdf-/, /\/fill-pdf-form-/]) {
       expect(fetched.some((path) => other.test(path)), String(other)).toBe(false);
