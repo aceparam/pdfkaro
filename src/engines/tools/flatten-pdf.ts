@@ -619,11 +619,14 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
     return pageCopies > bounds.pageCopies;
   };
   // The page's /Resources as qpdf's `getAttribute` finds it: its own, else up /Parent, a null or missing object
-  // counting as none; with where it was found and whether it was inherited.
-  const effectiveResources = (pageDict: Dict): { raw: unknown; holder: Dict; inherited: boolean } | undefined => {
+  // counting as none; with where it was found and whether it was inherited. qpdf climbs a tree of any depth; this
+  // climbs `treeDepthLimit` levels (so the work is at most pages × that), and a page whose climb is cut there, the next
+  // node an unseen dictionary, cannot be counted, so it turns the file away (stage 2 round 4, code review).
+  const effectiveResources = (pageDict: Dict): { raw: unknown; holder: Dict; inherited: boolean } | 'cut' | undefined => {
     let node: Dict | undefined = pageDict;
     const seen = new Set<Dict>();
-    for (let depth = 0; node && depth < treeDepthLimit && !seen.has(node); depth++) {
+    for (let depth = 0; node && !seen.has(node); depth++) {
+      if (depth >= treeDepthLimit) return 'cut';
       seen.add(node);
       if (Object.hasOwn(node, '/Resources')) {
         const raw = node['/Resources'];
@@ -637,6 +640,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   };
   for (let at = 0; at < read.pages.length; at++) {
     const found = effectiveResources(read.pages[at]!.dict);
+    if (found === 'cut') return { kind: 'doubt', doubt: 'page-copies' };
     if (!found) continue;
     const value = resolve(found.raw);
     if ((found.inherited || isRef(found.raw)) && chargeCopy(isRef(found.raw) ? found.raw : found.holder, value)) return { kind: 'doubt', doubt: 'page-copies' };

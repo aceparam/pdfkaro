@@ -110,6 +110,7 @@ export function sharedList(pages: number, drawn: number, links: number): Uint8Ar
 export {
   copyForm,
   deepKids,
+  deepTreeForm,
   directWidgets,
   drMergeForm,
   fieldsFile,

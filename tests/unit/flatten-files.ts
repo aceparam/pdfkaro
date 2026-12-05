@@ -560,3 +560,33 @@ export function pageResourcesForm(pages: number, shape: PageResourcesShape, size
   }
   return pdf(bodies);
 }
+
+/**
+ * `pages` pages, each listing one shared drawn square, under a chain of `levels` page-tree nodes (the root, object 2,
+ * at the top), the root holding `/Resources 6 0 R`: an array of `size` zeros (`array`), or `<< /XObject 3 0 R >>` with
+ * object 3 `<< /Big [size zeros] >>` (`xobject`). qpdf's `getAttribute` climbs the whole chain (stage 2 round 4).
+ */
+export function deepTreeForm(pages: number, levels: number, kind: 'array' | 'xobject', size: number): Uint8Array {
+  const zerosText = `[${Array(size).fill('0').join(' ')}]`;
+  // Page-tree nodes: 2 is the root; 7, 8, … the levels below it; the last one holds the pages.
+  const nodeId = (level: number) => (level === 0 ? 2 : 6 + level);
+  const firstPage = 6 + levels;
+  const leaf = nodeId(levels - 1);
+  const pageIds = Array.from({ length: pages }, (_, k) => `${firstPage + k} 0 R`).join(' ');
+  const node = (level: number) => {
+    const parent = level === 0 ? '' : ` /Parent ${nodeId(level - 1)} 0 R`;
+    const kids = level === levels - 1 ? pageIds : `${nodeId(level + 1)} 0 R`;
+    return `<< /Type /Pages${parent} /Kids [${kids}] /Count ${pages}${level === 0 ? ' /Resources 6 0 R' : ''} >>`;
+  };
+  const bodies = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    node(0),
+    `<< /Big ${zerosText} >>`,
+    '<< /Type /Annot /Subtype /Square /Rect [10 10 110 30] /F 4 /AP << /N 5 0 R >> >>',
+    box(),
+    kind === 'array' ? zerosText : '<< /XObject 3 0 R >>',
+  ];
+  for (let level = 1; level < levels; level++) bodies.push(node(level));
+  for (let k = 0; k < pages; k++) bodies.push(`<< /Type /Page /Parent ${leaf} 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>`);
+  return pdf(bodies);
+}

@@ -12,6 +12,7 @@ import { dictionaries, pdf, picture, redPixels, stream } from './resize-helpers'
 import {
   decodedText,
   deepKids,
+  deepTreeForm,
   directWidgets,
   fieldsFile,
   flatten,
@@ -788,6 +789,21 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
     const read = await readPages(tools, plain, { objects: true, numbers: true });
     expect(plan(read, { ...limits, pageCopies: 9 * (101 - 64) })).toMatchObject({ kind: 'flatten' });
     expect(plan(read, { ...limits, pageCopies: 9 * (101 - 64) - 1 })).toEqual({ kind: 'doubt', doubt: 'page-copies' });
+  });
+
+  it('turns away page resources found past the page-tree depth limit, and charges them exactly above it (stage 2 round 4)', async () => {
+    // qpdf climbs a page tree of any depth; the plan climbs 64 levels and turns away a page it could not finish.
+    for (const kind of ['array', 'xobject'] as const) {
+      expect(await turnedAwayAs(deepTreeForm(1000, 70, kind, 100_000), `${kind} at depth 70`, 'page-copies'), kind).toBeLessThan(2_000);
+    }
+    // At 63 levels the root's /Resources is found: an array of 100 zeros (101) copied onto 9 later pages, each less 64;
+    // or << /XObject 3 0 R >> (3, under the allowance) whose /XObject (103) is copied for 9 later pages, each less 64.
+    for (const [kind, weight] of [['array', 101], ['xobject', 103]] as const) {
+      const { plain } = await plainCopy(tools, deepTreeForm(10, 63, kind, 100), undefined);
+      const read = await readPages(tools, plain, { objects: true, numbers: true });
+      expect(plan(read, { ...limits, pageCopies: 9 * (weight - 64) }), kind).toMatchObject({ kind: 'flatten' });
+      expect(plan(read, { ...limits, pageCopies: 9 * (weight - 64) - 1 }), kind).toEqual({ kind: 'doubt', doubt: 'page-copies' });
+    }
   });
 
   it('charges a /DR type name by its bytes, as qpdf copies the key into every resources that lack it (stage 2 round 3, F5)', async () => {

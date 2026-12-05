@@ -148,6 +148,11 @@ The read and the job SHALL take time and memory proportional to the file: dictio
 - **WHEN** 1,000 pages share, or inherit, a page resource entry that is an array of 100,000 items or a long string; or 1,000 pages with a drawn comment or a field each name one shared object list holding a 100,000-item array, through their own resources, shared or inherited ones
 - **THEN** each copy qpdf would make on every page after the first is counted, beyond a small allowance a copy, the page-copy bound is passed and the file is turned away at read time, with the tool's existing notice
 
+#### Scenario: Page resources inherited through a very deep page tree
+
+- **WHEN** 1,000 pages inherit, from a page-tree node more than 64 levels above them, a resource entry that is an array of 100,000 items, or a resource list whose object list is shared by reference
+- **THEN** the file is turned away at read time in about a second, with the tool's existing notice, as its copies cannot be counted within the depth the tool reads, and qpdf is never asked to flatten it; the same files 63 levels deep are counted as any other
+
 #### Scenario: A long name in the form's resource list
 
 - **WHEN** the form's resource list holds a type whose name is 1,000,000 bytes long, beside 1,000 field drawings
