@@ -165,9 +165,10 @@ Nothing changes before a pick, so page weights are unchanged. WebAssembly is fet
 - [Crafted Flate that unpacks to less than its raw size is now `'over'` once its raw data passes the cap] → only padding of empty blocks does this. It is turned away or left, the safe direction, and is named in the Fill spec scenario "Raw drawing data past the text work".
 - [Damaged drawings are judged differently (decision 3)] → owner question 1. The safe direction, except that one bad drawing no longer leaves every field in Fill a form. That field is still left, and qpdf never touches it (it is set aside).
 - [Flatten measuring very many drawings is slower] → 4.4 s becomes 6.4 to 6.6 s at 80,000 drawings (as built). This is still "well under a minute" (Flatten's spec). The build may tune the base64 step (task 2.7 records the figure).
-- [More fetched after a pick] → owner question 3. Measured: 7.2 KB on Fill a form, 11.6 KB on Flatten PDF, and about 0.4 KB and one request on Grayscale PDF, Repair PDF and Extract images.
+- [More fetched after a pick] → owner question 3. Measured: 7.4 KB on Fill a form, 11.9 KB on Flatten PDF, and about 0.4 KB and one request on Grayscale PDF, Repair PDF and Extract images.
 - [Flatten turns away forms whose drawings carry predictors the decoder does not take] → owner question 1. None of the 38 files has a field drawing with `/DecodeParms`.
 - [The copy bound turns away a genuine form] → none of the 38 files counts anything. A genuine form would need many changed boxes whose drawings name a large shared font list without the field's font. The sentence is the shared output-limit one.
+- [One long number makes the dictionary room very generous] → every number counts at the file's longest, so a dictionary of many numbers beside one long number gets far more room than qpdf writes (measured at stage 2: about 200× on 5,000 32-digit numbers beside one of 5,002 digits). Nothing is allocated from the cap, so memory is unaffected; the cap then no longer stops qpdf writing more raw data than stated, which cannot happen after `plainCopy` (lengths are written direct and true). Stage 2 code review.
 
 ## Migration Plan
 
