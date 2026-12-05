@@ -1185,11 +1185,18 @@ describe('qpdf\'s copies of a shared font list, counted before qpdf draws', { ti
   // (1,000 boxes); counting each box's copies afresh with the check after every box takes 14 to 57 times on many boxes (one box is not affected).
   const slope = 1.5;
   const allowance = 0.2;
+  // A ceiling on the shared work, not the copy bound: a later change that walks the shared list once per box in a step
+  // every case pays would slow the reference as much as the refused case, so the ratio alone would not see it. 10 s is
+  // about three times the slowest CI reading of the old check (3.65 s) and under these shapes' cost before the bound
+  // (14.9 s for 1,000 × 30,000; 32 s for 2,000 × 100,000).
+  const sharedCeiling = 10;
 
   for (const [label, bytes, answered, reference] of [
     ['1,000 boxes over one shared 30,000-entry font list', sharedFontForm(1000, 30_000), 1000, sharedFontForm(1000, 30_000, { own: true })],
     ['the same with each drawing\'s own resources naming the shared list', sharedFontForm(1000, 30_000, { direct: true }), 1000, sharedFontForm(1000, 30_000, { direct: true, own: true })],
     ['2,000 boxes over one shared 100,000-entry font list', sharedFontForm(2000, 100_000), 2000, sharedFontForm(2000, 100_000, { own: true })],
+    // With `junk` the shared resources hold no font list, so `own` would change nothing: the plain `own` form of the same
+    // boxes and size is the reference.
     ['1,000 boxes over shared resources of 30,000 keys and no font list', sharedFontForm(1000, 30_000, { junk: true }), 1000, sharedFontForm(1000, 30_000, { own: true })],
     ['one box over a 50,000-entry font list', sharedFontForm(1, 50_000), 1, sharedFontForm(1, 50_000, { own: true })],
   ] as const) {
@@ -1201,19 +1208,24 @@ describe('qpdf\'s copies of a shared font list, counted before qpdf draws', { ti
       // rebuild.test.ts, so a pause from other test files on a loaded machine does not decide the result.
       let referenceTime = Infinity;
       let boundedTime = Infinity;
-      let result: Awaited<ReturnType<typeof answerAll>> | undefined;
+      const results: Awaited<ReturnType<typeof answerAll>>[] = [];
       for (let round = 0; round < 2; round += 1) {
         referenceTime = Math.min(referenceTime, await referenceSeconds(reference, referenceGiven));
-        result = await answerAll(bytes, Infinity, given);
+        const result = await answerAll(bytes, Infinity, given);
+        results.push(result);
         boundedTime = Math.min(boundedTime, result.seconds);
       }
-      expect(result!.answered).toBe(answered);
-      expect(result!.outcome).toBeInstanceOf(OutputLimit);
-      expect(result!.drew).toBe(false);
-      // Plain copy (2), reading pages (1) and the drawing read (1): as any job refused before writing.
-      expect(result!.made).toBe(4);
+      for (const result of results) {
+        expect(result.answered).toBe(answered);
+        expect(result.outcome).toBeInstanceOf(OutputLimit);
+        expect(result.drew).toBe(false);
+        // Plain copy (2), reading pages (1) and the drawing read (1): as any job refused before writing.
+        expect(result.made).toBe(4);
+      }
       console.log(`${label}: refused in ${boundedTime.toFixed(3)} s, reference ${referenceTime.toFixed(3)} s`);
       expect(boundedTime).toBeLessThanOrEqual(slope * referenceTime + allowance);
+      expect(referenceTime).toBeLessThan(sharedCeiling);
+      expect(boundedTime).toBeLessThan(sharedCeiling);
     });
   }
 
