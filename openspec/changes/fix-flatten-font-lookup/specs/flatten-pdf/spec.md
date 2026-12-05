@@ -49,7 +49,77 @@ When qpdf would draw fields itself, every widget it would draw SHALL be judged a
 - **WHEN** a form that does not ask readers to draw its fields holds a Hindi value in a field whose own drawing shows it
 - **THEN** the file is not turned away, and the field's own drawing is drawn as it is
 
-#### Scenario: Every fixture as before
+#### Scenario: Forms that do not ask for drawing
 
-- **WHEN** Flatten PDF is run on every file in `tests/fixtures/`
-- **THEN** each read outcome is unchanged and each new file is byte for byte the same as before this change, because no fixture asks qpdf to draw a field whose font the two lookups find in different places
+- **WHEN** a form does not ask readers to draw its fields and every field carries its own drawing, its font listed only in that drawing, as `form.pdf`, `tagged.pdf` and `flatten-kinds.pdf` are
+- **THEN** no font is judged, the file is not turned away for its fonts, and each field's own drawing is flattened as it is
+
+### Requirement: Bounded work on hostile files
+
+The read and the job SHALL take time and memory proportional to the file: dictionaries read within the shared caps, walks linear with shared parts visited once, field text work, the drawing resources qpdf copies for each flattened widget, and every update's size bounded and estimated before it is built. Past a bound the file SHALL be turned away before the job, or the job SHALL stop with the shared sentence for that limit. (SPEC.md: Definition of done, Each tool; Privacy, limits and security)
+
+#### Scenario: The annotation bounds
+
+- **WHEN** more than 1,000 `/Annots` entries would be left on one page for the flattening, or more than 100,000 in all, or more than 100,000 set-aside entries in all, counting every entry including repeats, popups and entries that are not dictionaries
+- **THEN** the file is turned away before the job, the count stopping as soon as a bound is passed
+
+#### Scenario: One annotation listed many times
+
+- **WHEN** a 30 KB file lists one drawn square 5,000 times on one page
+- **THEN** it is turned away within the time of reading the file, and qpdf is never asked to flatten it
+
+#### Scenario: One list shared by many pages
+
+- **WHEN** 120,000 pages share one list of 500 links
+- **THEN** the set-aside total is passed and the file is turned away before any update is built
+
+#### Scenario: Resource names on flattened pages
+
+- **WHEN** the flattened pages' resource names add up to more than 1,000,000 (a shared dictionary counted on every page), or their entries times names, plus their widget entries times the names in `/AcroForm /DR`, to more than 20,000,000
+- **THEN** the file is turned away before the job, the names of each dictionary counted once
+
+#### Scenario: Radio groups walked when fields are drawn
+
+- **WHEN** fields are drawn and the widget entries' radio-group kids add up to more than 20,000,000
+- **THEN** the file is turned away before the job
+
+#### Scenario: A field drawing that unpacks to a bomb
+
+- **WHEN** fields are drawn and the redrawn fields' existing drawings, measured as qpdf decodes them under a cap whenever their guessed size would pass the 32 MiB text work, pass it, or one uses a filter the plain copy leaves
+- **THEN** the file is turned away before qpdf flattens it
+
+#### Scenario: Ordinary field drawings
+
+- **WHEN** a form asking readers to draw its 600 one-line fields has an ordinary compressed drawing for each
+- **THEN** the drawings are measured, and the file is flattened
+
+#### Scenario: Many field drawings measured
+
+- **WHEN** a form asks readers to draw 100,000 widget entries, each with its own compressed drawing, or 20 pages of 1,000 such fields
+- **THEN** every drawing is measured in one qpdf call, judging the first in well under a minute, and reading and flattening the second takes time that grows with the file, not its square
+
+#### Scenario: One drawing redrawn for many fields
+
+- **WHEN** fields are drawn and more than 50 widget entries, counted on every page that lists them, have their fields redrawn over one shared drawing
+- **THEN** the file is turned away before the job (qpdf's WebAssembly fails at job time from about 200)
+
+#### Scenario: Field text work
+
+- **WHEN** a list box with 100,000 `/Opt` entries is shared by 1,000 widgets, or a 100 KB `/DA` by 1,000 widgets, or a long value by 100,000 widgets
+- **THEN** the `/Opt` total of 1,000,000, the 256-byte `/DA` limit or the 32 MiB text-work limit is passed and the file is turned away before the job
+
+#### Scenario: A result past its size budget
+
+- **WHEN** a crafted file's flattened result would pass its size budget
+- **THEN** the job stops with the shared output-limit sentence and no file
+
+#### Scenario: One font list shared by many field drawings
+
+- **WHEN** 1,000 text widgets' drawings share one font list of 30,000 entries, the form's own font list naming the field font, whether or not fields are drawn, whether the drawings' resources are shared or each their own, and whether the shared list also holds the field font
+- **THEN** the copies qpdf would make of that list, counted for every widget entry and once more for each field qpdf draws with a font from the form's list, pass the bound and the file is turned away at read time in about a second, with the tool's existing notice ("<name> cannot be flattened by this tool."), and qpdf is never asked to flatten it (on `main` this file ran 15 to 25 s and 1.4 to 2.2 GB, then failed)
+
+#### Scenario: Ordinary forms and their font lists
+
+- **WHEN** a form's field drawings each hold the few fonts they use, as the fixtures and the measured real forms do (at most 124 copied entries in a whole file)
+- **THEN** the copy count stays far below the bound and the file is judged as before
+

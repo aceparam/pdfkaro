@@ -14,7 +14,7 @@ So the two lookups differ in exactly two ways:
 1. **Flatten never reads the widget's own drawing's font list.** This is the difference the change is named for.
 2. **Both shared lookups fall through to `/DR` when the drawing's font list holds the name with a value that is not a dictionary** (`fromResources` returns `undefined` for anything `resolve` does not turn into a dictionary). qpdf does not: it takes any entry that is there.
 
-Everything else matches qpdf (measured below): a drawing whose `/Resources` or `/Font` is missing or not a dictionary falls to `/DR` in both; a field's or widget's own `/DR` is ignored by both; a widget with no drawing uses `/DR` in both (qpdf makes a new drawing whose resources hold no font).
+Everything else matches qpdf in where the font is looked for (measured below, cases G to O): a drawing whose `/Resources` is missing or not a dictionary, whose `/Font` is missing or not a dictionary, or whose `/Font` lacks the name, is looked up in `/DR` by both; a field's or widget's own `/DR` is ignored by both; a widget with no drawing uses `/DR` in both (qpdf makes a new drawing whose resources hold no font). Where the lookup lands is the same; what qpdf then writes is not always usable: in K, M and N it adds no font resource (owner question 2).
 
 ### Measurements
 
@@ -33,8 +33,37 @@ qpdf as the browser has it (`@neslinesli93/qpdf-wasm`, through `makeQpdf`), `qpd
 | I | Helvetica, WinAnsi; field's own `/DR` Symbol, no drawing | — | `abc` | `/AcroForm /DR`'s Helvetica | (same both ways) |
 | J | Helvetica, WinAnsi; widget's own `/DR` Symbol, no drawing | — | `abc` | `/AcroForm /DR`'s Helvetica | (same both ways) |
 | K | Helvetica, WinAnsi | drawing with no `/Resources` | `abc` | `/Helv`, with **no** font resource in the new file | flattened (owner question 2) |
+| L | Helvetica, WinAnsi | `/Resources` with no `/Font` | `abc` | `/DR`'s Helvetica, copied into a new `/Font` | (same both ways) |
+| M | Helvetica, WinAnsi | `/Font` the number `5` | `abc` | `/Helv` with **no** font resource (`/Font 5` kept; qpdf exit 3) | flattened (owner question 2) |
+| N | Helvetica, WinAnsi | `/Resources` the number `5` | `abc` | `/Helv` with **no** font resource | flattened (owner question 2) |
+| O | Helvetica, WinAnsi | `/Font` holding only `/G` (Symbol) | `abc` | `/DR`'s Helvetica, added beside `/G` | (same both ways) |
 
-D and A's `Zoë` were written as the PDFDocEncoding string `(Zo\353)`, which Flatten turned away on both lookups for a reason other than the font (a `/DR`-only form with the same value is turned away too); task 2.2 writes them with UTF-16 values to record the font rule alone, and records qpdf's drawing of A's `it's`. qpdf's choice in A to F follows its `generateTextAppearance`: it asks the drawing's `/Resources` for the font (`getFontFromResource`, any entry that is not null), and only when that finds nothing asks `/AcroForm /DR` (`getDefaultResources`). K follows the same code: a font found in `/DR` is copied into the drawing's resources only when the drawing has a resources dictionary.
+D and A's `Zoë` were written as the PDFDocEncoding string `(Zo\353)`, which Flatten turned away on both lookups for a reason other than the font (a `/DR`-only form with the same value is turned away too); task 2.2 writes them with UTF-16 values to record the font rule alone, and records qpdf's drawing of A's `it's`. qpdf's choice in A to F follows its `generateTextAppearance`: it asks the drawing's `/Resources` for the font (`getFontFromResource`, any entry that is not null), and only when that finds nothing asks `/AcroForm /DR` (`getDefaultResources`). K, M and N follow the same code: a font found in `/DR` is copied into the drawing's resources only when the drawing has a resources dictionary whose `/Font` is a dictionary or missing. Task 2.3 keeps all of A to O as a test.
+
+### Copies qpdf makes of drawing resources
+
+Found at stage 1 by the security review, reproduced on `main`. When qpdf flattens a widget it runs `mergeResources(/AcroForm /DR)` on the resources of the drawing it flattens; this makes each sub-dictionary of a type `/DR` also holds local to that drawing by a shallow copy, so a `/Font` shared by N drawings is copied N times; drawing the field with a `/DR` font (`generateTextAppearance`) makes `/Font` local again. Flatten PDF's plan counts the `/DR` names merged in (`nameWork`) and the page resource names, but not these copies.
+
+| Shape (1,000 text widgets, drawings sharing one `/Font`, `/DR /Helv` WinAnsi) | Shared `/Font` entries | Job on `main` |
+| --- | --- | --- |
+| qpdf draws the fields (security) | 30,000 | 25.4 s, 2.21 GB, then qpdf exit 2 |
+| qpdf does not draw them (security) | 30,000 | 15.0 s, 1.36 GB, then the output limit |
+| the same with direct `/Resources`, or the font in the drawing's own list (security) | 30,000 | about the same (15.8 s, 1.36 GB for the second) |
+| qpdf does not draw them (measured for this design) | 1,000 | 11.0 s, 362 MB peak, output 12 MB from 358 KB |
+| qpdf draws them (measured for this design) | 1,000 | 11.7 s, 341 MB peak |
+| either (measured for this design) | 4,000 | 2.6–4.2 s, 347–505 MB, stopped by the output limit |
+
+So each copied entry costs on the order of 10 µs of qpdf time (1,000 × 1,000 entries, about 11 s against a plan of 0.2 s); the output limit stops some shapes, but only after qpdf has done the work and grown.
+
+On ordinary files the copies are tiny (scratch survey over every widget's drawing, every state of a `/N` dictionary included, so an overcount):
+
+| File | Widgets | `/DR` types | Copied entries (direct or indirect) | Indirect only | Largest one sub-dictionary |
+| --- | --- | --- | --- | --- | --- |
+| `fill-kinds.pdf` | 38 | `/Font` | 124 | 0 | 4 |
+| `flatten-kinds.pdf` | 5 | `/Font` | 2 | 0 | 1 |
+| `fill-xfa.pdf` | 1 | `/Font` | 1 | 0 | 1 |
+| `flatten-cannot-draw.pdf`, `form.pdf`, `tagged.pdf` | 4, 2, 2 | `/Font` or none | 0 | 0 | 0 |
+| IRS 1040 / 8822 / W-4 / W-9 | 207 / 25 / 48 / 23 | `/Font` | 76 / 3 / 5 / 8 | 0 | 1 |
 
 ### Which files change
 
@@ -59,26 +88,28 @@ No widget in any of them lists its font with something that is not a font, and n
 
 - Flatten PDF judges, for every field qpdf draws, the font qpdf draws it with.
 - One lookup for both form tools, written once, matching qpdf on every case in the table.
+- Flatten PDF never asks qpdf to flatten a file whose drawing-resource copies pass a fixed bound, counted in time linear in the dictionaries read (decision 6).
 - Every fixture and the four measured real forms: same read outcome and the same output bytes in both tools.
 
 **Non-Goals:**
 
 - Flatten PDF drawing centred, right-aligned, comb or several-line boxes; moving the `/Tx` editing (decision 4).
 - Changing either tool's character rules (`fontDraws`/`drawable` in Flatten, `fontRule` in Fill), or what Fill a form draws.
-- The drawing with no resources dictionary (case K; owner question 2).
+- The drawing with no usable resources or font list (cases K, M and N; owner question 2).
+- Fill a form's exposure to the same resource copies (decision 6; `fix-field-drawing-reads`).
 - Page text, words, failure kinds, requests or built files.
 
 ## Decisions
 
 ### 1. One lookup, `fontPlace`, moved into `fields.ts`
 
-`fontPlace(fontName, drawingDict, acroForm, resolve, streamDict)` moves from `fill-pdf-form.ts` to `src/engines/fields.ts` unchanged in what it returns (`{ value, dict, fromDr } | undefined`), and `fieldFont` is removed: its one caller (`survey`) takes `fontPlace(…)?.dict`. Two functions held equal by a test is what entry 45 asked this change to end. `fontPlace` is the one kept because Fill's drawn boxes need the value as written and `fromDr`; Flatten needs only `dict`.
+`fontPlace(fontName, drawingDict, acroForm, resolver)` moves from `fill-pdf-form.ts` to `src/engines/fields.ts` unchanged in what it returns (`{ value, dict, fromDr } | undefined`), and `fieldFont` is removed. `resolver` is the object `resolverFor` returns (`{ resolve, streamDict }`), given a named type (`Resolver`) in `fields.ts`, so the two functions cannot be passed in the wrong order without a type error. In Fill a form, `survey` stores the whole result in its `fonts` map (in place of the dictionary, drawing and name it keeps now), and the drawn-box step (`judgeDrawn`) reads it from there, so each widget's font is looked up once and the drawn-box step's unreachable `if (!place) return 'left'` goes. Two functions held equal by a test is what entry 45 asked this change to end. `fontPlace` is the one kept because Fill's drawn boxes need the value as written and `fromDr`; Flatten needs only `dict`.
 
 Alternative: keep `fieldFont` as a thin wrapper. Rejected: a second name for the same lookup is what the equality test existed to police.
 
 ### 2. An entry that is there stops the lookup
 
-In the drawing's font list, an entry of the field's font name counts as there unless its value is `null` or a reference to an object the file lacks, matching qpdf's `hasKey` (which treats a null value, and a reference to a missing object, as absent). When it is there, it is the font: a dictionary is returned; anything else (a number, a string, an array, a stream) returns `undefined`, with no fall through to `/DR`. `resolverFor`'s `resolve` gives `undefined` for both a stream and a missing object, so `fontPlace` takes `streamDict` too, to tell them apart: there means `value !== null && (resolve(value) !== undefined || streamDict(value) !== undefined)`, with `resolve(value) !== null` for an indirect null. `/DR`'s own lookup keeps its present rule (a non-dictionary there is no font either way).
+In the drawing's font list, an entry of the field's font name counts as there unless its value is `null` or a reference to an object the file lacks, matching qpdf's `hasKey` (which treats a null value, and a reference to a missing object, as absent). When it is there, it is the font: a dictionary is returned; anything else (a number, a string, an array, a stream) returns `undefined`, with no fall through to `/DR`. `resolverFor`'s `resolve` gives `undefined` for both a stream and a missing object, so `fontPlace` takes the resolver's `streamDict` too, to tell them apart; an indirect reference to a `null` object resolves to `null` and counts as absent, as qpdf's does: there means `value !== null && (resolve(value) !== undefined || streamDict(value) !== undefined)`, with `resolve(value) !== null` for an indirect null. `/DR`'s own lookup keeps its present rule (a non-dictionary there is no font either way).
 
 Both callers already treat `undefined` as "cannot judge": Flatten turns the file away (`fontDraws` of no font is false), Fill leaves the field (`cannot-check`, "This field cannot be filled here."). No new reason, sentence or code.
 
@@ -86,7 +117,7 @@ Alternative: fall through to `/DR` as now. Rejected: qpdf draws with the entry, 
 
 ### 3. Flatten looks the font up per widget, with its drawing
 
-In `judge`, the drawing dictionary already found for the drawing work (`dict = streamDict(normal)`, or none when the widget has no `/AP /N`) is passed to `fontPlace`; the plan-wide `dr` and `fonts` go. `fontDraws` changes from `(fonts, font, strings, resolve)` to `(font: Dict | undefined, strings, resolve)`, judging the dictionary found with the same rule as today. The check stays where it is: after the strings and the drawing work, and only when some string is not empty, so a widget with nothing to draw is judged as before. The lookup is a constant number of dictionary reads per widget judged, each widget judged once (`judged` memo), so it adds no work bound; shared `/Resources` and `/Font` objects are resolved, not walked.
+In `judge`, the drawing dictionary already found for the drawing work (`dict = streamDict(normal)`, or none when the widget has no `/AP /N`) is passed to `fontPlace`; the plan-wide `dr` and `fonts` go. `dict` is declared today inside `if (normal !== undefined)`; it moves out (`let drawingDict: Dict | undefined` before that block, set inside it), so the font check stays after the block and a widget with no drawing is still checked, against `/DR`. `fontDraws` changes from `(fonts, font, strings, resolve)` to `(font: Dict | undefined, strings, resolve)`, judging the dictionary found with the same rule as today. The check stays where it is: after the strings and the drawing work, and only when some string is not empty, so a widget with nothing to draw is judged as before. The lookup is a constant number of dictionary reads per widget judged, each widget judged once (`judged` memo), so it adds no work bound; shared `/Resources` and `/Font` objects are resolved, not walked.
 
 A widget with a non-stream `/AP /N` is already turned away before this point; a widget with no `/AP` looks in `/DR` only, as qpdf does.
 
@@ -104,20 +135,38 @@ Entry 45 said this change "must change `fontPlace` with `fieldFont` and move the
 
 Each crafted case of the measurements table is written in a test (helpers in `tests/unit/flatten-files.ts`, so the end-to-end test can build one) and fails on the current code before the engine changes. Then every fixture is run through both tools on `main` and after, outputs compared byte for byte including the trailer `/ID`, with `Date.now` fixed as `fix-flatten-full-names` did (qpdf seeds `/ID` from the clock), and every read outcome compared.
 
+### 6. Count the drawing-resource copies qpdf makes, per widget entry
+
+A new step in `plan`, run with step 3 over the same widget entries (and over drawn comments of flattened kinds, whose drawings qpdf merges `/DR` into the same way, if task 2.5 measures that it does), charges a new bound, `limits.drawingCopies`:
+
+- The types: once per plan, the keys of `/AcroForm /DR` whose values resolve to dictionaries.
+- For every flattened widget entry, counted on every page that lists it (as `total` counts), take the drawing qpdf flattens: the `/AP /N` stream, or the state named by `/AS` in a `/N` dictionary. If its `/Resources` resolves to a dictionary, for each type, if the drawing's resources hold that type as a dictionary (direct or indirect), add its number of entries; each type looked at also adds one, so the walk over types is itself bounded by the charge.
+- Add the same entries once more when qpdf draws the field (step 3 judged it drawn) with a font found in `/DR` (`fromDr`) and the drawing has a resources dictionary.
+- The charge is made per entry and never memoised, as qpdf copies per widget. Only a sub-dictionary's key count is remembered (a `Map` keyed by the resolved object, as `namesOf` does), so 100,000 entries over one 30,000-key `/Font` read its keys once.
+- Past the bound the plan is `{ kind: 'doubt', doubt: 'drawing-copies' }`: turned away at read time (`unsupported`, "<name> cannot be flattened by this tool." with the existing advice, which already names a file too large to check) and refused in the job with `refusedSentence`. No new words.
+
+Direct sub-dictionaries are counted too, though only indirect ones are copied by the shallow copy security traced: it cannot undercount whichever way qpdf treats a shared indirect `/Resources` holding a direct `/Font`, and on ordinary files the indirect-only count is 0 and the full count at most 124, so the overcount costs nothing measured.
+
+**The bound.** Proposed 250,000 entries: at the measured order of 10 µs a copied entry, about 2.5 s of qpdf work, within the 5 s and 100 MB rule `fix-flatten-full-names` used, and 2,000 times the largest ordinary count. Task 3.4 sets the figure: the job's time and Node maxRSS at exactly the bound for the shared-`/Font` shape, drawn and not drawn, against the same file with a one-entry `/Font`; lower it until both stay within 5 s and 100 MB over that file. Recorded in "As built".
+
+Alternative: charge it to `nameWork`. Rejected: `nameWork` is a product of entries and page resource names, with a 20,000,000 bound set for qpdf's name scanning; copied entries cost far more each (about 10 µs), so the two need different bounds.
+
+**Fill a form.** Its qpdf call only draws (no `--flatten-annotations`, so no `/DR` merge), but drawing a changed box with a `/DR` font makes a shared indirect `/Font` local, once per changed box: entry 45's about 1.75 GB from a 1.6 MB crafted form. This step runs only in Flatten PDF, so Fill a form's exposure stays for `fix-field-drawing-reads`, recorded there; that change can charge the same count (the drawing copy alone, once per changed box) to Fill's text work.
+
 ### Rules for the code
 
 All six hold. The registry, pages, worker and messages are untouched; the engines stay pure and run in the worker; WebAssembly is fetched at a pick as now; nothing is sent; no file goes to a server. `fields.ts` keeps its imports (no `content.ts`); no file under `src/engines/tools/` imports another (`check:worker`).
 
 ### Page budget, WebAssembly and requests
 
-No page changes weight. `fields-*.js` (Flatten PDF and Fill a form) grows by about the moved function, roughly 150 to 250 B gzip, and `fill-pdf-form-*.js` shrinks by about as much; task 6.1 records both. No built file is added or removed. The qpdf instance count at read time (5 for both tools) and in a job (7 or 4 in each) is unchanged, so the request sets under "Requests must not depend on the file" are unchanged; the `/flatten-pdf` and `/fill-pdf-form` parts of `uniform-requests.spec.ts` run unchanged.
+No page changes weight. `fields-*.js` (Flatten PDF and Fill a form) gains `fontPlace` and loses `fieldFont`, so it changes by about the difference between the two, likely under 100 B gzip; `fill-pdf-form-*.js` loses its copy of `fontPlace` (roughly 150 to 250 B); `flatten-pdf-*.js` gains the copy count of decision 6 and its new lookup call (a few hundred bytes). Task 6.1 records all three. No built file is added or removed. The qpdf instance count at read time (5 for both tools) and in a job (7 or 4 in each) is unchanged, so the request sets under "Requests must not depend on the file" are unchanged; the `/flatten-pdf` and `/fill-pdf-form` parts of `uniform-requests.spec.ts` run unchanged.
 
 ## Threats considered
 
 | Threat | Handling |
 | --- | --- |
 | A crafted font list that loops or nests | The lookup reads at most `/AP /N` → `/Resources` → `/Font` → entry, then `/AcroForm /DR` → `/Font` → entry, each one `resolve` step; no walk, no recursion |
-| Many widgets sharing one huge `/Font` dictionary | Each lookup is one `Object.hasOwn` and one read on the shared resolved object; the existing resource-name bound still counts what qpdf copies |
+| Many widgets sharing one huge `/Font` dictionary | Our lookup is one `Object.hasOwn` on the shared resolved object. qpdf copies that dictionary once per flattened widget, and again when it draws with a `/DR` font, which no bound counted (stage 1 security: 1,000 widgets × 30,000 entries, 25.4 s and 2.21 GB, then exit 2). Decision 6 counts every copy per entry against `limits.drawingCopies` and turns the file away at read time; the test shape ends in about a second at under about 250 MB (task 2.5) |
 | An entry that is a stream, array, number or string | Decision 2: there, not a font, so the file is turned away or the field left; never judged against `/DR` |
 | A null entry or a dangling reference used to steer the judgement to `/DR` | That is where qpdf goes too (cases G and H), so the font judged is the font drawn |
 | A font name such as `/constructor` | `Object.hasOwn` and a `/`-prefixed key, as now |
@@ -129,18 +178,21 @@ No page changes weight. `fields-*.js` (Flatten PDF and Fill a form) grows by abo
 - [More files turned away by Flatten PDF] → only where qpdf would draw with a font Flatten's existing rule refuses; the measured fixtures and real forms do not change. Recorded per case in "As built".
 - [Fill a form changes on crafted files] → only for a font entry that is not a font (owner question 1); qpdf would draw such a box with no usable font.
 - [qpdf's order is measured, not specified] → the measurement test (task 2.3) runs qpdf on cases A to K and fails if qpdf's choice changes with a qpdf upgrade.
+- [The copy bound turns away a genuine form] → ordinary counts measured at most 124 against a proposed 250,000; owner question 3.
+- [Fill a form keeps its exposure to the same copies] → recorded for `fix-field-drawing-reads` (decision 6).
 - [Flatten's and Fill's character rules still differ] → recorded under "Found, not changed"; not this change.
 
 ## Found, not changed
 
-- **Case K, a drawing with no resources dictionary** (owner question 2): qpdf writes `/Helv … Tf` but adds `/DR`'s font to no resources, so the new file names a font it does not hold; PDF.js substitutes and still finds the text, other readers may draw nothing or another font. Both tools, already on `main`; no fixture or measured real form has it.
+- **Cases K, M and N, a drawing with no resources dictionary or a resources or font list that is not a dictionary** (owner question 2): qpdf writes `/Helv … Tf` but adds `/DR`'s font to no resources, so the new file names a font it does not hold; PDF.js substitutes and still finds the text, other readers may draw nothing or another font. Both tools, already on `main`; no fixture or measured real form has it.
 - **The character rules differ:** Fill's `fontRule` leaves subset fonts and judges `/Differences` and `/FontDescriptor`; Flatten's `fontDraws` judges `/Encoding` by name only (any encoding dictionary turns the file away) and does not look for a subset prefix. Making them one rule is for Flatten's box-drawing change, which must measure with Fill's rule anyway.
 
 ## Owner questions
 
 1. A field whose own drawing lists its font with something that is not a font: refuse in both tools (default, as built).
-2. Case K: leave for a later change and record (default).
+2. Cases K, M and N: leave for a later change and record (default).
+3. `limits.drawingCopies`: keep the measured figure, proposed 250,000 (default).
 
 ## As built
 
-Filled in during the build (tasks 2.2, 4.1, 4.2 and 6.1).
+Filled in during the build (tasks 2.2, 3.4, 4.1, 4.2 and 6.1).

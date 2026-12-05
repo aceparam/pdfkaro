@@ -26,7 +26,7 @@ Signature fields, fields that run scripts and list boxes SHALL be listed with th
 
 #### Scenario: A font entry that is not a font
 
-- **WHEN** a text box's own drawing lists its font name with a number or a stream, while the form's font list names a Helvetica with WinAnsi encoding of the same name, for a left-aligned box qpdf would draw and for a centred box this tool would draw
+- **WHEN** a text box's own drawing lists its font name with a number or a stream (direct, or a reference to a stream), while the form's font list names a Helvetica with WinAnsi encoding of the same name, for a left-aligned box qpdf would draw and for a centred box this tool would draw
 - **THEN** each says "This field cannot be filled here. Left as it is. You can fill it in a PDF reader afterwards.", and is left byte for byte, as qpdf would draw with that entry and not with the form's font; where the drawing lists the name as `null`, the form's Helvetica is used and the box can be filled as before
 
 #### Scenario: Marked content beside the text part
@@ -44,7 +44,7 @@ Signature fields, fields that run scripts and list boxes SHALL be listed with th
 - **WHEN** a form's every listed field is left as it is
 - **THEN** the fields are listed with their reasons, and the main button cannot be used, with "None of these fields can be filled here."
 
-#### Scenario: Every fixture and real form as before
+#### Scenario: Fonts found the same way in every place
 
-- **WHEN** Fill a form reads every file in `tests/fixtures/` and the IRS 1040, W-9, W-4 and 8822, and fills `fill-kinds.pdf` as its tests do
-- **THEN** every field's listing and reason, and every new file byte for byte, are as before this change
+- **WHEN** a text box has no drawing of its own and its font is in the form's font list, or its drawing lists its font as a font
+- **THEN** that font decides the field's characters and, for a box this tool draws, its widths, whichever of the field's checks and drawing steps uses it, so one field is never judged by one font and drawn with another
