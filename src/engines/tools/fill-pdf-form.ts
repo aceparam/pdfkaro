@@ -825,7 +825,7 @@ export function finish(plan: FormPlan, drawings: ReadonlyMap<string, Uint8Array 
 /** The plan for the plain copy, with its drawings read in the one call every file makes (decision 7). */
 export async function formOf(tools: EngineTools, plain: Uint8Array, read: PagesRead, bounds: Limits = limits): Promise<{ plan: FormPlan; drawings: ReadonlyMap<string, Uint8Array | undefined> | 'over' }> {
   const first = survey(read, bounds);
-  const drawings = await readDrawings(tools, plain, first.kind === 'form' ? first.drawingIds : [], bounds.textWork, resolverFor(read));
+  const drawings = await readDrawings(tools, plain, first.kind === 'form' ? first.drawingIds : [], bounds.textWork, resolverFor(read), read.longestNumber);
   return { plan: finish(first, drawings), drawings };
 }
 

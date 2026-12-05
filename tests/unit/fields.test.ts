@@ -560,27 +560,55 @@ describe('the drawing reads: our own decoder', { timeout: 120_000 }, () => {
     }
   });
 
-  it('gives a large or deeply nested dictionary room in the capped file, so a small drawing beside it is still read', async () => {
-    // qpdf writes each dictionary indented beside the data: 100,000 fonts given directly, and 60 levels of nesting, which
-    // qpdf's file holds at many times their compact size (found in the build: a cap from the stated sizes alone left
-    // such a field, which was filled before).
+  it('gives a large, deeply nested, non-Latin or long-numbered dictionary room in the capped file, so a small drawing beside it is still read, the room within about twice what qpdf writes', async () => {
+    // qpdf writes each dictionary indented beside the data, in UTF-8, numbers as the file wrote them: 100,000 fonts given
+    // directly, 60 levels of nesting, a name of 6,000 Chinese characters (UTF-16BE) and a number of 20,000 digits (found in
+    // the build, and at stage 2 by the code review: a cap from the stated sizes alone, then one counting UTF-16 units and
+    // numbers as reprinted, left such a field, which was filled before).
     const fonts = Array.from({ length: 100_000 }, (_, at) => `/F${at} 3 0 R`).join(' ');
     let nested = '<< /K 1 >>';
     for (let level = 0; level < 60; level++) nested = `<< /A ${nested} /B [1 2 3] >>`;
-    for (const resources of [`<< /Font << ${fonts} >> >>`, nested]) {
+    const chinese = Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from('中文字'.repeat(2000), 'utf16le').swap16()]).toString('hex');
+    const shapes = [`/Resources << /Font << ${fonts} >> >>`, `/Resources ${nested}`, `/Name <${chinese}>`, `/X 1.${'0'.repeat(19_998)}1`];
+    for (const extra of shapes) {
       const data = deflateSync(Buffer.from(edgeContent, 'latin1')).toString('latin1');
       const bytes = pdf([
         '<< /Type /Catalog /Pages 2 0 R >>',
         '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
         '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>',
-        `<< /Length ${Buffer.byteLength(data, 'latin1')} /Filter /FlateDecode /Resources ${resources} >>\nstream\n${data}\nendstream`,
+        `<< /Length ${Buffer.byteLength(data, 'latin1')} /Filter /FlateDecode ${extra} >>\nstream\n${data}\nendstream`,
       ]);
       const { plain } = await plainCopy({ qpdf: makeQpdf }, bytes, undefined);
-      const resolver = resolverFor(await readPages({ qpdf: makeQpdf }, plain, { objects: true }));
-      const id = [...Array(10).keys()].map((n) => `${n + 1} 0 R`).find((ref) => resolver.streamDict(ref)?.['/Resources'] !== undefined)!;
-      const read = await readDrawings({ qpdf: makeQpdf, fflate: fflateTool }, plain, [id], budget, resolver);
-      expect(text((read as Map<string, Uint8Array>).get(id))).toBe(edgeContent);
+      const read = await readPages({ qpdf: makeQpdf }, plain, { objects: true, numbers: true });
+      const resolver = resolverFor(read);
+      const id = [...Array(10).keys()].map((n) => `${n + 1} 0 R`).find((ref) => resolver.streamDict(ref)?.['/Filter'] !== undefined)!;
+      const drawings = await readDrawings({ qpdf: makeQpdf, fflate: fflateTool }, plain, [id], budget, resolver, read.longestNumber);
+      expect(drawings, extra.slice(0, 12)).not.toBe('over');
+      expect(text((drawings as Map<string, Uint8Array>).get(id))).toBe(edgeContent);
+      // The room against what qpdf really writes for this one stream: never less, and within about twice.
+      const qpdf = await makeQpdf();
+      qpdf.write('/in.pdf', plain);
+      qpdf.call(['--json=2', '--json-key=qpdf', '--decode-level=none', '--json-stream-data=inline', `--json-object=${id.split(' ')[0]}`, '/in.pdf', '/one.json']);
+      const written = qpdf.size('/one.json');
+      const dict = resolver.streamDict(id)!;
+      const room = dictionaryRoom(dict, read.longestNumber);
+      expect(room, extra.slice(0, 12)).toBeGreaterThanOrEqual(written);
+      // Every number counts as the file's longest, as JSON.parse keeps none of its digits: within about twice what qpdf
+      // would write if each of the dictionary's other numbers were as long.
+      const numbers = Object.values(dict).filter((value) => typeof value === 'number').length;
+      expect(room, extra.slice(0, 12)).toBeLessThan(2.5 * (written + Math.max(0, numbers - 1) * (read.longestNumber ?? 0)));
     }
+  });
+
+  it('does not read a drawing with no filter that carries /F, /DP or /DecodeParms, and reads one with none of them', async () => {
+    // These never reach the reads after the plain copy (it packs a stream with no filter as Flate); read as given, so
+    // the refusal of departure 2 is tested.
+    const bodies = ['', '/F (x.bin)', '/DP << /Predictor 12 >>', '/DecodeParms << /Predictor 12 >>'].map((keys) => `<< /Length ${edgeContent.length} ${keys} >>\nstream\n${edgeContent}\nendstream`);
+    const bytes = pdf(['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>', ...bodies]);
+    const resolver = resolverFor(await readPages({ qpdf: makeQpdf }, bytes, { objects: true }));
+    const ids = ['4 0 R', '5 0 R', '6 0 R', '7 0 R'];
+    const read = (await readDrawings({ qpdf: makeQpdf, fflate: fflateTool }, bytes, ids, budget, resolver)) as Map<string, Uint8Array | undefined>;
+    expect(ids.map((id) => text(read.get(id)))).toEqual([edgeContent, undefined, undefined, undefined]);
   });
 
   it('counts a negative, a fractional or an indirect /Length as past the budget, with no call made', async () => {

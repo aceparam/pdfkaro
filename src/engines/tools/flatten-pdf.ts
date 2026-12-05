@@ -722,7 +722,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
  */
 export async function judgeFile(tools: EngineTools, plain: Uint8Array, read: PagesRead, bounds: Limits = limits): Promise<FlattenPlan> {
   const first = plan(read, bounds);
-  const sizes = await measureDrawings(tools, plain, first.kind === 'measure' ? first.ids : [], bounds.textWork, resolverFor(read));
+  const sizes = await measureDrawings(tools, plain, first.kind === 'measure' ? first.ids : [], bounds.textWork, resolverFor(read), read.longestNumber);
   if (first.kind !== 'measure') return first;
   if (sizes === 'over') return { kind: 'doubt', doubt: 'text-work' };
   const second = plan(read, bounds, sizes);
