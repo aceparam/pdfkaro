@@ -9,6 +9,7 @@ import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { createQpdf, OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import {
+  longestNumber,
   callWithArgumentFile,
   callWithPassword,
   idOfKey,
@@ -303,5 +304,15 @@ describe('a capped write of replaced streams (Compress to a target size)', () =>
     const out = writeUpdate(await holding(file)(), ['--password=open-sesame'], 0, new Map(), lossless, { bytes: 2 * file.length + 16 * 1024 * 1024 });
     expect((await qpdfOn(out, ['--password=open-sesame', '--check'])).code).toBe(0);
     expect((await qpdfOn(out, ['--password=open-sesame', '--show-encryption'])).out).toBe((await qpdfOn(file, ['--password=open-sesame', '--show-encryption'])).out);
+  });
+});
+
+describe('the longest number in qpdf\'s JSON (fix-flatten-font-lookup, stage 2 round 2)', () => {
+  it('counts number tokens outside strings only, escaped quotes included, in one pass', () => {
+    expect(longestNumber('{"a": 1.25, "b": [12345, -7]}')).toBe(5);
+    expect(longestNumber('{"u:12345678901234567890": "/N 123456789012", "x": 3}')).toBe(1);
+    expect(longestNumber('{"s": "u:a\\"99999999\\"b", "n": 42}')).toBe(2);
+    expect(longestNumber(`{"k": 1.${'1'.repeat(1_000_000)}}`)).toBe(1_000_002);
+    expect(longestNumber('{"t": true, "f": false, "z": null}')).toBe(1);
   });
 });

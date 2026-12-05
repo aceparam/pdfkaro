@@ -3,7 +3,9 @@
 // in qpdf's JSON form, so nothing here depends on qpdf.
 
 import { describe, expect, it } from 'vitest';
-import { cleanLabel, cutUnits, fieldDepthLimit, fieldFont, fieldIdentityReader, fontRule, fullNameReader, fullNameWork, nameText, readDrawings, reachedFieldsOf, stateWord, widgetSettingsReader } from '../../src/engines/fields';
+import { cleanLabel, cutUnits, fieldDepthLimit, fieldIdentityReader, fontDraws, fontPlace, fontRule, fullNameReader, fullNameWork, nameText, readDrawings, reachedFieldsOf, resolverFor, stateWord, widgetSettingsReader } from '../../src/engines/fields';
+import type { PagesRead } from '../../src/engines/pages';
+import type { ObjectEntry } from '../../src/engines/qpdf-json';
 import { makeQpdf } from './stamp-helpers';
 import { pdf, stream } from './resize-helpers';
 
@@ -275,17 +277,109 @@ describe('Fill a form: labels and state words', () => {
   });
 });
 
-describe('Fill a form: the font lookup and its characters', () => {
-  const winAnsi = { '/Subtype': '/Type1', '/BaseFont': '/Helvetica', '/Encoding': '/WinAnsiEncoding' };
-  it('looks in the drawing’s own resources first, then /AcroForm /DR', () => {
-    const { resolve } = objects({ 1: winAnsi, 2: { ...winAnsi, '/BaseFont': '/Times-Roman' } });
-    const acroForm = { '/DR': { '/Font': { '/Helv': '1 0 R' } } };
-    expect(fieldFont('Helv', { '/Resources': { '/Font': { '/Helv': '2 0 R' } } }, acroForm, resolve)).toEqual({ ...winAnsi, '/BaseFont': '/Times-Roman' });
-    expect(fieldFont('Helv', { '/Resources': { '/Font': {} } }, acroForm, resolve)).toEqual(winAnsi);
-    expect(fieldFont('Helv', undefined, acroForm, resolve)).toEqual(winAnsi);
-    expect(fieldFont('Nope', undefined, acroForm, resolve)).toBeUndefined();
+describe('the font lookup, in qpdf\'s order (fix-flatten-font-lookup)', () => {
+  const helv = { '/Type': '/Font', '/Subtype': '/Type1', '/BaseFont': '/Helvetica', '/Encoding': '/WinAnsiEncoding' };
+  const times = { '/Type': '/Font', '/Subtype': '/Type1', '/BaseFont': '/Times-Roman' };
+  // A read whose objects hold two fonts, a resources and a font list by reference, a string, a stream, an object whose
+  // value is null, and no object 9.
+  const entries = new Map<string, ObjectEntry>([
+    ['1 0 R', { value: helv }],
+    ['2 0 R', { value: times }],
+    ['3 0 R', { value: { '/Font': { '/F': '2 0 R' } } }],
+    ['4 0 R', { value: { '/F': '1 0 R' } }],
+    ['5 0 R', { value: '(not a font)' }],
+    ['6 0 R', { stream: { dict: { '/Length': 5 } } }],
+    ['7 0 R', { value: null }],
+  ]);
+  const read: PagesRead = { max: 9, pages: [], objects: entries, trailer: null };
+  const resolver = resolverFor(read);
+  type Drawing = Record<string, unknown> | undefined;
+  type Form = Record<string, unknown> | undefined;
+  /** What the lookup gives, written as the font's place and /BaseFont, or `none`. */
+  const found = (name: string, drawing: Drawing, form: Form) => {
+    const place = fontPlace(name, drawing, form, resolver);
+    return place ? `${place.fromDr ? 'dr' : 'drawing'}:${String(place.dict['/BaseFont'])}:${JSON.stringify(place.value)}` : 'none';
+  };
+
+  it('looks in the drawing\'s own font list first, then /AcroForm /DR, in every combination the old equality test built', () => {
+    const drawings: [string, Drawing][] = [
+      ['none', undefined],
+      ['empty', {}],
+      ['own font', { '/Resources': { '/Font': { '/F': '2 0 R' } } }],
+      ['resources by reference', { '/Resources': '3 0 R' }],
+      ['font list by reference', { '/Resources': { '/Font': '4 0 R' } }],
+      ['direct font', { '/Resources': { '/Font': { '/F': times } } }],
+      ['string entry', { '/Resources': { '/Font': { '/F': '5 0 R' } } }],
+      ['another name', { '/Resources': { '/Font': { '/G': '2 0 R' } } }],
+      ['resources not a dictionary', { '/Resources': '(nothing)' }],
+    ];
+    const forms: [string, Form][] = [
+      ['none', undefined],
+      ['empty', {}],
+      ['by reference', { '/DR': { '/Font': { '/F': '1 0 R' } } }],
+      ['direct', { '/DR': { '/Font': { '/F': helv } } }],
+      ['font list by reference', { '/DR': { '/Font': '4 0 R' } }],
+      ['string entry', { '/DR': { '/Font': { '/F': '5 0 R' } } }],
+    ];
+    // What /DR gives for /F, by form; /G is never in /DR.
+    const fromDr: Record<string, string> = {
+      none: 'none',
+      empty: 'none',
+      'by reference': 'dr:/Helvetica:"1 0 R"',
+      direct: `dr:/Helvetica:${JSON.stringify(helv)}`,
+      'font list by reference': 'dr:/Helvetica:"1 0 R"',
+      'string entry': 'none',
+    };
+    // What the drawing gives for /F when it ends the lookup; undefined when it does not, so /DR is asked.
+    const fromDrawing: Record<string, string | undefined> = {
+      none: undefined,
+      empty: undefined,
+      'own font': 'drawing:/Times-Roman:"2 0 R"',
+      'resources by reference': 'drawing:/Times-Roman:"2 0 R"',
+      'font list by reference': 'drawing:/Helvetica:"1 0 R"',
+      'direct font': `drawing:/Times-Roman:${JSON.stringify(times)}`,
+      // A string is there and is not a font: the lookup ends with none, never asking /DR.
+      'string entry': 'none',
+      'another name': undefined,
+      'resources not a dictionary': undefined,
+    };
+    for (const [drawingName, drawing] of drawings) {
+      for (const [formName, form] of forms) {
+        const label = `${drawingName} / ${formName}`;
+        expect(found('F', drawing, form), label).toBe(fromDrawing[drawingName] ?? fromDr[formName]);
+        expect(found('G', drawing, form), label).toBe(drawingName === 'another name' ? 'drawing:/Times-Roman:"2 0 R"' : 'none');
+      }
+    }
   });
 
+  it('skips a direct null entry, a reference to a null object and a reference to a missing object, and stops at a stream', () => {
+    const form = { '/DR': { '/Font': { '/F': '1 0 R' } } };
+    const drawing = (entry: unknown) => ({ '/Resources': { '/Font': { '/F': entry } } });
+    expect(found('F', drawing(null), form)).toBe('dr:/Helvetica:"1 0 R"');
+    expect(found('F', drawing('7 0 R'), form)).toBe('dr:/Helvetica:"1 0 R"');
+    expect(found('F', drawing('9 0 R'), form)).toBe('dr:/Helvetica:"1 0 R"');
+    expect(found('F', drawing('6 0 R'), form)).toBe('none');
+    // A number and an array are there too.
+    expect(found('F', drawing(5), form)).toBe('none');
+    expect(found('F', drawing(['1 0 R']), form)).toBe('none');
+    // In /DR a stream or a null is no font either way.
+    expect(found('F', undefined, { '/DR': { '/Font': { '/F': '6 0 R' } } })).toBe('none');
+    expect(found('F', undefined, { '/DR': { '/Font': { '/F': '7 0 R' } } })).toBe('none');
+  });
+
+  it('judges the font it is given: no font cannot draw', () => {
+    const { resolve } = resolver;
+    expect(fontDraws(helv, ["it's", 'Zoë'], resolve)).toBe(true);
+    expect(fontDraws(undefined, ['abc'], resolve)).toBe(false);
+    expect(fontDraws({ ...helv, '/BaseFont': '/Symbol' }, ['abc'], resolve)).toBe(false);
+    expect(fontDraws({ ...helv, '/Encoding': undefined }, ["it's"], resolve)).toBe(false);
+    expect(fontDraws({ ...helv, '/Encoding': '/MacRomanEncoding' }, ['Zoë'], resolve)).toBe(false);
+    expect(fontDraws({ ...helv, '/Encoding': '/MacRomanEncoding' }, ['abc'], resolve)).toBe(true);
+  });
+});
+
+describe('Fill a form: the font characters', () => {
+  const winAnsi = { '/Subtype': '/Type1', '/BaseFont': '/Helvetica', '/Encoding': '/WinAnsiEncoding' };
   it('gives each encoding its rule, and leaves what qpdf would draw wrongly', () => {
     const { resolve } = objects({ 9: { '/FontName': '/ABCDEF+Arial' } });
     const rule = (font: Json) => fontRule(font, resolve);

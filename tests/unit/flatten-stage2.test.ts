@@ -5,13 +5,14 @@
 
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { inspect, judgeFile, limits, makeInspect, makeRun, refusedSentence } from '../../src/engines/tools/flatten-pdf';
+import { inspect, judgeFile, limits, makeInspect, makeRun, plan, refusedSentence } from '../../src/engines/tools/flatten-pdf';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
 import { dictionaries, pdf, picture, redPixels, stream } from './resize-helpers';
 import {
   decodedText,
   deepKids,
+  deepTreeForm,
   directWidgets,
   fieldsFile,
   flatten,
@@ -23,15 +24,24 @@ import {
   namedResources,
   nestedNamesForm,
   drawnFieldsForm,
+  copyForm,
+  drMergeForm,
   orphanWidgets,
+  pageResourcesForm,
   parentLoop,
   pdfBytes,
   planOf,
   radioFanOut,
+  sharedCommentForm,
+  sharedFontForm,
+  sharedJunkResources,
   sharedList,
   sharedLongName,
+  sharedPageFonts,
+  sharedPageResources,
   textWidget,
   tools,
+  zeros,
 } from './flatten-helpers';
 import { qpdfOn } from './stamp-helpers';
 import type { Qpdf } from '../../src/engines/qpdf';
@@ -46,8 +56,12 @@ describe('qpdf work bounded before it runs', { timeout: 300_000 }, () => {
 
   it('counts the names of every flattened page, shared or not, against 1,000,000 in all', async () => {
     expect(limits.resourceNames).toBe(1_000_000);
-    expect(await planOf(namedResources(50, 1, 20_000))).toMatchObject({ kind: 'flatten' });
-    expect(await planOf(namedResources(50, 1, 20_001))).toEqual({ kind: 'doubt', doubt: 'resource-names' });
+    // 50 pages sharing one indirect /Resources of 20,000 names: qpdf also copies it onto every page, so the page-copy
+    // bound (fix-flatten-font-lookup, stage 2 round 2) turns it away; the names are checked with that bound lifted.
+    expect(await planOf(namedResources(50, 1, 20_000))).toEqual({ kind: 'doubt', doubt: 'page-copies' });
+    const names = { ...limits, pageCopies: Infinity };
+    expect(await planOf(namedResources(50, 1, 20_000), names)).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(namedResources(50, 1, 20_001), names)).toEqual({ kind: 'doubt', doubt: 'resource-names' });
     expect(await planOf(namedResources(50, 1, 20_001, false))).toEqual({ kind: 'doubt', doubt: 'resource-names' });
   });
 
@@ -256,10 +270,14 @@ describe('round 2: /AcroForm /DR copied into each flattened widget', { timeout: 
   };
 
   it('counts widget entries × the names in /AcroForm /DR into the name work', async () => {
-    expect(await planOf(drFile(20_000, 1000))).toMatchObject({ kind: 'flatten' });
-    expect(await planOf(drFile(20_001, 1000))).toEqual({ kind: 'doubt', doubt: 'name-work' });
-    expect(await planOf(drFile(4_000, 1000, 5))).toMatchObject({ kind: 'flatten' });
-    expect(await planOf(drFile(4_001, 1000, 5))).toEqual({ kind: 'doubt', doubt: 'name-work' });
+    // The copy bound (fix-flatten-font-lookup, stage 2 security F1) turns these files away first, as qpdf copies the 20,000
+    // /DR fonts into each of the 1,000 drawings; the name work is checked with it lifted.
+    expect(await planOf(drFile(20_000, 1000))).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    const names = { ...limits, drawingCopies: Infinity };
+    expect(await planOf(drFile(20_000, 1000), names)).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drFile(20_001, 1000), names)).toEqual({ kind: 'doubt', doubt: 'name-work' });
+    expect(await planOf(drFile(4_000, 1000, 5), names)).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drFile(4_001, 1000, 5), names)).toEqual({ kind: 'doubt', doubt: 'name-work' });
   });
 });
 
@@ -525,5 +543,337 @@ describe('full field names: ordinary forms still flatten (fix-flatten-full-names
     const exact = 2 + 101 + 10 * 105;
     expect(await planOf(bytes, { ...limits, fullNames: exact })).toMatchObject({ kind: 'flatten' });
     expect(await planOf(bytes, { ...limits, fullNames: exact - 1 })).toEqual({ kind: 'doubt', doubt: 'full-names' });
+  });
+});
+
+describe('drawing resources qpdf copies for each flattened widget (fix-flatten-font-lookup, decision 6)', { timeout: 300_000 }, () => {
+  /** Tools whose qpdf instances note every call asked to flatten annotations. */
+  const watched = () => {
+    const flattening: string[][] = [];
+    const counting: EngineTools = {
+      qpdf: async () => {
+        const qpdf = (await tools.qpdf!()) as Qpdf;
+        const call = qpdf.call.bind(qpdf);
+        qpdf.call = (args: string[]) => {
+          if (args.some((arg) => arg.startsWith('--flatten-annotations'))) flattening.push(args);
+          return call(args);
+        };
+        return qpdf;
+      },
+    };
+    return { counting, flattening };
+  };
+
+  /** The plan, the read (timed) and the job each turn the file away for its copies, with no call asked to flatten. */
+  const turnedAway = async (bytes: Uint8Array, label: string) => {
+    const { counting, flattening } = watched();
+    expect(await planOf(bytes), label).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    await tools.qpdf!();
+    const started = performance.now();
+    expect(await makeInspect()(bytes, undefined, counting), label).toEqual({ kind: 'unsupported' });
+    const read = performance.now() - started;
+    await expect(makeRun()([bytes], { passwords: [] }, () => {}, counting), label).rejects.toThrow(refusedSentence);
+    expect(flattening, label).toEqual([]);
+    return read;
+  };
+
+  /** The same, for a file the given bound turns away. */
+  const turnedAwayAs = async (bytes: Uint8Array, label: string, doubt: string) => {
+    const { counting, flattening } = watched();
+    expect(await planOf(bytes), label).toEqual({ kind: 'doubt', doubt });
+    await tools.qpdf!();
+    const started = performance.now();
+    expect(await makeInspect()(bytes, undefined, counting), label).toEqual({ kind: 'unsupported' });
+    const read = performance.now() - started;
+    await expect(makeRun()([bytes], { passwords: [] }, () => {}, counting), label).rejects.toThrow(refusedSentence);
+    expect(flattening, label).toEqual([]);
+    return read;
+  };
+
+  it('builds files qpdf opens', async () => {
+    for (const bytes of [sharedFontForm(1000, 30_000), sharedFontForm(1000, 30_000, { junk: true }), sharedCommentForm(1000, 30_000), sharedPageResources(10, 10), sharedJunkResources(3, 10)]) {
+      expect((await qpdfOn(bytes, ['--check'])).code).toBe(0);
+    }
+  });
+
+  it('turns away 1,000 widgets whose drawings share one 30,000-entry /Font, drawn or not, shared or direct resources, the field font in the list or not, within about a second at read time', async () => {
+    const shapes: [string, Uint8Array][] = [
+      ['drawn', sharedFontForm(1000, 30_000)],
+      ['not drawn', sharedFontForm(1000, 30_000, { need: false })],
+      ['direct', sharedFontForm(1000, 30_000, { direct: true })],
+      ['own', sharedFontForm(1000, 30_000, { own: true })],
+    ];
+    for (const [label, bytes] of shapes) expect(await turnedAway(bytes, label), label).toBeLessThan(2_000);
+    expect(limits.drawingCopies).toBe(80_000);
+    expect(limits.pageCopies).toBe(100_000);
+  });
+
+  it('turns away 1,000 widgets whose drawings share one /Resources of 30,000 top-level keys and no /Font, drawn or not (stage 1, round 2)', async () => {
+    expect(await turnedAway(sharedFontForm(1000, 30_000, { junk: true }), 'junk drawn')).toBeLessThan(2_000);
+    expect(await turnedAway(sharedFontForm(1000, 30_000, { junk: true, need: false }), 'junk not drawn')).toBeLessThan(2_000);
+  });
+
+  it('counts the shared-font shapes exactly: the bound flattens, one less turns the file away', async () => {
+    const exact: [string, Uint8Array, number][] = [
+      // Per widget entry: the indirect /Resources << /Font ref >> copied (3); /Font both hold, the drawing's indirect, copied
+      // (1 + 38 × 2 = 77); /DR's << /Helv ref >> (3); 1 looked at; − 5 not counted: 79.
+      ['not drawn', sharedFontForm(1000, 38, { need: false }), 1000 * (3 + 77 + 3 + 1 - 5)],
+      // Drawn with /DR's font: the /Resources (3) and its indirect /Font (1 + 18 × 2 = 37) copied once more first.
+      ['drawn', sharedFontForm(1000, 18), 1000 * (3 + 37 + 3 + 37 + 3 + 1 - 5)],
+    ];
+    for (const [label, bytes, copies] of exact) {
+      const { plain } = await plainCopy(tools, bytes, undefined);
+      const read = await readPages(tools, plain, { objects: true, numbers: true });
+      expect(plan(read, { ...limits, drawingCopies: copies }), label).toMatchObject({ kind: 'flatten' });
+      expect(plan(read, { ...limits, drawingCopies: copies - 1 }), label).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    }
+  });
+
+  it('charges the /DR side qpdf merges into every flattened widget\'s drawing, and drawings qpdf makes for widgets with none (stage 2 security, F1)', async () => {
+    const shapes: [string, Uint8Array][] = [
+      // Empty drawing resources, a /DR /Font of 1,000 entries: on main 11.6 s at 560 MB, flattened.
+      ['/DR /Font of 1,000 entries', drMergeForm(1000, 'dr-font', 1000)],
+      // Widgets with no /AP that qpdf draws, merged with the same /DR: 11.7 s.
+      ['no drawing, /DR /Font of 1,000 entries', drMergeForm(1000, 'no-drawing', 1000)],
+      // The same with /AP << >> and with an /AP holding only /D: on 9292121 12.5 s and a 12 MB output (stage 2 code review).
+      ['/AP << >>, /DR /Font of 1,000 entries', drMergeForm(1000, 'empty-ap', 1000)],
+      ['/AP with only /D, /DR /Font of 1,000 entries', drMergeForm(1000, 'down-only', 1000)],
+      // A /DR /ProcSet of 100,000 names: qpdf exit 2 at 2,063 MB.
+      ['/DR /ProcSet of 100,000 names', drMergeForm(1000, 'procset', 100_000)],
+      // A direct 100,000-item array in /DR /Font: qpdf exit 2 at 2,098 MB.
+      ['a direct array of 100,000 items in /DR /Font', drMergeForm(1000, 'direct-array', 100_000)],
+      // A 1 MB string in /DR: 1,322 MB.
+      ['a 1 MB string in /DR', drMergeForm(1000, 'string', 1024 * 1024)],
+    ];
+    for (const [label, bytes] of shapes) expect(await turnedAway(bytes, label), label).toBeLessThan(2_000);
+  });
+
+  it('counts each /DR shape exactly: the bound flattens, one less turns the file away', async () => {
+    // Each entry's first 5 units are not counted (the merge of an ordinary drawing qpdf makes with one /DR font).
+    const exact: [string, Uint8Array, number][] = [
+      // Direct, empty resources: /Font the drawing lacks gets /DR's << 6 entries >> copied: 1 + 6 × (key 1 + ref 1) = 13; + 1.
+      ['dr-font', drMergeForm(10, 'dr-font', 5), 10 * (1 + 13 - 5)],
+      // qpdf's own drawing, its /Font direct: /DR's 6 entries merged in (13), + 1; nothing indirect to copy.
+      ['no-drawing', drMergeForm(10, 'no-drawing', 5), 10 * (1 + 13 - 5)],
+      ['empty-ap', drMergeForm(10, 'empty-ap', 5), 10 * (1 + 13 - 5)],
+      ['down-only', drMergeForm(10, 'down-only', 5), 10 * (1 + 13 - 5)],
+      // /Font lacked: 1 + /DR's << /Helv ref >> 3; /ProcSet lacked: 1 + [1 + 5 names].
+      ['procset', drMergeForm(10, 'procset', 5), 10 * (1 + 3 + 1 + 6 - 5)],
+      // /Font both hold, the drawing's direct: /DR's /Font 1 + /Helv 2 + /X (1 + [1 + 5]) = 10; + 1.
+      ['direct-array', drMergeForm(10, 'direct-array', 5), 10 * (1 + 10 - 5)],
+      // /Font lacked: 1 + 3; /Zz lacked: 1 + 640 characters counted as at most 2 bytes each, in units of 32 (40).
+      ['string', drMergeForm(10, 'string', 640), 10 * (1 + 3 + 1 + 40 - 5)],
+    ];
+    for (const [label, bytes, copies] of exact) {
+      const { plain } = await plainCopy(tools, bytes, undefined);
+      const read = await readPages(tools, plain, { objects: true });
+      expect(plan(read, { ...limits, drawingCopies: copies }), label).toMatchObject({ kind: 'flatten' });
+      expect(plan(read, { ...limits, drawingCopies: copies - 1 }), label).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    }
+  });
+
+  it('charges every direct descendant qpdf copies, as its shallowCopy is a deep copy (stage 2 round 2, F2)', async () => {
+    const big = zeros(100_000);
+    const shapes: [string, Uint8Array][] = [
+      // On 2120a3d each planned flatten, then qpdf exit 2 at 2.23–2.38 GB.
+      ['a /DR /Font entry holding a dictionary of a 100,000-item array', copyForm(1000, `<< /Font << /Helv 4 0 R /X << /W ${big} >> >> >>`, '<< /Font << >> >>')],
+      ['an indirect /Resources of a 100,000-item array shared by every drawing', copyForm(1000, '<< /Font << /Helv 4 0 R >> >>', '6 0 R', [`<< /Q ${big} >>`])],
+      ['a /DR type the drawings lack, two dictionaries deep', copyForm(1000, `<< /Font << /Helv 4 0 R >> /Zz << /A << /B ${big} >> >> >>`, '<< >>')],
+      ['a /DR type the drawings lack, two dictionaries deep (code review)', copyForm(1000, `<< /Font << /Helv 4 0 R >> /Zz << /a << /b ${big} >> >> >>`, '<< /Font << >> >>')],
+      ['nested arrays in /DR /Font', copyForm(1000, `<< /Font << /Helv 4 0 R /X [${big}] >> >>`, '<< /Font << >> >>')],
+      ['every drawing sharing /Resources << /Zz << /a [100,000] >> >> with a small /DR', copyForm(1000, '<< /Font << /Helv 4 0 R >> >>', '6 0 R', [`<< /Zz << /a ${big} >> >>`])],
+    ];
+    for (const [label, bytes] of shapes) expect(await turnedAway(bytes, label), label).toBeLessThan(2_000);
+  });
+
+  it('charges a name and a number by their bytes (stage 2 round 2, F3)', async () => {
+    // A 1,000,000-byte name, and a 1,000,000-digit real, in /DR /Font: on 2120a3d flatten, then 1.35 and 1.26 GB.
+    expect(await turnedAway(copyForm(1000, `<< /Font << /Helv 4 0 R /K /${'a'.repeat(1_000_000)} >> >>`, '<< /Font << >> >>'), 'a long name')).toBeLessThan(2_000);
+    expect(await turnedAway(copyForm(1000, `<< /Font << /Helv 4 0 R /K 1.${'1'.repeat(1_000_000)} >> >>`, '<< /Font << >> >>'), 'a long real')).toBeLessThan(2_000);
+  });
+
+  it('counts deep copies, names and numbers exactly: the bound flattens, one less turns the file away', async () => {
+    const exact: [string, Uint8Array, number][] = [
+      // /Font both hold, the drawing's direct: /DR's /Font copied entries: 1 + /Helv 1 + ref 1 + /X 1 + << 1 + /W 1 + [1 + 5] >> = 12; + 1 looked at; − 5.
+      ['a dictionary of an array in /DR /Font', copyForm(10, `<< /Font << /Helv 4 0 R /X << /W ${zeros(5)} >> >> >>`, '<< /Font << >> >>'), 10 * (1 + 12 - 5)],
+      // The indirect /Resources copied: 1 + /Q 1 + [1 + 5] = 8; /Font the drawings lack: /DR's << /Helv ref >> = 3, + 1; − 5.
+      ['an indirect /Resources of an array', copyForm(10, '<< /Font << /Helv 4 0 R >> >>', '6 0 R', [`<< /Q ${zeros(5)} >>`]), 10 * (8 + 1 + 3 - 5)],
+      // A 641-character name (with its slash): 21 units of 32; /DR's /Font: 1 + 1 + 1 + /K 1 + 21 = 25, + 1; − 5.
+      ['a long name', copyForm(10, `<< /Font << /Helv 4 0 R /K /${'a'.repeat(640)} >> >>`, '<< /Font << >> >>'), 10 * (1 + 25 - 5)],
+      // The longest number holds 640 characters, so every number counts 20 units: 1 + 1 + 1 + 1 + 20 = 24, + 1; − 5.
+      ['a long real', copyForm(10, `<< /Font << /Helv 4 0 R /K 1.${'1'.repeat(638)} >> >>`, '<< /Font << >> >>'), 10 * (1 + 24 - 5)],
+    ];
+    for (const [label, bytes, copies] of exact) {
+      const { plain } = await plainCopy(tools, bytes, undefined);
+      const read = await readPages(tools, plain, { objects: true, numbers: true });
+      expect(plan(read, { ...limits, drawingCopies: copies }), label).toMatchObject({ kind: 'flatten' });
+      expect(plan(read, { ...limits, drawingCopies: copies - 1 }), label).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    }
+  });
+
+  it('counts no entry below zero: widgets under the allowance do not make room for one over it (code review)', async () => {
+    // 100 widgets with direct, empty resources (1 + /DR's /Font 3 = 4, under the 5 not counted) and one whose indirect
+    // /Resources << /Q [50 zeros] >> is copied (1 + 1 + 51 = 53) beside /DR's /Font (1 + 3): 57 − 5 = 52 counted.
+    const small = Array.from({ length: 100 }, (_, k) => k);
+    const bodies = [
+      `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${[...small, 100].map((k) => `${8 + 2 * k} 0 R`).join(' ')}] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) >> >>`,
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R /Annots [${[...small, 100].map((k) => `${8 + 2 * k} 0 R`).join(' ')}] >>`,
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+      stream('BT ET'),
+      `<< /Q ${zeros(50)} >>`,
+      '<< >>',
+    ];
+    for (const k of [...small, 100]) {
+      bodies.push(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (w${k}) /V (abc) /DA (/Helv 9 Tf 0 g) /Rect [20 20 150 32] /P 3 0 R /F 4 /AP << /N ${9 + 2 * k} 0 R >> >>`);
+      bodies.push(stream(`/Tx BMC EMC % ${k}`, `/Type /XObject /Subtype /Form /BBox [0 0 130 12] /Resources ${k === 100 ? '6 0 R' : '<< >>'}`));
+    }
+    const { plain } = await plainCopy(tools, pdf(bodies), undefined);
+    const read = await readPages(tools, plain, { objects: true, numbers: true });
+    expect(plan(read, { ...limits, drawingCopies: 52 })).toMatchObject({ kind: 'flatten' });
+    expect(plan(read, { ...limits, drawingCopies: 51 })).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+  });
+
+  it('charges every later copy of a page /Resources that pages share or inherit (stage 2 round 2)', async () => {
+    for (const inherited of [false, true]) {
+      const label = inherited ? 'inherited' : 'shared';
+      const { counting, flattening } = watched();
+      const bytes = sharedPageFonts(2000, 2000, inherited);
+      expect(await planOf(bytes), label).toEqual({ kind: 'doubt', doubt: 'page-copies' });
+      expect(await makeInspect()(bytes, undefined, counting), label).toEqual({ kind: 'unsupported' });
+      await expect(makeRun()([bytes], { passwords: [] }, () => {}, counting), label).rejects.toThrow(refusedSentence);
+      expect(flattening, label).toEqual([]);
+      // Exactly: 9 later copies of << /Font << 40 entries >> >> (1 + /Font 1 + 1 + 40 × 2 = 83), each less the 64 not counted.
+      const { plain } = await plainCopy(tools, sharedPageFonts(10, 40, inherited), undefined);
+      const read = await readPages(tools, plain, { objects: true, numbers: true });
+      expect(plan(read, { ...limits, pageCopies: 9 * (83 - 64) }), label).toMatchObject({ kind: 'flatten' });
+      expect(plan(read, { ...limits, pageCopies: 9 * (83 - 64) - 1 }), label).toEqual({ kind: 'doubt', doubt: 'page-copies' });
+      // A page /Resources of 64 units or fewer copied onto every page is not counted.
+      const { plain: smallPlain } = await plainCopy(tools, sharedPageFonts(10, 30, inherited), undefined);
+      expect(plan(await readPages(tools, smallPlain, { objects: true, numbers: true }), { ...limits, pageCopies: 0 }), label).toMatchObject({ kind: 'flatten' });
+    }
+  });
+
+  it('charges qpdf\'s copy of each page\'s /XObject dictionary when it is a reference, once per page that gets content (stage 2 round 3)', async () => {
+    const shapes: [string, Uint8Array][] = [
+      ['own direct /Resources holding /XObject by reference, comments', pageResourcesForm(1000, 'xobject-own', 100_000)],
+      ['own direct /Resources holding /XObject by reference, widgets', pageResourcesForm(1000, 'xobject-own', 100_000, true)],
+      ['shared indirect /Resources', pageResourcesForm(1000, 'shared', 100_000)],
+      ['shared indirect /Resources, widgets', pageResourcesForm(1000, 'shared', 100_000, true)],
+      ['inherited indirect /Resources', pageResourcesForm(1000, 'inherited', 100_000)],
+      ['inherited direct /Resources', pageResourcesForm(1000, 'inherited-direct', 100_000)],
+      ['inherited and own, mixed', pageResourcesForm(1000, 'mixed', 100_000)],
+    ];
+    for (const [label, bytes] of shapes) {
+      expect(await planOf(bytes), label).toEqual({ kind: 'doubt', doubt: 'page-copies' });
+      expect(await turnedAwayAs(bytes, label, 'page-copies'), label).toBeLessThan(2_000);
+    }
+    // Exactly: 10 pages, each own direct << /XObject 3 0 R >>, 3 = << /Big [100 zeros] >> (1 + /Big 1 + [1 + 100] = 103):
+    // 9 later copies of the /XObject dictionary, each less the 64 not counted.
+    const { plain } = await plainCopy(tools, pageResourcesForm(10, 'xobject-own', 100), undefined);
+    const read = await readPages(tools, plain, { objects: true, numbers: true });
+    expect(plan(read, { ...limits, pageCopies: 9 * (103 - 64) })).toMatchObject({ kind: 'flatten' });
+    expect(plan(read, { ...limits, pageCopies: 9 * (103 - 64) - 1 })).toEqual({ kind: 'doubt', doubt: 'page-copies' });
+  });
+
+  it('charges an indirect or inherited page /Resources that is not a dictionary, as qpdf copies it before replacing it (stage 2 round 3)', async () => {
+    const shapes: [string, Uint8Array][] = [
+      // On ab1b4d4, 4,000 pages sharing an indirect array of 400,000 zeros took 90.6 s.
+      ['an indirect array', pageResourcesForm(1000, 'array-indirect', 100_000)],
+      ['an inherited array', pageResourcesForm(1000, 'array-inherited', 100_000)],
+      ['an indirect string', pageResourcesForm(1000, 'string-indirect', 1_000_000)],
+    ];
+    for (const [label, bytes] of shapes) expect(await turnedAwayAs(bytes, label, 'page-copies'), label).toBeLessThan(2_000);
+    // Exactly: 10 pages sharing an indirect array of 100 zeros (1 + 100 = 101): 9 later copies, each less 64.
+    const { plain } = await plainCopy(tools, pageResourcesForm(10, 'array-indirect', 100), undefined);
+    const read = await readPages(tools, plain, { objects: true, numbers: true });
+    expect(plan(read, { ...limits, pageCopies: 9 * (101 - 64) })).toMatchObject({ kind: 'flatten' });
+    expect(plan(read, { ...limits, pageCopies: 9 * (101 - 64) - 1 })).toEqual({ kind: 'doubt', doubt: 'page-copies' });
+  });
+
+  it('turns away page resources found past the page-tree depth limit, and charges them exactly above it (stage 2 round 4)', async () => {
+    // qpdf climbs a page tree of any depth; the plan climbs 64 levels and turns away a page it could not finish.
+    for (const kind of ['array', 'xobject'] as const) {
+      expect(await turnedAwayAs(deepTreeForm(1000, 70, kind, 100_000), `${kind} at depth 70`, 'page-copies'), kind).toBeLessThan(2_000);
+    }
+    // At 63 levels the root's /Resources is found: an array of 100 zeros (101) copied onto 9 later pages, each less 64;
+    // or << /XObject 3 0 R >> (3, under the allowance) whose /XObject (103) is copied for 9 later pages, each less 64.
+    for (const [kind, weight] of [['array', 101], ['xobject', 103]] as const) {
+      const { plain } = await plainCopy(tools, deepTreeForm(10, 63, kind, 100), undefined);
+      const read = await readPages(tools, plain, { objects: true, numbers: true });
+      expect(plan(read, { ...limits, pageCopies: 9 * (weight - 64) }), kind).toMatchObject({ kind: 'flatten' });
+      expect(plan(read, { ...limits, pageCopies: 9 * (weight - 64) - 1 }), kind).toEqual({ kind: 'doubt', doubt: 'page-copies' });
+    }
+  });
+
+  it('charges a /DR type name by its bytes, as qpdf copies the key into every resources that lack it (stage 2 round 3, F5)', async () => {
+    // A 1,000,000-byte type name in /DR beside /Font, 1,000 widgets.
+    expect(await turnedAway(copyForm(1000, `<< /Font << /Helv 4 0 R >> /${'a'.repeat(1_000_000)} 0 >>`, '<< /Font << >> >>'), 'a long /DR type name')).toBeLessThan(2_000);
+    // Exactly: a 640-byte type name (with its slash, 641: 21 units) whose value is 0; /Font both hold: 1 + /DR's 3.
+    const { plain } = await plainCopy(tools, copyForm(10, `<< /Font << /Helv 4 0 R >> /${'a'.repeat(640)} 0 >>`, '<< /Font << >> >>'), undefined);
+    const read = await readPages(tools, plain, { objects: true, numbers: true });
+    const copies = 10 * (1 + 3 + 21 + 1 - 5);
+    expect(plan(read, { ...limits, drawingCopies: copies })).toMatchObject({ kind: 'flatten' });
+    expect(plan(read, { ...limits, drawingCopies: copies - 1 })).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+  });
+
+  it('does not turn away the /DR shapes when /DR is small', async () => {
+    expect(await planOf(drMergeForm(1000, 'dr-font', 1))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'no-drawing', 1))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'empty-ap', 1))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'down-only', 1))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'procset', 2))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'direct-array', 2))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(drMergeForm(1000, 'string', 64))).toMatchObject({ kind: 'flatten' });
+  });
+
+  it('does not turn away the same shapes with one-entry lists', async () => {
+    expect(await planOf(sharedFontForm(1000, 1))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(sharedFontForm(1000, 1, { junk: true }))).toMatchObject({ kind: 'flatten' });
+  });
+
+  it('counts nothing for drawn comments sharing a 30,000-entry /Font, as qpdf copies /DR only into widgets, and flattens them within 5 s', async () => {
+    const bytes = sharedCommentForm(1000, 30_000);
+    expect(await planOf(bytes)).toMatchObject({ kind: 'flatten' });
+    const started = performance.now();
+    const { output } = await flatten(bytes);
+    expect(output).toBeInstanceOf(Uint8Array);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it('counts a dictionary that is both a page\'s resources and every drawing\'s with each meaning: its names for the page, its keys for the copies', async () => {
+    // 10 widgets, the page's /Resources (one key, /Font, of 21 entries) shared by every drawing; fields not drawn.
+    const bytes = sharedPageResources(10, 20);
+    const { plain } = await plainCopy(tools, bytes, undefined);
+    const read = await readPages(tools, plain, { objects: true });
+    // Copies: per widget entry, the indirect /Resources << /Font ref >> (3), its indirect /Font of 21 entries (1 + 42),
+    // /DR's << /Helv ref >> (3), 1 for /Font looked at, less the 5 not counted.
+    const copies = 10 * (3 + 43 + 3 + 1 - 5);
+    expect(plan(read, { ...limits, drawingCopies: copies })).toMatchObject({ kind: 'flatten' });
+    expect(plan(read, { ...limits, drawingCopies: copies - 1 })).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    // Name work: 10 entries × the page's 21 names, and 10 widgets × /DR's 1 name.
+    const names = 10 * 21 + 10 * 1;
+    expect(plan(read, { ...limits, nameWork: names })).toMatchObject({ kind: 'flatten' });
+    expect(plan(read, { ...limits, nameWork: names - 1 })).toEqual({ kind: 'doubt', doubt: 'name-work' });
+  });
+
+  it('keeps the plan linear when many pages share one /Resources of many keys (stage 2 note, security)', async () => {
+    const timed = async (pages: number, keys: number) => {
+      const bytes = sharedJunkResources(pages, keys);
+      const { plain } = await plainCopy(tools, bytes, undefined);
+      const read = await readPages(tools, plain, { objects: true });
+      let best = Infinity;
+      for (let round = 0; round < 3; round++) {
+        const started = performance.now();
+        // qpdf would copy this /Resources onto every page, so the page-copy bound is lifted to time the plan's walk.
+        expect(plan(read, { ...limits, pageCopies: Infinity })).toMatchObject({ kind: 'flatten' });
+        best = Math.min(best, performance.now() - started);
+      }
+      return best;
+    };
+    // Four times the pages and four times the keys: about four times the time when each dictionary's keys are read once, sixteen when per page.
+    const small = await timed(5_000, 50_000);
+    const large = await timed(20_000, 200_000);
+    expect(large).toBeLessThan(6 * small + 100);
   });
 });

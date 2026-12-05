@@ -15,7 +15,7 @@ import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
-import { sharedLongName } from '../unit/flatten-files';
+import { fontPlaceCases, fontPlaceForm, sharedFontForm, sharedLongName } from '../unit/flatten-files';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -385,6 +385,29 @@ test.describe('full field names past the bound (fix-flatten-full-names)', () => 
     await page.getByRole('button', { name: 'Choose another file' }).click();
     await expect(page.locator('label', { hasText: 'Choose a PDF file' })).toBeVisible();
   });
+});
+
+test.describe('where qpdf finds a field\'s font, and the resources it copies (fix-flatten-font-lookup)', () => {
+  const cases: [string, string, () => Uint8Array][] = [
+    ['a field whose own drawing names its font as Symbol', 'drawing-symbol.pdf', () => fontPlaceForm(fontPlaceCases.B)],
+    ['1,000 fields whose drawings share one 30,000-entry font list', 'shared-fonts.pdf', () => sharedFontForm(1000, 30_000)],
+  ];
+  for (const [what, name, make] of cases) {
+    test(`${what} is turned away with the tool's words, its advice and "Choose another file", with no main button`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await openPage(page);
+      await pick(page, asFile(name, make()));
+      const heading = `${name} cannot be flattened by this tool.`;
+      await expect(page.getByRole('heading', { name: heading })).toBeVisible({ timeout: 60000 });
+      await expect(page.locator('astro-island')).toContainText('Cannot be flattened by this tool');
+      await expect(page.locator('p:not([role=status])', { hasText: awayAdvice })).toBeVisible();
+      await expect(page.locator('[role=status]', { hasText: heading })).toContainText(awayAdvice);
+      await expect(mainButton(page)).toHaveCount(0);
+      await noSidewaysScroll(page);
+      await page.getByRole('button', { name: 'Choose another file' }).click();
+      await expect(page.locator('label', { hasText: 'Choose a PDF file' })).toBeVisible();
+    });
+  }
 });
 
 test.describe('the words below the tool', () => {

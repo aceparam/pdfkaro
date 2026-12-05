@@ -26,10 +26,10 @@ import {
   cleanLabel,
   daFont,
   daLimit,
-  fieldFont,
   fieldIdentityReader,
   fullNameWork,
   flag,
+  fontPlace,
   fontRule,
   fullNameReader,
   nameText,
@@ -39,6 +39,7 @@ import {
   stateWord,
   textOf,
   widgetSettingsReader,
+  type FontPlace,
   type WidgetSettings,
 } from '../fields';
 import { readPdf } from '../inspect';
@@ -380,7 +381,8 @@ const hiddenFlags = 2 | 32;
  */
 export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
   if (!read.objects) throw new Error('The file was read without its objects.');
-  const { resolve, streamDict } = resolverFor(read);
+  const resolver = resolverFor(read);
+  const { resolve, streamDict } = resolver;
   const pages = read.pages.length;
   const catalog = resolve(read.trailer?.['/Root']);
   const acroFormValue = isDict(catalog) ? resolve(catalog['/AcroForm']) : undefined;
@@ -592,7 +594,7 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
     // The /DA, its font and that font's characters, and the drawing, for every widget.
     let characters: FieldCharacterRule | undefined;
     let da: string | undefined;
-    const fonts = new Map<WidgetPlan, { dict: Dict; drawingDict: Dict | undefined; name: string }>();
+    const fonts = new Map<WidgetPlan, { place: FontPlace; drawingDict: Dict | undefined }>();
     for (const widget of widgets) {
       const ownDa = textOf(widget.settings.da, daLimit);
       const font = ownDa === undefined ? undefined : daFont(ownDa, daLimit);
@@ -612,11 +614,12 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
         if (filters.length > 1 || (filters.length === 1 && filters[0] !== '/FlateDecode')) return left('cannot-check');
         widget.drawing = normal;
       }
-      const fontDict = fieldFont(font, drawingDict, acroForm, resolve);
-      const rule = fontDict ? fontRule(fontDict, resolve) : undefined;
-      if (rule === undefined) return left('cannot-check');
+      // Where qpdf takes the font when it draws; an entry that is there but is not a font leaves the field (fix-flatten-font-lookup, decision 2).
+      const place = fontPlace(font, drawingDict, acroForm, resolver);
+      const rule = place ? fontRule(place.dict, resolve) : undefined;
+      if (place === undefined || rule === undefined) return left('cannot-check');
       characters = stricter(characters, rule);
-      fonts.set(widget, { dict: fontDict!, drawingDict, name: font });
+      fonts.set(widget, { place, drawingDict });
     }
     const rule = characters!;
     if (text) {
@@ -682,7 +685,7 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
     maxLen: unknown,
     da: string,
     rule: FieldCharacterRule,
-    fonts: ReadonlyMap<WidgetPlan, { dict: Dict; drawingDict: Dict | undefined; name: string }>,
+    fonts: ReadonlyMap<WidgetPlan, { place: FontPlace; drawingDict: Dict | undefined }>,
   ): DaParts | undefined | 'left' {
     const lines = (ff & flag.multiline) !== 0;
     const comb = !lines && (ff & flag.comb) !== 0;
@@ -698,7 +701,8 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
     if (!parts || !(parts.size === 0 || (parts.size > 0 && parts.size <= maxDaSize))) return 'left';
     for (const widget of drawnWidgets) {
       const font = fonts.get(widget)!;
-      const widths = widthsOf(font.dict, rule);
+      const { place } = font;
+      const widths = widthsOf(place.dict, rule);
       if (!widths) return 'left';
       const area = widget.drawing !== undefined ? boxOf(resolve(font.drawingDict?.['/BBox'])) : boxOf(resolve(widget.annotation['/Rect']));
       if (!area) return 'left';
@@ -710,8 +714,6 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
       }
       const q = qOf(widget)!;
       const shape: Shape = lines ? { kind: 'lines', q } : comb ? { kind: 'comb', q, cells: maxLen as number } : { kind: 'line', q: q as 1 | 2, inset: insetOf(widget.annotation) };
-      const place = fontPlace(font.name, font.drawingDict, acroForm, resolve);
-      if (!place) return 'left';
       widget.drawn = { shape, box: area, widths, font: place.value, fontDict: place.dict, fromDr: place.fromDr };
     }
     return parts;
@@ -749,33 +751,6 @@ function boxOf(value: unknown): Box | undefined {
   const h = Math.abs(d! - b!);
   if (!(w > 0 && h > 0 && w <= maxBoxSide && h <= maxBoxSide)) return undefined;
   return { x: Math.min(a!, c!), y: Math.min(b!, d!), w, h };
-}
-
-/**
- * Where a box's /DA font is found, in the order `fieldFont` looks (the drawing's own /Resources /Font, else /AcroForm
- * /DR /Font), and its value as written there, so a reference stays a reference.
- */
-export function fontPlace(
-  fontName: string,
-  drawingDict: Dict | undefined,
-  acroForm: Dict | undefined,
-  resolve: (value: unknown) => unknown,
-): { value: unknown; dict: Dict; fromDr: boolean } | undefined {
-  // The same lookup as fieldFont in fields.ts (a test holds the two equal); fix-flatten-font-lookup must change both.
-  const key = `/${fontName}`;
-  const from = (resources: unknown): { value: unknown; dict: Dict } | undefined => {
-    const dict = resolve(resources);
-    const list = isDict(dict) ? resolve(dict['/Font']) : undefined;
-    if (!isDict(list) || !Object.hasOwn(list, key)) return undefined;
-    const font = resolve(list[key]);
-    return isDict(font) ? { value: list[key], dict: font } : undefined;
-  };
-  if (drawingDict) {
-    const own = from(drawingDict['/Resources']);
-    if (own) return { ...own, fromDr: false };
-  }
-  const shared = acroForm ? from(acroForm['/DR']) : undefined;
-  return shared ? { ...shared, fromDr: true } : undefined;
 }
 
 /**

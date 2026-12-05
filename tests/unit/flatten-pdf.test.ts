@@ -5,13 +5,13 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { inspect, limits, makeInspect, makeRun, refusedSentence, type Limits } from '../../src/engines/tools/flatten-pdf';
+import { flattenFlags, inspect, limits, makeInspect, makeRun, refusedSentence, type Limits } from '../../src/engines/tools/flatten-pdf';
 import { daFont } from '../../src/engines/fields';
 import { OutputLimit } from '../../src/engines/qpdf';
 import { failureKind } from '../../src/workers/worker-core';
 import { pdf, stream, picture, redPixels, watchFetch, dictionaries } from './resize-helpers';
-import { qpdfOn, texts } from './stamp-helpers';
-import { decodedText, fixture, flatten, form, holds, look, planOf, repeatedSquare, sharedList, textWidget, tools } from './flatten-helpers';
+import { jsonOf, makeQpdf, qpdfOn, texts } from './stamp-helpers';
+import { decodedText, fixture, flatten, fontObjects, fontPlaceCases, fontPlaceForm, form, holds, look, planOf, repeatedSquare, sharedList, textWidget, tools, utf16Zoe } from './flatten-helpers';
 
 const password = 'open-sesame';
 
@@ -382,5 +382,106 @@ describe('what goes into an error', { timeout: 120_000 }, () => {
     const small = makeInspect(smaller({ perPage: 10 }));
     expect(await small(repeatedSquare(11), undefined, tools)).toEqual({ kind: 'unsupported' });
     expect(await small(repeatedSquare(10), undefined, tools)).toEqual({ kind: 'ready', pages: 1 });
+  });
+});
+
+describe('where qpdf finds a field\'s font (fix-flatten-font-lookup)', { timeout: 120_000 }, () => {
+  const cases = fontPlaceCases;
+  /** The plan, the read and the job each turn the file away. */
+  const turnedAway = async (bytes: Uint8Array) => {
+    expect(await planOf(bytes)).toEqual({ kind: 'doubt', doubt: 'widget' });
+    expect(await makeInspect()(bytes, undefined, tools)).toEqual({ kind: 'unsupported' });
+    await expect(flatten(bytes)).rejects.toThrow(refusedSentence);
+  };
+
+  it('builds files qpdf opens: each case passes qpdf --check', async () => {
+    for (const [name, options] of Object.entries(cases)) {
+      const { code } = await qpdfOn(fontPlaceForm(options), ['--check']);
+      expect(code, name).toBe(0);
+    }
+  });
+
+  it('A: flattens a field whose font only its own drawing lists, a WinAnsi Helvetica, and draws the value as typed', async () => {
+    for (const [value, typed] of [["(it's)", "it's"], [utf16Zoe, 'Zoë']] as const) {
+      const bytes = fontPlaceForm({ ...cases.A, value });
+      expect(await planOf(bytes), typed).toMatchObject({ kind: 'flatten' });
+      const { output } = await flatten(bytes);
+      expect((await texts(output!))[0], typed).toContain(typed);
+    }
+  });
+
+  it('B, C: turns away a field whose own drawing names /Helv as Symbol, or as a Helvetica with no encoding, though /DR names a WinAnsi Helvetica', async () => {
+    await turnedAway(fontPlaceForm(cases.B));
+    await turnedAway(fontPlaceForm(cases.C));
+  });
+
+  it('D: turns away a Mac Roman Helvetica in the drawing holding a letter outside ASCII', async () => {
+    await turnedAway(fontPlaceForm(cases.D));
+  });
+
+  it('E, F: turns away a field whose drawing lists /Helv as a number or a stream, never judging /DR\'s font', async () => {
+    await turnedAway(fontPlaceForm(cases.E));
+    await turnedAway(fontPlaceForm(cases.F));
+  });
+
+  it('G, H: judges /DR\'s font when the drawing lists /Helv as null, as a missing object, or as an object whose value is null', async () => {
+    expect(await planOf(fontPlaceForm(cases.G))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(fontPlaceForm(cases.H))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(fontPlaceForm({ ...cases.G, resources: `<< /Font << /Helv ${fontObjects.nullObject} >> >>` }))).toMatchObject({ kind: 'flatten' });
+  });
+
+  it('I, J, L, O: judges /DR\'s font when the field or widget has its own /DR, or the drawing has no /Font or no /Helv', async () => {
+    for (const name of ['I', 'J', 'L', 'O'] as const) expect(await planOf(fontPlaceForm(cases[name])), name).toMatchObject({ kind: 'flatten' });
+    // The same with the value outside ASCII, so /DR's WinAnsi Helvetica is the font judged, not another.
+    for (const name of ['I', 'J', 'L', 'O'] as const) expect(await planOf(fontPlaceForm({ ...cases[name], value: utf16Zoe })), name).toMatchObject({ kind: 'flatten' });
+  });
+
+  it('still judges a widget with no drawing against /DR: a Symbol /DR font holding abc is turned away', async () => {
+    await turnedAway(fontPlaceForm({ dr: fontObjects.symbol, drawing: false, value: '(abc)' }));
+  });
+
+  /** Which font each flattened drawing's /Helv names in qpdf's output: the `/Name` it carries, `value:` an entry that is not a reference, or `none`. */
+  const drawnWith = async (bytes: Uint8Array): Promise<string[]> => {
+    const qpdf = await makeQpdf();
+    qpdf.write('/in.pdf', bytes);
+    const { code } = qpdf.call([...flattenFlags, '--object-streams=disable', '/in.pdf', '/out.pdf']);
+    expect([0, 3]).toContain(code);
+    const { pages, objects } = await jsonOf(qpdf.read('/out.pdf'));
+    const value = (ref: unknown): unknown => (typeof ref === 'string' && /^\d+ \d+ R$/.test(ref) ? (objects[`obj:${ref}`]?.value ?? objects[`obj:${ref}`]?.stream?.dict) : ref);
+    const page = value(pages[0]!.object) as Record<string, unknown>;
+    const xobjects = value((value(page['/Resources']) as Record<string, unknown>)['/XObject']) as Record<string, unknown> | undefined;
+    const found: string[] = [];
+    for (const ref of Object.values(xobjects ?? {})) {
+      const dict = value(ref) as Record<string, unknown>;
+      if (dict['/Subtype'] !== '/Form') continue;
+      const resources = value(dict['/Resources']);
+      const fonts = resources && typeof resources === 'object' ? value((resources as Record<string, unknown>)['/Font']) : undefined;
+      const entry = fonts && typeof fonts === 'object' ? (fonts as Record<string, unknown>)['/Helv'] : undefined;
+      if (entry === undefined) found.push('none');
+      else if (typeof entry === 'string' && /^\d+ \d+ R$/.test(entry)) found.push(String((value(entry) as Record<string, unknown>)['/Name']));
+      else found.push(`value:${JSON.stringify(entry)}`);
+    }
+    return found;
+  };
+
+  it('describes qpdf: the font each case is drawn with, so a qpdf upgrade that changes the order fails here', async () => {
+    const expected: Record<keyof typeof cases, string[]> = {
+      A: ['/OwnHelvetica'],
+      B: ['/Symbol'],
+      C: ['/PlainHelvetica'],
+      D: ['/MacHelvetica'],
+      E: ['value:5'],
+      F: ['/NotAFont'],
+      G: ['/DrHelvetica'],
+      H: ['/DrHelvetica'],
+      I: ['/DrHelvetica'],
+      J: ['/DrHelvetica'],
+      K: ['none'],
+      L: ['/DrHelvetica'],
+      M: ['none'],
+      N: ['none'],
+      O: ['/DrHelvetica'],
+    };
+    for (const [name, options] of Object.entries(cases)) expect(await drawnWith(fontPlaceForm(options)), name).toEqual(expected[name as keyof typeof cases]);
   });
 });

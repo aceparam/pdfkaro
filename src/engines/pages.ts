@@ -132,6 +132,8 @@ export type PagesRead = {
   objects?: ReadonlyMap<string, ObjectEntry>;
   /** Asked for with `{ objects: true }`: the file's trailer as qpdf gave it, so a tool finds the catalog only through `/Root`. */
   trailer?: Dict | null;
+  /** Asked for with `{ objects: true, numbers: true }` (Flatten PDF): the most characters of any number qpdf's JSON holds. */
+  longestNumber?: number;
 };
 
 /**
@@ -168,10 +170,10 @@ function pageOrder(qpdf: Qpdf): { id: string; contents: string[] }[] | null {
 }
 
 /** The pages and every object's dictionary, read by a fresh qpdf that is let go on return. */
-async function readJson(tools: EngineTools, plain: Uint8Array) {
+async function readJson(tools: EngineTools, plain: Uint8Array, numbers: boolean) {
   const qpdf = await freshQpdf(tools, plain);
   const order = pageOrder(qpdf);
-  return { order, dictionaries: order ? readDictionaries(qpdf, []) : null };
+  return { order, dictionaries: order ? readDictionaries(qpdf, [], undefined, numbers) : null };
 }
 
 /**
@@ -182,9 +184,9 @@ async function readJson(tools: EngineTools, plain: Uint8Array) {
  * cap or unreadable, it throws (the engine's failure). With `{ objects: true }`
  * it also gives every object it read; without it, that map is let go here.
  */
-export async function readPages(tools: EngineTools, plain: Uint8Array, options: { pictures?: true; objects?: true } = {}): Promise<PagesRead> {
+export async function readPages(tools: EngineTools, plain: Uint8Array, options: { pictures?: true; objects?: true; numbers?: true } = {}): Promise<PagesRead> {
   // The reading qpdf lives only inside readJson, so it is let go before the pages are worked out.
-  const { order, dictionaries } = await readJson(tools, plain);
+  const { order, dictionaries } = await readJson(tools, plain, options.numbers === true);
   if (!order || !dictionaries || order.length === 0) throw new Error('The pages could not be read.');
   const objects: ReadonlyMap<string, ObjectEntry> = dictionaries.objects;
   const resolve = (value: unknown): unknown => {
@@ -323,7 +325,9 @@ export async function readPages(tools: EngineTools, plain: Uint8Array, options: 
       ...(options.pictures ? { largestPicture: largestPicture(own) } : {}),
     };
   });
-  return options.objects ? { max: dictionaries.max, pages, objects, trailer: dictionaries.trailer } : { max: dictionaries.max, pages };
+  if (!options.objects) return { max: dictionaries.max, pages };
+  const longest = dictionaries.longestNumber;
+  return { max: dictionaries.max, pages, objects, trailer: dictionaries.trailer, ...(longest !== undefined ? { longestNumber: longest } : {}) };
 }
 
 // ---------------------------------------------------------------------------

@@ -126,7 +126,35 @@ export type Dictionaries = {
   /** Every object, by id (`N G R`). */
   objects: Map<string, ObjectEntry>;
   trailer: Dict | null;
+  /** Asked for with `numbers`: the most characters of any number in the JSON (JSON.parse keeps none of a long one's digits). */
+  longestNumber?: number;
 };
+
+/**
+ * The most characters of any number token in a JSON text, outside its strings: one linear pass, so a tool that must
+ * know what a number costs qpdf to copy (Flatten PDF) can charge it, as JSON.parse gives back no digits past a double's.
+ */
+export function longestNumber(text: string): number {
+  let longest = 0;
+  let run = 0;
+  let inString = false;
+  for (let at = 0; at < text.length; at++) {
+    const code = text.charCodeAt(at);
+    if (inString) {
+      if (code === 92) at++;
+      else if (code === 34) inString = false;
+      continue;
+    }
+    if (code === 34) {
+      inString = true;
+      run = 0;
+    } else if ((code >= 48 && code <= 57) || code === 43 || code === 45 || code === 46 || code === 69 || code === 101) {
+      run++;
+      if (run > longest) longest = run;
+    } else run = 0;
+  }
+  return longest;
+}
 
 /**
  * Every object's dictionary, with no stream data, from a qpdf that holds the
@@ -136,7 +164,7 @@ export type Dictionaries = {
  * over the limit or cannot be read or parsed, so the caller skips the step that
  * needs it; nothing of the file goes into an error.
  */
-export function readDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], limit = maxDictionaryJson): Dictionaries | null {
+export function readDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], limit = maxDictionaryJson, numbers = false): Dictionaries | null {
   try {
     // qpdf writes into a file that refuses to grow past the limit, so it fails there; its size is still checked after.
     qpdf.capFile('/dicts.json', limit);
@@ -146,6 +174,7 @@ export function readDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], li
     if (size > limit) return null;
     const text = new TextDecoder().decode(qpdf.read('/dicts.json'));
     qpdf.remove('/dicts.json');
+    const longest = numbers ? longestNumber(text) : undefined;
     const parsed: unknown = JSON.parse(text);
     if (!isDict(parsed) || !Array.isArray(parsed.qpdf)) return null;
     const [header, body] = parsed.qpdf as unknown[];
@@ -164,7 +193,7 @@ export function readDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], li
       if (isDict(entry.stream) && isDict(entry.stream.dict)) found.set(id, { stream: { dict: entry.stream.dict } });
       else if ('value' in entry) found.set(id, { value: entry.value });
     }
-    return { max, objects: found, trailer };
+    return { max, objects: found, trailer, ...(longest !== undefined ? { longestNumber: longest } : {}) };
   } catch {
     return null;
   }
