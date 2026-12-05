@@ -56,7 +56,7 @@ When qpdf would draw fields itself, every widget it would draw SHALL be judged a
 
 ### Requirement: Bounded work on hostile files
 
-The read and the job SHALL take time and memory proportional to the file: dictionaries read within the shared caps, walks linear with shared parts visited once, field text work, the drawing resources qpdf copies for each flattened widget, and every update's size bounded and estimated before it is built. Past a bound the file SHALL be turned away before the job, or the job SHALL stop with the shared sentence for that limit. (SPEC.md: Definition of done, Each tool; Privacy, limits and security)
+The read and the job SHALL take time and memory proportional to the file: dictionaries read within the shared caps, walks linear with shared parts visited once, field text work, the resources qpdf copies (deeply) for each flattened widget and onto each page, and every update's size bounded and estimated before it is built. Past a bound the file SHALL be turned away before the job, or the job SHALL stop with the shared sentence for that limit. (SPEC.md: Definition of done, Each tool; Privacy, limits and security)
 
 #### Scenario: The annotation bounds
 
@@ -133,8 +133,18 @@ The read and the job SHALL take time and memory proportional to the file: dictio
 - **WHEN** 1,000 text widgets' drawings have empty resources and the form's resource list (`/AcroForm /DR`) holds a font list of 1,000 entries, a `/ProcSet` of 100,000 names, a direct array of 100,000 items or a string of 1 MB; or 1,000 text widgets with values and no normal drawing (no `/AP`, an empty `/AP`, or an `/AP` holding only a down drawing) are drawn by qpdf with a form font list of 1,000 entries
 - **THEN** what qpdf would copy from the form's list into each drawing, the drawing it makes for a widget with none included, is counted for every widget entry, passes the bound, and the file is turned away at read time in about a second, with the tool's existing notice, and qpdf is never asked to flatten it (on `main` these files ran up to about 12 s, or failed at about 2 GB)
 
+#### Scenario: Deep copies of the resources
+
+- **WHEN** 1,000 text widgets' drawings share an indirect resources list holding a 100,000-item array, or the form's resource list holds, in a type the drawings lack or in its font list, a dictionary or nested arrays around a 100,000-item array, a 1,000,000-byte name or a 1,000,000-digit number
+- **THEN** each copy qpdf makes is counted at its full size, every value nested inside it down to the next separate object, names and numbers by their bytes, the bound is passed and the file is turned away at read time in about a second, with the tool's existing notice, and qpdf is never asked to flatten it (on the earlier build these files planned to flatten, then reached 1.3 to 2.4 GB)
+
+#### Scenario: Page resources copied onto every page
+
+- **WHEN** 2,000 pages share one resource list, or inherit one from the page tree, whose font list holds 2,000 entries, and one page has a drawn comment
+- **THEN** the copies qpdf would make of that list on every page after the first are counted, beyond a small allowance a page, the page-copy bound is passed and the file is turned away at read time, with the tool's existing notice
+
 #### Scenario: Ordinary forms and their font lists
 
-- **WHEN** a form's field drawings each hold the few resources they use, as the fixtures and the measured real forms do (at most 198 counted in a whole file)
+- **WHEN** a form's field drawings each hold the few resources they use, as the fixtures and the measured real forms do (at most 459 counted in a whole file, and no page resources copied)
 - **THEN** the copy count stays far below the bound and the file is judged as before
 

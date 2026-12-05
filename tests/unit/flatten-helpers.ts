@@ -51,7 +51,7 @@ export const look = (colour = '1 0 0') => stream(`${colour} rg 0 0 100 20 re f`,
 /** The plan for a file, read as the engine reads it. */
 export async function planOf(bytes: Uint8Array, bounds?: Limits, given?: string) {
   const { plain } = await plainCopy(tools, bytes, given);
-  return judgeFile(tools, plain, await readPages(tools, plain, { objects: true }), bounds);
+  return judgeFile(tools, plain, await readPages(tools, plain, { objects: true, numbers: true }), bounds);
 }
 
 /** Runs Flatten PDF on one file. */
@@ -108,6 +108,7 @@ export function sharedList(pages: number, drawn: number, links: number): Uint8Ar
 }
 
 export {
+  copyForm,
   deepKids,
   directWidgets,
   drMergeForm,
@@ -124,8 +125,10 @@ export {
   sharedFontForm,
   sharedJunkResources,
   sharedLongName,
+  sharedPageFonts,
   sharedPageResources,
   utf16Zoe,
+  zeros,
   type DrMergeShape,
   type FlattenedKind,
   type FontPlaceOptions,

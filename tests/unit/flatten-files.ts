@@ -469,3 +469,52 @@ export function drMergeForm(widgets: number, shape: DrMergeShape, size: number):
   }
   return pdf(bodies);
 }
+
+/**
+ * `widgets` text widgets with value `abc` on one page (objects 7 on, each followed by its drawing), with `/AcroForm /DR`
+ * and each drawing's `/Resources` written as given; `objects` are objects 6 on (so `6 0 R` names the first). For the
+ * deep copies qpdf makes (stage 2 round 2, F2 and F3). `need` asks readers to draw the fields.
+ */
+export function copyForm(widgets: number, dr: string, resources: string, objects: readonly string[] = ['<< >>'], need = false): Uint8Array {
+  const first = 6 + objects.length;
+  const ids = Array.from({ length: widgets }, (_, k) => `${first + 2 * k} 0 R`).join(' ');
+  const bodies = [
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${ids}] /DR ${dr} /DA (/Helv 0 Tf 0 g) ${need ? '/NeedAppearances true' : ''} >> >>`,
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> /Annots [${ids}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    stream('BT /F1 12 Tf 20 770 Td (Page text) Tj ET'),
+    ...objects,
+  ];
+  for (let k = 0; k < widgets; k++) {
+    const x = 20 + (k % 4) * 140;
+    const y = 20 + Math.floor(k / 4) * 3;
+    bodies.push(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (w${k}) /V (abc) /DA (/Helv 9 Tf 0 g) /Rect [${x} ${y} ${x + 130} ${y + 12}] /P 3 0 R /F 4 /AP << /N ${first + 2 * k + 1} 0 R >> >>`);
+    bodies.push(stream(`/Tx BMC EMC % ${k}`, `/Type /XObject /Subtype /Form /BBox [0 0 130 12] /Resources ${resources}`));
+  }
+  return pdf(bodies);
+}
+
+/** A PDF array of `count` zeros, as written. */
+export const zeros = (count: number) => `[${Array(count).fill('0').join(' ')}]`;
+
+/**
+ * `pages` pages sharing one indirect `/Resources` (object 6) whose direct `/Font` holds `entries` references, the first
+ * page listing a drawn square; `inherited` puts that dictionary on the page tree instead, so every page inherits it, and
+ * `own` gives each page a direct copy of its own (nothing for qpdf to copy).
+ * qpdf copies it onto every page while it flattens (stage 2 round 2).
+ */
+export function sharedPageFonts(pages: number, entries: number, inherited = false, own = false): Uint8Array {
+  const fonts = Array.from({ length: entries }, (_, n) => `/F${n} 4 0 R`).join(' ');
+  const kids = Array.from({ length: pages }, (_, n) => `${7 + n} 0 R`).join(' ');
+  const bodies = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages}${inherited ? ` /Resources << /Font << ${fonts} >> >>` : ''} >>`,
+    '<< /Type /Annot /Subtype /Square /Rect [10 10 110 30] /F 4 /AP << /N 5 0 R >> >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    box(),
+    `<< /Font << ${fonts} >> >>`,
+  ];
+  for (let n = 0; n < pages; n++) bodies.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300]${inherited ? '' : own ? ` /Resources << /Font << ${fonts} >> >>` : ' /Resources 6 0 R'}${n === 0 ? ' /Annots [3 0 R]' : ''} >>`);
+  return pdf(bodies);
+}
