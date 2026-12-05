@@ -67,7 +67,8 @@ function harnessTool(id: HarnessSlug, heading: string): HarnessTool {
       multiple: false,
       resultPages: 'none',
       items: 'files',
-      itemControls: false,
+      // A Remove button on the file's row, so the browser tests can remove the file and check its preview's address goes.
+      itemControls: true,
       outputs: 'one',
       options: [placement],
       resultNotes: ['Test words. Each line names a box as the test engine read and fitted it.'],

@@ -262,3 +262,28 @@ describe("the placer's own copies of shared rules", async () => {
     }
   });
 });
+
+describe('the third copy, and a page too small for a box (stage 2, C5 and C6)', async () => {
+  const placement = await import('../../src/widget/placement');
+  const { number } = await import('../../src/widget/format');
+  it("writes whole numbers as format.ts's number does", () => {
+    for (const value of [0, 1, 999, 1000, 12345, 120000, 1_000_000, 987_654_321, -1, -1234]) expect(placement.groupedNumber(value), String(value)).toBe(number(value));
+  });
+  it('says whether a page can take a box at all, and why not', () => {
+    const rule: PlacementRule = { maxItems: 5, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false };
+    expect(placement.pageTakesBoxes({ width: 59527, height: 84189 }, rule)).toBe(true);
+    expect(placement.pageTakesBoxes({ width: 1199, height: 84189 }, rule)).toBe(false);
+    expect(placement.pageTakesBoxes({ width: 84189, height: 1000 }, rule)).toBe(false);
+    expect(placement.pageTakesBoxes({ width: 1200, height: 1200 }, rule)).toBe(true);
+    expect(placement.tooSmallSentence({ itemName: 'box', itemsName: 'boxes' })).toBe('This page is smaller than the smallest box, so nothing can be placed on it. Choose another page.');
+  });
+});
+
+describe('the handle target on a frame of a fractional size (stage 2: the stage lost its border)', () => {
+  it('never reaches past the frame, rounding inward', () => {
+    const frame = { width: 300.6, height: 289.23 };
+    const target = handleTarget({ x: 10_000, y: 10_000 }, frame);
+    expect(target.left + 44).toBeLessThanOrEqual(frame.width);
+    expect(target.top + 44).toBeLessThanOrEqual(frame.height);
+  });
+});

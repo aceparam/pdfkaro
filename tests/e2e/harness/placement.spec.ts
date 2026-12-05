@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import type { BrowserContext, CDPSession, Locator, Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { expectNothingStored, headersRead, violations, watch } from '../no-upload';
+import { acrossInputs, recordProblems, type InputRecord } from '../request-record';
 import { built, filesOf, libraryFiles, sharedFiles, staticClosure } from '../tool-files';
 import { hundredthsOf } from '../../../src/widget/placement';
 
@@ -252,6 +253,42 @@ test.describe('a placement on the harness page', () => {
     await leftField(page).press('Enter');
     await expect(sentence).toHaveCount(0);
     await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('a refused typed value is let go when the box is moved by an arrow key, a click on the page or a drag, and the main button works again (stage 2, C2) @keyboard', async ({ page }) => {
+    await pickAndRead(page);
+    await addBox(page);
+    const refuse = async () => {
+      await leftField(page).fill('900');
+      await leftField(page).press('Enter');
+      await expect(page.locator('.pp-fields .pp-error')).toBeVisible();
+      await expect(mainButton(page)).toHaveAttribute('aria-disabled', 'true');
+    };
+    const released = async () => {
+      await expect(page.locator('.pp-fields .pp-error')).toHaveCount(0, { timeout: 2000 });
+      await expect(leftField(page)).not.toHaveValue('900');
+      await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+    };
+    // An arrow key on the box.
+    await refuse();
+    await boxes(page).first().focus();
+    await page.keyboard.press('ArrowRight');
+    await released();
+    // A click on the page (scrolled into view first: the fields sit below it).
+    await refuse();
+    await paper(page).evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    const sheet = await boxAt(paper(page));
+    await page.mouse.click(sheet.x + 20, sheet.y + 20);
+    await released();
+    // A drag of the box.
+    await refuse();
+    await boxes(page).first().scrollIntoViewIfNeeded();
+    const box = await boxAt(boxes(page).first());
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 30, { steps: 5 });
+    await page.mouse.up();
+    await released();
   });
 
   test('a box flush with the bottom-right corner keeps its handle target and focus ring inside the frame, with nothing scrolling sideways', async ({ page }) => {
@@ -521,6 +558,13 @@ test.describe('nothing leaves the page', () => {
     await page.getByLabel('Choose another file').setInputFiles(fixture('pages-500.pdf'));
     await expect(page.getByText('of 500', { exact: true })).toBeVisible({ timeout: 30000 });
     expect(await loads(page, shown)).toBe('refused');
+    // Removing the file lets its preview's address go (stage 2, P2).
+    await expect(page.locator('.pp-picture')).toBeVisible({ timeout: 30000 });
+    const removed = await page.locator('.pp-picture').getAttribute('src');
+    await page.getByRole('button', { name: /^Remove / }).first().click();
+    await expect(picker(page)).toBeAttached();
+    expect(await loads(page, removed)).toBe('refused');
+    await picker(page).setInputFiles(fixture('text.pdf'));
     // Leaving the page lets the address go too.
     await expect(page.locator('.pp-picture')).toBeVisible({ timeout: 30000 });
     const last = await page.locator('.pp-picture').getAttribute('src');
@@ -528,43 +572,93 @@ test.describe('nothing leaves the page', () => {
     expect(await loads(page, last)).toBe('refused');
   });
 
-  test('the placer’s code and styles are fetched at every pick, before the read, and the same files for an ordinary, damaged, protected and wrong-kind file @desktop', async ({ browser, baseURL }) => {
-    const sets: Record<string, string[]> = {};
+  test('the placer’s code and styles are fetched at every pick, before the read starts, and the same files for an ordinary, damaged, protected (its password typed) and wrong-kind file @desktop', async ({ browser, baseURL }) => {
+    const records: InputRecord[] = [];
+    const problems: string[] = [];
     for (const name of ['text.pdf', 'damaged-xref.pdf', 'password.pdf', 'not-a-pdf.pdf']) {
       const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL });
       const page = await context.newPage();
-      await open(page);
+      // Watched from the page's load, so what the page itself loads is known and left out of the pick's list.
       const seen = watch(context, page);
+      await open(page);
+      await page.waitForLoadState('networkidle');
+      const beforePick = new Set(seen.filter((request) => !request.url.startsWith('blob:')).map((request) => new URL(request.url).pathname));
+      const atPick = seen.length;
       await picker(page).setInputFiles(fixture(name));
-      await page.waitForTimeout(500);
+      if (name === 'password.pdf') {
+        const field = page.locator('input[type="password"]').first();
+        await field.waitFor({ timeout: 30000 });
+        await field.fill('open-sesame');
+        await field.press('Enter');
+        await expect(addButton(page)).toBeVisible({ timeout: 30000 });
+      }
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(1500);
       await headersRead(seen);
-      const files = [...new Set(seen.filter((request) => !request.url.startsWith('blob:')).map((request) => new URL(request.url).pathname))].sort();
-      expect(files.some((file) => /\/PagePlacer\.[A-Za-z0-9_-]{8}\.js$/.test(file)), name).toBe(true);
-      expect(files.some((file) => /\/PagePlacer\.[A-Za-z0-9_-]{8}\.css$/.test(file)), name).toBe(true);
-      expect(violations(seen, new URL(baseURL!).origin, [name], harnessFiles()), name).toEqual([]);
-      sets[name] = files;
+      const paths = seen
+        .slice(atPick)
+        .filter((request) => !request.url.startsWith('blob:'))
+        .map((request) => new URL(request.url).pathname);
+      // The placer is asked for before the reading starts: before the first request for qpdf's WebAssembly, which the read needs.
+      const placer = paths.findIndex((path) => /\/PagePlacer\.[A-Za-z0-9_-]{8}\.js$/.test(path));
+      const styles = paths.findIndex((path) => /\/PagePlacer\.[A-Za-z0-9_-]{8}\.css$/.test(path));
+      const wasm = paths.findIndex((path) => /\/qpdf-[A-Za-z0-9_-]{8}\.wasm$/.test(path));
+      expect(placer, name).toBeGreaterThanOrEqual(0);
+      expect(styles, name).toBeGreaterThanOrEqual(0);
+      expect(wasm, name).toBeGreaterThanOrEqual(0);
+      expect(placer, `${name}: the placer before the read`).toBeLessThan(wasm);
+      expect(violations(seen.slice(atPick), new URL(baseURL!).origin, [name, 'open-sesame'], harnessFiles()), name).toEqual([]);
+      // Judged by the uniform-requests rules: each file once against the harness build's list. qpdf's WebAssembly is asked
+      // for once per qpdf instance, which follows the file (a named exception of add-uniform-requests), so lines count once.
+      const got = [...new Set(paths.map((path) => `GET ${path}`))];
+      const expected = harnessFiles()
+        .filter((path) => !beforePick.has(path))
+        .map((path) => `GET ${path}`);
+      const record: InputRecord = { label: name, phases: [{ what: 'the pick', expected, got }], gaps: [] };
+      problems.push(...recordProblems('/harness-placement', record));
+      records.push(record);
       await context.close();
     }
-    expect(sets['damaged-xref.pdf']).toEqual(sets['text.pdf']);
-    expect(sets['password.pdf']).toEqual(sets['text.pdf']);
-    expect(sets['not-a-pdf.pdf']).toEqual(sets['text.pdf']);
+    problems.push(...acrossInputs('/harness-placement', records, 'the pick'));
+    expect(problems).toEqual([]);
   });
 
-  test('a placer chunk refused at the first pick is not asked for again, and the same failure shows for every file @desktop', async ({ page }) => {
+  test('a placer chunk refused at the first pick is not asked for again, and the same failure shows after each "Go back" @desktop', async ({ page }) => {
     await open(page);
     let asked = 0;
     await page.route(/PagePlacer\.[A-Za-z0-9_-]{8}\.js$/, (route) => {
       asked += 1;
       return route.abort();
     });
+    const failed = page.getByRole('heading', { name: 'The test list was not made.' });
     await picker(page).setInputFiles(fixture('text.pdf'));
-    await expect(page.getByRole('heading', { name: 'The test list was not made.' })).toBeVisible({ timeout: 30000 });
-    await page.getByRole('button', { name: 'Go back to your file' }).click().catch(() => {});
-    await page.getByLabel('Choose another file').setInputFiles(fixture('damaged-xref.pdf')).catch(() => {});
-    await page.waitForTimeout(2000);
+    await expect(failed).toBeVisible({ timeout: 30000 });
+    for (let round = 0; round < 2; round += 1) {
+      await page.getByRole('button', { name: 'Go back to your file' }).click();
+      await expect(failed).toBeVisible({ timeout: 30000 });
+      await expect(page.locator('.pp-placement')).toHaveCount(0);
+    }
     expect(asked).toBe(1);
+  });
+
+  test('a placer chunk refused at a first pick of a damaged file shows the same failure, asked for once @desktop', async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL });
+    const page = await context.newPage();
+    try {
+      await open(page);
+      let asked = 0;
+      await page.route(/PagePlacer\.[A-Za-z0-9_-]{8}\.js$/, (route) => {
+        asked += 1;
+        return route.abort();
+      });
+      await picker(page).setInputFiles(fixture('damaged-xref.pdf'));
+      await expect(page.getByRole('heading', { name: 'The test list was not made.' })).toBeVisible({ timeout: 30000 });
+      await page.getByRole('button', { name: 'Go back to your file' }).click();
+      await expect(page.getByRole('heading', { name: 'The test list was not made.' })).toBeVisible({ timeout: 30000 });
+      expect(asked).toBe(1);
+    } finally {
+      await context.close();
+    }
   });
 });
 

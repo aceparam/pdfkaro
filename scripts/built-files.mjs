@@ -16,9 +16,6 @@ export const engineIds = readdirSync(join('src', 'engines', 'tools'))
 const loadedLaterList = [
   { name: 'ToolWorkspace', type: 'js', why: 'the tool widget after a pick: the list, problems, progress and the result' },
   { name: 'FilePicker', type: 'css', why: "a copy of the picker's styles, which the workspace chunk links; the page already has them" },
-  // The same copy, named after the bundler's preload helper, which shares the picker's chunk once the workspace has a
-  // dynamic import of its own (add-page-placement); the same bytes, never fetched.
-  { name: 'preload-helper', type: 'css', why: "a copy of the picker's styles in the chunk the picker shares with the bundler's preload helper; the page already has them" },
   { name: 'PagePlacer', type: 'js', why: 'the page placer (add-page-placement), fetched once at the first pick on a tool whose options hold a placement, whatever the file holds' },
   { name: 'PagePlacer', type: 'css', why: "the page placer's own stylesheet, linked by the workspace with the placer's code at the first pick on a tool with a placement, whatever the file" },
   { name: 'tool.worker', type: 'js', why: 'the one tool worker, started after a pick' },

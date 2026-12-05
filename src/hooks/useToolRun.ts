@@ -371,6 +371,8 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       const samePage = preview?.page === page;
       if (!samePage) forgetPreviewUrl();
       if (queue.current.previewFailed.has(key)) {
+        // An older page still waiting is dropped too, so it is never drawn after the page the visitor chose (stage 2, C6).
+        queue.current = wantPreview(queue.current, { fileId, page, box, token: previewTicket.current });
         setPreview({ page, status: points ? 'cannot-show' : 'cannot-read', ...(points ? { points } : {}) });
         return;
       }

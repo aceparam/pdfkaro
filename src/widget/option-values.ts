@@ -371,7 +371,7 @@ export class PasswordRefused extends Error {
 // src/engines/pages.ts uses and PDF.js's viewport follows), upright, measured from its top-left corner, in whole
 // hundredths of a point. The page (src/components/PagePlacer) makes it, the widget holds and sends it, and the tool's
 // engine checks it here, through `acceptedPlacements`, before it reads the file, then fits each item to its page with
-// `fitPlace` (src/engines/pages.ts). Each tool's most items, smallest side, starting size and whether a box keeps its
+// `fitPlace` (src/engines/places.ts, design departure 2). Each tool's most items, smallest side, starting size and whether a box keeps its
 // shape are written once too, by tool id and key; the registry holds only a placement's words.
 
 /** A whole number of hundredths of a point. */
@@ -461,8 +461,9 @@ export function acceptedPlacements(tool: string, key: string, value: unknown, ta
 
 /**
  * The id of the sentence of a placement's typed field that holds a value that does not fit, which the main button points
- * at too, from the placement's own id. Written once here, a module both the workspace and the lazy placer already read,
- * so the placer pulls no other shared code into a chunk of its own.
+ * at too, from the placement's own id. Written once here, beside the placement rules the workspace already reads; the
+ * workspace passes it to the lazy placer as its `errorId`, so the placer imports nothing from this module (design
+ * departure 3).
  */
 export const placementErrorId = (id: string) => `${id}-field-error`;
 

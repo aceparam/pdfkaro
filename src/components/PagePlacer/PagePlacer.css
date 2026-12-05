@@ -64,8 +64,6 @@
   margin-top: 0.75rem;
   padding: 8px;
   overflow: clip;
-  border: 1px solid var(--line);
-  border-radius: 4px;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -77,6 +75,8 @@
   margin: 0 auto;
   background: var(--paper);
   border-radius: 4px;
+  /* The page's own edge, so white paper shows on the white box; the frame has no line of its own, so a phone shows one. */
+  outline: 1px solid var(--line);
 }
 .pp-picture {
   display: block;
@@ -159,42 +159,39 @@
   border-radius: 2px;
 }
 
-/* The chosen item's typed fields: two to a row on a wide box, one per line on a narrow one or with large text. */
+/* The chosen item's typed fields: one per line at every width, so the legend never takes a cell of its own. */
 .pp-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
-  gap: 0.5rem 1rem;
   margin: 0.75rem 0 0;
   padding: 0;
   border: 0;
   min-width: 0;
 }
 .pp-fields legend {
-  float: left;
-  width: 100%;
   padding: 0;
   margin-bottom: 0.375rem;
   font-weight: 700;
-}
-.pp-fields .pp-error {
-  grid-column: 1 / -1;
-  margin-top: 0;
 }
 .pp-field {
   display: flex;
   flex-direction: column;
   gap: 0.375rem;
   min-width: 0;
+  margin-bottom: 0.75rem;
+}
+.pp-field .pp-error {
+  margin: 0;
 }
 .pp-field label {
   font-weight: 700;
 }
 .pp-number {
   width: 100%;
+  max-width: 26rem;
   min-height: 3rem;
 }
-@media (max-width: 30rem) {
-  .pp-fields {
-    grid-template-columns: 1fr;
-  }
+/* An unavailable secondary button (Previous page on page 1, Next page on the last, Add at the most): muted text, as an
+   unavailable main button has, written here so no published page's look changes. */
+.pp-placement .button-secondary[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
 }

@@ -17,6 +17,7 @@ import {
   mmOf,
   mostSentence,
   pageName,
+  pageTakesBoxes,
   pageRefused,
   pageStatus,
   pageWords,
@@ -29,6 +30,7 @@ import {
   stackOrder,
   stepped,
   tappedAt,
+  tooSmallSentence,
   typedValue,
   type Field,
   type Layer,
@@ -177,7 +179,10 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     if (chosenPlace) setTyped({ place: chosenPlace, texts: { ...texts, [field]: value } });
   };
   const atMost = places.length >= rule.maxItems;
-  const canAdd = !atMost && layer !== null && status !== 'cannot-read';
+  // A page smaller than the smallest box takes none: the add button is marked unavailable, with a sentence (stage 2, C6).
+  const tooSmall = layer !== null && status !== 'cannot-read' && !pageTakesBoxes(layer, rule);
+  const canAdd = !atMost && layer !== null && status !== 'cannot-read' && !tooSmall;
+  const tooSmallId = `${id}-too-small`;
 
   // The frame's width, the window's height (75% of it bounds the preview) and the screen's pixel density, followed live.
   useLayoutEffect(() => {
@@ -221,8 +226,15 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     onAskPreview(page, previewBox(width, maxHeight, density, { width, height: maxHeight }).box);
   }, [page, frameWidth, maxHeight, density, onAskPreview]);
 
-  // A held typed value is let go when the placer goes.
-  useEffect(() => () => onHold(null), [onHold]);
+  // A held typed value is let go when the placer goes, and a keyboard move still waiting to be told is dropped with it.
+  useEffect(
+    () => () => {
+      onHold(null);
+      if (keyMove.current) window.clearTimeout(keyMove.current.timer);
+      keyMove.current = null;
+    },
+    [onHold],
+  );
 
   // Focus moved after a render: to a new box, the next box after a remove, or the add button.
   useEffect(() => {
@@ -320,6 +332,8 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     if (drag.frame) cancelAnimationFrame(drag.frame);
     if (!drag.moved) return;
     paint(drag.index, drag.now, true);
+    // A place set outside the fields lets go of any refused typed value: the fields show the new place (stage 2, C2).
+    clearFieldError();
     onChange(withPlace(drag.index, drag.now));
     say(drag.index, drag.now);
     // A pointer move updates a focused box's name at once.
@@ -355,6 +369,7 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     const paper = event.currentTarget.querySelector(`.${styles.paper}`)?.getBoundingClientRect();
     if (!paper) return;
     const place = tappedAt(chosenPlace, event.clientX - paper.left, event.clientY - paper.top, scale, layer);
+    clearFieldError();
     onChange(withPlace(chosen, place));
     say(chosen, place);
   };
@@ -365,9 +380,12 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     if (!move) return;
     keyMove.current = null;
     window.clearTimeout(move.timer);
+    // As a drag or a tap: a refused typed value is let go once the box has moved.
+    setFieldError(null);
+    onHold(null);
     onChange(places.map((each, at) => (at === move.index ? move.place : each)));
     onAnnounce(move.edge ? `${boxName(option, move.index, move.place)}. ${move.edge}` : boxName(option, move.index, move.place));
-  }, [onChange, onAnnounce, option, places]);
+  }, [onChange, onAnnounce, onHold, option, places]);
 
   const keyOnBox = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
     if (!layer) return;
@@ -555,14 +573,15 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
       {chosenPlace && chosen !== null && layer && status !== 'cannot-read' ? (
         <fieldset className={styles.fields}>
           <legend>{legendFor(option, chosen, page)}</legend>
-          {fieldError ? (
-            <p id={fieldErrorId} className={styles.error}>
-              {fieldError.sentence}
-            </p>
-          ) : null}
           {fields.map((field) => (
             <span key={field} className={styles.field}>
               <label htmlFor={`${id}-${field}`}>{fieldLabels[field]}</label>
+              {/* What is wrong, between the label and its field, as a typed text's sentence sits, where a phone keyboard does not hide it. */}
+              {fieldError?.field === field ? (
+                <p id={fieldErrorId} className={styles.error}>
+                  {fieldError.sentence}
+                </p>
+              ) : null}
               <input
                 id={`${id}-${field}`}
                 className={`${styles.control} ${styles.number}`}
@@ -594,7 +613,7 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
           type="button"
           className="button-secondary"
           aria-disabled={!canAdd}
-          aria-describedby={atMost ? mostId : undefined}
+          aria-describedby={atMost ? mostId : tooSmall ? tooSmallId : undefined}
           onClick={add}
         >
           {option.addLabel}
@@ -608,6 +627,10 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
       {atMost ? (
         <p id={mostId} className={styles.note}>
           {mostSentence(option, rule.maxItems)}
+        </p>
+      ) : tooSmall ? (
+        <p id={tooSmallId} className={styles.note}>
+          {tooSmallSentence(option)}
         </p>
       ) : null}
     </div>

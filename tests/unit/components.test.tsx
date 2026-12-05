@@ -1284,6 +1284,25 @@ describe('PagePlacer, a placement of a test entry (add-page-placement)', async (
     expect(css).not.toMatch(/border-radius: ([5-9]|\d\d)px/);
   });
 
+  it('keeps every rule of its stylesheet under its own pp- prefix, and draws the page edge, not a frame line (stage 2, A2 and U1)', () => {
+    const css = readFileSync(new URL('../../src/components/PagePlacer/PagePlacer.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const selectors = [...css.matchAll(/(^|\})\s*([^{}@][^{}]*)\{/g)].flatMap((match) => match[2]!.split(',').map((each) => each.trim())).filter(Boolean);
+    expect(selectors.length).toBeGreaterThan(20);
+    for (const selector of selectors) expect(selector, selector).toMatch(/^\.pp-/);
+    const block = (selector: string) => css.match(new RegExp(`\\${selector} \\{([^}]*)\\}`))?.[1] ?? '';
+    expect(block('.pp-paper')).toContain('outline: 1px solid var(--line);');
+    expect(block('.pp-stage')).not.toMatch(/border:/);
+    // One field per line at every width: no grid that would give the legend a cell.
+    expect(css).not.toMatch(/grid-template-columns/);
+    expect(css).toMatch(/\.pp-placement \.button-secondary\[aria-disabled='true'\] \{[^}]*color: var\(--muted\);/);
+  });
+
+  it('marks the add button unavailable on a page smaller than the smallest box, with the sentence tied to it (stage 2, C6)', () => {
+    const small = draw([], { page: 1, status: 'drawn', url: 'blob:x', points: { width: 10, height: 841.89 } });
+    expect(small).toMatch(/aria-disabled="true" aria-describedby="r1-places-too-small">Add a box on this page<\/button>/);
+    expect(small).toContain('This page is smaller than the smallest box, so nothing can be placed on it. Choose another page.');
+  });
+
   it('never makes a picture of the page, reads one back, or writes to storage', () => {
     const source = readFileSync(new URL('../../src/components/PagePlacer/PagePlacer.tsx', import.meta.url), 'utf8');
     const rules = readFileSync(new URL('../../src/widget/placement.ts', import.meta.url), 'utf8');

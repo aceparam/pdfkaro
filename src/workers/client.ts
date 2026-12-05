@@ -281,14 +281,21 @@ export class ToolClient {
       }
       return null;
     })();
+    // How the worker ended, when it ended under the preview: only the visitor's own end (or a drop while waiting for the
+    // set) means "ask again later"; a crash or a failed load means "not drawn", so the page marks the page failed and
+    // never asks again in a loop (stage 2, C1).
+    const ended = (error: unknown): PreviewResult =>
+      error instanceof ToolError && error.kind === 'cancelled' ? { kind: 'stopped' } : { kind: 'not-drawn', points: this.previewSizes.get(requestId) ?? null };
     try {
       const answer = await Promise.race([reply, limit]);
       if (timedOut) return { kind: 'timed-out', points: this.previewSizes.get(requestId) ?? null };
-      if (dropped || answer === null) return { kind: 'stopped' };
+      if (dropped) return { kind: 'stopped' };
+      // The limit gave up because the worker ended: the reply has been answered by then, and says how.
+      if (answer === null) return await reply.then(() => ({ kind: 'stopped' }) as PreviewResult, ended);
       if (answer.image) return { kind: 'drawn', image: answer.image, points: answer.points };
       return { kind: 'not-drawn', points: answer.points };
-    } catch {
-      return timedOut ? { kind: 'timed-out', points: this.previewSizes.get(requestId) ?? null } : { kind: 'stopped' };
+    } catch (error) {
+      return timedOut ? { kind: 'timed-out', points: this.previewSizes.get(requestId) ?? null } : ended(error);
     } finally {
       finished = true;
       clearTimeout(timer);

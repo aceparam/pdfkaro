@@ -652,3 +652,86 @@ describe('the client asking for a preview', () => {
     await expect(asked).resolves.toEqual({ kind: 'stopped' });
   });
 });
+
+describe('a preview whose worker crashes (stage 2, C1)', () => {
+  it('is not drawn, with the size said first, so the page marks it failed and never asks again in a loop', async () => {
+    const { tool, workers } = client(50);
+    const asked = tool.preview(file, undefined, 1, { width: 984, height: 1392 }, 'f1');
+    const sent = workers[0]!.sent[0]!;
+    workers[0]!.reply({ type: 'preview-size', requestId: sent.requestId, points: { width: 600, height: 800 } });
+    workers[0]!.onerror?.({});
+    await expect(asked).resolves.toEqual({ kind: 'not-drawn', points: { width: 600, height: 800 } });
+  });
+
+  it('with no size said, is not drawn with no size', async () => {
+    const { tool, workers } = client(50);
+    const asked = tool.preview(file, undefined, 1, { width: 984, height: 1392 }, 'f1');
+    workers[0]!.onerror?.({});
+    await expect(asked).resolves.toEqual({ kind: 'not-drawn', points: null });
+  });
+
+  it('is still stopped when the visitor ends the worker, to be asked for again', async () => {
+    const { tool } = client(50);
+    const asked = tool.preview(file, undefined, 1, { width: 984, height: 1392 }, 'f1');
+    tool.end();
+    await expect(asked).resolves.toEqual({ kind: 'stopped' });
+  });
+});
+
+describe("the worker checks a page's size before it draws a preview (stage 2, S1)", () => {
+  async function previewOf(size: { width: number; height: number }) {
+    const posted: FromWorker[] = [];
+    let drawn = 0;
+    const handle = createHandler({
+      loadEngine: async () => ({ loads: { read: [], job: [] }, run: async () => [] }),
+      libraries: {},
+      tools: {},
+      post: (message) => posted.push(message),
+      openDocument: async () => ({
+        render: async () => new Uint8Array([1]),
+        size: async () => size,
+        preview: async () => {
+          drawn += 1;
+          return new Uint8Array([2]);
+        },
+        close: async () => {},
+      }),
+    });
+    await handle({ type: 'preview', requestId: 3, toolId: 'harness-placement', file, page: 1, box: { width: 984, height: 1392 }, documentKey: 'f1' });
+    return { replies: posted.filter((message) => message.type === 'preview' || message.type === 'preview-size'), drawn };
+  }
+
+  it('gives no size and no picture, and draws nothing, for a page under 1 point or over 10^8 points', async () => {
+    for (const size of [
+      { width: 0.5, height: 0.5 },
+      { width: 14400 * 75000, height: 14400 * 75000 },
+      { width: Number.NaN, height: 800 },
+    ]) {
+      const { replies, drawn } = await previewOf(size);
+      expect(replies, JSON.stringify(size)).toEqual([{ type: 'preview', requestId: 3, image: null, points: null }]);
+      expect(drawn).toBe(0);
+    }
+  });
+
+  it('draws a page inside the bounds', async () => {
+    const { replies, drawn } = await previewOf({ width: 600, height: 800 });
+    expect(replies.map((message) => message.type)).toEqual(['preview-size', 'preview']);
+    expect(drawn).toBe(1);
+  });
+
+  it('meets such pages as PDF.js reads them', async () => {
+    const { openDocument } = await import('../../src/engines/thumbnail');
+    const bombs = await import('./pdfjs-bombs');
+    const { tools } = await import('./thumbnail-helpers');
+    const { isPagePoints } = await import('../../src/workers/messages');
+    for (const entries of ['/MediaBox [0 0 0.5 0.5]', '/MediaBox [0 0 14400 14400] /UserUnit 75000']) {
+      const pdf = await bombs.onePage(async (writer) => ({ page: `${entries} /Contents ${writer.add(bombs.stream('', ''))} 0 R` }));
+      const doc = await openDocument(pdf, undefined, tools);
+      try {
+        expect(isPagePoints(await doc.size(1)), entries).toBe(false);
+      } finally {
+        await doc.close();
+      }
+    }
+  });
+});

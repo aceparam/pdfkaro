@@ -35,12 +35,8 @@ export const libraryFiles: Record<LibraryName, RegExp> = {
   pictureThumbnail: new RegExp(`^picture-thumbnail-${hash}\\.js$`),
 };
 
-/**
- * The files every tool page fetches after a pick: the workspace, a copy of the picker's styles, and the worker. The copy
- * of the picker's styles is named after the chunk the picker shares, FilePicker, or the bundler's preload helper once the
- * workspace has a dynamic import of its own (add-page-placement): the same bytes, under one name or the other.
- */
-export const sharedFiles = new RegExp(`^(ToolWorkspace\\.${hash}\\.js|(FilePicker|preload-helper)\\.${hash}\\.css|tool\\.worker-${hash}\\.js)$`);
+/** The files every tool page fetches after a pick: the workspace, a copy of the picker's styles, and the worker. */
+export const sharedFiles = new RegExp(`^(ToolWorkspace\\.${hash}\\.js|FilePicker\\.${hash}\\.css|tool\\.worker-${hash}\\.js)$`);
 
 /** The built files of a build folder (dist/ by default). */
 export const built = (root?: string) => readdirSync(assetsOf(root));

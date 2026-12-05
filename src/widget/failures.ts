@@ -96,12 +96,6 @@ export const answerRefusedSentence = 'An answer could not be used. Go back to yo
 export const pictureTooLargeAdvice = 'Choose a smaller picture.';
 
 /**
- * The one sentence for a failure: what happened, and the one thing to try, in the tool's own words where it has them.
- * `pictures` (the state's) names the chosen picture when the engine finds it too large; the worker's error carries nothing of it.
- * `page` (the state's `failedPage`) is the page a `page-too-large` failure names; `limit` (`failedLimit`) the size an
- * `output-too-large` failure names, null for the work stop.
- */
-/**
  * When an engine refuses a placement the page sent (add-page-placement): fixed words built from the item's name, never a
  * page size or a value sent. A draft for the owner's text review. Written here, not in src/widget/placement.ts, so the
  * placer's lazy chunk is not pulled into the workspace for it.
@@ -110,6 +104,12 @@ export function placementRefusedSentence(itemName: string): string {
   return `Where the ${itemName} goes could not be used. Go back to your file and place it again.`;
 }
 
+/**
+ * The one sentence for a failure: what happened, and the one thing to try, in the tool's own words where it has them.
+ * `pictures` (the state's) names the chosen picture when the engine finds it too large; the worker's error carries nothing of it.
+ * `page` (the state's `failedPage`) is the page a `page-too-large` failure names; `limit` (`failedLimit`) the size an
+ * `output-too-large` failure names, null for the work stop.
+ */
 export function failureSentence(
   kind: FailureKind,
   words: Pick<ToolWidgetWords, 'memoryAdvice' | 'zipLimitAdvice' | 'options' | 'pageTooLargeAction' | 'outputTooLarge'>,

@@ -7,7 +7,7 @@ import { partName, pictureExtension } from '../widget/format';
 import { outOfMemory } from '../widget/memory';
 import { fitsInOneZip, TooBigForZip } from '../widget/zip-limits';
 import { drawSet, inOrder, libraryOf } from './libraries';
-import { fieldMessages, fieldsPerMessage, isInspectOutcome, isToWorker, settleHoldMs, type FromWorker, type PagePoints, type ThumbnailBox } from './messages';
+import { fieldMessages, fieldsPerMessage, isInspectOutcome, isPagePoints, isToWorker, settleHoldMs, type FromWorker, type PagePoints, type ThumbnailBox } from './messages';
 
 /** A document kept open so that several pages can be drawn without reading the file again. */
 export type KeptDocument = {
@@ -341,7 +341,10 @@ export function createHandler(deps: WorkerDeps) {
             if (!doc?.size || !doc.preview) return;
             const size = await doc.size(data.page).catch(() => null);
             if (!size || refused()) return;
-            points = { width: size.width, height: size.height };
+            const read = { width: size.width, height: size.height };
+            // The same rule the page checks the reply by: a page under 1 point or over 10^8 points gives no size and is not drawn.
+            if (!isPagePoints(read)) return;
+            points = read;
             // Said before drawing, so a drawing the page ends at its time limit still leaves the page its size.
             deps.post({ type: 'preview-size', requestId, points });
             image = await doc.preview(data.page, data.box).catch(() => null);

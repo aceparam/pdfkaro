@@ -76,11 +76,12 @@ export function typedMm(text: string): number | null {
 const clamp = (value: number, least: number, most: number) => Math.min(Math.max(value, least), most);
 
 /**
- * A whole number with a comma between thousands, as src/widget/format.ts's `number` writes it. Its own copy, so the
- * placer's chunk takes nothing from format.ts, whose import of the picker's file check would pull that out of the
- * picker's chunk on every tool page (add-page-placement).
+ * A whole number with a comma between thousands, as src/widget/format.ts's `number` writes it: the placer's third own
+ * copy of a shared rule (with `layerSide` and `entersValue`, design.md departure 3; tests/unit/placement.test.ts checks
+ * the three agree with their originals). Its own copy, so the placer's chunk takes nothing from format.ts, whose import
+ * of the picker's file check would pull that out of the picker's chunk on every tool page (add-page-placement).
  */
-function number(value: number): string {
+export function groupedNumber(value: number): string {
   const digits = String(Math.abs(Math.trunc(value)));
   let grouped = digits.slice(0, ((digits.length - 1) % 3) + 1);
   for (let i = grouped.length; i < digits.length; i += 3) grouped += `,${digits.slice(i, i + 3)}`;
@@ -154,8 +155,9 @@ export const handleSide = 44;
 export function handleTarget(corner: { x: number; y: number }, frame: { width: number; height: number }): { left: number; top: number } {
   const half = handleSide / 2;
   return {
-    left: clamp(Math.round(corner.x - half), 0, Math.max(0, Math.round(frame.width - handleSide))),
-    top: clamp(Math.round(corner.y - half), 0, Math.max(0, Math.round(frame.height - handleSide))),
+    // The far limit rounds down, so a frame of a fractional size never has the target reach past its edge.
+    left: clamp(Math.round(corner.x - half), 0, Math.max(0, Math.floor(frame.width - handleSide))),
+    top: clamp(Math.round(corner.y - half), 0, Math.max(0, Math.floor(frame.height - handleSide))),
   };
 }
 
@@ -182,6 +184,11 @@ export function stepped(place: Place, key: string, shift: boolean, layer: Layer)
     (arrow.edge === 'right' && left === layer.width - place.width) ||
     (arrow.edge === 'bottom' && top === layer.height - place.height);
   return { place: { ...place, left, top }, edge: at ? arrow.edge : null };
+}
+
+/** Whether a page can take a box at all: both its sides at least the rule's smallest side. */
+export function pageTakesBoxes(layer: Layer, rule: PlacementRule): boolean {
+  return layer.width >= leastOf(rule) && layer.height >= leastOf(rule);
 }
 
 /**
@@ -297,25 +304,25 @@ const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 /** "Box 1 on page 3, 20 mm from the left, 240 mm from the top, 50 mm wide, 15 mm tall". `index` from 0, in the order added. */
 export function boxName(option: ItemWords, index: number, place: Place): string {
-  return `${capital(option.itemName)} ${number(index + 1)} on page ${number(place.page)}, ${mmWords(place.left)} mm from the left, ${mmWords(place.top)} mm from the top, ${mmWords(place.width)} mm wide, ${mmWords(place.height)} mm tall`;
+  return `${capital(option.itemName)} ${groupedNumber(index + 1)} on page ${groupedNumber(place.page)}, ${mmWords(place.left)} mm from the left, ${mmWords(place.top)} mm from the top, ${mmWords(place.width)} mm wide, ${mmWords(place.height)} mm tall`;
 }
 
 /** The typed fields' legend: "Box 2 on page 3". */
 export function legendFor(option: ItemWords, index: number, page: number): string {
-  return `${capital(option.itemName)} ${number(index + 1)} on page ${number(page)}`;
+  return `${capital(option.itemName)} ${groupedNumber(index + 1)} on page ${groupedNumber(page)}`;
 }
 
 /** The remove button, naming its item: "Remove box 2". */
 export function removeLabel(option: ItemWords, index: number): string {
-  return `Remove ${option.itemName} ${number(index + 1)}`;
+  return `Remove ${option.itemName} ${groupedNumber(index + 1)}`;
 }
 
 /** Said after removing: "Box 2 removed." */
 export function removedSentence(option: ItemWords, index: number): string {
-  return `${capital(option.itemName)} ${number(index + 1)} removed.`;
+  return `${capital(option.itemName)} ${groupedNumber(index + 1)} removed.`;
 }
 
-const counted = (option: ItemWords, count: number) => `${number(count)} ${count === 1 ? option.itemName : option.itemsName}`;
+const counted = (option: ItemWords, count: number) => `${groupedNumber(count)} ${count === 1 ? option.itemName : option.itemsName}`;
 
 /** "No boxes placed yet." / "1 box on this page, 3 boxes in all." / "No boxes on this page, 3 boxes in all." */
 export function countLine(option: ItemWords, onPage: number, inAll: number): string {
@@ -331,17 +338,17 @@ export function mostSentence(option: ItemWords, most: number): string {
 
 /** A page picture's name: "Page 4 of 500". */
 export function pageName(page: number, total: number): string {
-  return `Page ${number(page)} of ${number(total)}`;
+  return `Page ${groupedNumber(page)} of ${groupedNumber(total)}`;
 }
 
 /** Said after a page change: "Page 4 of 500." */
 export function pageStatus(page: number, total: number): string {
-  return `Page ${number(page)} of ${number(total)}.`;
+  return `Page ${groupedNumber(page)} of ${groupedNumber(total)}.`;
 }
 
 /** Tied to the page field when its number is not a page: "Use a page number from 1 to 500." */
 export function pageRefused(total: number): string {
-  return `Use a page number from 1 to ${number(total)}.`;
+  return `Use a page number from 1 to ${groupedNumber(total)}.`;
 }
 
 /** Said after a move that stopped at an edge: "At the left edge." */
@@ -352,10 +359,15 @@ export function edgeSentence(edge: Edge): string {
 /** The preview's sentences in the blank paper box. */
 export function previewWords(option: ItemWords, page: number): { waiting: string; cannotShow: string; cannotRead: string } {
   return {
-    waiting: `Getting page ${number(page)} ready`,
+    waiting: `Getting page ${groupedNumber(page)} ready`,
     cannotShow: `This page could not be shown. You can still place the ${option.itemName} by typing where it goes.`,
     cannotRead: 'This page cannot be read, so nothing can be placed on it. Choose another page.',
   };
+}
+
+/** Tied to the add button on a page smaller than the smallest box. A draft for the owner. */
+export function tooSmallSentence(option: ItemWords): string {
+  return `This page is smaller than the smallest ${option.itemName}, so nothing can be placed on it. Choose another page.`;
 }
 
 /** The typed fields' labels. */
@@ -367,4 +379,4 @@ export const fieldLabels: Readonly<Record<Field, string>> = {
 };
 
 /** The page row's words. */
-export const pageWords = { previous: 'Previous page', next: 'Next page', label: 'Page', of: (total: number) => `of ${number(total)}` } as const;
+export const pageWords = { previous: 'Previous page', next: 'Next page', label: 'Page', of: (total: number) => `of ${groupedNumber(total)}` } as const;

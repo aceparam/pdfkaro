@@ -58,6 +58,8 @@ Alternatives: a working-area mode like `formFields` (rejected: Sign PDF's later 
 
 ### 2. Where a box is: one rule, written once (`src/widget/option-values.ts`)
 
+*As built, `fitPlace` and `placeToLayer` are in `src/engines/places.ts`, not `pages.ts` (departure 1).*
+
 ```ts
 /** A whole number of hundredths of a point. */
 export type Hundredths = number;
@@ -113,6 +115,8 @@ Plain functions, tested in Node; the component holds wiring only.
 - `previewBox(cssWidth, cssMaxHeight, dpr, layer)`: the preview's CSS size and the asked pixel box, each side at most 2,048 and the product at most 4,000,000, at least 16 (decision 5).
 
 ### 4. The component: `src/components/PagePlacer/`
+
+*As built, the styles are a plain stylesheet, `PagePlacer.css`, with a `pp-` class prefix, not `PagePlacer.module.css` (departure 2); the placer imports no code from the workspace's chunk (departure 3); and the fields are one per line at every width (stage 2, departure 10).*
 
 ```tsx
 <div className={styles.placement} role="group" aria-labelledby={labelId}>
@@ -228,6 +232,8 @@ The hint and the add and empty sentences are each tool's own registry words; the
 
 ## Page weight and late loading
 
+*The estimates below are the plan's. The measured figures, which are larger after a pick, are in departure 9.*
+
 Measured on `c8f34f1` (`npm run build`, `npm run weigh`, gzip -9): `/merge-pdf` 79.7 KB, the heaviest `/sign-pdf` 81.0 KB, `/` 75.4 KB; `ToolWorkspace-*.js` 32,612 B and `ToolWorkspace-*.css` 2,058 B; `tool.worker-*.js` 7,502 B; at most 2,105.5 KB fetched after a pick (51 files).
 
 - **Before a pick, every published page: unchanged (0 KB).** No published tool has a placement, so every island's props are byte-identical; `PlacementOption` is a type; the placer's code and CSS are their own lazy chunk; the shared words live in `placement.ts`, inside that chunk; `ToolWorkspace-*.css`, which every tool and hub page links before a pick, gains nothing. The one change every page fetches before a pick is `site.css`'s two new tokens (`--place-dark`, `--place-light`: a few bytes gzip, inside the tolerance below). `npm run weigh` must show every page within 0.05 KB of `main` (rounding); the heaviest stays `/sign-pdf` at 81.0 KB of the 100 KB budget.
@@ -298,9 +304,19 @@ No Privacy page words are needed in this change: no published tool has a placeme
 Recorded for stage 2. Each keeps a promise the plan made where its stated way could not.
 1. **`fitPlace` and `placeToLayer` are in `src/engines/places.ts`, not `pages.ts`.** Put in `pages.ts`, they made `pages-*.js` import `option-values-*.js`. Crop PDF and Grayscale PDF would then fetch one more file after a pick, and their no-upload tests failed. `pages-*.js` is now byte for byte the same size as on `main` (2,330 B). A `check:worker` rule keeps `pages.ts` from importing `option-values` or `places`.
 2. **The placer's styles are a plain stylesheet (`PagePlacer.css`, `pp-` class prefix), not a CSS Module.** Astro links every CSS Module an island can reach, lazy ones included, on every tool and hub page before a pick (+0.9 KB on each). The stylesheet is imported with `?url` and linked by the workspace once, with the placer's code, through `load-once`. A failed link fails the same way as failed code.
-3. **The placer imports no code from the workspace's chunk.** When it did, the bundler added a namespace helper to `rolldown-runtime-*.js`, which every page with an island loads before a pick (+107 B), and moved the picker's file check out of the picker's chunk. So the placer has its own copies of the layer rounding (`layerSide`) and the Enter rule (`entersValue`), each checked against the original by a unit test. The field-error id comes in as a prop.
+3. **The placer imports no code from the workspace's chunk.** When it did, the bundler added a namespace helper to `rolldown-runtime-*.js`, which every page with an island loads before a pick (+107 B), and moved the picker's file check out of the picker's chunk. So the placer has its own copies of the layer rounding (`layerSide`), the Enter rule (`entersValue`) and the grouped number (`groupedNumber`, from `format.ts`'s `number`), each checked against the original by a unit test. The field-error id comes in as a prop.
 4. **The keep-shape variant is a second harness tool, `harness-placement-shape`, on its own injected route,** not a preset. A rule is looked up by tool and key, so a preset could not choose it.
 5. **The flag is read as `typeof import.meta.env !== 'undefined' && import.meta.env.PDFKARO_HARNESS`.** The end-to-end tests import the engines, and so `option-values.ts`, in plain Node, where `import.meta.env` is undefined. The production build still folds the expression away: the guard and `check:harness` pass, and `dist/` holds no harness word.
-6. **The copy of the picker's styles fetched after a pick is now named `preload-helper.[hash].css`.** It has the same hash and the same bytes as before (`FilePicker.BzIpXEkf.css`). The workspace's own dynamic import puts the bundler's preload helper into the picker's chunk, which renames it. `sharedFiles` in `tests/e2e/tool-files.ts` and `loadedLater` accept either name.
+6. **The picker's chunk has a fixed name.** The workspace's own dynamic import puts the bundler's preload helper into the picker's chunk, which the bundler then named `preload-helper`, and its copy of the picker's styles with it. At stage 2 a naming rule in `astro.config.mjs` (`holdsPicker`, in `environments.client.build.rolldownOptions.output`) names the chunk holding `FilePicker.tsx` `FilePicker`, and its stylesheet with it, so the files are `FilePicker.[hash].js` and `FilePicker.BzIpXEkf.css` (the same hash and bytes as on `main`). No file or request was added; `loadedLater` and `sharedFiles` name only `FilePicker` again.
 7. **`loadedLater` and the page reach moved into `scripts/built-files.mjs`,** so `page-weight.mjs` and `check-harness.mjs` share one list (task 6.2's derived allowlist).
 8. **The end-to-end port can be changed** (`E2E_PORT`, default 4321). Doing so needed one line fixed in `sign-pdf.spec.ts`: two places hard-coded `localhost:4321` (CLAUDE.md "left for later").
+9. **After a pick, every tool fetches about 2.9 KB more, not the planned 1.3 to 1.6 KB.** Measured at stage 2 (`npm run build`, gzip -9, against `45fcd34`, which has `main`'s code), with each module's share read from the bundler's own module list:
+   - `ToolWorkspace-*.js` 32,612 → 35,039 B (+2,427 B; planned +0.6 to +0.9 KB). Minified, +16,076 B: `useToolRun.ts` +4,073 (the preview state, its ticket, the slot and the queue drop), `ToolWorkspace.tsx` +3,409 (the lazy placer's loading, its stylesheet link, the failed-load path and the props), `client.ts` +2,581 (`preview`, its time limit and its outcomes), `thumbnails.ts` +2,305 (the preview slot in the queue), `options.ts` +1,039 and `state.ts` +1,040 (holding, sending and keeping placements), `messages.ts` +591 (the preview messages' guards), `failures.ts` +386, `load-once.ts` +380 (new), `option-values.ts` +308 (`placementRule`, `placementErrorId`). Each module alone by gzip: +890, +746, +370, +485, +181, +195, +121, +73, +221, +52 B; together they pack to +2,427 B.
+   - `tool.worker-*.js` 7,502 → 7,939 B (+437 B; planned +0.3 KB): `worker-core.ts` +2,334 minified (the preview step and the drawing chain), `messages.ts` +1,299 (the guards both ways, `isPagePoints`).
+   - `thumbnail-*.js` 3,638 → 3,780 B (+142 B; planned +0.1 KB): `size` and `preview`.
+   - `option-values-*.js` unchanged (1,602 B; planned +0.3 to +0.4 KB): the bundler puts the placement rules only in the workspace's chunk, since no published engine reads them.
+   - The placer, fetched by no published tool: `PagePlacer-*.js` 6,191 B and `PagePlacer-*.css` 816 B (planned 4.5 to 6 KB and 0.6 KB).
+   - `npm run weigh`'s "at most" sum, which adds every file loaded after a pick whether or not one page fetches them all, rises from 2,155,986 B (2,105.5 KB, 51 files) to 2,166,017 B (2,115.3 KB, 53 files): +10,031 B, of which 7,007 B are the placer's two files.
+   - Before a pick, unchanged within the plan's 0.05 KB: tool pages 5 to 11 B lighter (the island's `ToolWidget-*.js` 1,677 → 895 B, the picker moved into its own chunk), every other page 11 to 14 B heavier (`site.css`'s two tokens); `/merge-pdf` 79.7 KB, `/sign-pdf` 81.0 KB, `/` 75.4 KB.
+   Moving the preview plumbing into the lazy chunk was looked at and not done: the queue, the client's `preview` and the state rules run in the workspace and talk to the worker client, so the placer would have to import from the workspace's chunk, which departure 3 rules out (+107 B before a pick on every page). The extra after a pick is the owner's to accept (stage 2 question).
+10. **Stage 2 fixes.** A preview whose worker crashes gives "cannot show", not stopped; a refused typed value is cleared by a drag, a tap or an arrow move; after the placer fails to load, "Go back to your file" shows the failure again; the add button is unavailable, with a sentence, on a page smaller than the smallest box; a failed preview drops an older queued ask; the worker checks a page's size with the shared `isPagePoints` (a `/MediaBox [0 0 0.5 0.5]` or a 14,400-point side with `/UserUnit 75000` gives no preview and no size); the key timer is cleared on unmount; the page's edge is a 1px `var(--line)` outline on the paper, not a border on the stage; the fields are one per line, each field's error between its label and its field; an unavailable secondary button has muted text; the handle's target rounds its far limit down, so on a frame of a fractional size it never reaches past the edge (found by the corner test once the stage lost its border).

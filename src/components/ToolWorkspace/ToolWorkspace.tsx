@@ -349,6 +349,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // The placer's chunk, started at mount (the first pick) for a tool with a placement, before the file is read.
   const hasPlacement = options.some((option) => option.kind === 'placement');
   const [Placer, setPlacer] = useState<Placer | null>(null);
+  const [placerFailed, setPlacerFailed] = useState(false);
   const runFailLoad = run.failLoad;
   useEffect(() => {
     if (!hasPlacement) return;
@@ -358,13 +359,19 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         if (live) setPlacer(() => module.PagePlacer);
       },
       () => {
-        if (live) runFailLoad();
+        if (live) setPlacerFailed(true);
       },
     );
     return () => {
       live = false;
     };
-  }, [hasPlacement, runFailLoad]);
+  }, [hasPlacement]);
+  // The placer's code could not be fetched: every time the page is back on its file (the pick, "Go back to your file",
+  // another file), it shows the engine-load failure again, whatever the file holds, never a placement left on "Getting
+  // ready" (stage 2, C3). The code is never asked for again (load-once).
+  useEffect(() => {
+    if (placerFailed && state.step === 'listing') runFailLoad();
+  }, [placerFailed, state.step, runFailLoad]);
   // A placement's refused typed value, by key: it holds the main button with that field's sentence.
   const [placementErrors, setPlacementErrors] = useState<Readonly<Record<string, string>>>({});
   // One holder per placement key, kept the same between renders, so the placer's own clean-up runs only when it goes.

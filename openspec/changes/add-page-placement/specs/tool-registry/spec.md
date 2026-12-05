@@ -9,14 +9,14 @@ A placement SHALL be declared in its tool's registry entry by its words only: a 
 #### Scenario: The registry test checks a placement
 
 - **WHEN** the registry test checks a tool with a placement
-- **THEN** it fails unless the words are plain, not empty and have no exclamation mark; the module has a line for that tool and key with most items from 1 to 1,000, a smallest side from 1 to 144 points and a starting size no smaller than the smallest side; every placement line in the module belongs to a placement the registry or the harness tool shows; the tool accepts PDF only, takes one file and its engine leaves `thumbnails` to PDF.js; and the key is used by no preset and no other option
+- **THEN** it fails unless the words are plain, not empty and have no exclamation mark; the module has a line for that tool and key with most items from 1 to 1,000, a smallest side from 1 to 144 points and a starting size no smaller than the smallest side; every placement line in the module belongs to a placement the registry or one of the harness tools shows; the tool accepts PDF only, takes one file and its engine leaves `thumbnails` to PDF.js; and the key is used by no preset and no other option
 
 #### Scenario: Only a test entry uses it
 
 - **WHEN** the registry of this change is built
 - **THEN** no published tool has a placement, the registry holds no harness entry and no build flag, and every published page's words and props are unchanged
 
-#### Scenario: The harness tool is checked
+#### Scenario: The harness tools are checked
 
 - **WHEN** the registry test runs, with the harness build's flag unset
-- **THEN** it imports the harness tool's entry directly and runs it through the placement checks above
+- **THEN** it imports the harness tools' entries directly and runs each through the placement checks above

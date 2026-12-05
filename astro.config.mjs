@@ -72,6 +72,12 @@ function harnessPages() {
 }
 const guardMode = harness ? 'report' : 'guard';
 
+/** Whether a page chunk holds the file picker (stage 2, A1). */
+const holdsPicker = (ids) => (ids ?? []).some((id) => id.replaceAll('\\', '/').endsWith('/src/components/FilePicker/FilePicker.tsx'));
+// The bundler's own name for that chunk, recorded as it is named, so its stylesheet (named after the chunk) keeps the
+// picker's name too.
+const pickerChunkNames = new Set();
+
 // Static HTML, one file per page, so /merge-pdf is served with no trailing slash.
 export default defineConfig({
   site: origin,
@@ -118,6 +124,29 @@ export default defineConfig({
                 : chunk.moduleIds.length > 0 && chunk.moduleIds.every((id) => id.replaceAll('\\', '/').endsWith('/src/engines/decode.ts'))
                   ? '_astro/decode-[hash].js'
                   : '_astro/[name]-[hash].js',
+        },
+      },
+    },
+    // The page bundles' names: Astro's own, but the chunk holding the file picker keeps the picker's name, as fflate's,
+    // the fax decoder's and the drawing decoder's chunks keep theirs in the worker. Without it the bundler names that
+    // chunk after whatever module it holds first, which became its preload helper once the workspace gained a dynamic
+    // import of its own (add-page-placement, stage 2, A1); the page-weight, no-upload and request checks name it exactly.
+    environments: {
+      client: {
+        build: {
+          rolldownOptions: {
+            output: {
+              chunkFileNames: (chunk) => {
+                if (!holdsPicker(chunk.moduleIds)) return '_astro/[name].[hash].js';
+                pickerChunkNames.add(`${chunk.name}.css`);
+                return '_astro/FilePicker.[hash].js';
+              },
+              assetFileNames: (asset) =>
+                (asset.names ?? []).some((name) => pickerChunkNames.has(name))
+                  ? '_astro/FilePicker.[hash][extname]'
+                  : '_astro/[name].[hash][extname]',
+            },
+          },
         },
       },
     },

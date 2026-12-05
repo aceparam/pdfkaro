@@ -410,8 +410,11 @@ const failureKinds: FailureKind[] = [
   'placement-refused',
 ];
 
-/** A page's size in points: exactly a width and a height, each finite, from 1 to 10^8 (the page reading's own bounds). */
-function isPoints(value: unknown): value is PagePoints {
+/**
+ * A page's size in points: exactly a width and a height, each finite, from 1 to 10^8 (the page reading's own bounds).
+ * The one rule: the worker checks PDF.js's size with it before it draws a preview, and the page checks the reply with it.
+ */
+export function isPagePoints(value: unknown): value is PagePoints {
   const side = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 1 && n <= 1e8;
   return isRecord(value) && hasOnly(value, ['width', 'height']) && side(value.width) && side(value.height);
 }
@@ -451,9 +454,9 @@ export function isFromWorker(value: unknown): value is FromWorker {
     case 'thumbnail':
       return value.image === null || value.image instanceof Uint8Array;
     case 'preview-size':
-      return hasOnly(value, ['type', 'requestId', 'points']) && isPoints(value.points);
+      return hasOnly(value, ['type', 'requestId', 'points']) && isPagePoints(value.points);
     case 'preview':
-      return hasOnly(value, ['type', 'requestId', 'image', 'points']) && (value.image === null || value.image instanceof Uint8Array) && (value.points === null || isPoints(value.points));
+      return hasOnly(value, ['type', 'requestId', 'image', 'points']) && (value.image === null || value.image instanceof Uint8Array) && (value.points === null || isPagePoints(value.points));
     case 'prepared':
       return hasOnly(value, ['type', 'requestId']);
     default:
