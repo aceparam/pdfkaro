@@ -29,6 +29,7 @@ This is a fix to two shipped tools' engines, not a new tool. It has no registry 
   - Raw data past the cap gives `'over'`.
   - Stated `/Length`s adding up past the budget give `'over'` with exactly one fresh qpdf started and no call made on it (stage 1, security S3). Under the budget, the file's cap is `ceil(sum × 4 / 3) + 1,024 × ids + 4,096`.
   - The huge-row predictor drawing is not read, within about 150 MB.
+  - A negative, a fractional and an indirect `/Length` each count as past the budget: `'over'`, one fresh qpdf started and no call made (stage 1, security L1).
   - Every widget and comment drawing of every fixture comes out with the same bytes (and sizes) as today's reader, recorded from today's reader before the change as an expected table in the test.
 - [ ] 1.3 Add failing memory tests, each in a child process so `maxRSS` is the reader's own. Measured on head fa220c8 for the record: 1,941 ms and 1,164 MB, 3,446 ms and 1,239 MB, 1,794 ms and 1,160 MB; the huge-row shape (security, stage 1) 1.64 GB for Fill's read and 2.55 GB for its read and job, and 1.92 GB for Flatten's job.
   - Fill a form's read and job on `drawingBombForm(1 GiB)`, and on `predictorForm(huge rows)` (stage 1, security S4).
@@ -49,7 +50,7 @@ This is a fix to two shipped tools' engines, not a new tool. It has no registry 
 
 - [ ] 2.1 In `src/engines/fields.ts`, change `readDrawings` and `measureDrawings` to take the plan's `Resolver` (design decisions 1 and 2). They get `Inflate` themselves, through one private `need(tools, 'fflate')` in `fields.ts`, and take no `Inflate` argument (stage 1, architect A4).
   - One fresh qpdf, also when there is nothing to read, and also when the stated sizes pass the budget.
-  - The stated `/Length`s summed first: past the budget, `'over'` with no call. Otherwise one call with `--decode-level=none --json-stream-data=inline`, capped at `ceil(sum × 4 / 3) + 1,024 × ids + 4,096`.
+  - The stated `/Length`s summed first, any `/Length` that is not a direct whole number from 0 up counting as past the budget: past the budget, `'over'` with no call. Check that the cap is a finite whole number before `capFile`. Otherwise one call with `--decode-level=none --json-stream-data=inline`, capped at `ceil(sum × 4 / 3) + 1,024 × ids + 4,096`.
   - Each drawing's dictionary taken from the resolver, its base64 turned into bytes one at a time, and unpacked with `decodeContent` and one `spend` across the call against the budget.
   - Fill keeps the bytes (`undefined` when `not-decoded`). Flatten keeps the sizes (`'over'` when any is not read). Both give `'over'` when the budget or the cap is passed.
   - Import `decode.ts`, never `content.ts`.

@@ -6,7 +6,7 @@ The form tools' shared field-drawing reads SHALL ask one fresh qpdf, in one call
 
 #### Scenario: Stated sizes past the budget
 
-- **WHEN** the drawings named state more raw data together than the budget
+- **WHEN** the drawings named state more raw data together than the budget, or any of them has a `/Length` that is not a direct whole number from 0 up (a reference, a string, a negative number or a fraction)
 - **THEN** the reads report it over the budget without asking qpdf for any data, still starting their one fresh qpdf, and otherwise qpdf's file is capped at the stated sizes as base64 plus a small allowance a drawing
 
 #### Scenario: A bomb stops at the budget
@@ -35,7 +35,7 @@ The shared decoder SHALL live in a file of its own, apart from the content token
 
 ### Requirement: Shared steps are moved before a tool uses them
 
-The decoder and Flatten PDF's count of qpdf's resource copies SHALL be moved into shared files with no change in behaviour, and proven so, before Fill a form or Flatten PDF changes behaviour on them. (SPEC.md: Build phases, How agents work, 3)
+A step that a tool is about to share SHALL first be moved into a shared file with no change in behaviour, and proven so, before any tool changes behaviour on it. Here that means the decoder and Flatten PDF's count of qpdf's resource copies. (SPEC.md: Build phases, How agents work, 3)
 
 #### Scenario: Moved with no change in behaviour
 
