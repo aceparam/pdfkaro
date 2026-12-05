@@ -133,7 +133,7 @@ The preview SHALL be the chosen page as a reader shows it, drawn by PDF.js in th
 #### Scenario: The preview is drawn
 
 - **WHEN** a page is chosen
-- **THEN** a blank box of the page's shape shows with "Getting page 3 ready" as visible text in it and read once by the status region, with no picture element until there is a picture, then the page's picture, turned as a reader turns it, and only one preview is drawn at a time, before any waiting thumbnail
+- **THEN** a blank box of the page's shape shows with "Getting page 3 ready" as visible text in it, not announced (after a page change only "Page 3 of N." is), with no picture element until there is a picture, then the page's picture, turned as a reader turns it, and only one preview is drawn at a time, before any waiting thumbnail
 
 #### Scenario: Pages chosen quickly
 
