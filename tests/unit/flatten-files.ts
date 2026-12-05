@@ -221,3 +221,207 @@ export function nestedNamesForm(fields: number, top = 'topmostSubform[0]'): Uint
     ...fieldBodies,
   ]);
 }
+
+// ---------------------------------------------------------------------------
+// Crafted files for where qpdf finds a field's font, and the drawing resources it copies (fix-flatten-font-lookup,
+// task 2.1). Built in the test, never committed as fixtures.
+
+/** `Zoë` as a UTF-16 text string, so only the font rule judges its `ë`. */
+export const utf16Zoe = '<FEFF005A006F00EB>';
+
+/**
+ * The fonts and other objects a font-place form holds, by number, for its `dr` and `resources` to name. Each carries its
+ * own `/Name` (a key readers ignore), so a test can tell which one qpdf drew with.
+ */
+export const fontObjects = {
+  /** Helvetica, WinAnsi: the form's own font (`/AcroForm /DR`) and the page's. */
+  drHelvetica: '4 0 R',
+  /** Symbol. */
+  symbol: '8 0 R',
+  /** Helvetica with no encoding. */
+  plainHelvetica: '9 0 R',
+  /** Helvetica, Mac Roman. */
+  macHelvetica: '10 0 R',
+  /** A stream that is not a font. */
+  stream: '11 0 R',
+  /** An object whose value is `null`. */
+  nullObject: '12 0 R',
+  /** Helvetica, WinAnsi: the drawing's own, a different object from the form's. */
+  ownHelvetica: '13 0 R',
+  /** No such object. */
+  missing: '99 0 R',
+} as const;
+
+export type FontPlaceOptions = {
+  /** The `/AcroForm /DR /Font /Helv` value as written, or null for a form with no `/DR`. */
+  dr?: string | null;
+  /** The drawing's `/Resources` value as written, or undefined for a drawing with none. */
+  resources?: string;
+  /** Whether the widget has a drawing (`/AP /N`). */
+  drawing?: boolean;
+  /** The field's value, as a PDF string. */
+  value: string;
+  /** Whether the form asks readers to draw its fields. */
+  need?: boolean;
+  /** A field's own `/DR` (case I): the widget is a kid of a field node (object 14) whose `/DR /Font /Helv` is Symbol. */
+  fieldDr?: boolean;
+  /** A widget's own `/DR` (case J): `/DR /Font /Helv` Symbol on the widget. */
+  widgetDr?: boolean;
+};
+
+/**
+ * One page, one text widget (object 6) with `/DA (/Helv 12 Tf 0 g)` and, unless `drawing` is false, a drawing (object 7)
+ * `/Tx BMC EMC` whose `/Resources` are `resources` as written. Objects 8 to 13 are `fontObjects`; 14 is the field node
+ * of case I.
+ */
+export function fontPlaceForm(options: FontPlaceOptions): Uint8Array {
+  const { dr = fontObjects.drHelvetica, resources, drawing = true, value, need = true, fieldDr = false, widgetDr = false } = options;
+  const symbolDr = `/DR << /Font << /Helv ${fontObjects.symbol} >> >>`;
+  const drawingKeys = `/Type /XObject /Subtype /Form /BBox [0 0 180 24]${resources === undefined ? '' : ` /Resources ${resources}`}`;
+  const own = fieldDr ? `/Parent 14 0 R` : `/FT /Tx /T (f) /V ${value}`;
+  const widget = `<< /Type /Annot /Subtype /Widget ${own} /DA (/Helv 12 Tf 0 g) /Rect [20 20 200 44] /P 3 0 R /F 4${drawing ? ' /AP << /N 7 0 R >>' : ''}${widgetDr ? ` ${symbolDr}` : ''} >>`;
+  return pdf([
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${fieldDr ? '14 0 R' : '6 0 R'}] ${dr === null ? '' : `/DR << /Font << /Helv ${dr} >> >>`} /DA (/Helv 0 Tf 0 g) ${need ? '/NeedAppearances true' : ''} >> >>`,
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> /Annots [6 0 R] >>',
+    '<< /Type /Font /Subtype /Type1 /Name /DrHelvetica /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    stream('BT /F1 12 Tf 20 270 Td (Page text) Tj ET'),
+    widget,
+    stream('/Tx BMC EMC', drawingKeys),
+    '<< /Type /Font /Subtype /Type1 /Name /Symbol /BaseFont /Symbol >>',
+    '<< /Type /Font /Subtype /Type1 /Name /PlainHelvetica /BaseFont /Helvetica >>',
+    '<< /Type /Font /Subtype /Type1 /Name /MacHelvetica /BaseFont /Helvetica /Encoding /MacRomanEncoding >>',
+    stream('BT ET', '/Name /NotAFont'),
+    'null',
+    '<< /Type /Font /Subtype /Type1 /Name /OwnHelvetica /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    `<< /FT /Tx /T (f) /V ${value} /Kids [6 0 R] ${symbolDr} >>`,
+  ]);
+}
+
+/** The font-place cases of design "Measurements", A to O, as `fontPlaceForm` options (value `abc` unless the case says). */
+export const fontPlaceCases = {
+  A: { dr: null, resources: `<< /Font << /Helv ${fontObjects.ownHelvetica} >> >>`, value: "(it's)" },
+  B: { resources: `<< /Font << /Helv ${fontObjects.symbol} >> >>`, value: '(abc)' },
+  C: { resources: `<< /Font << /Helv ${fontObjects.plainHelvetica} >> >>`, value: "(it's)" },
+  D: { resources: `<< /Font << /Helv ${fontObjects.macHelvetica} >> >>`, value: utf16Zoe },
+  E: { resources: '<< /Font << /Helv 5 >> >>', value: '(abc)' },
+  F: { resources: `<< /Font << /Helv ${fontObjects.stream} >> >>`, value: '(abc)' },
+  G: { resources: '<< /Font << /Helv null >> >>', value: utf16Zoe },
+  H: { resources: `<< /Font << /Helv ${fontObjects.missing} >> >>`, value: utf16Zoe },
+  I: { drawing: false, fieldDr: true, value: '(abc)' },
+  J: { drawing: false, widgetDr: true, value: '(abc)' },
+  K: { value: '(abc)' },
+  L: { resources: '<< >>', value: '(abc)' },
+  M: { resources: '<< /Font 5 >>', value: '(abc)' },
+  N: { resources: '5', value: '(abc)' },
+  O: { resources: `<< /Font << /G ${fontObjects.symbol} >> >>`, value: '(abc)' },
+} satisfies Record<string, FontPlaceOptions>;
+
+export type SharedFontOptions = {
+  /** Whether the form asks readers to draw its fields (default true). */
+  need?: boolean;
+  /** Each drawing's own direct `/Resources << /Font F >>`, instead of one shared indirect `/Resources`. */
+  direct?: boolean;
+  /** The shared `/Font` also names the field font `/Helv`. */
+  own?: boolean;
+  /** The shared indirect `/Resources` holds `entries` top-level keys `/K0 0 …` and no `/Font`. */
+  junk?: boolean;
+};
+
+/**
+ * Stage 1 security's shapes: one page, `widgets` text widgets with value `abc` (objects 8 on), each with its own drawing
+ * (objects after them), the drawings sharing one indirect `/Font` (object 7) of `entries` entries, through one shared
+ * indirect `/Resources` (object 6) or each drawing's own; `/AcroForm /DR /Font /Helv` is WinAnsi Helvetica (object 4).
+ */
+export function sharedFontForm(widgets: number, entries: number, options: SharedFontOptions = {}): Uint8Array {
+  const { need = true, direct = false, own = false, junk = false } = options;
+  const firstWidget = 8;
+  const firstDrawing = firstWidget + widgets;
+  const widgetIds = Array.from({ length: widgets }, (_, n) => `${firstWidget + n} 0 R`).join(' ');
+  const fontEntries = Array.from({ length: junk ? 1 : entries }, (_, n) => `/F${n} 4 0 R`).join(' ');
+  const sharedResources = junk ? `<< ${Array.from({ length: entries }, (_, n) => `/K${n} 0`).join(' ')} >>` : '<< /Font 7 0 R >>';
+  const bodies = [
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${widgetIds}] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) ${need ? '/NeedAppearances true' : ''} >> >>`,
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> /Annots [${widgetIds}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    stream('BT /F1 12 Tf 20 770 Td (Page text) Tj ET'),
+    sharedResources,
+    `<< ${fontEntries}${own ? ' /Helv 4 0 R' : ''} >>`,
+  ];
+  for (let n = 0; n < widgets; n++) {
+    const x = 20 + (n % 4) * 140;
+    const y = 20 + Math.floor(n / 4) * 3;
+    bodies.push(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (f${n}) /V (abc) /DA (/Helv 9 Tf 0 g) /Rect [${x} ${y} ${x + 130} ${y + 12}] /P 3 0 R /F 4 /AP << /N ${firstDrawing + n} 0 R >> >>`);
+  }
+  for (let n = 0; n < widgets; n++) bodies.push(stream(`/Tx BMC EMC % ${n}`, `/Type /XObject /Subtype /Form /BBox [0 0 130 12] /Resources ${direct && !junk ? '<< /Font 7 0 R >>' : '6 0 R'}`));
+  return pdf(bodies);
+}
+
+/**
+ * `comments` drawn `/Square` comments on one page (objects 8 on), each with its own drawing (objects after them), the
+ * drawings sharing one indirect `/Resources` (object 6) whose `/Font` (object 7) has `entries` entries; `/AcroForm /DR`
+ * names a WinAnsi Helvetica, and there is no widget.
+ */
+export function sharedCommentForm(comments: number, entries: number): Uint8Array {
+  const first = 8;
+  const firstDrawing = first + comments;
+  const ids = Array.from({ length: comments }, (_, n) => `${first + n} 0 R`).join(' ');
+  const bodies = [
+    '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> /Annots [${ids}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    stream('BT /F1 12 Tf 20 770 Td (Page text) Tj ET'),
+    '<< /Font 7 0 R >>',
+    `<< ${Array.from({ length: entries }, (_, n) => `/F${n} 4 0 R`).join(' ')} >>`,
+  ];
+  for (let n = 0; n < comments; n++) {
+    const x = 20 + (n % 4) * 140;
+    const y = 20 + Math.floor(n / 4) * 3;
+    bodies.push(`<< /Type /Annot /Subtype /Square /Rect [${x} ${y} ${x + 130} ${y + 12}] /F 4 /AP << /N ${firstDrawing + n} 0 R >> >>`);
+  }
+  for (let n = 0; n < comments; n++) bodies.push(stream(`0 0 1 RG 0 0 130 12 re S % ${n}`, '/Type /XObject /Subtype /Form /BBox [0 0 130 12] /Resources 6 0 R'));
+  return pdf(bodies);
+}
+
+/**
+ * `widgets` text widgets (objects 8 on) whose drawings (objects after them) use the page's own `/Resources` (object 6),
+ * whose `/Font` (object 7) holds `/F1` and `entries` more entries; the form does not ask readers to draw its fields.
+ * One dictionary is both a page's resources and every drawing's, so the plan reads its names and its keys both.
+ */
+export function sharedPageResources(widgets: number, entries: number): Uint8Array {
+  const first = 8;
+  const firstDrawing = first + widgets;
+  const ids = Array.from({ length: widgets }, (_, n) => `${first + n} 0 R`).join(' ');
+  const bodies = [
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${ids}] /DR << /Font << /Helv 4 0 R >> >> /DA (/Helv 0 Tf 0 g) >> >>`,
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R /Resources 6 0 R /Annots [${ids}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    stream('BT /F1 12 Tf 20 770 Td (Page text) Tj ET'),
+    '<< /Font 7 0 R >>',
+    `<< /F1 4 0 R ${Array.from({ length: entries }, (_, n) => `/G${n} 4 0 R`).join(' ')} >>`,
+  ];
+  for (let n = 0; n < widgets; n++) bodies.push(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (f${n}) /V (abc) /DA (/Helv 9 Tf 0 g) /Rect [20 ${20 + n * 3} 150 ${32 + n * 3}] /P 3 0 R /F 4 /AP << /N ${firstDrawing + n} 0 R >> >>`);
+  for (let n = 0; n < widgets; n++) bodies.push(stream(`/Tx BMC EMC % ${n}`, '/Type /XObject /Subtype /Form /BBox [0 0 130 12] /Resources 6 0 R'));
+  return pdf(bodies);
+}
+
+/**
+ * `pages` pages sharing one `/Annots` array of one drawn square and one `/Resources` (object 6) of `keys` top-level keys
+ * `/K0 0 …` that are not dictionaries, so no resource name is counted however many keys there are.
+ */
+export function sharedJunkResources(pages: number, keys: number): Uint8Array {
+  const kids = Array.from({ length: pages }, (_, n) => `${7 + n} 0 R`).join(' ');
+  const bodies = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`,
+    '[4 0 R]',
+    '<< /Type /Annot /Subtype /Square /Rect [10 10 110 30] /F 4 /AP << /N 5 0 R >> >>',
+    box(),
+    `<< ${Array.from({ length: keys }, (_, n) => `/K${n} 0`).join(' ')} >>`,
+  ];
+  for (let n = 0; n < pages; n++) bodies.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources 6 0 R /Annots 3 0 R >>');
+  return pdf(bodies);
+}

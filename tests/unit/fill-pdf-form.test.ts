@@ -5,10 +5,10 @@
 
 import { deflateSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
-import { changedSentence, drawingTextPart, drawnMode, everyOperator, fontPlace, limits, makeInspect, makeRun, setAsideKey, type Limits } from '../../src/engines/tools/fill-pdf-form';
+import { changedSentence, drawingTextPart, drawnMode, everyOperator, limits, makeInspect, makeRun, setAsideKey, type Limits } from '../../src/engines/tools/fill-pdf-form';
 import { OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import { operandCounts } from '../../src/engines/content';
-import { fieldFont, fullNameWork, reachedFieldsOf, resolverFor } from '../../src/engines/fields';
+import { fullNameWork, reachedFieldsOf, resolverFor } from '../../src/engines/fields';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
 import { AnswerRefused } from '../../src/widget/form-answers';
@@ -988,46 +988,56 @@ describe('boxes this tool draws: the right edge follows the border (stage 2, UX)
   });
 });
 
-describe('boxes this tool draws: where the font is found (stage 2, architect)', () => {
-  it('finds the same font as fieldFont, in the same place, or neither', () => {
-    const helv = { '/Type': '/Font', '/Subtype': '/Type1', '/BaseFont': '/Helvetica' };
-    const times = { '/Type': '/Font', '/Subtype': '/Type1', '/BaseFont': '/Times-Roman' };
-    const objects = new Map<string, unknown>([
-      ['1 0 R', helv],
-      ['2 0 R', times],
-      ['3 0 R', { '/Font': { '/F': '2 0 R' } }],
-      ['4 0 R', { '/F': '1 0 R' }],
-      ['5 0 R', '(not a font)'],
+describe('a font entry that is not a font (fix-flatten-font-lookup)', { timeout: 60_000 }, () => {
+  /** A drawing showing nothing, whose own /Font lists /Helv as `entry`, as written. */
+  const drawing = (entry: string) => stream('/Tx BMC EMC', `/Type /XObject /Subtype /Form /BBox [0 0 200 22] /Resources << /Font << /Helv ${entry} >> >>`);
+  const parts: [string, string][] = [
+    ['five', textField('five', '/AP << /N {fiveDraw} >>')],
+    ['fiveDraw', drawing('5')],
+    ['streamed', textField('streamed', '/AP << /N {streamedDraw} >>')],
+    ['streamedDraw', drawing('{notFont}')],
+    ['notFont', stream('BT ET')],
+    ['centred', textField('centred', '/Q 1 /AP << /N {centredDraw} >>')],
+    ['centredDraw', drawing('5')],
+    ['nulled', textField('nulled', '/AP << /N {nulledDraw} >>')],
+    ['nulledDraw', drawing('null')],
+    ['nullObject', textField('nullObject', '/AP << /N {nullObjectDraw} >>')],
+    ['nullObjectDraw', drawing('{nothing}')],
+    ['nothing', 'null'],
+    ['plain', textField('plain', '/AP << /N {plainDraw} >>')],
+    ['plainDraw', textLook()],
+  ];
+  const names = ['five', 'streamed', 'centred', 'nulled', 'nullObject', 'plain'];
+  const bytes = () => namedForm(parts, names);
+
+  it('leaves a box whose drawing lists its font as a number or a stream, left-aligned or centred, and fills /DR\'s font when the entry is null', async () => {
+    const { fields } = await fieldsOf(bytes());
+    expect(shapes(fields)).toEqual([
+      'five|left:cannot-check',
+      'streamed|left:cannot-check',
+      'centred|left:cannot-check',
+      'nulled|text:standard-font:1000',
+      'nullObject|text:standard-font:1000',
+      'plain|text:standard-font:1000',
     ]);
-    const resolve = (value: unknown) => (typeof value === 'string' && objects.has(value) ? objects.get(value) : value);
-    const drawings: (Record<string, unknown> | undefined)[] = [
-      undefined,
-      {},
-      { '/Resources': { '/Font': { '/F': '2 0 R' } } },
-      { '/Resources': '3 0 R' },
-      { '/Resources': { '/Font': '4 0 R' } },
-      { '/Resources': { '/Font': { '/F': times } } },
-      { '/Resources': { '/Font': { '/F': '5 0 R' } } },
-      { '/Resources': { '/Font': { '/G': '2 0 R' } } },
-      { '/Resources': '(nothing)' },
-    ];
-    const forms: (Record<string, unknown> | undefined)[] = [undefined, {}, { '/DR': { '/Font': { '/F': '1 0 R' } } }, { '/DR': { '/Font': { '/F': helv } } }, { '/DR': { '/Font': '4 0 R' } }, { '/DR': { '/Font': { '/F': '5 0 R' } } }];
-    let found = 0;
-    for (const drawing of drawings) {
-      for (const form of forms) {
-        for (const name of ['F', 'G']) {
-          const expected = fieldFont(name, drawing, form, resolve);
-          const place = fontPlace(name, drawing, form, resolve);
-          expect(place?.dict, JSON.stringify({ drawing, form, name })).toBe(expected);
-          if (place) {
-            found += 1;
-            expect(resolve(place.value)).toBe(expected);
-            expect(place.fromDr).toBe(fieldFont(name, drawing, undefined, resolve) === undefined);
-          }
-        }
-      }
+  });
+
+  it('keeps the boxes it leaves byte for byte when another field is filled, and fills the null-entry boxes with /DR\'s font', async () => {
+    const before = await widgetsByName(bytes());
+    const { output } = await fill(bytes(), [
+      [3, 'Null entry'],
+      [4, 'Null object'],
+      [5, 'Plain answer'],
+    ]);
+    const after = await widgetsByName(output);
+    for (const name of ['five', 'streamed', 'centred']) {
+      const [was, now] = [before.found.find((each) => each.name === name)!, after.found.find((each) => each.name === name)!];
+      expect(withoutRefs(now.dict), name).toEqual(withoutRefs(was.dict));
+      expect(now.drawing, name).toBe(was.drawing);
     }
-    expect(found).toBeGreaterThan(20);
+    expect(after.found.find((each) => each.name === 'nulled')!.drawing).toContain('(Null entry)');
+    expect(after.found.find((each) => each.name === 'nullObject')!.drawing).toContain('(Null object)');
+    expect(after.found.find((each) => each.name === 'plain')!.drawing).toContain('(Plain answer)');
   });
 });
 

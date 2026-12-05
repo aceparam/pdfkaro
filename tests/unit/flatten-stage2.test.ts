@@ -5,7 +5,7 @@
 
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { inspect, judgeFile, limits, makeInspect, makeRun, refusedSentence } from '../../src/engines/tools/flatten-pdf';
+import { inspect, judgeFile, limits, makeInspect, makeRun, plan, refusedSentence } from '../../src/engines/tools/flatten-pdf';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
 import { dictionaries, pdf, picture, redPixels, stream } from './resize-helpers';
@@ -28,8 +28,12 @@ import {
   pdfBytes,
   planOf,
   radioFanOut,
+  sharedCommentForm,
+  sharedFontForm,
+  sharedJunkResources,
   sharedList,
   sharedLongName,
+  sharedPageResources,
   textWidget,
   tools,
 } from './flatten-helpers';
@@ -525,5 +529,116 @@ describe('full field names: ordinary forms still flatten (fix-flatten-full-names
     const exact = 2 + 101 + 10 * 105;
     expect(await planOf(bytes, { ...limits, fullNames: exact })).toMatchObject({ kind: 'flatten' });
     expect(await planOf(bytes, { ...limits, fullNames: exact - 1 })).toEqual({ kind: 'doubt', doubt: 'full-names' });
+  });
+});
+
+describe('drawing resources qpdf copies for each flattened widget (fix-flatten-font-lookup, decision 6)', { timeout: 300_000 }, () => {
+  /** Tools whose qpdf instances note every call asked to flatten annotations. */
+  const watched = () => {
+    const flattening: string[][] = [];
+    const counting: EngineTools = {
+      qpdf: async () => {
+        const qpdf = (await tools.qpdf!()) as Qpdf;
+        const call = qpdf.call.bind(qpdf);
+        qpdf.call = (args: string[]) => {
+          if (args.some((arg) => arg.startsWith('--flatten-annotations'))) flattening.push(args);
+          return call(args);
+        };
+        return qpdf;
+      },
+    };
+    return { counting, flattening };
+  };
+
+  /** The plan, the read (timed) and the job each turn the file away for its copies, with no call asked to flatten. */
+  const turnedAway = async (bytes: Uint8Array, label: string) => {
+    const { counting, flattening } = watched();
+    expect(await planOf(bytes), label).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    await tools.qpdf!();
+    const started = performance.now();
+    expect(await makeInspect()(bytes, undefined, counting), label).toEqual({ kind: 'unsupported' });
+    const read = performance.now() - started;
+    await expect(makeRun()([bytes], { passwords: [] }, () => {}, counting), label).rejects.toThrow(refusedSentence);
+    expect(flattening, label).toEqual([]);
+    return read;
+  };
+
+  it('builds files qpdf opens', async () => {
+    for (const bytes of [sharedFontForm(1000, 30_000), sharedFontForm(1000, 30_000, { junk: true }), sharedCommentForm(1000, 30_000), sharedPageResources(10, 10), sharedJunkResources(3, 10)]) {
+      expect((await qpdfOn(bytes, ['--check'])).code).toBe(0);
+    }
+  });
+
+  it('turns away 1,000 widgets whose drawings share one 30,000-entry /Font, drawn or not, shared or direct resources, the field font in the list or not, within about a second at read time', async () => {
+    const shapes: [string, Uint8Array][] = [
+      ['drawn', sharedFontForm(1000, 30_000)],
+      ['not drawn', sharedFontForm(1000, 30_000, { need: false })],
+      ['direct', sharedFontForm(1000, 30_000, { direct: true })],
+      ['own', sharedFontForm(1000, 30_000, { own: true })],
+    ];
+    for (const [label, bytes] of shapes) expect(await turnedAway(bytes, label), label).toBeLessThan(2_000);
+    expect(limits.drawingCopies).toBe(60_000);
+  });
+
+  it('turns away 1,000 widgets whose drawings share one /Resources of 30,000 top-level keys and no /Font, drawn or not (stage 1, round 2)', async () => {
+    expect(await turnedAway(sharedFontForm(1000, 30_000, { junk: true }), 'junk drawn')).toBeLessThan(2_000);
+    expect(await turnedAway(sharedFontForm(1000, 30_000, { junk: true, need: false }), 'junk not drawn')).toBeLessThan(2_000);
+  });
+
+  it('flattens a file at exactly the bound and turns away the next step past it', async () => {
+    // 1,000 widget entries × (1 top-level key + 1 for /Font looked at + 58 entries) = 60,000, not drawn.
+    expect(await planOf(sharedFontForm(1000, 58, { need: false }))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(sharedFontForm(1000, 59, { need: false }))).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    // Drawn with /DR's font, every charge counts twice: 2 × 1,000 × (1 + 1 + 28) = 60,000.
+    expect(await planOf(sharedFontForm(1000, 28))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(sharedFontForm(1000, 29))).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+  });
+
+  it('does not turn away the same shapes with one-entry lists', async () => {
+    expect(await planOf(sharedFontForm(1000, 1))).toMatchObject({ kind: 'flatten' });
+    expect(await planOf(sharedFontForm(1000, 1, { junk: true }))).toMatchObject({ kind: 'flatten' });
+  });
+
+  it('counts nothing for drawn comments sharing a 30,000-entry /Font, as qpdf copies /DR only into widgets, and flattens them within 5 s', async () => {
+    const bytes = sharedCommentForm(1000, 30_000);
+    expect(await planOf(bytes)).toMatchObject({ kind: 'flatten' });
+    const started = performance.now();
+    const { output } = await flatten(bytes);
+    expect(output).toBeInstanceOf(Uint8Array);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it('counts a dictionary that is both a page\'s resources and every drawing\'s with each meaning: its names for the page, its keys for the copies', async () => {
+    // 10 widgets, the page's /Resources (one key, /Font, of 21 entries) shared by every drawing; fields not drawn.
+    const bytes = sharedPageResources(10, 20);
+    const { plain } = await plainCopy(tools, bytes, undefined);
+    const read = await readPages(tools, plain, { objects: true });
+    // Copies: per widget entry, 1 top-level key, 1 for the /DR type /Font looked at, and its 21 entries.
+    const copies = 10 * (1 + 1 + 21);
+    expect(plan(read, { ...limits, drawingCopies: copies })).toMatchObject({ kind: 'flatten' });
+    expect(plan(read, { ...limits, drawingCopies: copies - 1 })).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
+    // Name work: 10 entries × the page's 21 names, and 10 widgets × /DR's 1 name.
+    const names = 10 * 21 + 10 * 1;
+    expect(plan(read, { ...limits, nameWork: names })).toMatchObject({ kind: 'flatten' });
+    expect(plan(read, { ...limits, nameWork: names - 1 })).toEqual({ kind: 'doubt', doubt: 'name-work' });
+  });
+
+  it('keeps the plan linear when many pages share one /Resources of many keys (stage 2 note, security)', async () => {
+    const timed = async (pages: number, keys: number) => {
+      const bytes = sharedJunkResources(pages, keys);
+      const { plain } = await plainCopy(tools, bytes, undefined);
+      const read = await readPages(tools, plain, { objects: true });
+      let best = Infinity;
+      for (let round = 0; round < 3; round++) {
+        const started = performance.now();
+        expect(plan(read)).toMatchObject({ kind: 'flatten' });
+        best = Math.min(best, performance.now() - started);
+      }
+      return best;
+    };
+    // Four times the pages and four times the keys: about four times the time when each dictionary's keys are read once, sixteen when per page.
+    const small = await timed(5_000, 50_000);
+    const large = await timed(20_000, 200_000);
+    expect(large).toBeLessThan(6 * small + 100);
   });
 });

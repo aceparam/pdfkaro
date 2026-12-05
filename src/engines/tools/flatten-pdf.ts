@@ -26,7 +26,7 @@
 // Errors are fixed sentences; nothing of the file, and nothing qpdf printed,
 // goes into one.
 
-import { daFont, daLimit, flag, fontDraws, fullNameWork, measureDrawings, reachedFieldsOf, resolverFor, textOf, widgetSettingsReader } from '../fields';
+import { daFont, daLimit, flag, fontDraws, fontPlace, fullNameWork, measureDrawings, reachedFieldsOf, resolverFor, textOf, widgetSettingsReader } from '../fields';
 import { readPdf } from '../inspect';
 import { outOfMemory } from '../../widget/memory';
 import { pageUpdateWriter, readPages, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
@@ -78,6 +78,16 @@ export const limits = {
    * steps of its climb (fix-flatten-full-names; set by measurement, design "As built").
    */
   fullNames: 8 * 1024 * 1024,
+  /**
+   * The most drawing-resource entries qpdf may copy while it flattens widgets (fix-flatten-font-lookup, decision 6): for
+   * every flattened widget entry, counted on every page that lists it, the top-level keys of the resources of the drawing
+   * qpdf flattens (it copies an indirect /Resources once per widget) plus the entries of each sub-dictionary of a type
+   * /AcroForm /DR also holds (merging /DR makes each local), one more for each such type looked at; all of it once more
+   * when qpdf draws the field with a font from /DR. Set by measurement: at the bound the costliest shape (1,000 widgets
+   * whose drawings share small font lists, written out in full) takes about 1.24 s, under 5 s at the phone estimate of
+   * desktop × 3.5 (design "As built"); 100,000 took 1.79 s.
+   */
+  drawingCopies: 60_000,
 } as const;
 
 export type Limits = { readonly [K in keyof typeof limits]: number };
@@ -104,7 +114,21 @@ const annotationKinds: ReadonlySet<string> = new Set([
 ]);
 
 /** Why a file is turned away; a fixed code, for tests, never shown. */
-export type Doubt = 'catalog' | 'per-page' | 'total' | 'set-aside' | 'widget' | 'text-work' | 'options' | 'xfa' | 'layer' | 'name-work' | 'resource-names' | 'radio-work' | 'full-names';
+export type Doubt =
+  | 'catalog'
+  | 'per-page'
+  | 'total'
+  | 'set-aside'
+  | 'widget'
+  | 'text-work'
+  | 'options'
+  | 'xfa'
+  | 'layer'
+  | 'name-work'
+  | 'resource-names'
+  | 'radio-work'
+  | 'full-names'
+  | 'drawing-copies';
 
 /** The one sentence the job throws when the plan turns a file away; the page shows the tool's own notice at read time. */
 export const refusedSentence = 'The file cannot be flattened by this tool.';
@@ -173,7 +197,8 @@ function placedBox(bbox: number[], matrix: number[]): number[] {
  */
 export function plan(read: PagesRead, bounds: Limits = limits, measured?: ReadonlyMap<string, number>): FlattenPlan {
   if (!read.objects) throw new Error('The file was read without its objects.');
-  const { resolve, streamDict } = resolverFor(read);
+  const resolver = resolverFor(read);
+  const { resolve, streamDict } = resolver;
   const catalog = resolve(read.trailer?.['/Root']);
   if (!isDict(catalog)) return { kind: 'doubt', doubt: 'catalog' };
   const acroFormValue = resolve(catalog['/AcroForm']);
@@ -218,6 +243,18 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   let asideTotal = 0;
   let nameWork = 0;
   let resourceNames = 0;
+  // Each dictionary's number of keys, read once per dictionary: shared by the names below and the drawing-resource copies
+  // of step 3b. It holds only key counts; the names of a resources dictionary are kept apart, in `namesIn`, so one
+  // dictionary used as a page's resources and as a drawing's never has two meanings under one key (stage 2, security).
+  const keyCounts = new Map<Dict, number>();
+  const keysOf = (dict: Dict): number => {
+    let count = keyCounts.get(dict);
+    if (count === undefined) {
+      count = Object.keys(dict).length;
+      keyCounts.set(dict, count);
+    }
+    return count;
+  };
   // The names in each resources dictionary, counted once per dictionary (keys of every sub-dictionary added up).
   const namesIn = new Map<Dict, number>();
   const formResourcesValue = acroForm ? resolve(acroForm['/DR']) : undefined;
@@ -229,7 +266,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
       count = 0;
       for (const value of Object.values(resources)) {
         const sub = resolve(value);
-        if (isDict(sub)) count += Object.keys(sub).length;
+        if (isDict(sub)) count += keysOf(sub);
       }
       namesIn.set(resources, count);
     }
@@ -310,9 +347,8 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   const generating = asked || setNeed;
 
   // 3. Each widget judged once; its text work counted for every page that lists it (the nodes /Fields reaches are `reached`, from step 1b).
-  const dr = acroForm ? resolve(acroForm['/DR']) : undefined;
-  const fonts = isDict(dr) ? resolve(dr['/Font']) : undefined;
-  type Judged = { doubt: boolean; work: number; options: number; drawn: boolean; radio?: number; drawing?: string };
+  // `fromDr`: qpdf draws the field with a font found in /AcroForm /DR, which copies the drawing's resources again (step 3b).
+  type Judged = { doubt: boolean; work: number; options: number; drawn: boolean; radio?: number; drawing?: string; fromDr?: boolean };
   const judged = new Map<unknown, Judged>();
   // Flate drawings of redrawn fields not yet measured: when their estimate passes the text work, the caller measures them.
   const unmeasured = new Set<string>();
@@ -402,9 +438,12 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
     const apValue = resolve(annotation['/AP']);
     const normal = isDict(apValue) ? apValue['/N'] : undefined;
     const drawing = isRef(normal) ? normal : undefined;
+    // The drawing qpdf replaces, whose own font list it reads first for the field's font; none without /AP /N.
+    let drawingDict: Dict | undefined;
     if (normal !== undefined) {
       const dict = streamDict(normal);
       if (!dict) return away;
+      drawingDict = dict;
       const length = resolve(dict['/Length']);
       const filter = resolve(dict['/Filter']);
       const filters = filter === undefined ? [] : Array.isArray(filter) ? filter.map(resolve) : [filter];
@@ -418,8 +457,10 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
       } else return away;
     }
     const work = da.length + strings.reduce((sum, text) => sum + text.length, 0) + drawingWork;
-    if (strings.some((text) => text !== '') && !fontDraws(fonts, font, strings, resolve)) return away;
-    return { doubt: false, work, options: optionCount, drawn: true, drawing };
+    // The font qpdf draws with: the drawing's own font list first, then /AcroForm /DR (fix-flatten-font-lookup, decision 3).
+    const found = fontPlace(font, drawingDict, acroForm, resolver);
+    if (strings.some((text) => text !== '') && !fontDraws(found?.dict, strings, resolve)) return away;
+    return { doubt: false, work, options: optionCount, drawn: true, drawing, fromDr: found?.fromDr === true };
   };
 
   // Every widget judged once before the sums, so every drawing to measure is known even if the sums stop early.
@@ -433,6 +474,44 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
       const uses = (drawingUses.get(drawing) ?? 0) + 1;
       if (uses > bounds.sharedDrawing) return { kind: 'doubt', doubt: 'widget' };
       drawingUses.set(drawing, uses);
+    }
+  }
+  // 3b. The drawing resources qpdf copies for each flattened widget entry, counted on every page that lists it
+  // (fix-flatten-font-lookup, decision 6). Before merging /AcroForm /DR into the drawing it flattens (the /N stream, or
+  // the state /AS names in a /N dictionary), qpdf shallow-copies an indirect /Resources, every top-level key; merging
+  // makes each sub-dictionary of a type /DR holds local, every entry; drawing the field with a /DR font does both again.
+  // Charged per entry, never memoised, as qpdf copies per widget; only key counts are remembered (`keysOf`). Each type
+  // looked at counts one, so the walk over types is bounded by the charge and stops at the bound. Comments are not
+  // charged: qpdf merges /DR only into widgets.
+  const formTypes = formResources ? Object.keys(formResources).filter((type) => isDict(resolve(formResources[type]))) : [];
+  const flattenedDrawing = (annotation: Dict): Dict | undefined => {
+    const ap = resolve(annotation['/AP']);
+    if (!isDict(ap)) return undefined;
+    const normal = ap['/N'];
+    const own = streamDict(normal);
+    if (own) return own;
+    const states = resolve(normal);
+    const state = resolve(annotation['/AS']);
+    return isDict(states) && typeof state === 'string' && Object.hasOwn(states, state) ? streamDict(states[state]) : undefined;
+  };
+  let copies = 0;
+  for (const { read: found } of pageArrays) {
+    for (const widget of found.widgets) {
+      const annotation = resolve(widget);
+      if (!isDict(annotation)) continue;
+      const drawingDict = flattenedDrawing(annotation);
+      const resources = drawingDict ? resolve(drawingDict['/Resources']) : undefined;
+      if (!isDict(resources)) continue;
+      const times = judged.get(widget)?.fromDr === true ? 2 : 1;
+      let charge = keysOf(resources);
+      for (const type of formTypes) {
+        charge += 1;
+        const sub = Object.hasOwn(resources, type) ? resolve(resources[type]) : undefined;
+        if (isDict(sub)) charge += keysOf(sub);
+        if (copies + times * charge > bounds.drawingCopies) return { kind: 'doubt', doubt: 'drawing-copies' };
+      }
+      copies += times * charge;
+      if (copies > bounds.drawingCopies) return { kind: 'doubt', doubt: 'drawing-copies' };
     }
   }
   const measureOrDoubt = (doubt: Doubt): FlattenPlan => (doubt === 'text-work' && unmeasured.size > 0 ? { kind: 'measure', ids: [...unmeasured] } : { kind: 'doubt', doubt });

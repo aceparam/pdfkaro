@@ -191,8 +191,61 @@ No page changes weight. `fields-*.js` (Flatten PDF and Fill a form) gains `fontP
 
 1. A field whose own drawing lists its font with something that is not a font: refuse in both tools (default, as built).
 2. Cases K, M and N: leave for a later change and record (default).
-3. `limits.drawingCopies`: keep the measured figure, proposed 100,000, judged at the phone estimate (desktop × 3.5 under 5 s on the costliest shape) (default).
+3. `limits.drawingCopies`: keep the measured figure, 60,000 as built (proposed 100,000, which took 6.3 s at the phone estimate), judged at the phone estimate (desktop × 3.5 under 5 s on the costliest shape) (default).
 
 ## As built
 
-Filled in during the build (tasks 2.2, 3.4, 4.1, 4.2 and 6.1).
+Built on `claude/flatten-font-build` from 1aef0df (main 121bf05, after `add-thumbnail-cap`; `src/` identical to main). Node figures are vitest fork processes, one process per measurement, so each maxRSS includes about 125 MB of vitest and module loading.
+
+### Failing first (tasks 2.2 to 2.5)
+
+Run on the unchanged engine before any engine edit:
+
+- `flatten-pdf.test.ts`, "where qpdf finds a field's font": A, B/C, D and E/F failed (A turned away as `widget` for both `it's` and UTF-16 `Zoë`; B, C, D, E and F planned `flatten`); the guards G/H (and the reference to a null object), I/J/L/O, the no-drawing Symbol `/DR` guard, the `--check` test and the qpdf measurement test passed.
+- `fill-pdf-form.test.ts`, "a font entry that is not a font": the listing test failed (`five`, `streamed` and `centred` were `text:standard-font:1000`); the byte-for-byte test passed before and after (no answer touches those boxes).
+- `flatten-stage2.test.ts`, decision 6: both turn-away tests failed (`drawn` and `junk drawn` planned `flatten`), and the shared-dictionary test failed at the copy bound; the one-entry guards, the comment test, the `--check` test and the linear-time test passed.
+
+Outcomes on the unchanged engine, text read back by PDF.js from the output: A turned away (`widget`); B flattened, `αβχ`; C flattened, `it’s`; **D flattened, PDF.js reads `Zoë`** (Mac Roman byte `\221` in the drawing's Mac Roman Helvetica), turned away after the change, as Flatten's rule allows only plain ASCII in a font that is not WinAnsi; E and F flattened, `abc` (PDF.js substitutes a font); G and H flattened, `Zoë`; I, J, K, L, N and O flattened, `abc`; M flattened with no text found. The qpdf measurement test (task 2.3) passes before and after and matches the "qpdf drew with" column of the table for every case.
+
+After the change every new and existing test in the three tool files passes, and case A's new file holds `it's` and `Zoë` as typed.
+
+### The copy bound (task 3.4): 60,000, not 100,000
+
+Calibrated on `sharedFontForm` (shared `/Font` lists) and `sharedFontForm` with `junk` (shared `/Resources` of top-level keys), drawn by qpdf (`/NeedAppearances`, so counted twice) and not drawn, at 1,000, 100 and 10 widgets, each list sized so the count is exactly the bound; every such file planned `flatten` at the bound and `drawing-copies` one below it, and qpdf wrote every copy out (no output limit). Job time (median of 3 or 5 runs) and Node maxRSS, each job in its own process:
+
+| Bound | Costliest shape | Desktop | × 3.5 | Others at this bound (× 3.5) |
+| --- | --- | --- | --- | --- |
+| 100,000 | 1,000 widgets, `/Font` lists of 98, not drawn | 1.79 s | **6.27 s** | junk 1,000 widgets 4.97 s; 10 widgets × 9,998 entries 4.93 s; the rest 1.9–4.7 s |
+| 80,000 | the same, lists of 78 | 1.60 s | **5.60 s** | 1.9–4.7 s |
+| 70,000 | the same, lists of 68 | 1.50 s | **5.25 s** | 3.5–4.1 s |
+| **60,000** | the same, lists of 58 | **1.24 s** | **4.34 s** | 1,000 widgets: drawn 3.46 s, junk 3.75 s, junk drawn 3.29 s; 100 widgets 1.5–2.7 s; 10 widgets 1.3–2.8 s |
+
+The same files with one-entry lists: 1,000 widgets 0.67–0.75 s at 168–203 MB (most of it qpdf flattening 1,000 entries on one page), 100 widgets 0.12–0.13 s at 134–137 MB, 10 widgets 0.07 s at 126–132 MB. At 60,000 the maxRSS is at most 53 MB over the one-entry file of the same shape (10 widgets, `/Font` lists of 5,998: 182 against 129 MB); 1,000 widgets +15 to +29 MB. So 100,000 failed the design's rule (the job's desktop time × 3.5 under 5 s), as did 80,000 and 70,000, and `limits.drawingCopies` is **60,000**, about 140 times the largest ordinary count even if every one were doubled (217, 434). Read as the time the copies add over the one-entry file, 100,000 would have passed (about 1.1 s × 3.5); the rule was taken as written, on the whole job.
+
+A file of 1,000 widget entries is turned away at read time in 0.39–0.48 s at 153–159 MB for each of the six stage 1 shapes (drawn, not drawn, direct, own, junk drawn, junk not drawn, each with 30,000 entries); 1,000 drawn comments sharing a 30,000-entry `/Font` plan `flatten` (read 0.41 s, 155 MB) and the job stays within the test's 5 s.
+
+Chromium, on `/flatten-pdf` from the built site (three runs each): the 1,000-widget file at exactly 60,000 (`/Font` lists of 58, not drawn) reads in 0.76–0.78 s and its job takes 1.34–1.35 s (× 3.5 = 4.7 s) at +116 to +133 MB over the page, against the one-entry file's 0.82–0.84 s at +108 to +111 MB (so +8 to +22 MB); `sharedFontForm(1000, 30000)` is turned away 0.84 s after the pick at +102 MB.
+
+### Every fixture and the real forms (tasks 4.1 and 4.2)
+
+Both tools on all 33 files in `tests/fixtures/` on main's `src/` and on this branch, with `Date.now` fixed: every Flatten read outcome, Flatten output (sha-256, trailer `/ID` included), Fill read outcome (the whole outcome with its fields and reasons) and Fill output (the first fillable field answered) identical. The same on the IRS 1040, W-9, W-4 and 8822 (`irs.gov`) and OPM's SF 2809 (fetched for `add-fill-pdf-form`; this time it was taken from that earlier download, as the design's own attempt was refused): identical outcomes, listed reasons and outputs.
+
+Drawing-copy counts at 60,000 (each the smallest bound the plan passes): `fill-kinds.pdf` 217 (turned away for its Hindi value as before), `flatten-kinds.pdf` 6, `fill-xfa.pdf` 3, `tagged.pdf` 2, `form.pdf` 1, every other readable fixture 0; IRS 1040 6, 8822, W-4 and W-9 0, SF 2809 112.
+
+### Built files (task 6.1)
+
+gzip -9 against main built from the same tree: `fields-*.js` 4,040 → 4,093 B (+53), `flatten-pdf-*.js` 5,905 → 6,127 B (+222), `fill-pdf-form-*.js` 12,736 → 12,620 B (−116). The same set of built files (64 in `_astro`); most fetched after a pick 2,103.2 → 2,103.4 KB; page weights unchanged. `weigh`, `check:worker`, `check:csp`, `check:seo` and `check:base` pass.
+
+### Checks (task 7.1, in part)
+
+`npm run lint`, `npm run check` (0 errors) and `npm run spec` (34 passed) pass; all 108 unit files, run one at a time with `--maxWorkers=2`, pass (3,718 tests, none skipped). End-to-end after the build, nothing building meanwhile: `flatten-pdf.spec.ts` 38 passed (the two new cases at both widths), `fill-pdf-form.spec.ts` 38 passed, `uniform-requests.spec.ts` 38 passed (9.9 min). The rest of the end-to-end suite was not run in this build.
+
+### Departures from the plan
+
+- `limits.drawingCopies` is 60,000, not the proposed 100,000 (above). Owner question 3 now asks about 60,000.
+- The copy count runs after the shared-drawing check of step 3 and before the text-work sums, so a file passing both bounds hears `drawing-copies` first; the turned-away sentence is the same either way.
+- In `judge` the font is looked up for every widget that reaches the font check, and judged only when a string is not empty, as before; the lookup's `fromDr` also decides the doubling of decision 6 for a field with an empty value (an overcount, never an undercount).
+- Two more crafted writers than task 2.1 lists, for the stage 2 security note: `sharedPageResources` (one dictionary as a page's resources and every drawing's; the test holds the copy count and the name work exact at their bounds, so neither meaning leaks into the other) and `sharedJunkResources` (pages sharing one `/Resources` of many top-level keys; the plan's time for 20,000 pages and 200,000 keys is held under 6 times that for 5,000 and 50,000, best of three, plus 100 ms). `keyCounts` holds only `Object.keys(dict).length`; `namesIn` keeps the per-resources sums apart.
+- Task 2.1 expected case M to fail `qpdf --check`; it passes (exit 0). qpdf only warns on M while flattening (exit 3), as the table says. The test checks every case passes.
+- One more stage 2 test than task 2.5 lists: a file at exactly 60,000 flattens and the next step past it is turned away, drawn and not drawn.
+- `fontPlace`'s result type is exported as `FontPlace`, so Fill a form's map is typed by it.

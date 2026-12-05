@@ -1,8 +1,9 @@
 // Reading a form's widgets as a reader and qpdf read them: each widget's own
 // settings, inherited up its own /Parent chain and then from /AcroForm, and
 // which widgets the form's /Fields tree reaches; the field rules qpdf's drawing
-// needs (the /DA grammar, the field flag bits, field text and the font and
-// encoding check); a resolver over one read's objects; and the measuring of
+// needs (the /DA grammar, the field flag bits, field text, where qpdf finds a
+// field's font, and the font and encoding check); a resolver over one read's
+// objects; and the measuring of
 // field drawings, the one step here that calls qpdf, through the `tools` it is
 // given. Written for Flatten PDF (design decision 3 of add-flatten-pdf) and
 // moved here for Fill a form (design decision 2a of add-fill-pdf-form).
@@ -263,15 +264,15 @@ export const flag = {
 };
 
 /**
- * Whether every string can be drawn in the font a /DA names, looked up in `fonts` (a /Font dictionary): a Type 1 or
- * TrueType font, not Symbol or Dingbats, with no encoding or a standard one, and every character drawable in it.
+ * Whether every string can be drawn in this font, the one `fontPlace` found for a /DA's font name: a Type 1 or TrueType
+ * font, not Symbol or Dingbats, with no encoding or a standard one, and every character drawable in it. No font (none
+ * found, or an entry that is not a font) cannot draw.
  */
-export function fontDraws(fonts: unknown, font: string, strings: readonly string[], resolve: Resolve): boolean {
-  const fontDict = isDict(fonts) ? resolve(fonts[`/${font}`]) : undefined;
-  if (!isDict(fontDict)) return false;
-  const subtype = fontDict['/Subtype'];
-  const base = fontDict['/BaseFont'];
-  const encoding = resolve(fontDict['/Encoding']);
+export function fontDraws(font: Dict | undefined, strings: readonly string[], resolve: Resolve): boolean {
+  if (!font) return false;
+  const subtype = font['/Subtype'];
+  const base = font['/BaseFont'];
+  const encoding = resolve(font['/Encoding']);
   if (subtype !== '/Type1' && subtype !== '/TrueType') return false;
   if (typeof base !== 'string' || /Symbol|Dingbats/i.test(base)) return false;
   if (encoding !== undefined && !(typeof encoding === 'string' && fontSafeEncodings.has(encoding))) return false;
@@ -281,8 +282,14 @@ export function fontDraws(fonts: unknown, font: string, strings: readonly string
 // ---------------------------------------------------------------------------
 // Objects and drawings.
 
-/** A resolver over one read's objects: a reference gives its value, or undefined for a stream or a missing object. */
-export function resolverFor(read: PagesRead): { resolve: Resolve; streamDict: (value: unknown) => Dict | undefined } {
+/**
+ * A resolver over one read's objects: `resolve` gives a reference's value, or undefined for a stream or a missing object;
+ * `streamDict` gives a stream's dictionary, so the two can be told apart.
+ */
+export type Resolver = { resolve: Resolve; streamDict: (value: unknown) => Dict | undefined };
+
+/** The resolver over one read's objects. */
+export function resolverFor(read: PagesRead): Resolver {
   const objects = read.objects!;
   const resolve: Resolve = (value) => {
     if (!isRef(value)) return value;
@@ -536,24 +543,37 @@ export function fullNameReader(resolve: Resolve): (node: string) => string | und
   };
 }
 
+/** Where a field's font was found: its value as written there (so a reference stays a reference), its dictionary, and whether it came from /AcroForm /DR. */
+export type FontPlace = { value: unknown; dict: Dict; fromDr: boolean };
+
 /**
- * The font a field's /DA names, in the order qpdf was measured to look (design decision 4 of add-fill-pdf-form): the
- * widget's own /AP /N drawing's /Resources /Font, else /AcroForm /DR /Font. Undefined when neither has it.
+ * The font a field's /DA names, where qpdf takes it when it draws (fix-flatten-font-lookup, decisions 1 and 2): the
+ * widget's own /AP /N drawing's /Resources /Font, else /AcroForm /DR /Font, and nothing else. In the drawing's list an
+ * entry that is there ends the lookup, as qpdf's `getFontFromResource` takes any entry that is not null: a dictionary is
+ * the font; anything else (a number, a string, an array, a stream) gives undefined, with no fall through to /DR, as qpdf
+ * then draws with that entry. An entry of `null`, a reference to an object whose value is null, or a reference to a
+ * missing object counts as none, as for qpdf. In /DR only a dictionary is a font. Undefined when there is no font.
+ * At most `/AP /N` → `/Resources` → `/Font` → entry and `/AcroForm /DR` → `/Font` → entry, one resolve step each.
  */
-export function fieldFont(fontName: string, drawingDict: Dict | undefined, acroForm: Dict | undefined, resolve: Resolve): Dict | undefined {
+export function fontPlace(fontName: string, drawingDict: Dict | undefined, acroForm: Dict | undefined, resolver: Resolver): FontPlace | undefined {
+  const { resolve, streamDict } = resolver;
   const key = `/${fontName}`;
-  const fromResources = (resources: unknown): Dict | undefined => {
+  const listOf = (resources: unknown): Dict | undefined => {
     const dict = resolve(resources);
-    const fonts = isDict(dict) ? resolve(dict['/Font']) : undefined;
-    if (!isDict(fonts) || !Object.hasOwn(fonts, key)) return undefined;
-    const font = resolve(fonts[key]);
-    return isDict(font) ? font : undefined;
+    const list = isDict(dict) ? resolve(dict['/Font']) : undefined;
+    return isDict(list) ? list : undefined;
   };
-  if (drawingDict) {
-    const own = fromResources(drawingDict['/Resources']);
-    if (own) return own;
+  const own = drawingDict ? listOf(drawingDict['/Resources']) : undefined;
+  if (own && Object.hasOwn(own, key)) {
+    const value = own[key];
+    const resolved = resolve(value);
+    const there = value !== null && resolved !== null && (resolved !== undefined || streamDict(value) !== undefined);
+    if (there) return isDict(resolved) ? { value, dict: resolved, fromDr: false } : undefined;
   }
-  return acroForm ? fromResources(acroForm['/DR']) : undefined;
+  const shared = acroForm ? listOf(acroForm['/DR']) : undefined;
+  if (!shared || !Object.hasOwn(shared, key)) return undefined;
+  const font = resolve(shared[key]);
+  return isDict(font) ? { value: shared[key], dict: font, fromDr: true } : undefined;
 }
 
 /** The glyph names of printable ASCII, 32 to 126, in WinAnsi and Mac Roman; StandardEncoding differs at 39 and 96. */
