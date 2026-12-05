@@ -26,7 +26,7 @@
 // Errors are fixed sentences; nothing of the file, and nothing qpdf printed,
 // goes into one.
 
-import { daFont, daLimit, flag, fontDraws, fontPlace, fullNameWork, measureDrawings, reachedFieldsOf, resolverFor, textOf, widgetSettingsReader } from '../fields';
+import { copyUnitsOf, copyWeigher, daFont, daLimit, drFontCopies, flag, fontDraws, fontPlace, fullNameWork, measureDrawings, reachedFieldsOf, resolverFor, textOf, widgetSettingsReader } from '../fields';
 import { readPdf } from '../inspect';
 import { outOfMemory } from '../../widget/memory';
 import { pageUpdateWriter, readPages, treeDepthLimit, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
@@ -486,7 +486,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   }
   // 3b. What qpdf copies while it draws and flattens (fix-flatten-font-lookup, decision 6). qpdf 12.2's `shallowCopy()`
   // is a deep copy: it copies every direct descendant and stops only at indirect objects (stage 2 round 2, F2). So each
-  // copy is charged its full direct size (`weightOf`: every dictionary and array, every key's bytes and every leaf, a
+  // copy is charged its full direct size (`weightOf`, from `copyWeigher` in fields.ts: every dictionary and array, every key's bytes and every leaf, a
   // string's, name's or number's bytes in units of 32, a reference 1), walked iteratively, stopped past the bound and
   // remembered by the object it walked (direct objects form a tree, so every walk stays linear). Per flattened widget
   // entry, counted on every page that lists it, and charged per entry, never memoised:
@@ -495,7 +495,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   //   gets /DR's entries (direct ones copied); an array type both hold is scanned and appended; each type looked at
   //   counts one more, so the walk over types is bounded by the charge;
   // - drawing a field with a /DR font (`generateTextAppearance`, before flattening): an indirect /Resources is copied
-  //   again, and its /Font copied when indirect (made, 1, when missing);
+  //   again, and its /Font copied when indirect (made, 1, when missing): `drFontCopies` in fields.ts;
   // - a text or choice field qpdf draws with no /N stream (no /AP, `/AP << >>`, only /D) gets a new drawing whose
   //   resources start `<< /ProcSet [/PDF /Text] >>`, merged as above. A /Resources that is not a dictionary is merged
   //   with nothing (qpdf's `mergeResources` returns).
@@ -504,46 +504,9 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   // merges /DR only into widgets. Every page's /Resources, when indirect or inherited, is also copied onto it
   // (`getAttribute(…, true)`); the first copy of each object is in proportion to the file, so every later copy of the
   // same object is charged to `pageCopies`.
-  const textUnits = 32;
   const copyAllowance = 5;
-  const unitsOf = (length: number) => Math.max(1, Math.ceil(length / textUnits));
-  // JSON.parse keeps none of a long number's digits, so every number is charged as the longest the file holds.
-  const numberUnits = unitsOf(read.longestNumber ?? 0);
-  const leafUnits = (value: unknown): number => {
-    if (typeof value === 'number') return numberUnits;
-    if (typeof value !== 'string') return 1;
-    const text: string = value;
-    if (isRef(value)) return 1;
-    // A string: two hex digits a byte, or at most two bytes a character of decoded text; a name: its characters.
-    if (text.startsWith('b:')) return unitsOf(Math.ceil((text.length - 2) / 2));
-    if (text.startsWith('u:')) return unitsOf(2 * (text.length - 2));
-    return unitsOf(text.length);
-  };
   const weightCap = Math.max(bounds.drawingCopies, bounds.pageCopies) + copyAllowance + 1;
-  const weights = new Map<object, number>();
-  const weightOf = (value: unknown): number => {
-    if (!isDict(value) && !Array.isArray(value)) return leafUnits(value);
-    const known = weights.get(value);
-    if (known !== undefined) return known;
-    let total = 0;
-    const stack: unknown[] = [value];
-    while (stack.length > 0 && total <= weightCap) {
-      const item = stack.pop();
-      if (Array.isArray(item)) {
-        total += 1;
-        for (const child of item) stack.push(child);
-      } else if (isDict(item)) {
-        total += 1;
-        for (const [key, child] of Object.entries(item)) {
-          total += unitsOf(key.length);
-          stack.push(child);
-        }
-      } else total += leafUnits(item);
-    }
-    const weight = Math.min(total, weightCap);
-    weights.set(value, weight);
-    return weight;
-  };
+  const weightOf = copyWeigher(weightCap, read.longestNumber);
   const dr: Dict = formResources ?? {};
   const drTypes = Object.keys(dr);
   // The resources qpdf starts a drawing it makes from, once it has drawn the field (its /Font made direct).
@@ -583,12 +546,11 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
       let charge = indirect ? weightOf(resources) : 0;
       if (result?.fromDr === true) {
         // Drawing the field with a /DR font: an indirect /Resources copied again, its /Font copied or made.
-        const fontRaw = Object.hasOwn(resources, '/Font') ? resources['/Font'] : undefined;
-        charge += (indirect ? weightOf(resources) : 0) + (fontRaw === undefined || fontRaw === null ? 1 : isRef(fontRaw) ? weightOf(resolve(fontRaw)) : 0);
+        charge += drFontCopies(resources, indirect, resolve, weightOf);
       }
       for (const type of drTypes) {
         // The type looked at, its name's bytes: qpdf copies the key into every resources that lack it (stage 2, F5).
-        charge += unitsOf(type.length);
+        charge += copyUnitsOf(type.length);
         const drValue = resolve(dr[type]);
         const mine = present(resources, type);
         if (mine === undefined) charge += weightOf(drValue);

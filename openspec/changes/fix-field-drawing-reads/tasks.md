@@ -5,7 +5,7 @@ This is a fix to two shipped tools' engines, not a new tool. It has no registry 
 ## 0. Order and the two moves
 
 - [ ] 0.1 Build on `main` after `fix-flatten-font-lookup` (PR #61) is merged and archived. Verify `openspec/changes/archive/` holds `2026-12-05-fix-flatten-font-lookup`, and no other change is in progress under `openspec/changes/` apart from this one.
-- [ ] 0.2 Two moves with no change in behaviour, in one pull request of their own with a stage 2 review (design decisions 2 and 6), as entries 27, 29, 33, 36 and 41 did.
+- [x] 0.2 Two moves with no change in behaviour, in one pull request of their own with a stage 2 review (design decisions 2 and 6), as entries 27, 29, 33, 36 and 41 did.
   - **The decoder.** Move `decodeContent`, `decodesContent`, `stepsOf`, `stepOf`, the step functions, `Output`, `maxContentBytes`, `maxSteps`, `DecodedContent`, `Spend` and the decoder's `Resolve` from `src/engines/content.ts` into `src/engines/decode.ts`. `content.ts` imports what it uses and re-exports what it exported, so no other import line changes. `PageTooLarge` and the tokenizer stay in `content.ts`. Add a `check:worker` rule that `decode.ts` never imports `content.ts`.
   - **The copy weigher** (moved here from the old task 3.1 at stage 1, program manager). Move Flatten PDF's `unitsOf`, `leafUnits` and `weightOf` into `src/engines/fields.ts` as `copyWeigher(cap, longestNumber)`, and its `/DR`-font drawing charge as `drFontCopies(resourcesRaw, resolve, weigh)`. Flatten step 3b calls them.
   Verify:
