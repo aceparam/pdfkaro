@@ -16,6 +16,7 @@ import { hasRefusedCharacter } from '../../src/widget/form-limits';
 import { failureKind } from '../../src/workers/worker-core';
 import { watchFetch } from './resize-helpers';
 import { makeQpdf, recordingTools } from './stamp-helpers';
+import type { EngineTools } from '../../src/engines/types';
 import { countingTools, drawnText, edgeDrawingsForm, sharedFontForm, fieldsOf, fill, firstObject, fixture, formPdf, namedForm, objectsOf, pdf, shapes, stream, textField, textLook, tools, valueOf, widgetsByName, withoutRefs } from './fill-helpers';
 
 const fetched = watchFetch();
@@ -1130,32 +1131,89 @@ describe('boxes this tool draws: instances and messages', { timeout: 120_000 }, 
 // (fix-field-drawing-reads, tasks 1.4 and 1.5).
 
 describe('qpdf\'s copies of a shared font list, counted before qpdf draws', { timeout: 300_000 }, () => {
-  /** Reads the file, answers every text field it can fill (or the first `count`), and runs the job with a recording qpdf. */
-  async function answerAll(bytes: Uint8Array, count = Infinity) {
+  /** The answers a run gives: every text field it can fill (or the first `count`). */
+  async function answersFor(bytes: Uint8Array, count = Infinity) {
     const { fields, formKey } = await fieldsOf(bytes);
     const answers = fields.flatMap((field, at): [number, string][] => (field.kind === 'text' ? [[at, 'xyz']] : [])).slice(0, count);
-    const given = recordingTools();
-    const started = performance.now();
-    const outcome = await makeRun()([bytes], { answers, fieldCount: fields.length, formKey }, () => {}, given.tools).catch((error: Error) => error);
-    const drew = given.calls.flat().some((args) => args.includes('--generate-appearances'));
-    return { outcome, seconds: (performance.now() - started) / 1000, drew, made: given.made(), answered: answers.length };
+    return { answers, fieldCount: fields.length, formKey };
   }
 
-  for (const [label, bytes, answered] of [
-    ['1,000 boxes over one shared 30,000-entry font list', sharedFontForm(1000, 30_000), 1000],
-    ['the same with each drawing\'s own resources naming the shared list', sharedFontForm(1000, 30_000, { direct: true }), 1000],
-    ['2,000 boxes over one shared 100,000-entry font list', sharedFontForm(2000, 100_000), 2000],
-    ['1,000 boxes over shared resources of 30,000 keys and no font list', sharedFontForm(1000, 30_000, { junk: true }), 1000],
-    ['one box over a 50,000-entry font list', sharedFontForm(1, 50_000), 1],
+  /** Reads the file, answers every text field it can fill (or the first `count`), and runs the job with a recording qpdf. */
+  async function answerAll(bytes: Uint8Array, count = Infinity, given?: Awaited<ReturnType<typeof answersFor>>) {
+    const options = given ?? (await answersFor(bytes, count));
+    const recording = recordingTools();
+    const started = performance.now();
+    const outcome = await makeRun()([bytes], options, () => {}, recording.tools).catch((error: Error) => error);
+    const drew = recording.calls.flat().some((args) => args.includes('--generate-appearances'));
+    return { outcome, seconds: (performance.now() - started) / 1000, drew, made: recording.made(), answered: options.answers.length };
+  }
+
+  /** Thrown by `stoppingTools` at qpdf's drawing call, so a job's work up to it can be timed. */
+  const reachedDrawing = new Error('reached the drawing');
+  /** qpdf as the job uses it, except that the call that would draw the boxes throws `reachedDrawing` instead. */
+  function stoppingTools(): EngineTools {
+    return {
+      fflate: tools.fflate,
+      qpdf: async () => {
+        const qpdf = await makeQpdf();
+        const call = qpdf.call.bind(qpdf);
+        qpdf.call = (args: string[]) => {
+          const all = args.flatMap((arg) => (arg.startsWith('@') ? new TextDecoder().decode(qpdf.read(arg.slice(1))).split('\n') : [arg]));
+          if (all.includes('--generate-appearances')) throw reachedDrawing;
+          return call(args);
+        };
+        return qpdf;
+      },
+    };
+  }
+
+  /**
+   * The reference: the same job on a form of the same boxes and the same size whose shared list names the field font, so
+   * qpdf would copy nothing and nothing is counted (`own`), timed up to qpdf's drawing call. It does the fixed work every
+   * case pays (the plain copy, reading the pages, the drawing read and the plan), on the same number of bytes.
+   */
+  async function referenceSeconds(bytes: Uint8Array, given: Awaited<ReturnType<typeof answersFor>>) {
+    const started = performance.now();
+    const outcome = await makeRun()([bytes], given, () => {}, stoppingTools()).catch((error: unknown) => error);
+    expect(outcome).toBe(reachedDrawing);
+    return (performance.now() - started) / 1000;
+  }
+
+  // The time a refused case may take, against its reference timed in the same test (the follow-up of CLAUDE.md entry 50,
+  // taken for this test because it held up PR #64 in CI): `bounded <= slope × reference + allowance`. Alone, a refused case
+  // takes 0.8 to 1.05 times its reference. Letting the job go on to qpdf's drawing takes 2.4 times (one box) to 24 times
+  // (1,000 boxes); counting each box's copies afresh with the check after every box takes 14 to 57 times on many boxes (one box is not affected).
+  const slope = 1.5;
+  const allowance = 0.2;
+
+  for (const [label, bytes, answered, reference] of [
+    ['1,000 boxes over one shared 30,000-entry font list', sharedFontForm(1000, 30_000), 1000, sharedFontForm(1000, 30_000, { own: true })],
+    ['the same with each drawing\'s own resources naming the shared list', sharedFontForm(1000, 30_000, { direct: true }), 1000, sharedFontForm(1000, 30_000, { direct: true, own: true })],
+    ['2,000 boxes over one shared 100,000-entry font list', sharedFontForm(2000, 100_000), 2000, sharedFontForm(2000, 100_000, { own: true })],
+    ['1,000 boxes over shared resources of 30,000 keys and no font list', sharedFontForm(1000, 30_000, { junk: true }), 1000, sharedFontForm(1000, 30_000, { own: true })],
+    ['one box over a 50,000-entry font list', sharedFontForm(1, 50_000), 1, sharedFontForm(1, 50_000, { own: true })],
   ] as const) {
     it(`stops before qpdf draws: ${label}`, async () => {
-      const result = await answerAll(bytes);
-      expect(result.answered).toBe(answered);
-      expect(result.outcome).toBeInstanceOf(OutputLimit);
-      expect(result.drew).toBe(false);
+      const given = await answersFor(bytes);
+      const referenceGiven = await answersFor(reference);
+      expect(referenceGiven.answers).toHaveLength(answered);
+      // Two rounds, each timing the reference then the refused case back to back; the shortest of each is compared, as in
+      // rebuild.test.ts, so a pause from other test files on a loaded machine does not decide the result.
+      let referenceTime = Infinity;
+      let boundedTime = Infinity;
+      let result: Awaited<ReturnType<typeof answerAll>> | undefined;
+      for (let round = 0; round < 2; round += 1) {
+        referenceTime = Math.min(referenceTime, await referenceSeconds(reference, referenceGiven));
+        result = await answerAll(bytes, Infinity, given);
+        boundedTime = Math.min(boundedTime, result.seconds);
+      }
+      expect(result!.answered).toBe(answered);
+      expect(result!.outcome).toBeInstanceOf(OutputLimit);
+      expect(result!.drew).toBe(false);
       // Plain copy (2), reading pages (1) and the drawing read (1): as any job refused before writing.
-      expect(result.made).toBe(4);
-      expect(result.seconds).toBeLessThan(3);
+      expect(result!.made).toBe(4);
+      console.log(`${label}: refused in ${boundedTime.toFixed(3)} s, reference ${referenceTime.toFixed(3)} s`);
+      expect(boundedTime).toBeLessThanOrEqual(slope * referenceTime + allowance);
     });
   }
 
