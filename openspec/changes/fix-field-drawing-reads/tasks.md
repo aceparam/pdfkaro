@@ -4,10 +4,10 @@ This is a fix to two shipped tools' engines, not a new tool. It has no registry 
 
 ## 0. Order and the two moves
 
-- [ ] 0.1 Build on `main` after `fix-flatten-font-lookup` (PR #61) is merged and archived. Verify `openspec/changes/archive/` holds `2026-12-05-fix-flatten-font-lookup`, and no other change is in progress under `openspec/changes/` apart from this one.
+- [x] 0.1 Build on `main` after `fix-flatten-font-lookup` (PR #61) is merged and archived. Verify `openspec/changes/archive/` holds `2026-12-05-fix-flatten-font-lookup`, and no other change is in progress under `openspec/changes/` apart from this one.
 - [x] 0.2 Two moves with no change in behaviour, in one pull request of their own with a stage 2 review (design decisions 2 and 6), as entries 27, 29, 33, 36 and 41 did.
   - **The decoder.** Move `decodeContent`, `decodesContent`, `stepsOf`, `stepOf`, the step functions, `Output`, `maxContentBytes`, `maxSteps`, `DecodedContent`, `Spend` and the decoder's `Resolve` from `src/engines/content.ts` into `src/engines/decode.ts`. `content.ts` imports what it uses and re-exports what it exported, so no other import line changes. `PageTooLarge` and the tokenizer stay in `content.ts`. Add a `check:worker` rule that `decode.ts` never imports `content.ts`.
-  - **The copy weigher** (moved here from the old task 3.1 at stage 1, program manager). Move Flatten PDF's `unitsOf`, `leafUnits` and `weightOf` into `src/engines/fields.ts` as `copyWeigher(cap, longestNumber)`, and its `/DR`-font drawing charge as `drFontCopies(resourcesRaw, resolve, weigh)`. Flatten step 3b calls them.
+  - **The copy weigher** (moved here from the old task 3.1 at stage 1, program manager). Move Flatten PDF's `unitsOf`, `leafUnits` and `weightOf` into `src/engines/fields.ts` as `copyWeigher(cap, longestNumber)`, and its `/DR`-font drawing charge as `drFontCopies(resources, indirect, resolve, weigh)` (with `copyUnitsOf` exported for step 3b's per-type charge). Flatten step 3b calls them.
   Verify:
   - Grayscale PDF, Repair PDF, Fill a form, Extract images and Flatten PDF give byte-identical outputs on every fixture, the trailer `/ID` aside where qpdf writes a fresh one (Flatten and Fill with `Date.now` fixed, `/ID` included). Compare their read outcomes too.
   - Flatten PDF's copy counts on every fixture and the five real forms are the same as on `main` (`fill-kinds.pdf` 165, IRS 1040 9, SF 2809 459, every other 0), and every Flatten PDF unit test passes unchanged.
