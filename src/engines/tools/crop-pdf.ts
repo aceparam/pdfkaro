@@ -26,7 +26,7 @@ import { passwordFrom, freshQpdf, plainCopy } from '../plain';
 import { callWithArgumentFile, isRef, objectArg, objectsPerCall, updateJson, type Dict } from '../qpdf-json';
 import { finished, OutputLimit } from '../qpdf';
 import { readPages, runPages, sizeLimit, writePageUpdate, type PagePlace, type PlainSource } from '../pages';
-import { boxFrom, intersect, maxImagePixels, openDocument, type Box, type Measured } from '../thumbnail';
+import { boxFrom, intersect, maxImagePixels, openDocument, PageTooLarge, type Box, type Measured, type OpenDocument } from '../thumbnail';
 import type { Engine, EngineModule, EngineTools, Inspector } from '../types';
 import { outOfMemory } from '../../widget/memory';
 
@@ -155,9 +155,21 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
     const cuts = new Map<number, Box>();
     // Set from the first refused helper-data request on, across runs: every later page is left as it was.
     let refused = false;
+    // Set when opening a run's copy passed PDF.js's bounds (add-thumbnail-cap). Every run opens the same bytes in a
+    // fresh document, whose counts start afresh, so every later opening would be refused the same way: each page of
+    // that run and of every later run is left as it is, without opening the file again.
+    let openingRefused = false;
     for (let start = 0; start < total && !refused; start += runPages) {
       // A fresh document for each run: PDF.js keeps every page it has opened until its document is destroyed.
-      const doc = await openDocument(source.plain!.slice(), undefined, tools);
+      let doc: OpenDocument;
+      try {
+        doc = await openDocument(source.plain!.slice(), undefined, tools);
+      } catch (error) {
+        // Anything else ends the job, as before.
+        if (!(error instanceof PageTooLarge)) throw error;
+        openingRefused = true;
+        break;
+      }
       try {
         if (doc.pages !== total) throw new Error('The pages could not be read.');
         const end = Math.min(total, start + runPages);
@@ -183,8 +195,8 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
         await doc.close().catch(() => {});
       }
     }
-    // The pages left after a refusal are counted at once: none of them is measured.
-    if (refused) progress(total);
+    // The pages left after a refusal, or after an opening past the bounds, are counted at once: none of them is measured.
+    if (refused || openingRefused) progress(total);
     if (cuts.size === 0) return [];
 
     // The page boxes held in other objects, for the pages that are cut.

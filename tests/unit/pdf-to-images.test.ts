@@ -155,9 +155,10 @@ describe('every file in the shared test set', () => {
 
   it('draws pages that are not blank, matching the thumbnail of the same page', async () => {
     for (const [name, password, pages] of [['text.pdf', undefined, 3], ['mixed.pdf', undefined, 4], ['password.pdf', 'open-sesame', 1], ['images.pdf', undefined, 1]] as const) {
-      const doc = await openDocument(fixture(name), password, tools);
+      // The jobs first: the drawing step opens one document at a time on one PDF.js (add-thumbnail-cap).
       const { outputs: pngs } = await convert(fixture(name), 'png', password);
       const { outputs: jpgs } = await convert(fixture(name), 'jpg', password);
+      const doc = await openDocument(fixture(name), password, tools);
       for (let page = 1; page <= pages; page++) {
         const thumbnail = await doc.render(page, box);
         expect((await decode(pngs[page - 1]!)).ink, `${name} page ${page}`).toBeGreaterThan(0.0005);

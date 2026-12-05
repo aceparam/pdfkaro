@@ -810,6 +810,8 @@ export const tools: Tool[] = [
       multiple: false,
       resultPages: 'input',
       memoryAdvice: 'Try on a computer, or split the file first and crop the parts.',
+      // A backstop: a page past PDF.js's bounds is left as it is (add-thumbnail-cap), so this is not expected to show.
+      pageTooLargeAction: 'crop',
       items: 'files',
       itemControls: false,
       outputs: 'one',
@@ -1421,6 +1423,8 @@ export const tools: Tool[] = [
       resultPages: 'none',
       memoryAdvice: 'Try on a computer, or split the file first and convert the parts.',
       zipLimitAdvice: 'Split the file first, then convert the parts.',
+      // PDF.js's bounds (add-thumbnail-cap): a page with too much drawing on it stops the job.
+      pageTooLargeAction: 'convert',
       items: 'files',
       itemControls: false,
       outputs: 'several',
@@ -1465,6 +1469,8 @@ export const tools: Tool[] = [
       multiple: false,
       resultPages: 'none',
       memoryAdvice: 'Try on a computer, or split the file first and convert the parts.',
+      // PDF.js's bounds (add-thumbnail-cap): a page with too much drawing on it stops the job.
+      pageTooLargeAction: 'convert',
       // The engine's OutputTooLarge (src/widget/zip-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
       outputTooLarge: { problem: 'This file has too much text to copy', advice: 'Use Split PDF first, then convert the parts.' },
       items: 'files',

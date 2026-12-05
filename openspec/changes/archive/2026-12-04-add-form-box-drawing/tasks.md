@@ -52,8 +52,8 @@ A change to a shipped tool's engine and page text, not a new tool: no registry e
 
 ## 10. Checks
 
-- [ ] 10.1 Run `npm run lint`, `npm run check`, `npm test` (one file at a time where memory needs it), the build, `npm run weigh`, `npm run check:worker`, `npm run check:csp`, `npm run check:seo`, `npm run check:base`, `npm run e2e -- --trace off` (nothing building meanwhile) and `npm run spec`. All pass, with no test skipped, disabled or loosened.
-- [ ] 10.2 Write the hand checks for issue #7 (the four kinds in Acrobat Reader, Preview, Chrome, Firefox and when printed, on `fill-kinds.pdf` and the five real forms; automatic size; a box clicked and edited in Acrobat afterwards; in each reader, what clicking into a box whose answer was cut shows, recorded, as the page makes no claim about it) and the `CLAUDE.md` "Where the project stands" line for when this is merged. Do not edit the archived `add-fill-pdf-form` artifacts.
+- [x] 10.1 Run `npm run lint`, `npm run check`, `npm test` (one file at a time where memory needs it), the build, `npm run weigh`, `npm run check:worker`, `npm run check:csp`, `npm run check:seo`, `npm run check:base`, `npm run e2e -- --trace off` (nothing building meanwhile) and `npm run spec`. All pass, with no test skipped, disabled or loosened.
+- [x] 10.2 Write the hand checks for issue #7 (the four kinds in Acrobat Reader, Preview, Chrome, Firefox and when printed, on `fill-kinds.pdf` and the five real forms; automatic size; a box clicked and edited in Acrobat afterwards; in each reader, what clicking into a box whose answer was cut shows, recorded, as the page makes no claim about it) and the `CLAUDE.md` "Where the project stands" line for when this is merged. Do not edit the archived `add-fill-pdf-form` artifacts.
 
 ## 11. Review
 

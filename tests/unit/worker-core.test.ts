@@ -468,6 +468,25 @@ describe('a page whose drawing is too large', () => {
     expect(posted).toEqual([{ message: { type: 'failed', requestId: 9, kind: 'page-too-large', page: 12_000 }, transfer: undefined }]);
   });
 
+  it("is the drawing step's own PageTooLarge too (PDF.js's bounds), with its page only when it carries one", async () => {
+    const { PageTooLarge } = await import('../../src/engines/thumbnail');
+    expect(failureKind(new PageTooLarge(2))).toBe('page-too-large');
+    expect(failureKind(new PageTooLarge())).toBe('page-too-large');
+    // A copy of content.ts's class: the same name and message.
+    const content = await import('../../src/engines/content');
+    expect(new PageTooLarge().message).toBe(new content.PageTooLarge(1).message);
+    expect(new PageTooLarge(2).name).toBe(new content.PageTooLarge(2).name);
+    expect(() => new PageTooLarge(0)).toThrow();
+    for (const [toolId, error, message] of [
+      ['pdf-to-images', new PageTooLarge(2), { type: 'failed', requestId: 5, kind: 'page-too-large', page: 2 }],
+      ['pdf-to-text', new PageTooLarge(), { type: 'failed', requestId: 5, kind: 'page-too-large' }],
+    ] as const) {
+      const { handle, posted } = setup({ run: async () => { throw error; } });
+      await handle({ type: 'run', requestId: 5, toolId, files: [blob('a')], passwords: [undefined], options: {} });
+      expect(posted).toEqual([{ message, transfer: undefined }]);
+    }
+  });
+
   it('sends no page when the error carries none that is a whole number from 1, and none with any other kind', async () => {
     for (const page of [undefined, 0, 1.5, '14']) {
       const { handle, posted } = setup({ run: async () => { throw Object.assign(new Error('x'), { name: 'PageTooLarge', page }); } });

@@ -3,7 +3,8 @@
 // engine declares for the step (worker-core's `ready`).
 
 import qpdfWasm from '@neslinesli93/qpdf-wasm/dist/qpdf.wasm?url';
-import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+// PDF.js's worker with PDFkaro's bounds on its work added at build time (scripts/pdfjs-guard-plugin.mjs): its address.
+import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?pdfkaro-guarded';
 import type { EngineModule, LibraryName } from '../engines/types';
 import type { ToolKey } from './libraries';
 import type { FromWorker } from './messages';
