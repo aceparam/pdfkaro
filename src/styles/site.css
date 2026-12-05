@@ -90,8 +90,16 @@ body {
 }
 @media (max-width: 30rem) {
   .box {
-    /* On a phone the tool loses as little width as possible. */
-    padding: 0.75rem;
+    /* On a phone a box runs to the screen's edges, a white band with lines above and below, and its
+       content keeps the page's 16px gutter. So a tool has the same width it had before the boxes
+       (360px screen: 328px), and the page grid, the drawing pad and the password fields lay out as
+       before. */
+    margin-left: -1rem;
+    margin-right: -1rem;
+    padding: 1.25rem 1rem;
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
   }
 }
 .box > h1:first-child,

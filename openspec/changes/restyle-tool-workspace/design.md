@@ -23,7 +23,7 @@ Styles today live in `src/styles/site.css` (one global stylesheet, `site` layer)
 
 2. **Frame.** `.page` is renamed `.frame` and becomes `max-width: 72rem; margin: 0 auto; padding: 0 1rem` (1.5rem from 48rem). The header becomes a full-width bar outside `.frame`, with an inner `.frame` row, so its white band runs edge to edge. Not sticky.
 
-3. **Boxes.** One class, `.box`: `--surface` fill, `1px solid var(--line)`, `border-radius: 4px`, padding `1.25rem` (0.75rem below 30rem, so the widget loses as little width as possible on a phone). No shadow.
+3. **Boxes.** One class, `.box`: `--surface` fill, `1px solid var(--line)`, `border-radius: 4px`, padding `1.25rem`. Below 30rem a box runs to the screen's edges (negative margins equal to the frame's 1rem gutter, no side edges or corners, padding 1.25rem 1rem), so its content keeps the 16px gutter and a tool has the same width as before the boxes (328px on a 360px screen). Found in CI: with 0.75rem padding inside the gutter, Protect's password hint wrapped one more line in DejaVu Sans and the label under it moved past the test's 200px. No shadow.
 
 4. **Layouts.** `Base.astro` gains a `layout` prop: `'text'` (default; the slot inside one `.box` with `max-width: 44rem`, at the left edge of the frame, in line with the header's site name) or `'wide'` (the slot as is; `ToolShell` and `ToolDirectory` place their own boxes). Home and tool pages pass `wide`; hub, text and 404 pages keep `text`. The frame class is `.frame` (renamed from `.page`, used for the header row too). An `h2` or `h1` that comes first in a box drops its top margin.
 

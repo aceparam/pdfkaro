@@ -19,6 +19,7 @@
 - [x] 2.7 `ToolList`: stacked items with lines between (decision 7).
 - [x] 2.8 Check every component CSS Module for hard-coded colours or fills that look wrong on white, and fix them through tokens only; `PageGrid`'s thumbnail paper uses `--paper`.
 - [x] 2.9 Found when building (design decision 6): at 1024px "Turn left"/"Turn right" wrapped under six 80px cells, so `PageGrid`'s smallest cell goes from 5rem to 5.5rem (five cells at 1024px, three at 360px, six at 1280px).
+- [x] 2.10 Found in CI (design decision 3): on a phone a box runs to the screen's edges with the content at the 16px gutter, so tools keep their 328px width at 360px.
 
 ## 3. Checks
 
