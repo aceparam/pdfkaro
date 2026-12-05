@@ -6,7 +6,7 @@
 - [x] 1.2 Add a line to `design/README.md` that the owner's 4 Dec 2026 choice, saved in `design/chosen-2026-12-04/`, wins over the screens' layout and colours.
 - [x] 1.3 In `CLAUDE.md`: list the agent-added values (proposal, "What the owner saw") under "Decisions the agent made for the owner"; mark the 10 Nov control edge, dark colours and column position as replaced; say "No white fill for inputs" still holds, with inputs now on white boxes; add to "Questions waiting for the owner" a request to update the working doc's "Look and feel" Layout and colour rows; note the social image still uses the old background.
 - [ ] 1.4 `.claude/agents/ux-designer.md` still names the 44rem column and the old colours. Agent files are not changed without the owner: the stage 2 brief tells the ux-designer about the 4 Dec 2026 override, and the pull request asks the owner whether to update the file.
-- [ ] 1.5 At archive, update the Purpose line of `openspec/specs/look-and-feel/spec.md` ("one plain column") to match.
+- [x] 1.5 At archive, update the Purpose line of `openspec/specs/look-and-feel/spec.md` ("one plain column") to match.
 
 ## 2. Styles
 
