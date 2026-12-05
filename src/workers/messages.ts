@@ -38,6 +38,11 @@ export type ToWorker =
       zip?: ZipNaming;
     }
   | { type: 'thumbnail'; requestId: number; toolId: string; file: Blob; password?: string; page: number; box: ThumbnailBox; documentKey: string }
+  /**
+   * A larger picture of one page, for a placement (add-page-placement, design decision 5): drawn as a thumbnail is, from
+   * the same kept document, with its box held to `previewLimits`.
+   */
+  | { type: 'preview'; requestId: number; toolId: string; file: Blob; password?: string; page: number; box: ThumbnailBox; documentKey: string }
   /** Closes the document kept open for thumbnails, such as when its file is removed. */
   | { type: 'close'; requestId: number; toolId: string }
   /**
@@ -74,6 +79,12 @@ export type ThumbnailBox = { width: number; height: number };
 /** The smallest and largest side a thumbnail box may have. */
 export const boxLimits = { min: 16, max: 400 } as const;
 
+/** The smallest and largest side of a page preview's box, and its most pixels (add-page-placement, design decision 5). */
+export const previewLimits = { min: 16, max: 2048, pixels: 4_000_000 } as const;
+
+/** A page's size as shown, in points. */
+export type PagePoints = { width: number; height: number };
+
 export type FromWorker =
   /**
    * `parts`: a form's fields came first in this many `form-fields` messages, and the outcome's own `fields` is empty
@@ -94,6 +105,10 @@ export type FromWorker =
   | { type: 'failed'; requestId: number; kind: FailureKind; page?: number; file?: number; limit?: number }
   /** A thumbnail: PNG bytes, or null when the page could not be drawn. Never a failure of the tool. */
   | { type: 'thumbnail'; requestId: number; image: Uint8Array | null }
+  /** A preview's page size as shown, in points, said before it is drawn, so a drawing ended by the time limit keeps it. */
+  | { type: 'preview-size'; requestId: number; points: PagePoints }
+  /** A preview: PNG bytes or null, and the page's size as shown in points, or null when its size could not be read. */
+  | { type: 'preview'; requestId: number; image: Uint8Array | null; points: PagePoints | null }
   /**
    * The worker's pick set has settled: its thumbnail code has loaded or failed (or its reading set failed).
    * Posted once per worker, with request id 0. Until then the page ends the worker only for the visitor's own actions.
@@ -155,6 +170,23 @@ export function isToWorker(value: unknown): value is ToWorker {
       isRecord(value.options) &&
       isPictures(value.pictures) &&
       (value.zip === undefined || isZipNaming(value.zip))
+    );
+  }
+  if (value.type === 'preview') {
+    const side = (n: unknown) => Number.isInteger(n) && (n as number) >= previewLimits.min && (n as number) <= previewLimits.max;
+    return (
+      hasOnly(value, ['type', 'requestId', 'toolId', 'file', 'password', 'page', 'box', 'documentKey']) &&
+      isBlob(value.file) &&
+      isOptionalString(value.password) &&
+      Number.isInteger(value.page) &&
+      (value.page as number) >= 1 &&
+      isRecord(value.box) &&
+      hasOnly(value.box, ['width', 'height']) &&
+      side(value.box.width) &&
+      side(value.box.height) &&
+      (value.box.width as number) * (value.box.height as number) <= previewLimits.pixels &&
+      typeof value.documentKey === 'string' &&
+      /^f[0-9]{1,9}$/.test(value.documentKey)
     );
   }
   if (value.type === 'thumbnail') {
@@ -375,7 +407,17 @@ const failureKinds: FailureKind[] = [
   'file-damaged',
   'output-too-large',
   'answer-refused',
+  'placement-refused',
 ];
+
+/**
+ * A page's size in points: exactly a width and a height, each finite, from 1 to 10^8 (the page reading's own bounds).
+ * The one rule: the worker checks PDF.js's size with it before it draws a preview, and the page checks the reply with it.
+ */
+export function isPagePoints(value: unknown): value is PagePoints {
+  const side = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 1 && n <= 1e8;
+  return isRecord(value) && hasOnly(value, ['width', 'height']) && side(value.width) && side(value.height);
+}
 
 /** True when a message the page received has the shape of a `FromWorker` message. */
 export function isFromWorker(value: unknown): value is FromWorker {
@@ -411,6 +453,10 @@ export function isFromWorker(value: unknown): value is FromWorker {
       return true;
     case 'thumbnail':
       return value.image === null || value.image instanceof Uint8Array;
+    case 'preview-size':
+      return hasOnly(value, ['type', 'requestId', 'points']) && isPagePoints(value.points);
+    case 'preview':
+      return hasOnly(value, ['type', 'requestId', 'image', 'points']) && (value.image === null || value.image instanceof Uint8Array) && (value.points === null || isPagePoints(value.points));
     case 'prepared':
       return hasOnly(value, ['type', 'requestId']);
     default:

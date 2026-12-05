@@ -1010,7 +1010,7 @@ async function expectNoPictureBlob(page: Page, seen: Seen[], pictureSize: number
     expect(entry.size, entry.url).not.toBe(pictureSize);
     if (entry.type === 'application/pdf') continue;
     if (entry.type === 'text/javascript') {
-      expect(entry.text, entry.url).toMatch(/^import "http:\/\/localhost:4321\/_astro\/tool\.worker-[A-Za-z0-9_-]{8}\.js";$/);
+      expect(entry.text, entry.url).toMatch(new RegExp(`^import "${new URL(test.info().project.use.baseURL ?? 'http://localhost:4321').origin.replaceAll('/', '\\/').replaceAll('.', '\\.')}\\/_astro\\/tool\\.worker-[A-Za-z0-9_-]{8}\\.js";$`));
       continue;
     }
     // An image Blob is only ever a page thumbnail, a PNG the row shows.
@@ -1042,7 +1042,7 @@ const contract = () => ({ name: 'qz7contract.pdf', mimeType: 'application/pdf', 
 
 /** Opens the page in a fresh context, picks the protected file under its telling name and opens it with its password. */
 async function freshRun(browser: Browser, viewport: { width: number; height: number } | null) {
-  const context = await browser.newContext({ viewport, baseURL: 'http://localhost:4321' });
+  const context = await browser.newContext({ viewport, baseURL: test.info().project.use.baseURL ?? 'http://localhost:4321' });
   await watchPolicy(context);
   await watchPageScripts(context, marker);
   const page = await context.newPage();

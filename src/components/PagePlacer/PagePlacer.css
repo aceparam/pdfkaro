@@ -1,0 +1,197 @@
+/* The page placer's own stylesheet (add-page-placement): a file of its own, linked by the workspace when the placer's
+   code arrives at the first pick on a tool with a placement, so no page links it before a pick. Not a CSS Module, which
+   Astro would link on every tool and hub page; its class names carry their own `pp-` prefix instead. */
+/* A tool's placement (its registry `options`, add-page-placement), placed as a typed text is. */
+.pp-placement {
+  margin-top: 1.5rem;
+}
+/* As the field labels: bold, the body size, the same gap below. */
+.pp-label {
+  margin: 0 0 0.375rem;
+  font-weight: 700;
+}
+/* The hint, between the label and the page row, as a typed text's sentence sits; muted. Each component owns its rules. */
+.pp-note {
+  margin: 0.375rem 0 0;
+  color: var(--muted);
+}
+/* What is wrong, bold in the text colour, as a typed text's sentence is. */
+.pp-error {
+  margin: 0.375rem 0 0;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* The page row: Previous, "Page [3] of 500", Next. It wraps on a narrow screen or with large text. */
+.pp-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.75rem;
+}
+.pp-pageField {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+.pp-pageField label {
+  font-weight: 700;
+}
+/* The site's field look, written here for the placer's own inputs: the control edge, no fill, 4px corners. */
+.pp-control {
+  box-sizing: border-box;
+  min-height: 3rem;
+  padding: 0.625rem 0.75rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--control);
+  border-radius: 4px;
+}
+.pp-pageInput {
+  width: 6.5em;
+}
+
+/* The frame: the column's width, an 8 px gutter of the box's own background around the page, wider than a focused box's
+   ring reaches (7 px), so a box flush with an edge, its lines, its ring and its handle stay inside. Nothing it holds is
+   meant to reach past it; clipping is only a backstop, so nothing ever scrolls sideways. Touch here is the browser's:
+   a swipe scrolls the page and a pinch zooms it. No text is selected and no long-press menu opens on it. */
+.pp-stage {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 8px;
+  overflow: clip;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+/* The page: blank paper until its picture comes, at the size the CSSOM sets from its shape, at most three quarters of the
+   window's height. The boxes are placed on it, from its top-left corner. */
+.pp-paper {
+  position: relative;
+  margin: 0 auto;
+  background: var(--paper);
+  border-radius: 4px;
+  /* The page's own edge, so white paper shows on the white box; the frame has no line of its own, so a phone shows one. */
+  outline: 1px solid var(--line);
+}
+.pp-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+}
+/* The waiting or refusal sentence, as visible text inside the blank paper, in the box's dark colour since paper is white
+   in every mode. */
+.pp-waiting {
+  margin: 0;
+  padding: 1rem;
+  color: var(--place-dark);
+}
+
+/* A placed box: a real button, placed by the CSSOM from its top-left corner. Two lines in two fixed colours that do not
+   follow dark mode, since the page under it stays paper: near-black inside, white outside (drawn by ::before, so a focus
+   ring never takes its place), so at least one shows on any page. No fill, so the page shows through. It takes one
+   finger for itself, so a drag never scrolls the page; two fingers stay the browser's zoom. */
+.pp-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 2px solid var(--place-dark);
+  border-radius: 4px;
+  cursor: move;
+  touch-action: pinch-zoom;
+}
+.pp-box::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 1px solid var(--place-light);
+  border-radius: 4px;
+  pointer-events: none;
+}
+/* The chosen box: a thicker inner line, and its handle. */
+.pp-chosen {
+  border-width: 3px;
+}
+/* Focus on a box: a two-colour ring starting 3 px outside its edge, 2 px near-black inside 2 px white, so it reaches 7 px,
+   inside the frame's 8 px gutter. It takes the place of the site's focus ring, which is too faint on white paper in dark mode. */
+.pp-box:focus-visible {
+  outline: none;
+}
+.pp-box:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border: 2px solid var(--place-dark);
+  outline: 2px solid var(--place-light);
+  border-radius: 4px;
+  pointer-events: none;
+}
+/* The chosen box's corner handle: a 44 by 44 target, placed by the CSSOM around the box's bottom-right corner and moved
+   inward near the frame's edge; a 12 px square drawn in its middle. Hidden from screen readers: the typed width and height
+   are its keyboard way. */
+.pp-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+  touch-action: pinch-zoom;
+}
+.pp-handle::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  box-sizing: border-box;
+  background: var(--place-dark);
+  border: 1px solid var(--place-light);
+  border-radius: 2px;
+}
+
+/* The chosen item's typed fields: one per line at every width, so the legend never takes a cell of its own. */
+.pp-fields {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.pp-fields legend {
+  padding: 0;
+  margin-bottom: 0.375rem;
+  font-weight: 700;
+}
+.pp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+  margin-bottom: 0.75rem;
+}
+.pp-field .pp-error {
+  margin: 0;
+}
+.pp-field label {
+  font-weight: 700;
+}
+.pp-number {
+  width: 100%;
+  max-width: 26rem;
+  min-height: 3rem;
+}
+/* An unavailable secondary button (Previous page on page 1, Next page on the last, Add at the most): muted text, as an
+   unavailable main button has, written here so no published page's look changes. */
+.pp-placement .button-secondary[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+}

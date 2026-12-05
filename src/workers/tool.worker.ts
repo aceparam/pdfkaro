@@ -130,7 +130,15 @@ const scope = self as unknown as WorkerScope;
 const handle = createHandler({
   loadEngine: async (toolId) => {
     const load = engines[`../engines/tools/${toolId}.ts`];
-    return load ? await load() : undefined;
+    if (load) return await load();
+    // The harness tools' test engine, only in the harness build (add-page-placement, design decision 9): the published
+    // build defines the flag as the constant false, so this import is folded away (and scripts/harness-guard.mjs fails
+    // that build if it ever is not).
+    if (import.meta.env.PDFKARO_HARNESS) {
+      const { harnessEngines } = await import('../harness/engine');
+      return Object.hasOwn(harnessEngines, toolId) ? harnessEngines[toolId] : undefined;
+    }
+    return undefined;
   },
   libraries,
   tools,
@@ -144,7 +152,8 @@ const handle = createHandler({
     // The guard comes through `tools`, as it does for an engine: opening, drawing and closing are all raced.
     const { openDocument } = await import('../engines/thumbnail');
     const doc = await openDocument(file, password, given);
-    return { render: (page, box) => doc.render(page, box), close: () => doc.close() };
+    // A placement's preview (add-page-placement) reads the page's size and draws it larger through the same document.
+    return { render: (page, box) => doc.render(page, box), size: (page) => doc.size(page), preview: (page, box) => doc.preview(page, box), close: () => doc.close() };
   },
 });
 

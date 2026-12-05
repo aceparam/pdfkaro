@@ -21,7 +21,7 @@ const workerStarts = [
 }));
 
 export default defineConfig(
-  { ignores: ['dist/', 'dist-base/', '.astro/', 'node_modules/', 'design/', 'test-results/', 'playwright-report/'] },
+  { ignores: ['dist/', 'dist-base/', 'dist-harness/', '.astro/', 'node_modules/', 'design/', 'test-results/', 'playwright-report/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...astro.configs.recommended,
@@ -38,7 +38,8 @@ export default defineConfig(
   },
   {
     // Engines are pure: bytes in, bytes out. They never reach the page or the network.
-    files: ['src/engines/**'],
+    // The harness tools' test engine is under the same rules (add-page-placement).
+    files: ['src/engines/**', 'src/harness/engine.ts'],
     rules: {
       'no-restricted-globals': [
         'error',

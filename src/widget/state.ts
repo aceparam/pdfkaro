@@ -8,7 +8,7 @@ import type { Answer } from './form-answers';
 import { prepareForm, type AnswerLengths, type Answers, type PreparedForm } from './form-fields';
 import { fieldBatch, isOneOf, turnedAwayReasons } from './form-limits';
 import { number, progressFraction } from './format';
-import type { Drawing } from './option-values';
+import type { Drawing, Place } from './option-values';
 import { toggledMarks } from './toggles';
 import { turnedAll, turnedPage, type Turns } from './turns';
 
@@ -78,7 +78,9 @@ export type FailureKind =
    */
   | 'output-too-large'
   /** A form engine refused the answers it was sent, before writing anything (form-answers.ts's `AnswerRefused`); the answers are kept. */
-  | 'answer-refused';
+  | 'answer-refused'
+  /** An engine refused the placement it was sent (option-values.ts's `PlacementRefused`); the items are kept (add-page-placement). */
+  | 'placement-refused';
 
 /** What a picture option's chosen picture is: being read, ready, damaged, saved in a way the tool cannot read, or turned away by the page for its type. */
 export type PictureStatus = 'reading' | 'ready' | 'damaged' | 'unsupported' | 'refused';
@@ -154,9 +156,11 @@ export type State = {
    * a file replaced through "Choose another file" while listing (the new file is listed before the
    * old one is removed). Not kept when the last file is removed, which ends the working area,
    * including a damaged or password file replaced from its notice; "Start again" clears it too.
-   * Never written to storage or the address.
+   * Never written to storage or the address. A placement's items (add-page-placement) are kept through Cancel, a failure
+   * and "Go back to your file", but not through "Choose another file", a new reading of the file, removing it, "Start
+   * again" or leaving the page: they name that file's pages.
    */
-  choices: Readonly<Record<string, string | Drawing>>;
+  choices: Readonly<Record<string, string | Drawing | readonly Place[]>>;
   /**
    * Each picture option's chosen picture, by key: its name, size, pixels and status, never its bytes,
    * which useToolRun holds beside the files. Kept and cleared as `choices` are. Never written to storage or the address.
@@ -213,6 +217,8 @@ export type Action =
   | { type: 'all-turned'; by: 1 | -1 }
   | { type: 'option-set'; key: string; value: string }
   | { type: 'drawing-set'; key: string; drawing: Drawing }
+  /** A placement's items, set once per finished move, add or remove (add-page-placement). */
+  | { type: 'placement-set'; key: string; places: readonly Place[] }
   /** A picture was picked for an option: `reading` while the worker reads it, or `refused` when the page turned it away for its type. */
   | { type: 'picture-chosen'; key: string; name: string; size: number; status: 'reading' | 'refused' }
   | { type: 'picture-read'; key: string; outcome: PictureOutcome }
@@ -283,12 +289,19 @@ export function reducer(state: State, action: Action): State {
     case 'added': {
       if (action.files.length === 0) return state;
       const added = action.files.map((file): FileEntry => ({ ...file, status: 'reading' }));
-      // A new file starts its page marks, order and turns afresh, but keeps what the options show and the pictures chosen.
-      return { ...initialState, step: 'listing', files: [...state.files, ...added], refused: [], refusedHeic: [], choices: state.choices, pictures: state.pictures };
+      // A new file starts its page marks, order and turns afresh, but keeps what the options show and the pictures chosen,
+      // all but a placement's items, which name the pages of the file it replaces.
+      return { ...initialState, step: 'listing', files: [...state.files, ...added], refused: [], refusedHeic: [], choices: withoutPlaces(state.choices), pictures: state.pictures };
     }
     case 'refused':
       return { ...state, refused: action.names, refusedHeic: action.names.map((_, index) => action.heic?.[index] === true) };
     case 'inspected': {
+      // A new reading of a file clears a placement's items, which name its pages; the same file read again after a
+      // result, its password asked for again, keeps them.
+      if (!state.files.some((file) => file.id === action.id && file.askedAgain)) {
+        const kept = withoutPlaces(state.choices);
+        if (kept !== state.choices) state = { ...state, choices: kept };
+      }
       const outcome = action.outcome;
       const turnedAway = turnedAwayOf(outcome);
       const files = state.files.map((file): FileEntry => {
@@ -350,9 +363,11 @@ export function reducer(state: State, action: Action): State {
       const files = state.files.filter((file) => file.id !== action.id);
       // A removed file gives its share of the budget back: the marks are worked out again, with no new reading.
       if (files.length === 0) return initialState;
+      // Removing a file clears a placement's items (a placement tool takes one file, so they were that file's).
+      const choices = withoutPlaces(state.choices);
       // Removing the file that held the form clears it and its answers.
-      if (state.form?.fileId === action.id) return { ...state, files: withBudget(files), form: null, answers: {}, answerLengths: {}, fieldsShown: fieldBatch };
-      return { ...state, files: withBudget(files) };
+      if (state.form?.fileId === action.id) return { ...state, choices, files: withBudget(files), form: null, answers: {}, answerLengths: {}, fieldsShown: fieldBatch };
+      return { ...state, choices, files: withBudget(files) };
     }
     case 'started':
       return { ...state, step: 'working', progress: null, fraction: 0, result: null, failure: null, failedPage: null, failedLimit: null, refused: [], refusedHeic: [] };
@@ -425,6 +440,11 @@ export function reducer(state: State, action: Action): State {
       if (state.step !== 'listing' || typeof action.key !== 'string' || !looksLikeDrawing(action.drawing)) return state;
       return { ...state, choices: { ...state.choices, [action.key]: action.drawing } };
     }
+    case 'placement-set': {
+      // A light check that it is a list of plain items: the placer keeps to the tool's rule, and the engine checks it fully.
+      if (state.step !== 'listing' || typeof action.key !== 'string' || !looksLikePlaces(action.places)) return state;
+      return { ...state, choices: { ...state.choices, [action.key]: action.places } };
+    }
     case 'picture-chosen': {
       if (state.step !== 'listing' || typeof action.key !== 'string' || (action.status !== 'reading' && action.status !== 'refused')) return state;
       const entry: PictureEntry = { name: action.name, size: action.size, status: action.status };
@@ -479,6 +499,24 @@ function tooLargeOf(outcome: Extract<InspectOutcome, { kind: 'too-large' }>): To
   }
   if (outcome.reason === 'pixels') return { reason: 'pixels', pixels: outcome.pixels };
   return { reason: 'work' };
+}
+
+/** Whether a value is a list of objects: the shape of a placement's items, not yet checked against a rule. An empty list is one. */
+function looksLikePlaces(value: unknown): value is readonly Place[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'object' && item !== null && !Array.isArray(item));
+}
+
+/** The choices without any placement's items (a list of objects), the same object when there are none. */
+function withoutPlaces(choices: State['choices']): State['choices'] {
+  const keys = Object.keys(choices).filter((key) => {
+    const value = choices[key];
+    return Array.isArray(value) && value.length > 0 && looksLikePlaces(value);
+  });
+  // An empty list could be a placement or an empty drawing; either way nothing is lost by keeping it.
+  if (keys.length === 0) return choices;
+  const kept: Record<string, string | Drawing | readonly Place[]> = { ...choices };
+  for (const key of keys) delete kept[key];
+  return kept;
 }
 
 /** Whether a value is an array of arrays of numbers: the shape of a drawing, not yet checked against a rule. */

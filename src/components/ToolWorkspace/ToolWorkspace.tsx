@@ -1,11 +1,12 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Progress } from '../../engines/types';
 import type { DrawingOption, ToolWidgetWords } from '../../tools/registry';
+import { loadOnce } from '../../hooks/load-once';
 import { createToolWorker } from '../../hooks/tool-worker';
 import { useFileDrop } from '../../hooks/useFileDrop';
 import { useToolRun } from '../../hooks/useToolRun';
 import { fileCount, formatSize, number, pageCount, progressLine, resultDetail, showMoreLabel, shownAnnouncement } from '../../widget/format';
-import { browserNotice, failureSentence, pixelsAdvice, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, workingLine } from '../../widget/failures';
+import { browserNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, workingLine } from '../../widget/failures';
 import { gridItems, pageOf } from '../../widget/items';
 import {
   chosenPicture,
@@ -19,6 +20,7 @@ import {
   optionsHold,
   optionsShown,
   pictureLine,
+  placedItems,
   pictureNotice,
   picturePicked,
   pictureSentence,
@@ -30,7 +32,7 @@ import {
   type NewPasswordField as PasswordFieldName,
   type OptionHold,
 } from '../../widget/options';
-import { drawingRule, pictureRule, type Drawing } from '../../widget/option-values';
+import { drawingRule, pictureRule, placementErrorId, placementRule, type Drawing } from '../../widget/option-values';
 import { orderSummary } from '../../widget/order';
 import { allAnnouncement, turnAnnouncement, turnCaption, turnChunk, turnedAll, turnedPage, turnOf, turnRules, turnsVersion, type Turns } from '../../widget/turns';
 import { toggledMarks, toggleRules } from '../../widget/toggles';
@@ -69,6 +71,34 @@ type Props = {
    */
   onEmpty(message?: string): void;
 };
+
+/**
+ * The page placer's code (add-page-placement, design decision 8): its own chunk, fetched once per page load at the first
+ * pick on a tool whose options hold a placement, whatever the file holds, and never fetched again by a later render or
+ * pick, even after it fails; a failure is the engine-load failure, for every file alike.
+ */
+const placerLoad = loadOnce(async () => {
+  const module = await import('../PagePlacer/PagePlacer');
+  await linkStylesheet(module.placerStylesheet);
+  return module;
+});
+
+/**
+ * Links the placer's stylesheet, once, and waits for it, so the placer is never drawn without its styles; a stylesheet
+ * that fails to load fails the placer's load as its code would. Same origin only, as the Content Security Policy allows.
+ */
+function linkStylesheet(href: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    link.onload = () => resolve();
+    link.onerror = () => reject(new Error('The stylesheet did not load.'));
+    document.head.appendChild(link);
+  });
+}
+const noHold = () => {};
+type Placer = typeof import('../PagePlacer/PagePlacer').PagePlacer;
 
 /** How many pages are put on the page first (about a screenful), and how many are added each frame after. */
 const drawFirst = 30;
@@ -316,6 +346,57 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // says the file's line. Cancel and "Go back to your file" keep the key, so focus stays on the main button.
   const options = useMemo(() => words.options ?? [], [words.options]);
   const showOptions = options.length > 0 && optionsShown(state);
+  // The placer's chunk, started at mount (the first pick) for a tool with a placement, before the file is read.
+  const hasPlacement = options.some((option) => option.kind === 'placement');
+  const [Placer, setPlacer] = useState<Placer | null>(null);
+  const [placerFailed, setPlacerFailed] = useState(false);
+  const runFailLoad = run.failLoad;
+  useEffect(() => {
+    if (!hasPlacement) return;
+    let live = true;
+    placerLoad.start().then(
+      (module) => {
+        if (live) setPlacer(() => module.PagePlacer);
+      },
+      () => {
+        if (live) setPlacerFailed(true);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [hasPlacement]);
+  // The placer's code could not be fetched: every time the page is back on its file (the pick, "Go back to your file",
+  // another file), it shows the engine-load failure again, whatever the file holds, never a placement left on "Getting
+  // ready" (stage 2, C3). The code is never asked for again (load-once).
+  useEffect(() => {
+    if (placerFailed && state.step === 'listing') runFailLoad();
+  }, [placerFailed, state.step, runFailLoad]);
+  // A placement's refused typed value, by key: it holds the main button with that field's sentence.
+  const [placementErrors, setPlacementErrors] = useState<Readonly<Record<string, string>>>({});
+  // One holder per placement key, kept the same between renders, so the placer's own clean-up runs only when it goes.
+  const placementHolds = useMemo(() => {
+    const holds = new Map<string, (sentence: string | null) => void>();
+    for (const option of options) {
+      if (option.kind !== 'placement') continue;
+      const key = option.key;
+      holds.set(key, (sentence: string | null) =>
+        setPlacementErrors((now) => {
+          if (sentence === null) {
+            if (!Object.hasOwn(now, key)) return now;
+            const next = { ...now };
+            delete next[key];
+            return next;
+          }
+          return now[key] === sentence ? now : { ...now, [key]: sentence };
+        }),
+      );
+    }
+    return holds;
+  }, [options]);
+  // The placer's add button: where focus goes once the file is read when the placement is the first option.
+  const placerFocusRef = useRef<HTMLButtonElement | null>(null);
+  const focusPending = useRef(false);
   // The options drawn: those whose condition holds, in registry order, so one shown by a choice comes after the
   // options before it. Changing the choice neither moves focus nor says anything; the next Tab reaches the option
   // now shown. The first option has no condition (the registry test), so optionRef always has a target.
@@ -338,8 +419,17 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     const free = active === null || active === document.body || active === mainRef.current || active === summaryRef.current;
     if (!focusMovesToOptions(showOptions || form !== null, filesRead, before, free)) return;
     if (form !== null) (formHasFields ? formHeadingRef : noFieldsRef).current?.focus();
-    else optionRef.current?.focus();
-  }, [filesRead, showOptions, form, formHasFields]);
+    else if (optionRef.current) optionRef.current.focus();
+    else if (placerFocusRef.current) placerFocusRef.current.focus();
+    // The placer's chunk has not arrived yet: its add button takes focus as soon as it is drawn.
+    else if (hasPlacement) focusPending.current = true;
+  }, [filesRead, showOptions, form, formHasFields, hasPlacement]);
+  useEffect(() => {
+    if (!Placer || !focusPending.current) return;
+    focusPending.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active === mainRef.current || active === summaryRef.current) placerFocusRef.current?.focus();
+  }, [Placer]);
 
   // The keys of the new passwords whose first field is still being typed: focus is in it and nothing has asked for
   // its sentence since the last key. A space at the end of such a field holds the main button quietly, so typing
@@ -371,8 +461,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // What the rules read besides the choices: the pictures chosen, the new passwords as typed, and which are being typed.
   // Its own dependencies are those the hold depends on, so the memo below follows the same values as before.
   const heldNow = useCallback(
-    (changes: Partial<Held> = {}): Held => ({ pictures: state.pictures, newPasswords: run.newPasswords, typing, ...changes }),
-    [state.pictures, run.newPasswords, typing],
+    (changes: Partial<Held> = {}): Held => ({ pictures: state.pictures, newPasswords: run.newPasswords, typing, placementErrors, ...changes }),
+    [state.pictures, run.newPasswords, typing, placementErrors],
   );
 
   // A shown text that holds the main button back: empty, too long, or with characters its rule does not take.
@@ -630,6 +720,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     picture: (key: string) => pictureErrorId(fieldId(key)),
     firstPassword: (key: string) => firstPasswordErrorId(fieldId(key)),
     againPassword: (key: string) => againPasswordErrorId(fieldId(key)),
+    placement: (key: string) => placementErrorId(fieldId(key)),
   };
   const fieldHoldId = fieldHold ? holdErrorId(fieldHold, options, holdIds) : null;
   const describedBy = [tiedSentence ? whyNotId : null, form && !formHasFields ? noFieldsId : null, fieldHoldId, ...huge.map(hugeId), ...pictureNotices.map(({ key }) => pictureNoticeId(key))]
@@ -819,7 +910,13 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         </div>
       ) : null}
 
-      {state.step === 'failed' && state.failure ? (
+      {state.step === 'failed' && state.failure && placerFailed && state.failure === 'engine-load' ? (
+        // The placer's code could not be fetched: it is never asked for again on this page load, so a button back to the
+        // file would only show this again (stage 2 round 2, U5). The words say to reload, and there is no button.
+        <Notice heading={words.failedHeading} headingRef={failedRef}>
+          <p>{placerLoadSentence}</p>
+        </Notice>
+      ) : state.step === 'failed' && state.failure ? (
         <Notice heading={words.failedHeading} headingRef={failedRef}>
           <p>{failureSentence(state.failure, words, state.choices, state.pictures, state.failedPage, state.failedLimit)}</p>
           <div>
@@ -964,6 +1061,28 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
                     onPick={(file) => void run.pickPicture(option.key, file)}
                     focusRef={index === 0 ? optionRef : undefined}
                   />
+                ) : option.kind === 'placement' ? (
+                  // Its code is its own chunk, started at the first pick; until it arrives the area waits, with no
+                  // control to press. With no rule (which the registry test forbids) it holds the main button back.
+                  Placer ? (
+                    <Placer
+                      key={option.key}
+                      option={option}
+                      id={fieldId(option.key)}
+                      rule={placementRule(toolId, option.key) ?? { maxItems: 0, minSide: 1, initial: { width: 1, height: 1 }, keepShape: false }}
+                      pages={state.files[0]?.pages ?? 0}
+                      places={placedItems(option, state.choices)}
+                      preview={run.preview}
+                      onChange={(places) => run.setPlacement(option.key, places)}
+                      onAskPreview={run.askPreview}
+                      onHold={placementHolds.get(option.key) ?? noHold}
+                      onAnnounce={setAnnouncement}
+                      errorId={placementErrorId(fieldId(option.key))}
+                      focusRef={index === 0 ? placerFocusRef : undefined}
+                    />
+                  ) : (
+                    <p key={option.key}>Getting ready</p>
+                  )
                 ) : option.kind === 'new-password' ? (
                   // Its rule comes from its line in optionPasswords; with none (which the registry test forbids) it always
                   // holds the main button back, so nothing unchecked is sent.

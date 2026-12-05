@@ -5,11 +5,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withPolicy } from './scripts/csp.mjs';
 import { pdfkaroGuardedPdfjs } from './scripts/pdfjs-guard-plugin.mjs';
+import { harnessGuard, harnessReport, reportProblems } from './scripts/harness-guard.mjs';
 import { defaultOrigin, isSiteBase, isSiteOrigin } from './src/site.ts';
 
 // The site normally sits at the root of its address. A preview on GitHub Pages
 // sits under the repo name instead, such as /pdfkaro, and sets SITE_BASE to say so.
 const base = process.env.SITE_BASE || '/';
+
+// The harness build (npm run build:harness, add-page-placement): a test build only, into dist-harness/.
+const harness = process.env.PDFKARO_HARNESS === '1';
 
 // The base ends up in every link and script address, so only a plain path is taken.
 if (!isSiteBase(base)) {
@@ -48,6 +52,32 @@ function cspMeta() {
   };
 }
 
+// The harness build alone (add-page-placement, design decision 9): its test pages are injected here, so the registry, the
+// tool route, the home page, the hubs and the sitemap know nothing of them, and no published page file carries the flag.
+// At the end, the build fails unless the guard's report saw the harness engine in a worker chunk and the harness page in
+// a page chunk (scripts/harness-guard.mjs).
+function harnessPages() {
+  return {
+    name: 'pdfkaro-harness-pages',
+    hooks: {
+      'astro:config:setup': ({ injectRoute }) => {
+        for (const pattern of ['/harness-placement', '/harness-placement-shape']) injectRoute({ pattern, entrypoint: './src/harness/page.astro', prerender: true });
+      },
+      'astro:build:done': () => {
+        const problems = reportProblems(harnessReport);
+        if (problems.length > 0) throw new Error(`harness-guard: ${problems.join('; ')}`);
+      },
+    },
+  };
+}
+const guardMode = harness ? 'report' : 'guard';
+
+/** Whether a page chunk holds the file picker (stage 2, A1). */
+const holdsPicker = (ids) => (ids ?? []).some((id) => id.replaceAll('\\', '/').endsWith('/src/components/FilePicker/FilePicker.tsx'));
+// The bundler's own name for that chunk, recorded as it is named, so its stylesheet (named after the chunk) keeps the
+// picker's name too.
+const pickerChunkNames = new Set();
+
 // Static HTML, one file per page, so /merge-pdf is served with no trailing slash.
 export default defineConfig({
   site: origin,
@@ -64,15 +94,19 @@ export default defineConfig({
   },
   devToolbar: { enabled: false },
   vite: {
+    // The harness build's flag (add-page-placement, design decision 9), always defined as a constant, so the published
+    // build sees a literal false and folds every branch on it away, in the page and the worker bundles alike.
+    define: { 'import.meta.env.PDFKARO_HARNESS': JSON.stringify(harness) },
     // Workers are ES modules, so each tool's engine stays its own file and is
     // fetched only when that tool runs.
     // PDF.js's worker is shipped with PDFkaro's bounds added (scripts/pdfjs-guard-plugin.mjs). The tool worker imports it,
     // so the build guards it here, while it bundles the tool worker: this is the only path to the shipped worker. The
     // dev server serves workers through the page's own plugins, below.
-    plugins: [pdfkaroGuardedPdfjs({ mode: 'serve' })],
+    // The harness guard is on both bundles, page and worker, as the PDF.js guard is split (scripts/harness-guard.mjs).
+    plugins: [pdfkaroGuardedPdfjs({ mode: 'serve' }), harnessGuard({ mode: guardMode, bundle: 'page' })],
     worker: {
       format: 'es',
-      plugins: () => [pdfkaroGuardedPdfjs({ mode: 'build' })],
+      plugins: () => [pdfkaroGuardedPdfjs({ mode: 'build' }), harnessGuard({ mode: guardMode, bundle: 'worker' })],
       rollupOptions: {
         output: {
           // fflate's file is called browser.js; it is named for what it is, so the page-weight and
@@ -93,8 +127,33 @@ export default defineConfig({
         },
       },
     },
+    // The page bundles' names: Astro's own, but the chunk holding the file picker keeps the picker's name, as fflate's,
+    // the fax decoder's and the drawing decoder's chunks keep theirs in the worker. Without it the bundler names that
+    // chunk after whatever module it holds first, which became its preload helper once the workspace gained a dynamic
+    // import of its own (add-page-placement, stage 2, A1); the page-weight, no-upload and request checks name it exactly.
+    environments: {
+      client: {
+        build: {
+          rolldownOptions: {
+            output: {
+              chunkFileNames: (chunk) => {
+                if (!holdsPicker(chunk.moduleIds)) return '_astro/[name].[hash].js';
+                pickerChunkNames.add(`${chunk.name}.css`);
+                return '_astro/FilePicker.[hash].js';
+              },
+              assetFileNames: (asset) =>
+                (asset.names ?? []).some((name) => pickerChunkNames.has(name))
+                  ? '_astro/FilePicker.[hash][extname]'
+                  : '_astro/[name].[hash][extname]',
+            },
+          },
+        },
+      },
+    },
     // PDF.js's Type 1 fonts and decoders, bundled as data for thumbnails (src/workers/pdfjs-data.ts).
     assetsInclude: ['**/*.pfb', '**/*.wasm'],
   },
-  integrations: [react(), cspMeta()],
+  integrations: [react(), cspMeta(), ...(harness ? [harnessPages()] : [])],
+  // The harness build writes to its own folder, so it never empties dist/ under a running server.
+  ...(harness ? { outDir: './dist-harness' } : {}),
 });

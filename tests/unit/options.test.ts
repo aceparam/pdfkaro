@@ -1415,3 +1415,160 @@ describe('the refused-character sentence, shared with form answers (add-form-fie
     expect(refusedCharactersSentence([])).toBe('Some characters cannot be used.');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Placements (add-page-placement, design decision 2).
+
+describe("an engine's check of a placement", async () => {
+  const values = await import('../../src/widget/option-values');
+  const pages = await import('../../src/engines/places');
+  const { acceptedPlacements, layerHundredths, placementRule, PlacementRefused } = values;
+  const { fitPlace, placeToLayer } = pages;
+  const table = { 'test-place': { places: { maxItems: 3, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false } } };
+  const good = { page: 1, left: 1000, top: 2000, width: 5000, height: 1500 };
+  const accept = (value: unknown) => acceptedPlacements('test-place', 'places', value, table);
+
+  it('takes a plain list of plain items under the rule', () => {
+    expect(accept([good])).toEqual([good]);
+    expect(accept([good, { ...good, page: 2 }, { ...good, page: 1_000_000 }])).toHaveLength(3);
+    expect(placementRule('test-place', 'places', table)?.maxItems).toBe(3);
+    expect(placementRule('test-place', 'toString', table)).toBeUndefined();
+    expect(placementRule('toString', 'places', table)).toBeUndefined();
+    // Only own keys of the table count.
+    expect(acceptedPlacements('__proto__', 'places', [good], table)).toBeUndefined();
+  });
+
+  it('refuses what is not a plain list, before reading any item', () => {
+    for (const value of [undefined, null, 'x', 5, {}, { length: 1, 0: good }, new Uint8Array(5), []]) expect(accept(value)).toBeUndefined();
+    class Sub extends Array {}
+    const sub = new Sub();
+    sub.push(good);
+    expect(accept(sub)).toBeUndefined();
+    // One too many: refused by its length, before the first item is read (a getter that throws proves it).
+    const many: unknown[] = [good, good, good, good];
+    Object.defineProperty(many, 0, {
+      get() {
+        throw new Error('an item was read');
+      },
+    });
+    expect(accept(many)).toBeUndefined();
+    // A hole is refused.
+    const holed = [good, good];
+    delete (holed as unknown[])[1];
+    expect(accept(holed)).toBeUndefined();
+  });
+
+  it('refuses an item that is not a plain object of exactly the five keys, before any number', () => {
+    const noPage: Record<string, number> = { ...good };
+    delete noPage.page;
+    for (const item of [noPage, { ...good, extra: 1 }, Object.assign(Object.create({}), good), Object.create(null), [1, 2, 3, 4, 5], null, 'item']) {
+      expect(accept([item])).toBeUndefined();
+    }
+    const proto = JSON.parse('{"page":1,"left":0,"top":0,"width":1200,"height":1200,"__proto__":{}}');
+    expect(accept([proto])).toBeUndefined();
+    // Keys are checked before numbers: a getter on a sixth key is never reached, and a number getter on a bad item never runs.
+    const withGetter = { ...good } as Record<string, unknown>;
+    Object.defineProperty(withGetter, 'sixth', { enumerable: true, get: () => { throw new Error('read'); } });
+    expect(accept([withGetter])).toBeUndefined();
+  });
+
+  it('refuses a value that is not a whole safe number in its bounds', () => {
+    for (const bad of [1.5, -1, Number.NaN, Number.POSITIVE_INFINITY, '5', null, 10n, 10_000_000_001]) {
+      for (const key of ['page', 'left', 'top', 'width', 'height'] as const) expect(accept([{ ...good, [key]: bad }]), `${key} ${String(bad)}`).toBeUndefined();
+    }
+    expect(accept([{ ...good, page: 0 }])).toBeUndefined();
+    expect(accept([{ ...good, page: 1_000_001 }])).toBeUndefined();
+    expect(accept([{ ...good, width: 1199 }])).toBeUndefined();
+    expect(accept([{ ...good, height: 1199 }])).toBeUndefined();
+    expect(accept([{ ...good, width: 1200, height: 1200 }])).toHaveLength(1);
+    expect(accept([{ ...good, left: 9_999_999_000, width: 1001 }])).toBeUndefined();
+    expect(accept([{ ...good, top: 9_999_999_000, height: 1001 }])).toBeUndefined();
+    expect(accept([{ ...good, left: 9_999_998_800, width: 1200 }])).toHaveLength(1);
+  });
+
+  it('counts a layer side in whole hundredths, rounded down past float noise', () => {
+    expect(layerHundredths(595.276)).toBe(59527);
+    expect(layerHundredths(612)).toBe(61200);
+    expect(layerHundredths(0.1 + 0.2)).toBe(30);
+    expect(layerHundredths(841.89)).toBe(84189);
+  });
+
+  it('fits a place inside its page as shown, taking one hundredth over and refusing two', () => {
+    const layer = { width: 612, height: 792 };
+    const flush = { page: 1, left: 61200 - 5000, top: 79200 - 1500, width: 5000, height: 1500 };
+    expect(fitPlace(flush, layer)).toEqual(flush);
+    expect(fitPlace({ ...flush, left: flush.left + 1 }, layer)).toEqual(flush);
+    expect(fitPlace({ ...flush, top: flush.top + 1 }, layer)).toEqual(flush);
+    expect(() => fitPlace({ ...flush, left: flush.left + 2 }, layer)).toThrow(PlacementRefused);
+    expect(() => fitPlace({ ...flush, top: flush.top + 2 }, layer)).toThrow(PlacementRefused);
+  });
+
+  it('maps a place to the layer, points from the bottom-left', () => {
+    expect(placeToLayer({ page: 1, left: 2835, top: 2835, width: 5000, height: 1500 }, { width: 612, height: 792 })).toEqual({ x: 28.35, y: 792 - 28.35 - 15, width: 50, height: 15 });
+  });
+
+  it('refuses with a fixed message that holds no number', () => {
+    const error = new PlacementRefused();
+    expect(error.name).toBe('PlacementRefused');
+    expect(error.message).not.toMatch(/\d/);
+    try {
+      fitPlace({ page: 1, left: 99_999, top: 0, width: 5000, height: 1500 }, { width: 612, height: 792 });
+    } catch (thrown) {
+      expect((thrown as Error).message).not.toMatch(/\d/);
+    }
+  });
+});
+
+describe('a placement among the options (add-page-placement)', async () => {
+  const options = await import('../../src/widget/options');
+  const { optionsHold, optionsToSend, placedItems, holdErrorId, drawnLines } = options;
+  const placement = {
+    kind: 'placement' as const,
+    key: 'places',
+    label: 'Where to put the box',
+    hint: 'Drag it.',
+    itemName: 'box',
+    itemsName: 'boxes',
+    addLabel: 'Add a box on this page',
+    emptySentence: 'Add a box first.',
+  };
+  const way: ToolOption = { kind: 'choice', key: 'way', legend: 'How', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' };
+  const shown = { ...placement, when: { key: 'way', value: 'b' } };
+  const places = [{ page: 1, left: 100, top: 200, width: 5000, height: 1500 }];
+  const placements = { 'test-place': { places: { maxItems: 3, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false } } };
+
+  it('reads its items, and nothing else, from the choices', () => {
+    expect(placedItems(placement, { places })).toBe(places);
+    expect(placedItems(placement, {})).toEqual([]);
+    expect(placedItems(placement, {})).toBe(placedItems(placement, { places: 'x' }));
+    expect(placedItems(placement, { places: [[1, 2]] })).toEqual([]);
+    // A list of places is never taken for a drawing.
+    const drawing = { kind: 'drawing' as const, key: 'places', label: 'L', hint: 'H', clearLabel: 'C', emptySentence: 'E' };
+    expect(drawnLines(drawing, { places })).toEqual([]);
+  });
+
+  it('holds the main button while nothing is placed, with its own sentence under it', () => {
+    expect(optionsHold('test-place', [placement], {}, { placements })).toEqual({ key: 'places', kind: 'empty', sentence: 'Add a box first.' });
+    expect(optionsHold('test-place', [placement], { places: [] }, { placements })).toMatchObject({ kind: 'empty' });
+    expect(optionsHold('test-place', [placement], { places }, { placements })).toBeNull();
+    // With no line in the table, it always holds.
+    expect(optionsHold('test-place', [placement], { places }, { placements: {} })).toMatchObject({ kind: 'empty' });
+  });
+
+  it('holds the main button while a typed field holds a value that does not fit, with that sentence by its field', () => {
+    const held = { placements, placementErrors: { places: 'Use a number from 0 to 160.0.' } };
+    const hold = optionsHold('test-place', [placement], { places }, held);
+    expect(hold).toEqual({ key: 'places', kind: 'placement-field', sentence: 'Use a number from 0 to 160.0.' });
+    const ids = { tied: 'why', text: (k: string) => `t-${k}`, picture: (k: string) => `p-${k}`, firstPassword: (k: string) => `f-${k}`, againPassword: (k: string) => `a-${k}`, placement: (k: string) => `pl-${k}` };
+    expect(holdErrorId(hold!, [placement], ids)).toBe('pl-places');
+    // Nothing placed comes first.
+    expect(optionsHold('test-place', [placement], {}, held)).toMatchObject({ kind: 'empty' });
+  });
+
+  it('sends its items as they are, only while shown', () => {
+    expect(optionsToSend([placement], { places })).toEqual({ places });
+    expect(optionsToSend([way, shown], { places })).toEqual({ way: 'a' });
+    expect(optionsToSend([way, shown], { way: 'b', places })).toEqual({ way: 'b', places });
+    expect(optionsHold('test-place', [way, shown], {}, { placements })).toBeNull();
+  });
+});

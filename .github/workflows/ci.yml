@@ -42,6 +42,12 @@ jobs:
         run: npm run check:csp
       - name: Search tags and sitemap
         run: npm run check:seo
+      - name: No harness in the published build
+        run: npm run check:harness
+      # The harness build (add-page-placement) runs after the published build, never beside it: two Astro builds share
+      # node_modules/.vite, and a build beside a running server breaks the end-to-end tests.
+      - name: Harness build, for the tests of shared pieces no published page uses yet
+        run: npm run build:harness
       - name: Install the test browsers
         run: npx playwright install --with-deps chromium firefox
       - name: End-to-end tests

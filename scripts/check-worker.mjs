@@ -295,8 +295,17 @@ for (const name of engineSources) {
 const workerSourceAllowed = new Set(['fflate', '../engines/qpdf', '@neslinesli93/qpdf-wasm', './pdfjs-data', './pdflib', 'pdfjs-dist', '../engines/thumbnail', '../engines/picture-thumbnail']);
 const workerSource = readFileSync(join('src', 'workers', 'tool.worker.ts'), 'utf8');
 for (const [, specifier] of workerSource.matchAll(/\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g)) {
+  // The harness tools' test engine, imported only under the harness build's flag (add-page-placement), which the
+  // published build folds away: allowed in the source only inside that branch, and never in the built worker.
+  if (specifier === '../harness/engine') {
+    if (!/if \(import\.meta\.env\.PDFKARO_HARNESS\) \{\s*const \{ harnessEngines \} = await import\('\.\.\/harness\/engine'\);/.test(workerSource)) {
+      problems.push("src/workers/tool.worker.ts imports the harness engine outside its flag's branch.");
+    }
+    continue;
+  }
   if (!workerSourceAllowed.has(specifier)) problems.push(`src/workers/tool.worker.ts calls import('${specifier}'), which is not one of its fixed libraries.`);
 }
+if (/harness/i.test(worker)) problems.push('The built tool worker names the harness.');
 if (/\bimport\s*\(\s*[^'"`\s]/.test(workerSource.replace(/\/\/.*$/gm, ''))) problems.push('src/workers/tool.worker.ts calls import() with a computed name.');
 // No worker file imports the registry (src/tools/): the worker knows a tool by its engine, never by its words.
 for (const name of sources(join('src', 'workers'))) {
@@ -614,7 +623,35 @@ for (const path of distFiles) {
   if (readFileSync(path, 'utf8').includes('pdfjsVersion')) problems.push(`${path} holds PDF.js's code, apart from its worker and display files.`);
 }
 
+// The page placer (add-page-placement): its own chunk, imported late by the workspace, never by the worker, and holding
+// no engine code: it imports only the page's own shared chunks (React and the JSX runtime), nothing under src/engines/,
+// and nothing named after an engine or a worker library.
+const placerFiles = files.filter((name) => /^PagePlacer\.[A-Za-z0-9_-]{8}\.js$/.test(name));
+if (placerFiles.length !== 1) problems.push(`Expected the page placer as one file of its own in ${assets}, found ${placerFiles.length}.`);
+for (const name of placerFiles) {
+  const placer = readFileSync(join(assets, name), 'utf8');
+  if (worker.includes(name)) problems.push(`The tool worker names ${name}, the page placer.`);
+  const imported = [...placer.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'`]\.\/([^"'`]+)["'`]/g)].map((match) => match[1]);
+  for (const target of imported) {
+    if (!/^(react|jsx-runtime|rolldown-runtime)\.[A-Za-z0-9_-]{8}\.js$/.test(target)) problems.push(`The page placer (${name}) imports ${target}, which is not one of the page's own shared chunks.`);
+  }
+  for (const id of engineIds) if (imported.some((target) => target.startsWith(`${id}-`))) problems.push(`The page placer imports the ${id} engine.`);
+  for (const sentence of ['qpdf could not', 'The pages could not be read.', 'pdfjsVersion']) if (placer.includes(sentence)) problems.push(`The page placer (${name}) holds engine code ("${sentence}").`);
+}
+// The placement steps (places.ts) stay out of the page reading (pages.ts), so the page tools that read pages never fetch
+// option-values-*.js through pages-*.js (add-page-placement).
+for (const specifier of importsOf(resolve('src', 'engines', 'pages.ts'))) {
+  if (/option-values|places/.test(specifier)) problems.push(`src/engines/pages.ts imports ${specifier}; the placement steps belong in places.ts.`);
+}
+// Its source imports nothing under src/engines/ either.
+for (const path of sources(resolve('src', 'components', 'PagePlacer')).concat([resolve('src', 'widget', 'placement.ts')])) {
+  for (const specifier of importsOf(path)) {
+    const target = targetOf(path, specifier);
+    if (target.includes(`${sep}src${sep}engines${sep}`)) problems.push(`${path} imports ${specifier}, under src/engines/.`);
+  }
+}
+
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js${guardedNote}; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; decode.ts never imports content.ts and brings only the zlib steps, in decode-[hash].js of its own, which Flatten PDF reaches without the tokenizer; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js${guardedNote}; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; decode.ts never imports content.ts and brings only the zlib steps, in decode-[hash].js of its own, which Flatten PDF reaches without the tokenizer; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts; the page placer its own file, importing only React and the JSX runtime and nothing from the engines.`,
 );

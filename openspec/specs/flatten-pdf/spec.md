@@ -230,7 +230,6 @@ When qpdf would draw fields itself, every widget it would draw SHALL be judged a
 - **WHEN** a form does not ask readers to draw its fields and every field carries its own drawing, its font listed only in that drawing, as `form.pdf`, `tagged.pdf` and `flatten-kinds.pdf` are
 - **THEN** no font is judged, the file is not turned away for its fonts, and each field's own drawing is flattened as it is
 
-
 ### Requirement: Where a widget's font is found
 
 Each widget's font SHALL be judged where qpdf takes it when it draws: from the widget's own drawing's font list first, and from the form's font list (`/AcroForm /DR`) only when the drawing has none of that name; an entry in the drawing's list that is there but is not a font SHALL count as a font that cannot draw. (SPEC.md: What we are building, rule 4)
@@ -280,8 +279,23 @@ The read and the job SHALL take time and memory proportional to the file: walks 
 
 #### Scenario: A field drawing that unpacks to a bomb
 
-- **WHEN** fields are drawn and the redrawn fields' existing drawings, measured as qpdf decodes them under a cap whenever their guessed size would pass the 32 MiB text work, pass it, or one uses a filter the plain copy leaves
+- **WHEN** fields are drawn and the redrawn fields' existing drawings, measured whenever their guessed size would pass the 32 MiB text work, pass it, or one uses a filter the plain copy leaves, or one cannot be unpacked with certainty (its data ends early, it has an `/F` key, or it is not zlib data)
 - **THEN** the file is turned away before qpdf flattens it
+
+#### Scenario: Drawings with predictor parameters are always measured
+
+- **WHEN** fields are drawn and a redrawn field's lone Flate drawing has `/DecodeParms`, whatever its guessed size: a PNG predictor (`/Predictor 12`), a TIFF predictor (`/Predictor 2`), or a predictor asking for rows of 500,000,000 columns
+- **THEN** it is measured by the site's own decoder before qpdf flattens; the first two are flattened as before, with the same bytes; the third is turned away at read time within about 150 MB of the test's own memory, and qpdf is never asked to flatten it (on the earlier build the 1.2 KB file planned to flatten and the job peaked at 1.92 GB, then qpdf failed)
+
+#### Scenario: A 1 GiB drawing measured
+
+- **WHEN** a one-page form asking readers to draw its fields has a field with a value whose drawing unpacks to 1 GiB (a 1 MB file)
+- **THEN** the drawing is unpacked only until it passes the 32 MiB text work, the file is turned away at read time in well under a second in Node with no more than about 100 MB above the test's own memory, qpdf is never asked to unpack the drawing, and one qpdf is started to judge the file, as for any other (on the earlier build the read took 1.8 s at a 1.16 GB peak)
+
+#### Scenario: Measured sizes as before
+
+- **WHEN** every widget and comment drawing of every fixture and of the five real forms of the design's measurements is measured
+- **THEN** each size is the one qpdf gave before, and every read outcome and flattened file is the same as on the earlier build, the trailer `/ID` included with the clock fixed
 
 #### Scenario: Ordinary field drawings
 
@@ -291,7 +305,7 @@ The read and the job SHALL take time and memory proportional to the file: walks 
 #### Scenario: Many field drawings measured
 
 - **WHEN** a form asks readers to draw 100,000 widget entries, each with its own compressed drawing, or 20 pages of 1,000 such fields
-- **THEN** every drawing is measured in one qpdf call, judging the first in well under a minute, and reading and flattening the second takes time that grows with the file, not its square
+- **THEN** every drawing's raw data is read in one qpdf call and unpacked in the tool's worker, judging the first in well under a minute (measured as built: 6.4 to 6.6 s for 80,000 drawings, against 4.4 s when qpdf unpacked them), and reading and flattening the second takes time that grows with the file, not its square
 
 #### Scenario: One drawing redrawn for many fields
 
@@ -358,6 +372,16 @@ The read and the job SHALL take time and memory proportional to the file: walks 
 - **WHEN** a form's field drawings each hold the few resources they use, as the fixtures and the measured real forms do (at most 459 counted in a whole file, and no page resources copied)
 - **THEN** the copy count stays far below the bound and the file is judged as before
 
+
+### Requirement: Measured field drawings unpacked by the site's own decoder
+
+Field drawings that are measured SHALL be unpacked by the site's own decoder from their raw data, every byte counted against the 32 MiB text work as it is made, never by qpdf. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: A drawing that unpacks past the text work
+
+- **WHEN** a field drawing that must be measured unpacks past the 32 MiB text work
+- **THEN** the file is turned away before the job, and qpdf never unpacks that drawing
+
 ### Requirement: Working, done and failed
 
 While the job runs the page SHALL show "Reading the file", then the writing progress, with Cancel. When done it SHALL show the result block with `report-flattened.pdf`, its size, Download and the result notes. A failure SHALL say what happened in one sentence with "Go back to your file". (SPEC.md: Tool page anatomy, 6; States every tool handles; Details that apply everywhere)
@@ -393,11 +417,11 @@ No request SHALL carry the file's contents, its name, a field's name or value, a
 
 ### Requirement: Which requests can differ
 
-Which site files the page fetches SHALL depend on the tool only: the read set (qpdf) and the draw set after every pick, and the job set in every job. The differences in the qpdf instance count, at read time and in the job, and that starting a job shows the file was not turned away, SHALL be named. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 22 Nov 2026)
+Which site files the page fetches SHALL depend on the tool only: the read set (qpdf and `fflate`) and the draw set after every pick, and the job set (qpdf and `fflate`) in every job, whether or not any drawing is measured. The differences in the qpdf instance count, at read time and in the job, and that starting a job shows the file was not turned away, SHALL be named. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 22 Nov 2026)
 
 #### Scenario: The uniform-requests test
 
-- **WHEN** `uniform-requests.spec.ts` runs `/flatten-pdf` with `form.pdf`, `flatten-kinds.pdf`, `text.pdf` (no new file), `flatten-cannot-draw.pdf` (turned away), `damaged-xref.pdf` and `password.pdf` (no real file is read as ready and then fails in the job, as the read runs the job's own plan)
+- **WHEN** `uniform-requests.spec.ts` runs `/flatten-pdf` with `form.pdf`, `flatten-kinds.pdf`, `text.pdf` (no new file), `flatten-cannot-draw.pdf` (turned away), `damaged-xref.pdf`, `password.pdf` and a form asking for its fields to be drawn whose field drawing unpacks to 1 GiB (built in the test, turned away by measuring) (no real file is read as ready and then fails in the job, as the read runs the job's own plan)
 - **THEN** each phase fetches the same set of files for every input, apart from the named instance count
 
 #### Scenario: The differences are named
@@ -408,7 +432,7 @@ Which site files the page fetches SHALL depend on the tool only: the read set (q
 #### Scenario: One qpdf to judge every file
 
 - **WHEN** a file is judged, at read time or in the job, whether its fields' drawings are measured or not, and whether it is flattened, has nothing to flatten or is turned away
-- **THEN** exactly one qpdf is started to judge it, and every drawing that needs measuring is measured in one call
+- **THEN** exactly one qpdf is started to judge it, every drawing that needs measuring has its raw data read in one call, and `fflate` and the shared decoder's file were fetched before the file was read, whether or not anything is measured
 
 ### Requirement: Keyboard and screen reader
 

@@ -1,0 +1,58 @@
+// The page placement's timing check (add-page-placement), in the harness-performance project: at phone size, on a CPU
+// slowed four times, after the other harness projects, so no other browser competes for the machine. Judged on the
+// page's own tasks (owner, 30 Nov 2026).
+
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, test } from '../fixtures';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+test('dragging a box for two seconds blocks a CPU slowed four times for no more than 100 ms, and tells the widget once, at the end', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CPU throttling is a Chromium feature');
+  await page.goto('/harness-placement');
+  await page.waitForLoadState('networkidle');
+  await page.locator('input[type=file]').first().setInputFiles(join(here, '../../fixtures/pages-500.pdf'));
+  await expect(page.locator('.pp-picture')).toBeVisible({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Add a box on this page' }).click();
+  const box = page.locator('.pp-box').first();
+  await box.scrollIntoViewIfNeeded();
+  const left = page.getByRole('textbox', { name: 'From the left edge (mm)' });
+  const before = await left.inputValue();
+  const area = (await box.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  await page.evaluate(() => {
+    const long: number[] = [];
+    (window as unknown as { longTasks: number[] }).longTasks = long;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) long.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+    // How many times the status region and the left field change during the drag.
+    const counts = { status: 0 };
+    (window as unknown as { counts: typeof counts }).counts = counts;
+    new MutationObserver(() => (counts.status += 1)).observe(document.querySelector('[role=status]')!, { childList: true, characterData: true, subtree: true });
+  });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const start = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  // About two seconds of pointer moves, back and forth, as a hand would make them.
+  const steps = 120;
+  const seenValues = new Set<string>();
+  for (let i = 0; i < steps; i += 1) {
+    const phase = (i / steps) * Math.PI * 4;
+    await page.mouse.move(start.x + Math.sin(phase) * 60, start.y + Math.cos(phase) * 40);
+    if (i % 30 === 0) seenValues.add(await left.inputValue());
+    await page.waitForTimeout(16);
+  }
+  await page.mouse.move(start.x - 50, start.y + 30);
+  await page.mouse.up();
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  await expect(left).not.toHaveValue(before);
+  const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks.filter((duration) => duration > 100));
+  const counts = await page.evaluate(() => (window as unknown as { counts: { status: number } }).counts);
+  expect(long).toEqual([]);
+  // The fields never moved during the drag: the widget was told once, when it ended.
+  expect([...seenValues]).toEqual([before]);
+  expect(counts.status).toBeLessThanOrEqual(2);
+});

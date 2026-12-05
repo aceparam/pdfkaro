@@ -10,7 +10,7 @@
 // holding the button back until both hold the same password its rule takes. Its
 // value is never in the widget's state: useToolRun holds it, and passes it in.
 
-import type { ChoiceOption, DrawingOption, NewPasswordOption, PictureOption, TextOption, ToolOption } from '../tools/registry';
+import type { ChoiceOption, DrawingOption, NewPasswordOption, PictureOption, PlacementOption, TextOption, ToolOption } from '../tools/registry';
 import { formatSize, number } from './format';
 import {
   cleanText,
@@ -20,6 +20,7 @@ import {
   passwordProblem,
   passwordRule,
   pictureRule,
+  placementRule,
   textProblem,
   textRule,
   type CharacterRule,
@@ -31,6 +32,8 @@ import {
   type PasswordTable,
   type PictureRule,
   type PictureTable,
+  type Place,
+  type PlacementTable,
   type TextProblem,
   type TextRule,
   type TextTable,
@@ -38,7 +41,7 @@ import {
 import type { PictureEntry, State } from './state';
 
 /** What each option holds, by option key: a choice's value, a text as typed, or a drawing's lines. `{}` is every option at its start. */
-export type Choices = Readonly<Record<string, string | Drawing>>;
+export type Choices = Readonly<Record<string, string | Drawing | readonly Place[]>>;
 
 /** Which of a new password's two fields: the password, or the same password again. */
 export type NewPasswordField = 'first' | 'again';
@@ -60,6 +63,10 @@ export type Held = {
   newPasswords?: NewPasswords;
   passwordTable?: PasswordTable;
   typing?: ReadonlySet<string>;
+  /** The placements' table (option-values.ts's when left out). */
+  placements?: PlacementTable;
+  /** A placement's refused typed value, by key: the sentence of the field that holds it (add-page-placement, decision 4). */
+  placementErrors?: Readonly<Record<string, string>>;
 };
 
 /** What a new password's fields hold, as typed; both '' when nothing is. Only own keys count. */
@@ -80,7 +87,17 @@ const noDrawing: Drawing = Object.freeze([]) as Drawing;
 
 export function drawnLines(option: DrawingOption, choices: Choices): Drawing {
   const drawn = Object.hasOwn(choices, option.key) ? choices[option.key] : undefined;
-  return Array.isArray(drawn) ? drawn : noDrawing;
+  // A list of places is never taken for a drawing: a drawing's lines are arrays.
+  return Array.isArray(drawn) && drawn.every((line) => Array.isArray(line)) ? (drawn as Drawing) : noDrawing;
+}
+
+/** One shared empty placement, so an empty placer is not given a new list on every render. */
+const noPlaces: readonly Place[] = Object.freeze([]);
+
+/** A placement's items: its list, else none. A string or a drawing under its key is never taken for one. */
+export function placedItems(option: Pick<PlacementOption, 'key'>, choices: Choices): readonly Place[] {
+  const placed = Object.hasOwn(choices, option.key) ? choices[option.key] : undefined;
+  return Array.isArray(placed) && placed.every((item) => typeof item === 'object' && item !== null && !Array.isArray(item)) ? (placed as readonly Place[]) : noPlaces;
 }
 
 /** What a text's field shows: the text exactly as typed, else ''. */
@@ -119,13 +136,14 @@ export function shownOptions(options: readonly ToolOption[] | undefined, choices
  * password's second field is never sent. The main button cannot start a job while a text or a new
  * password has a problem or a drawing is empty, and the engine checks each again.
  */
-export function optionsToSend(options: readonly ToolOption[] | undefined, choices: Choices, held: Held = {}): Record<string, string | Drawing> {
-  const sent: Record<string, string | Drawing> = {};
+export function optionsToSend(options: readonly ToolOption[] | undefined, choices: Choices, held: Held = {}): Record<string, string | Drawing | readonly Place[]> {
+  const sent: Record<string, string | Drawing | readonly Place[]> = {};
   for (const option of shownOptions(options, choices)) {
     if (option.kind === 'choice') sent[option.key] = chosenValue(option, choices);
     else if (option.kind === 'text') sent[option.key] = cleanText(typedText(option, choices));
     else if (option.kind === 'drawing') sent[option.key] = drawnLines(option, choices);
     else if (option.kind === 'new-password') sent[option.key] = typedPasswords(option, held.newPasswords).first;
+    else if (option.kind === 'placement') sent[option.key] = placedItems(option, choices);
     // A picture's bytes go beside the files (`picturesToSend`), never in the options.
   }
   return sent;
@@ -249,7 +267,7 @@ export function passwordSentence(option: Pick<NewPasswordOption, 'emptySentence'
  * problem by its status (`refused`, `damaged`, `unsupported`); a new password's (`PasswordHoldKind`). `empty`,
  * `reading`, `again-empty`, `again-partial` and `edge-space-quiet` are said under the main button.
  */
-export type HoldKind = TextProblem['kind'] | 'reading' | 'refused' | 'damaged' | 'unsupported' | PasswordHoldKind;
+export type HoldKind = TextProblem['kind'] | 'reading' | 'refused' | 'damaged' | 'unsupported' | PasswordHoldKind | 'placement-field';
 
 /**
  * A text, a drawing, a picture or a new password holding the main button back: its key, what is wrong, and the
@@ -273,6 +291,8 @@ export type HoldIds = {
   picture(key: string): string;
   firstPassword(key: string): string;
   againPassword(key: string): string;
+  /** The sentence of a placement's field that holds a refused value (add-page-placement). Left out, the text's id. */
+  placement?(key: string): string;
 };
 
 /**
@@ -284,6 +304,7 @@ export function holdErrorId(hold: OptionHold, options: readonly ToolOption[], id
   const kind = options.find((option) => option.key === hold.key)?.kind;
   if (kind === 'picture') return ids.picture(hold.key);
   if (kind === 'new-password') return hold.field === 'again' ? ids.againPassword(hold.key) : ids.firstPassword(hold.key);
+  if (kind === 'placement' && ids.placement) return ids.placement(hold.key);
   return ids.text(hold.key);
 }
 
@@ -335,6 +356,16 @@ export function optionsHold(tool: string, options: readonly ToolOption[] | undef
     if (option.kind === 'new-password') {
       const hold = newPasswordHold(tool, option, held);
       if (hold) return hold;
+      continue;
+    }
+    if (option.kind === 'placement') {
+      // Nothing placed, or no line in its table (which the registry test forbids): held with its own sentence, under the button.
+      if (placementRule(tool, option.key, held.placements) === undefined || placedItems(option, choices).length === 0) {
+        return { key: option.key, kind: 'empty', sentence: option.emptySentence };
+      }
+      // A typed value that does not fit: held with that field's sentence, so the place sent is always the place shown.
+      const error = held.placementErrors && Object.hasOwn(held.placementErrors, option.key) ? held.placementErrors[option.key] : undefined;
+      if (typeof error === 'string' && error !== '') return { key: option.key, kind: 'placement-field', sentence: error };
       continue;
     }
     if (option.kind === 'drawing') {

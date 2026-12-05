@@ -14,7 +14,7 @@ import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types'
 import type { FailureKind } from '../widget/state';
 import { browserPace, runInSlices, type Pace } from '../widget/listing';
 import { maxFields } from '../widget/form-limits';
-import { fieldMessages, formReadySteps, isFormOutcome, isFromWorker, settleHoldMs, type ThumbnailBox, type ToWorker, type ZipNaming } from './messages';
+import { fieldMessages, formReadySteps, isFormOutcome, isFromWorker, settleHoldMs, type PagePoints, type ThumbnailBox, type ToWorker, type ZipNaming } from './messages';
 
 /** What a job gives back: its files, or one zip holding `parts` files. */
 export type RunResult = { outputs: Uint8Array[]; parts?: number };
@@ -48,6 +48,17 @@ export class ToolError extends Error {
   }
 }
 
+/**
+ * How a preview ended (add-page-placement): drawn, with its size; not drawn, with its size or none (the page could not
+ * be read); past the time limit, its worker ended, with the size said before drawing if any; or stopped on purpose (the
+ * worker was ended for another reason, or the preview was dropped while it waited for the set), to be asked for again.
+ */
+export type PreviewResult =
+  | { kind: 'drawn'; image: Uint8Array; points: PagePoints | null }
+  | { kind: 'not-drawn'; points: PagePoints | null }
+  | { kind: 'timed-out'; points: PagePoints | null }
+  | { kind: 'stopped' };
+
 /** How a wait for a worker's set ended: it settled, the worker was ended, or the hold passed. */
 export type SettleOutcome = 'settled' | 'ended' | 'timeout';
 
@@ -67,6 +78,9 @@ export class ToolClient {
   // The current worker's set: whether it has settled, and who is waiting for it.
   private settledNow = false;
   private readonly settleWaiters = new Set<(outcome: 'settled' | 'ended') => void>();
+  // A preview's size, said by the worker before it draws, by request (add-page-placement).
+  private readonly previewSizes = new Map<number, PagePoints>();
+  private readonly previewSizeHandlers = new Map<number, (points: PagePoints) => void>();
   // The one thumbnail asked for, and a drop of it waiting for its answer.
   private thumbnailRequest: number | null = null;
   private dropWatch: { requestId: number; resolve(outcome: 'dropped' | 'too-late'): void } | null = null;
@@ -236,6 +250,61 @@ export class ToolClient {
     }
   }
 
+  /**
+   * Draws one page at a preview's size (add-page-placement, design decision 5), through the same path as `thumbnail`:
+   * it waits for the set at most the hold, then is dropped by message (`stopped`, the worker kept); once the set has
+   * settled it has `thumbnailLimitMs`, past which the worker is ended (`timed-out`), which stops PDF.js too. Never fails.
+   */
+  async preview(file: Blob, password: string | undefined, page: number, box: ThumbnailBox, documentKey: string, onSize?: (points: PagePoints) => void): Promise<PreviewResult> {
+    const worker = this.ensureWorker();
+    const reply = this.send<{ image: Uint8Array | null; points: PagePoints | null }>({ type: 'preview', requestId: 0, toolId: this.toolId, file, password, page, box, documentKey });
+    reply.catch(() => {});
+    const requestId = this.nextId - 1;
+    if (onSize) this.previewSizeHandlers.set(requestId, onSize);
+    this.thumbnailRequest = requestId;
+    let finished = false;
+    let dropped = false;
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = (async (): Promise<null> => {
+      const waited = await this.whenSettled(this.holdMs);
+      if (finished || waited === 'ended') return null;
+      if (waited === 'timeout' && (await this.dropThumbnail()) !== 'too-late') {
+        dropped = true;
+        return null;
+      }
+      if (finished) return null;
+      await new Promise<void>((resolve) => (timer = setTimeout(resolve, this.thumbnailLimitMs)));
+      if (!finished && this.worker === worker) {
+        timedOut = true;
+        this.endCurrent('cancelled');
+      }
+      return null;
+    })();
+    // How the worker ended, when it ended under the preview: only the visitor's own end (or a drop while waiting for the
+    // set) means "ask again later"; a crash or a failed load means "not drawn", so the page marks the page failed and
+    // never asks again in a loop (stage 2, C1).
+    const ended = (error: unknown): PreviewResult =>
+      error instanceof ToolError && error.kind === 'cancelled' ? { kind: 'stopped' } : { kind: 'not-drawn', points: this.previewSizes.get(requestId) ?? null };
+    try {
+      const answer = await Promise.race([reply, limit]);
+      if (timedOut) return { kind: 'timed-out', points: this.previewSizes.get(requestId) ?? null };
+      if (dropped) return { kind: 'stopped' };
+      // The limit gave up because the worker ended: the reply has been answered by then, and says how.
+      if (answer === null) return await reply.then(() => ({ kind: 'stopped' }) as PreviewResult, ended);
+      if (answer.image) return { kind: 'drawn', image: answer.image, points: answer.points };
+      return { kind: 'not-drawn', points: answer.points };
+    } catch (error) {
+      return timedOut ? { kind: 'timed-out', points: this.previewSizes.get(requestId) ?? null } : ended(error);
+    } finally {
+      finished = true;
+      clearTimeout(timer);
+      this.previewSizes.delete(requestId);
+      this.previewSizeHandlers.delete(requestId);
+      if (this.thumbnailRequest === requestId) this.thumbnailRequest = null;
+    }
+  }
+
   /** Asks the worker to close the document it keeps open for thumbnails. Nothing happens when no worker is running. */
   closeDocument(): void {
     this.worker?.postMessage({ type: 'close', requestId: this.nextId++, toolId: this.toolId });
@@ -312,7 +381,7 @@ export class ToolClient {
   private send<T>(message: ToWorker, onProgress?: (progress: Progress) => void): Promise<T> {
     const worker = this.ensureWorker();
     if (message.type === 'run') this.jobWorker = true;
-    if (message.type === 'inspect' || message.type === 'inspect-picture' || message.type === 'thumbnail' || message.type === 'run') this.carried.add(worker);
+    if (message.type === 'inspect' || message.type === 'inspect-picture' || message.type === 'thumbnail' || message.type === 'preview' || message.type === 'run') this.carried.add(worker);
     const requestId = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(requestId, { resolve: resolve as (value: unknown) => void, reject, onProgress });
@@ -410,6 +479,19 @@ export class ToolClient {
       case 'done':
         this.settle(data.requestId);
         request.resolve({ outputs: data.outputs, parts: data.parts } satisfies RunResult);
+        return;
+      case 'preview-size':
+        // Kept only for a preview still waited for, and only until it ends.
+        this.previewSizes.set(data.requestId, data.points);
+        this.previewSizeHandlers.get(data.requestId)?.(data.points);
+        return;
+      case 'preview':
+        this.settle(data.requestId);
+        if (this.dropWatch?.requestId === data.requestId) {
+          this.dropWatch.resolve('dropped');
+          this.dropWatch = null;
+        }
+        request.resolve({ image: data.image, points: data.points });
         return;
       case 'thumbnail':
         this.settle(data.requestId);

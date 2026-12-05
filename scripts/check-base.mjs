@@ -95,6 +95,14 @@ for (const problem of csp.problems) problems.push(`${outDir}/${problem}`);
 const search = checkSearch(outDir, { origin, base });
 for (const problem of search.problems) problems.push(`${outDir}: ${problem}`);
 
+// No harness page, module or word under the sub-path either (scripts/check-harness.mjs, add-page-placement).
+// The base goes in as SITE_BASE, not as an argument, the way pages.yml runs the check, so the preview's path is tested here.
+const harness = spawnSync(process.execPath, [join('scripts', 'check-harness.mjs'), outDir], {
+  encoding: 'utf8',
+  env: { ...process.env, SITE_BASE: base },
+});
+if (harness.status !== 0) problems.push(`${outDir}: ${(harness.stderr || harness.stdout).trim()}`);
+
 rmSync(outDir, { recursive: true, force: true });
 
 if (problems.length > 0) {
@@ -102,4 +110,4 @@ if (problems.length > 0) {
   for (const problem of problems) console.error(`  ${problem}`);
   process.exit(1);
 }
-console.log(`${pages.length} pages and ${checked} addresses in them all sit under the sub-path, every page carries the policy, and the search check passes.`);
+console.log(`${pages.length} pages and ${checked} addresses in them all sit under the sub-path, every page carries the policy, the search check passes, and no harness is in the build.`);
