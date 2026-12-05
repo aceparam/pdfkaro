@@ -59,15 +59,20 @@ Before qpdf draws anything, the engine SHALL count each bound and stop at the fi
 - **WHEN** a form holds one drawing whose data qpdf cannot unpack at all (raw deflate with no header), one whose Flate data ends early, and one with an `/F` key, beside fields with ordinary drawings
 - **THEN** those three fields are listed as left as they are and every other field can be filled (on the earlier build the first drawing left every field with a drawing, and the second and third were filled from what qpdf read)
 
+#### Scenario: A drawing whose predictor asks for huge rows
+
+- **WHEN** a field's drawing is Flate with `/DecodeParms << /Predictor 12 /Columns 500000000 >>`, beside an ordinary field
+- **THEN** the drawing is not read, the field is listed as left as it is and the other field can be filled; the read and a job filling the other field each stay within about 150 MB of the test's own memory (on the earlier build the read peaked at 1.64 GB, and the read and job at 2.55 GB)
+
 #### Scenario: Raw drawing data past the text work
 
-- **WHEN** the drawings a form's fields need hold more than 32 MiB of raw data together
-- **THEN** every field with a drawing is listed as left as it is, as when their unpacked size passes the text work, and the raw data held at once never passes what 32 MiB takes in qpdf's capped file
+- **WHEN** the drawings a form's fields need state more than 32 MiB of raw data together
+- **THEN** every field with a drawing is listed as left as it is, as when their unpacked size passes the text work, qpdf is not asked for their data, and the same number of qpdf instances is started as for any other form
 
 #### Scenario: Many changed boxes over one shared font list
 
 - **WHEN** 1,000 changed boxes each have their own drawing, the drawings share one font list of 30,000 entries (given by reference, through shared resources or each drawing's own), and the field font is found only in the form's own font list; or 2,000 such boxes share a list of 100,000 entries
-- **THEN** the copies qpdf would make of that list for each box are counted before qpdf is called, the copy bound is passed and the job stops with the shared output-limit sentence and no file, in time close to that of reading the file, and qpdf is never asked to draw (on the earlier build the first ran 14.9 s at 1.39 GB, then the output limit, and the second 32 s at 2.24 GB, then qpdf failed)
+- **THEN** the copies qpdf would make of that list for each box are counted before qpdf is called, the copy bound is passed and the job stops with the shared output-limit sentence and no file, in time close to that of reading the file, qpdf is never asked to draw, and the job starts four qpdf instances, as any job refused before writing does (on the earlier build the first ran 14.9 s at 1.39 GB, then the output limit, and the second 32 s at 2.24 GB, then qpdf failed)
 
 #### Scenario: A shared font list that holds the field font
 
@@ -85,7 +90,7 @@ Which site files the page fetches SHALL depend on the tool only: qpdf and `fflat
 
 #### Scenario: The uniform-requests test
 
-- **WHEN** `uniform-requests.spec.ts` runs `/fill-pdf-form` with `form.pdf`, `fill-kinds.pdf`, `text.pdf` (no fields), `fill-xfa.pdf`, an XFA-only form, a 2,001-field form, `damaged-xref.pdf` and `password.pdf`
+- **WHEN** `uniform-requests.spec.ts` runs `/fill-pdf-form` with `form.pdf`, `fill-kinds.pdf`, `text.pdf` (no fields), `fill-xfa.pdf`, an XFA-only form, a 2,001-field form, `damaged-xref.pdf`, `password.pdf`, a form whose field drawing unpacks to 1 GiB (with a job filling its other field) and a form of damaged and ordinary field drawings, the last two built in the test
 - **THEN** each phase fetches the same set of files for every input, apart from the named instance count of a damaged file or one waiting for its password
 
 #### Scenario: Instance counts

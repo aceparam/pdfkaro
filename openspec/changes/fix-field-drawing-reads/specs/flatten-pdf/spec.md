@@ -34,6 +34,11 @@ The read and the job SHALL take time and memory proportional to the file: walks 
 - **WHEN** fields are drawn and the redrawn fields' existing drawings, measured whenever their guessed size would pass the 32 MiB text work, pass it, or one uses a filter the plain copy leaves, or one cannot be unpacked with certainty (its data ends early, it has an `/F` key, or it is not zlib data)
 - **THEN** the file is turned away before qpdf flattens it
 
+#### Scenario: Drawings with predictor parameters are always measured
+
+- **WHEN** fields are drawn and a redrawn field's lone Flate drawing has `/DecodeParms`, whatever its guessed size: a PNG predictor (`/Predictor 12`), a TIFF predictor (`/Predictor 2`), or a predictor asking for rows of 500,000,000 columns
+- **THEN** it is measured by the site's own decoder before qpdf flattens; the first two are flattened as before, with the same bytes; the third is turned away at read time within about 150 MB of the test's own memory, and qpdf is never asked to flatten it (on the earlier build the 1.2 KB file planned to flatten and the job peaked at 1.92 GB, then qpdf failed)
+
 #### Scenario: A 1 GiB drawing measured
 
 - **WHEN** a one-page form asking readers to draw its fields has a field with a value whose drawing unpacks to 1 GiB (a 1 MB file)
@@ -125,7 +130,7 @@ Which site files the page fetches SHALL depend on the tool only: the read set (q
 
 #### Scenario: The uniform-requests test
 
-- **WHEN** `uniform-requests.spec.ts` runs `/flatten-pdf` with `form.pdf`, `flatten-kinds.pdf`, `text.pdf` (no new file), `flatten-cannot-draw.pdf` (turned away), `damaged-xref.pdf` and `password.pdf` (no real file is read as ready and then fails in the job, as the read runs the job's own plan)
+- **WHEN** `uniform-requests.spec.ts` runs `/flatten-pdf` with `form.pdf`, `flatten-kinds.pdf`, `text.pdf` (no new file), `flatten-cannot-draw.pdf` (turned away), `damaged-xref.pdf`, `password.pdf` and a form asking for its fields to be drawn whose field drawing unpacks to 1 GiB (built in the test, turned away by measuring) (no real file is read as ready and then fails in the job, as the read runs the job's own plan)
 - **THEN** each phase fetches the same set of files for every input, apart from the named instance count
 
 #### Scenario: The differences are named
