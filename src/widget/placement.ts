@@ -197,8 +197,8 @@ export function pageTakesBoxes(layer: Layer, rule: PlacementRule): boolean {
  * inside would bring it back onto the last. Null on a page narrower or lower than the rule's smallest side.
  */
 export function added(page: number, layer: Layer, rule: PlacementRule, last?: Place): Place | null {
+  if (!pageTakesBoxes(layer, rule)) return null;
   const least = leastOf(rule);
-  if (layer.width < least || layer.height < least) return null;
   const width = Math.min(Math.max(Math.round(rule.initial.width * 100), least), layer.width);
   const height = Math.min(Math.max(Math.round(rule.initial.height * 100), least), layer.height);
   if (!last) return { page, left: Math.floor((layer.width - width) / 2), top: Math.floor((layer.height - height) / 2), width, height };
@@ -357,17 +357,22 @@ export function edgeSentence(edge: Edge): string {
 }
 
 /** The preview's sentences in the blank paper box. */
-export function previewWords(option: ItemWords, page: number): { waiting: string; cannotShow: string; cannotRead: string } {
+export function previewWords(option: ItemWords, page: number, pages: number): { waiting: string; cannotShow: string; cannotRead: string } {
   return {
     waiting: `Getting page ${groupedNumber(page)} ready`,
     cannotShow: `This page could not be shown. You can still place the ${option.itemName} by typing where it goes.`,
-    cannotRead: 'This page cannot be read, so nothing can be placed on it. Choose another page.',
+    cannotRead: `This page cannot be read, so nothing can be placed on it. ${chooseAnother(pages)}`,
   };
 }
 
+/** What to do next when nothing can be placed on the shown page: another page, or, in a one-page file, another file. */
+function chooseAnother(pages: number): string {
+  return pages > 1 ? 'Choose another page.' : 'Choose another file.';
+}
+
 /** Tied to the add button on a page smaller than the smallest box. A draft for the owner. */
-export function tooSmallSentence(option: ItemWords): string {
-  return `This page is smaller than the smallest ${option.itemName}, so nothing can be placed on it. Choose another page.`;
+export function tooSmallSentence(option: ItemWords, pages: number): string {
+  return `This page is too small to place a ${option.itemName} on. ${chooseAnother(pages)}`;
 }
 
 /** The typed fields' labels. */

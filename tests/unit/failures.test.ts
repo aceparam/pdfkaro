@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawingRefusedSentence, failureSentence, outputTooLargeSentence, pageTooLargeSentence, passwordRefusedSentence, pictureRefusedSentence, pictureTooLargeAdvice, repairLinkLabel, repairSentence, textRefusedSentence, tooDamagedSentence, pixelsAdvice, pixelsHeading, refusedSentence, tooLargeNotice, browserNotice, unreadableNotice, workingLine } from '../../src/widget/failures';
+import { drawingRefusedSentence, placerLoadSentence, failureSentence, outputTooLargeSentence, pageTooLargeSentence, passwordRefusedSentence, pictureRefusedSentence, pictureTooLargeAdvice, repairLinkLabel, repairSentence, textRefusedSentence, tooDamagedSentence, pixelsAdvice, pixelsHeading, refusedSentence, tooLargeNotice, browserNotice, unreadableNotice, workingLine } from '../../src/widget/failures';
 import { gridItems, shownItems } from '../../src/widget/items';
 import { fitsInOneZip, zipLimitSentence, zipMaxFiles } from '../../src/widget/zip-limits';
 import { maxTextBytes } from '../../src/widget/text-limits';
@@ -557,5 +557,12 @@ describe('a placement the engine refused (add-page-placement)', () => {
     expect(failureSentence('placement-refused', { options: [{ ...placement, refusedSentence: 'Own words.' }] })).toBe('Own words.');
     expect(failureSentence('placement-refused', {})).toBe('Where the item goes could not be used. Go back to your file and place it again.');
     expect(failureSentence('placement-refused', { options: [placement] })).not.toMatch(/\d/);
+  });
+});
+
+describe("the placer's code failing to load (add-page-placement, stage 2 round 2, U5)", () => {
+  it('says to reload, since asking again on the same page load cannot help, and differs from the published engine-load words', () => {
+    expect(placerLoadSentence).toBe('The tool could not be loaded. Check your connection, then reload this page and choose your file again.');
+    expect(failureSentence('engine-load', { failedHeading: 'x' } as never)).toBe('The tool could not be loaded. Check your connection and try again.');
   });
 });

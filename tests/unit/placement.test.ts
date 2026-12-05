@@ -239,9 +239,10 @@ describe('the shared words (drafts for the owner)', () => {
     expect(pageRefused(500)).toBe('Use a page number from 1 to 500.');
     expect(edgeSentence('left')).toBe('At the left edge.');
     expect(edgeSentence('bottom')).toBe('At the bottom edge.');
-    expect(previewWords(option, 3).waiting).toBe('Getting page 3 ready');
-    expect(previewWords(option, 3).cannotShow).toBe('This page could not be shown. You can still place the box by typing where it goes.');
-    expect(previewWords(option, 3).cannotRead).toBe('This page cannot be read, so nothing can be placed on it. Choose another page.');
+    expect(previewWords(option, 3, 5).waiting).toBe('Getting page 3 ready');
+    expect(previewWords(option, 3, 5).cannotShow).toBe('This page could not be shown. You can still place the box by typing where it goes.');
+    expect(previewWords(option, 3, 5).cannotRead).toBe('This page cannot be read, so nothing can be placed on it. Choose another page.');
+    expect(previewWords(option, 1, 1).cannotRead).toBe('This page cannot be read, so nothing can be placed on it. Choose another file.');
   });
 });
 
@@ -275,7 +276,8 @@ describe('the third copy, and a page too small for a box (stage 2, C5 and C6)', 
     expect(placement.pageTakesBoxes({ width: 1199, height: 84189 }, rule)).toBe(false);
     expect(placement.pageTakesBoxes({ width: 84189, height: 1000 }, rule)).toBe(false);
     expect(placement.pageTakesBoxes({ width: 1200, height: 1200 }, rule)).toBe(true);
-    expect(placement.tooSmallSentence({ itemName: 'box', itemsName: 'boxes' })).toBe('This page is smaller than the smallest box, so nothing can be placed on it. Choose another page.');
+    expect(placement.tooSmallSentence({ itemName: 'box', itemsName: 'boxes' }, 3)).toBe('This page is too small to place a box on. Choose another page.');
+    expect(placement.tooSmallSentence({ itemName: 'box', itemsName: 'boxes' }, 1)).toBe('This page is too small to place a box on. Choose another file.');
   });
 });
 

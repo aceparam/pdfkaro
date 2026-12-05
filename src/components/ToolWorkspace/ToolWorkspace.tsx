@@ -6,7 +6,7 @@ import { createToolWorker } from '../../hooks/tool-worker';
 import { useFileDrop } from '../../hooks/useFileDrop';
 import { useToolRun } from '../../hooks/useToolRun';
 import { fileCount, formatSize, number, pageCount, progressLine, resultDetail, showMoreLabel, shownAnnouncement } from '../../widget/format';
-import { browserNotice, failureSentence, pixelsAdvice, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, workingLine } from '../../widget/failures';
+import { browserNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, workingLine } from '../../widget/failures';
 import { gridItems, pageOf } from '../../widget/items';
 import {
   chosenPicture,
@@ -910,7 +910,13 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         </div>
       ) : null}
 
-      {state.step === 'failed' && state.failure ? (
+      {state.step === 'failed' && state.failure && placerFailed && state.failure === 'engine-load' ? (
+        // The placer's code could not be fetched: it is never asked for again on this page load, so a button back to the
+        // file would only show this again (stage 2 round 2, U5). The words say to reload, and there is no button.
+        <Notice heading={words.failedHeading} headingRef={failedRef}>
+          <p>{placerLoadSentence}</p>
+        </Notice>
+      ) : state.step === 'failed' && state.failure ? (
         <Notice heading={words.failedHeading} headingRef={failedRef}>
           <p>{failureSentence(state.failure, words, state.choices, state.pictures, state.failedPage, state.failedLimit)}</p>
           <div>

@@ -129,6 +129,17 @@ describe('the preview slot (add-page-placement)', async () => {
     expect(nextPreview(queue, listing(file('a')))).toEqual(ask(4, 3));
   });
 
+  it('does not put back a running preview that a later ask for a failed page let go (stage 2 round 2)', () => {
+    // Page 3 failed earlier; page 2 is being drawn; the visitor then goes to page 3, which is never asked again.
+    let queue = finishedPreview(startedPreview(wantPreview(emptyQueue, ask(3, 1)), ask(3, 1)), ask(3, 1), 'failed');
+    queue = startedPreview(wantPreview(queue, ask(2, 2)), ask(2, 2));
+    queue = wantPreview(queue, ask(3, 3));
+    // A job start or a read stops the drawing: page 2 is no longer wanted, so it is not drawn again.
+    queue = stop(queue);
+    expect(queue.previewWanted).toBeNull();
+    expect(nextPreview(queue, listing(file('a')))).toBeUndefined();
+  });
+
   it('asks again for one stopped on purpose, and forgets everything of a removed file', () => {
     let queue = startedPreview(wantPreview(emptyQueue, ask(2)), ask(2));
     queue = stop(queue);

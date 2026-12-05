@@ -14,6 +14,14 @@ const shared: Record<'memory' | 'engine-load' | 'engine', string> = {
   engine: 'Something went wrong. Try again.',
 };
 
+/**
+ * What the page says when the page placer's own code could not be fetched (add-page-placement, stage 2 round 2, U5). The
+ * code is asked for once per page load and the browser keeps a failed import, so trying again on this page cannot help:
+ * the visitor is told to reload, and no button is offered. The published engine-load words stay as they are. A draft for
+ * the owner's text review.
+ */
+export const placerLoadSentence = 'The tool could not be loaded. Check your connection, then reload this page and choose your file again.';
+
 /** What the page says when a new file would grow far past what drawing on it adds (stamp.ts's `OutputLimit`). */
 export const outputLimitSentence = 'The new file would be far larger than expected, so it was not made. The file may be damaged. Try another copy of it.';
 

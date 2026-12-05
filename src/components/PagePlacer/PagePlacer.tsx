@@ -165,7 +165,7 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
   const shape = points ?? a4;
   const css = previewBox(Math.max(1, frameWidth - 2 * gutter), maxHeight, density, shape).css;
   const scale = layer ? screenScale(css.width, layer.width) : 0;
-  const words = previewWords(option, page);
+  const words = previewWords(option, page, pages);
   const onPage = useMemo(() => places.map((place, index) => ({ place, index })).filter((entry) => entry.place.page === page), [places, page]);
   const z = useMemo(() => stackOrder(onPage.map((entry) => entry.place), onPage.findIndex((entry) => entry.index === chosen)), [onPage, chosen]);
   const chosenPlace = chosen !== null && places[chosen]?.page === page ? places[chosen] : undefined;
@@ -630,7 +630,7 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
         </p>
       ) : tooSmall ? (
         <p id={tooSmallId} className={styles.note}>
-          {tooSmallSentence(option)}
+          {tooSmallSentence(option, pages)}
         </p>
       ) : null}
     </div>

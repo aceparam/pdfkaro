@@ -1300,7 +1300,7 @@ describe('PagePlacer, a placement of a test entry (add-page-placement)', async (
   it('marks the add button unavailable on a page smaller than the smallest box, with the sentence tied to it (stage 2, C6)', () => {
     const small = draw([], { page: 1, status: 'drawn', url: 'blob:x', points: { width: 10, height: 841.89 } });
     expect(small).toMatch(/aria-disabled="true" aria-describedby="r1-places-too-small">Add a box on this page<\/button>/);
-    expect(small).toContain('This page is smaller than the smallest box, so nothing can be placed on it. Choose another page.');
+    expect(small).toContain('This page is too small to place a box on. Choose another page.');
   });
 
   it('never makes a picture of the page, reads one back, or writes to storage', () => {

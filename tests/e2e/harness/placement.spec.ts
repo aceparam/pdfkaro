@@ -35,6 +35,9 @@ const pageField = (page: Page) => page.getByRole('textbox', { name: 'Page' });
 const noSidewaysScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 const mm = (locator: Locator) => locator.inputValue().then(Number);
 
+/** The words when the placer's code fails to load (stage 2 round 2, U5). */
+const placerLoadWords = 'The tool could not be loaded. Check your connection, then reload this page and choose your file again.';
+
 async function open(page: Page, slug = 'harness-placement') {
   await page.goto(`/${slug}`);
   await page.waitForLoadState('networkidle');
@@ -623,7 +626,7 @@ test.describe('nothing leaves the page', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a placer chunk refused at the first pick is not asked for again, and the same failure shows after each "Go back" @desktop', async ({ page }) => {
+  test('a placer chunk refused at the first pick: the failure heading takes focus, says to reload, offers no button, and the chunk is asked for once @desktop', async ({ page }) => {
     await open(page);
     let asked = 0;
     await page.route(/PagePlacer\.[A-Za-z0-9_-]{8}\.js$/, (route) => {
@@ -633,15 +636,15 @@ test.describe('nothing leaves the page', () => {
     const failed = page.getByRole('heading', { name: 'The test list was not made.' });
     await picker(page).setInputFiles(fixture('text.pdf'));
     await expect(failed).toBeVisible({ timeout: 30000 });
-    for (let round = 0; round < 2; round += 1) {
-      await page.getByRole('button', { name: 'Go back to your file' }).click();
-      await expect(failed).toBeVisible({ timeout: 30000 });
-      await expect(page.locator('.pp-placement')).toHaveCount(0);
-    }
+    await expect(failed).toBeFocused();
+    await expect(page.getByText(placerLoadWords)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Go back to your file' })).toHaveCount(0);
+    await expect(page.locator('.pp-placement')).toHaveCount(0);
+    await page.waitForTimeout(1000);
     expect(asked).toBe(1);
   });
 
-  test('a placer chunk refused at a first pick of a damaged file shows the same failure, asked for once @desktop', async ({ browser, baseURL }) => {
+  test('a placer chunk refused at a first pick of a damaged file shows the same failure, with no button, asked for once @desktop', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL });
     const page = await context.newPage();
     try {
@@ -652,9 +655,12 @@ test.describe('nothing leaves the page', () => {
         return route.abort();
       });
       await picker(page).setInputFiles(fixture('damaged-xref.pdf'));
-      await expect(page.getByRole('heading', { name: 'The test list was not made.' })).toBeVisible({ timeout: 30000 });
-      await page.getByRole('button', { name: 'Go back to your file' }).click();
-      await expect(page.getByRole('heading', { name: 'The test list was not made.' })).toBeVisible({ timeout: 30000 });
+      const failed = page.getByRole('heading', { name: 'The test list was not made.' });
+      await expect(failed).toBeVisible({ timeout: 30000 });
+      await expect(failed).toBeFocused();
+      await expect(page.getByText(placerLoadWords)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Go back to your file' })).toHaveCount(0);
+      await page.waitForTimeout(1000);
       expect(asked).toBe(1);
     } finally {
       await context.close();

@@ -21,6 +21,8 @@ export type ThumbnailQueue = {
   previewRunning: PreviewAsk | null;
   /** Pages whose preview could not be drawn (refused, or past the time limit), by `previewKey`: never asked again for that file. */
   previewFailed: ReadonlySet<string>;
+  /** The token of the last preview asked for, failed pages included, so a stopped preview asked before it is not put back. */
+  previewLatest: number;
 };
 
 /** One preview asked for: its file, page and pixel box, and the page's own token, so a stale answer is known. */
@@ -35,7 +37,7 @@ export const previewKey = (fileId: string, page: number) => `${fileId}:${page}`;
 /** Whether two asks are the same one: the same file, page and token. */
 const sameAsk = (a: PreviewAsk | null, b: PreviewAsk) => a !== null && a.token === b.token && a.fileId === b.fileId && a.page === b.page;
 
-export const emptyQueue: ThumbnailQueue = { wanted: new Set(), drawing: null, drawn: new Set(), failed: new Set(), previewWanted: null, previewRunning: null, previewFailed: new Set() };
+export const emptyQueue: ThumbnailQueue = { wanted: new Set(), drawing: null, drawn: new Set(), failed: new Set(), previewWanted: null, previewRunning: null, previewFailed: new Set(), previewLatest: 0 };
 
 const withAdded = (set: ReadonlySet<string>, id: string) => new Set([...set, id]);
 const without = (set: ReadonlySet<string>, id: string) => new Set([...set].filter((each) => each !== id));
@@ -79,8 +81,8 @@ function free(state: Pick<State, 'step' | 'files'> & Partial<Pick<State, 'pictur
 
 /** A preview is asked for: it replaces any waiting one. A page whose preview failed for its file is never asked again. */
 export function wantPreview(queue: ThumbnailQueue, ask: PreviewAsk): ThumbnailQueue {
-  if (queue.previewFailed.has(previewKey(ask.fileId, ask.page))) return queue.previewWanted === null ? queue : { ...queue, previewWanted: null };
-  return { ...queue, previewWanted: ask };
+  if (queue.previewFailed.has(previewKey(ask.fileId, ask.page))) return { ...queue, previewWanted: null, previewLatest: ask.token };
+  return { ...queue, previewWanted: ask, previewLatest: ask.token };
 }
 
 /**
@@ -127,15 +129,18 @@ export function forget(queue: ThumbnailQueue, id: string): ThumbnailQueue {
     previewWanted: queue.previewWanted?.fileId === id ? null : queue.previewWanted,
     previewRunning,
     previewFailed: new Set([...queue.previewFailed].filter((key) => !ofFile(key))),
+    previewLatest: queue.previewLatest,
   };
 }
 
 /**
  * The job starts, or a file is about to be read: whatever is being drawn is stopped, to be asked for again later. A
- * stopped preview goes back to waiting, unless a newer one was asked for meanwhile.
+ * stopped preview goes back to waiting, unless a newer one was asked for meanwhile, even one for a page that had failed
+ * and so waits for nothing (stage 2 round 2).
  */
 export function stop(queue: ThumbnailQueue): ThumbnailQueue {
   if (queue.drawing === null) return queue;
-  const previewWanted = queue.previewWanted ?? queue.previewRunning;
+  const running = queue.previewRunning !== null && queue.previewRunning.token === queue.previewLatest ? queue.previewRunning : null;
+  const previewWanted = queue.previewWanted ?? running;
   return { ...queue, drawing: null, previewRunning: null, previewWanted };
 }
