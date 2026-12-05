@@ -299,6 +299,10 @@ No Privacy page words are needed in this change: no published tool has a placeme
 - the larger picture of a page is drawn by the workers from the copy they keep open, shown through a temporary in-browser address forgotten when the page changes, the file goes or the page is left;
 - the sentence "In the other tools, the workers keep nothing open between one picture and the next." becomes untrue for a placement tool that does not show every page (it keeps the document open for its preview): either Edit PDF counts among "tools that show every page", or that sentence is widened.
 
+## Carried forward to Edit PDF (words)
+
+- `tooSmallSentence` writes "a <item>", so an item named "image" would read "a image". Before Edit PDF is published, let each item's words carry their own article (for example `itemWithArticle: 'an image'`) rather than an a/an rule in code (UX, stage 2 round 3). Record it as a task in `add-edit-pdf`.
+
 ## Departures during the build
 
 Recorded for stage 2. Each keeps a promise the plan made where its stated way could not.
