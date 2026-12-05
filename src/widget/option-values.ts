@@ -371,7 +371,7 @@ export class PasswordRefused extends Error {
 // src/engines/pages.ts uses and PDF.js's viewport follows), upright, measured from its top-left corner, in whole
 // hundredths of a point. The page (src/components/PagePlacer) makes it, the widget holds and sends it, and the tool's
 // engine checks it here, through `acceptedPlacements`, before it reads the file, then fits each item to its page with
-// `fitPlace` (src/engines/places.ts, design departure 2). Each tool's most items, smallest side, starting size and whether a box keeps its
+// `fitPlace` (src/engines/places.ts, design departure 1). Each tool's most items, smallest side, starting size and whether a box keeps its
 // shape are written once too, by tool id and key; the registry holds only a placement's words.
 
 /** A whole number of hundredths of a point. */
