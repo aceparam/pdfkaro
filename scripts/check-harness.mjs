@@ -12,13 +12,14 @@
 //   the worker's engine folder. So a harness chunk with no tell-tale words is still caught.
 //
 // Usage: node scripts/check-harness.mjs [folder] [base path, for a build under a sub-path]
+// With no base given, it takes SITE_BASE, as the build does, so pages.yml's preview build (SITE_BASE=/pdfkaro) is read right.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 import { loadedLaterEntries, pageFiles, walk } from './built-files.mjs';
 
 const dist = process.argv[2] ?? 'dist';
-const base = process.argv[3] ?? '/';
+const base = process.argv[3] ?? (process.env.SITE_BASE || '/');
 if (!existsSync(dist)) {
   console.error(`There is no ${dist}/ folder. Run the build first.`);
   process.exit(1);
