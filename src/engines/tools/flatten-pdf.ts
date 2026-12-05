@@ -29,7 +29,7 @@
 import { daFont, daLimit, flag, fontDraws, fontPlace, fullNameWork, measureDrawings, reachedFieldsOf, resolverFor, textOf, widgetSettingsReader } from '../fields';
 import { readPdf } from '../inspect';
 import { outOfMemory } from '../../widget/memory';
-import { pageUpdateWriter, readPages, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
+import { pageUpdateWriter, readPages, treeDepthLimit, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { oneFileLimit } from '../qpdf';
 import { isDict, isRef, type Dict } from '../qpdf-json';
@@ -487,7 +487,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
   // 3b. What qpdf copies while it draws and flattens (fix-flatten-font-lookup, decision 6). qpdf 12.2's `shallowCopy()`
   // is a deep copy: it copies every direct descendant and stops only at indirect objects (stage 2 round 2, F2). So each
   // copy is charged its full direct size (`weightOf`: every dictionary and array, every key's bytes and every leaf, a
-  // string's, name's or number's bytes in units of 64, a reference 1), walked iteratively, stopped past the bound and
+  // string's, name's or number's bytes in units of 32, a reference 1), walked iteratively, stopped past the bound and
   // remembered by the object it walked (direct objects form a tree, so every walk stays linear). Per flattened widget
   // entry, counted on every page that lists it, and charged per entry, never memoised:
   // - flattening: the drawing's /Resources, when indirect, is copied; then /AcroForm /DR is merged in: a type the
@@ -587,7 +587,8 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
         charge += (indirect ? weightOf(resources) : 0) + (fontRaw === undefined || fontRaw === null ? 1 : isRef(fontRaw) ? weightOf(resolve(fontRaw)) : 0);
       }
       for (const type of drTypes) {
-        charge += 1;
+        // The type looked at, its name's bytes: qpdf copies the key into every resources that lack it (stage 2, F5).
+        charge += unitsOf(type.length);
         const drValue = resolve(dr[type]);
         const mine = present(resources, type);
         if (mine === undefined) charge += weightOf(drValue);
@@ -599,23 +600,50 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
       if (copies > bounds.drawingCopies) return { kind: 'doubt', doubt: 'drawing-copies' };
     }
   }
-  // Every page's /Resources copied onto it when indirect or inherited: each copy after the first of the same object.
-  // Each later copy's first `pageAllowance` units are not counted: copying a page's ordinary shared resources costs
-  // qpdf no more than a file holding them on every page (measured, design "As built"), which is in proportion to the file.
+  // Page copies (`limits.pageCopies`). qpdf's `flattenAnnotations` takes every page's /Resources with
+  // `getAttribute("/Resources", true)`, which copies an indirect or inherited value, whatever its kind, onto the page
+  // before a value that is not a dictionary is replaced by `<< >>` (stage 2 round 3, code review); and on every page
+  // whose flattened annotations make content it runs `mergeResources("<< /XObject << >> >>")`, which copies the
+  // resources' /XObject when it is a reference to a dictionary (round 3, both reviewers). The first copy of each object
+  // is in proportion to the file; each later copy is charged its weight beyond `pageAllowance` units: copying a page's
+  // ordinary shared resources costs qpdf no more than a file holding them on every page (measured, design "As built").
   const pageAllowance = 64;
-  const copiedResources = new Set<Dict>();
+  const copiedOnce = new Set<unknown>();
   let pageCopies = 0;
-  for (const page of read.pages) {
-    const own = page.dict['/Resources'];
-    if (own !== undefined && !isRef(own)) continue;
-    const resources = page.resources;
-    if (!resources) continue;
-    if (!copiedResources.has(resources)) {
-      copiedResources.add(resources);
-      continue;
+  const chargeCopy = (key: unknown, value: unknown): boolean => {
+    if (!copiedOnce.has(key)) {
+      copiedOnce.add(key);
+      return false;
     }
-    pageCopies += Math.max(0, weightOf(resources) - pageAllowance);
-    if (pageCopies > bounds.pageCopies) return { kind: 'doubt', doubt: 'page-copies' };
+    pageCopies += Math.max(0, weightOf(value) - pageAllowance);
+    return pageCopies > bounds.pageCopies;
+  };
+  // The page's /Resources as qpdf's `getAttribute` finds it: its own, else up /Parent, a null or missing object
+  // counting as none; with where it was found and whether it was inherited.
+  const effectiveResources = (pageDict: Dict): { raw: unknown; holder: Dict; inherited: boolean } | undefined => {
+    let node: Dict | undefined = pageDict;
+    const seen = new Set<Dict>();
+    for (let depth = 0; node && depth < treeDepthLimit && !seen.has(node); depth++) {
+      seen.add(node);
+      if (Object.hasOwn(node, '/Resources')) {
+        const raw = node['/Resources'];
+        const value = resolve(raw);
+        if (value !== null && value !== undefined) return { raw, holder: node, inherited: node !== pageDict };
+      }
+      const parent = resolve(node['/Parent']);
+      node = isDict(parent) ? parent : undefined;
+    }
+    return undefined;
+  };
+  for (let at = 0; at < read.pages.length; at++) {
+    const found = effectiveResources(read.pages[at]!.dict);
+    if (!found) continue;
+    const value = resolve(found.raw);
+    if ((found.inherited || isRef(found.raw)) && chargeCopy(isRef(found.raw) ? found.raw : found.holder, value)) return { kind: 'doubt', doubt: 'page-copies' };
+    const arrayRead = pageArrays[at]?.read;
+    const makesContent = arrayRead !== undefined && (arrayRead.drawn || arrayRead.widgets.length > 0);
+    const xobjects = isDict(value) ? value['/XObject'] : undefined;
+    if (makesContent && isRef(xobjects) && isDict(resolve(xobjects)) && chargeCopy(xobjects, resolve(xobjects))) return { kind: 'doubt', doubt: 'page-copies' };
   }
   const measureOrDoubt = (doubt: Doubt): FlattenPlan => (doubt === 'text-work' && unmeasured.size > 0 ? { kind: 'measure', ids: [...unmeasured] } : { kind: 'doubt', doubt });
   const arraySums = new Map<ArrayRead, { work: number; options: number; drawn: number; radio: number } | Doubt>();

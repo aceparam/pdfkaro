@@ -120,6 +120,7 @@ export {
   longParents,
   nestedNamesForm,
   orphanWidgets,
+  pageResourcesForm,
   parentLoop,
   sharedCommentForm,
   sharedFontForm,
@@ -132,6 +133,7 @@ export {
   type DrMergeShape,
   type FlattenedKind,
   type FontPlaceOptions,
+  type PageResourcesShape,
   type SharedFontOptions,
 } from './flatten-files';
 

@@ -51,6 +51,10 @@ None.
 - Built files: `fields-*.js` gains `fontPlace` and loses `fieldFont`, `fill-pdf-form-*.js` loses its copy and `flatten-pdf-*.js` gains the copy count and its new lookup call; task 6.1 records each; no file added or removed. Page budget and when WebAssembly is fetched: unchanged.
 - Dependencies: none added; `LICENSES.md` unchanged.
 
+## Owner decision during the build
+
+- **Fix these 3, then merge (5 Dec 2026).** After stage 2 round 2, the owner chose to close three more shapes in one revision (qpdf's per-page copy of a page `/XObject` given by reference; a page `/Resources` that is not a dictionary; long `/DR` type names), have round 4 check only that they are closed, and record anything new found after that as a known limit for a later change rather than another round before merging.
+
 ## Open decisions and owner questions touched
 
 - **Flatten PDF defaults, question (6)** (one sentence for every reason a file is turned away): unchanged; the files this change turns away hear the existing sentence.
@@ -62,4 +66,4 @@ Questions for the owner, put in the pull request as default questions; none bloc
 
 1. When a field's own drawing lists its font with something that is not a font, qpdf draws with that entry. Both tools now refuse it (Flatten turns the file away, Fill a form leaves the field) instead of judging the `/AcroForm /DR` font qpdf does not use. Default: refuse in both, as built.
 2. A field whose drawing has no resources list, or a resources or font list that is not a dictionary, with its font only in `/AcroForm /DR`, is drawn by qpdf with a font the new file does not hold, and readers substitute one (Flatten PDF and Fill a form, already on `main`; no fixture or measured real form has it). Default: leave it for a later change and record it; this change does not alter it.
-3. Flatten PDF turns away a form whose drawings would make qpdf copy more than 80,000 units beyond 5 an entry (every direct descendant, as qpdf's shallow copy is a deep one), or whose pages share page resources that qpdf would copy for more than 100,000 units beyond 64 a page (set by measurement, design "As built"), where the largest ordinary counts measured are 459 and 0.
+3. Flatten PDF turns away a form whose drawings would make qpdf copy more than 80,000 units beyond 5 an entry (every direct descendant, as qpdf's shallow copy is a deep one), or whose pages share page resources (of any kind) or a page `/XObject` dictionary that qpdf would copy for more than 100,000 units beyond 64 a copy (set by measurement, design "As built"), where the largest ordinary counts measured are 459 and 0.

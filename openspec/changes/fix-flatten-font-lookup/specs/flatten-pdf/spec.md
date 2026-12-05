@@ -143,6 +143,16 @@ The read and the job SHALL take time and memory proportional to the file: dictio
 - **WHEN** 2,000 pages share one resource list, or inherit one from the page tree, whose font list holds 2,000 entries, and one page has a drawn comment
 - **THEN** the copies qpdf would make of that list on every page after the first are counted, beyond a small allowance a page, the page-copy bound is passed and the file is turned away at read time, with the tool's existing notice
 
+#### Scenario: Page resources that are not a list, and shared object lists
+
+- **WHEN** 1,000 pages share, or inherit, a page resource entry that is an array of 100,000 items or a long string; or 1,000 pages with a drawn comment or a field each name one shared object list holding a 100,000-item array, through their own resources, shared or inherited ones
+- **THEN** each copy qpdf would make on every page after the first is counted, beyond a small allowance a copy, the page-copy bound is passed and the file is turned away at read time, with the tool's existing notice
+
+#### Scenario: A long name in the form's resource list
+
+- **WHEN** the form's resource list holds a type whose name is 1,000,000 bytes long, beside 1,000 field drawings
+- **THEN** the name is counted by its bytes for every drawing it would be copied into, the bound is passed and the file is turned away at read time
+
 #### Scenario: Ordinary forms and their font lists
 
 - **WHEN** a form's field drawings each hold the few resources they use, as the fixtures and the measured real forms do (at most 459 counted in a whole file, and no page resources copied)

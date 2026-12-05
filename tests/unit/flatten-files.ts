@@ -518,3 +518,45 @@ export function sharedPageFonts(pages: number, entries: number, inherited = fals
   for (let n = 0; n < pages; n++) bodies.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300]${inherited ? '' : own ? ` /Resources << /Font << ${fonts} >> >>` : ' /Resources 6 0 R'}${n === 0 ? ' /Annots [3 0 R]' : ''} >>`);
   return pdf(bodies);
 }
+
+/** Where a page-resources form puts each page's /Resources (stage 2 round 3). */
+export type PageResourcesShape = 'xobject-own' | 'shared' | 'inherited' | 'inherited-direct' | 'mixed' | 'array-indirect' | 'array-inherited' | 'string-indirect';
+
+/**
+ * `pages` pages, each listing a drawn square (one object every page shares) or, with `widgets`, a text widget of its
+ * own (`/DR /Font /Helv`), for the copies qpdf makes of page resources (stage 2 round 3). Object 3 is
+ * `<< /Big [size zeros] >>`; object 7 holds `<< /XObject 3 0 R >>` (or, for `array-indirect`, an array of `size`
+ * zeros; for `string-indirect`, a string of `size` bytes). `xobject-own`: each page's own direct `<< /XObject 3 0 R >>`;
+ * `shared`: each page `/Resources 7 0 R`; `inherited`: the page tree's `/Resources 7 0 R`; `inherited-direct`: the page
+ * tree's direct `<< /XObject 3 0 R >>`; `mixed`: the page tree's `7 0 R` with every odd page's own `7 0 R`;
+ * `array-inherited`: the page tree's `/Resources [size zeros]`.
+ */
+export function pageResourcesForm(pages: number, shape: PageResourcesShape, size: number, widgets = false): Uint8Array {
+  const first = 8;
+  const step = widgets ? 3 : 1;
+  const pageId = (k: number) => first + step * k;
+  const kids = Array.from({ length: pages }, (_, k) => `${pageId(k)} 0 R`).join(' ');
+  const zerosText = `[${Array(size).fill('0').join(' ')}]`;
+  const treeResources = { inherited: ' /Resources 7 0 R', mixed: ' /Resources 7 0 R', 'inherited-direct': ' /Resources << /XObject 3 0 R >>', 'array-inherited': ` /Resources ${zerosText}` }[shape as string] ?? '';
+  const pageResources = (k: number) =>
+    shape === 'xobject-own' ? ' /Resources << /XObject 3 0 R >>' : shape === 'shared' || shape === 'array-indirect' || shape === 'string-indirect' || (shape === 'mixed' && k % 2 === 1) ? ' /Resources 7 0 R' : '';
+  const fields = widgets ? Array.from({ length: pages }, (_, k) => `${pageId(k) + 1} 0 R`).join(' ') : '';
+  const bodies = [
+    widgets ? `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${fields}] /DR << /Font << /Helv 6 0 R >> >> /DA (/Helv 0 Tf 0 g) >> >>` : '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages}${treeResources} >>`,
+    `<< /Big ${zerosText} >>`,
+    '<< /Type /Annot /Subtype /Square /Rect [10 10 110 30] /F 4 /AP << /N 5 0 R >> >>',
+    box(),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    shape === 'array-indirect' ? zerosText : shape === 'string-indirect' ? `(${'a'.repeat(size)})` : '<< /XObject 3 0 R >>',
+  ];
+  for (let k = 0; k < pages; k++) {
+    const annots = widgets ? `${pageId(k) + 1} 0 R` : '4 0 R';
+    bodies.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300]${pageResources(k)} /Annots [${annots}] >>`);
+    if (widgets) {
+      bodies.push(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (w${k}) /V (abc) /DA (/Helv 9 Tf 0 g) /Rect [20 20 150 32] /P ${pageId(k)} 0 R /F 4 /AP << /N ${pageId(k) + 2} 0 R >> >>`);
+      bodies.push(stream(`/Tx BMC EMC % ${k}`, '/Type /XObject /Subtype /Form /BBox [0 0 130 12] /Resources << /Font << /Helv 6 0 R >> >>'));
+    }
+  }
+  return pdf(bodies);
+}
