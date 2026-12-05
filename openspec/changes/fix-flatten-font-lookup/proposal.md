@@ -2,7 +2,7 @@
 
 ## Why
 
-This is a fix to a shipped tool, Flatten PDF (`/flatten-pdf`, Phase 2, "Make smaller and fix", after Repair PDF; `CLAUDE.md` entry 35), not a new tool, and it takes no catalogue position. It is the last item of the owner's order of 2 Dec 2026 recorded in `CLAUDE.md` entry 43 ("…then the drawing of several-line, comb, centred and right-aligned boxes, then `fix-flatten-font-lookup`"); the box drawing (`add-form-box-drawing`, entry 45) and the thumbnail cap (entry 47) are merged and archived. `add-fill-pdf-form` design decision 4 and entry 41 name it.
+This is a fix to a shipped tool, Flatten PDF (`/flatten-pdf`, Phase 2, "Make smaller and fix", after Repair PDF; `CLAUDE.md` entry 35), not a new tool, and it takes no catalogue position. It is the last item of the owner's order of 2 Dec 2026 recorded in `CLAUDE.md` entry 43 ("…then the drawing of several-line, comb, centred and right-aligned boxes, then `fix-flatten-font-lookup`"); the box drawing (`add-form-box-drawing`, entry 45) and the thumbnail cap (entry 48) are merged and archived. `add-fill-pdf-form` design decision 4 and entry 41 name it.
 
 When qpdf draws a field itself (`--generate-appearances`, which Flatten PDF runs when the form asks readers to draw its fields or a value has no drawing), it takes the font the field's `/DA` names from the widget's own `/AP /N` drawing's `/Resources /Font` first, and only when that list does not hold the name from `/AcroForm /DR /Font`. Flatten PDF judges whether a field can be drawn against the font in `/AcroForm /DR` only. So it judges a font qpdf may not draw with:
 

@@ -13,34 +13,47 @@
 :root {
   color-scheme: light dark;
 
-  --bg: #fbfaf6;
-  --text: #1b1b1b;
-  --muted: #5c5c5c;
+  /* The "Tool workspace" look, chosen by the owner on 4 Dec 2026 (design/chosen-2026-12-04/, CLAUDE.md).
+     Page background, boxes, text, secondary text and lines are the mockup's. */
+  --bg: #f4f5f7;
+  /* Boxes and the header bar. */
+  --surface: #ffffff;
+  --text: #16181d;
+  --muted: #5b6170;
+  /* Kept from before, not the mockup's #1a56c4: darker on white. Decided 4 Dec 2026, see CLAUDE.md. */
   --link: #0b4fa8;
-  --line: #d9d6cc;
-  --button-bg: #1b1b1b;
+  --line: #dde0e5;
+  --button-bg: #16181d;
   --button-text: #fff;
 
-  /* Edge of inputs and secondary buttons. Darker than --line so the edge of a
-     control can be seen (6.4 to 1 against the background; --line is 1.39 to 1).
-     Decided 10 Nov 2026, see CLAUDE.md. Dividers and boxes keep --line. */
-  --control: #5c5c5c;
-  /* Inside of inputs: no fill. Decided 10 Nov 2026, see CLAUDE.md. */
+  /* Edge of inputs and secondary buttons. Darker than --line so the edge of a control can be seen:
+     at least 3 to 1 on the page and on a box (the mockup's #9aa0aa is under 3 to 1 on white).
+     Decided 4 Dec 2026, see CLAUDE.md. Dividers and boxes keep --line. */
+  --control: #6b7280;
+  /* Inside of inputs: no fill, so an input shows the white box it sits in. Decided 10 Nov 2026, see CLAUDE.md. */
   --field: transparent;
+  /* The paper a page thumbnail is drawn on: white in light and dark mode alike. */
+  --paper: #fff;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* Dark palette. SPEC.md gives none. Decided 10 Nov 2026, see CLAUDE.md. */
-    --bg: #171614;
-    --text: #ecebe6;
-    --muted: #a8a59c;
+    /* Dark palette. SPEC.md and the mockup give none. Decided 4 Dec 2026, see CLAUDE.md. */
+    --bg: #121316;
+    --surface: #1c1e22;
+    --text: #eceef1;
+    --muted: #a3a8b3;
     --link: #8ab4f0;
-    --line: #3a3833;
-    --button-bg: #ecebe6;
-    --button-text: #171614;
-    --control: #a8a59c;
+    --line: #30333a;
+    --button-bg: #eceef1;
+    --button-text: #121316;
+    --control: #8b919c;
   }
+}
+
+/* The hidden attribute always wins, whatever display a class sets (the home page filter hides groups and items). */
+[hidden] {
+  display: none !important;
 }
 
 /* Page */
@@ -55,12 +68,58 @@ body {
   overflow-wrap: anywhere;
 }
 
-.page {
-  box-sizing: content-box;
-  max-width: 44rem;
+/* The frame: centred, at most 72rem wide. The header bar's row uses it too. */
+.frame {
+  box-sizing: border-box;
+  max-width: 72rem;
+  margin: 0 auto;
   padding: 0 1rem;
-  /* The column sits towards the left on a wide screen. Decided 10 Nov 2026, see CLAUDE.md. */
-  margin-left: clamp(0px, calc((100% - 25rem) * 0.1), 4rem);
+}
+@media (min-width: 48rem) {
+  .frame {
+    padding: 0 1.5rem;
+  }
+}
+
+/* A white box with a thin edge. No shadow, and it never changes on hover. */
+.box {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1.25rem;
+}
+@media (max-width: 30rem) {
+  .box {
+    /* On a phone a box runs to the screen's edges, a white band with lines above and below, and its
+       content keeps the page's 16px gutter. So a tool has the same width it had before the boxes
+       (360px screen: 328px), and the page grid, the drawing pad and the password fields lay out as
+       before. */
+    margin-left: -1rem;
+    margin-right: -1rem;
+    padding: 1.25rem 1rem;
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+  }
+}
+.box > h1:first-child,
+.box > h2:first-child,
+.box > :first-child > h2:first-child {
+  margin-top: 0;
+}
+.box > :last-child {
+  margin-bottom: 0;
+}
+
+/* Text pages, hub pages and the 404 page: one box, no wider than a line of reading text. */
+.reading {
+  max-width: 44rem;
+  margin-top: 2.5rem;
+}
+@media (max-width: 30rem) {
+  .reading {
+    margin-top: 1.25rem;
+  }
 }
 
 /* Type */

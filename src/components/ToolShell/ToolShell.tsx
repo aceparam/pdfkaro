@@ -19,8 +19,8 @@ type Props = {
 };
 
 /**
- * The served part of every tool page: heading, sentence, the tool, then the
- * text below it. Always in this order.
+ * The served part of every tool page: heading, sentence, the tool in a box, then the
+ * text below it in a second box. Always in this order.
  */
 export function ToolShell({ heading, sentence, children, below, related = [], group }: Props) {
   const hasBelow = Boolean(below) || related.length > 0 || Boolean(group);
@@ -29,25 +29,29 @@ export function ToolShell({ heading, sentence, children, below, related = [], gr
     <>
       <h1>{heading}</h1>
       <p className="lede">{sentence}</p>
-      {children}
-      {hasBelow && (
-        <section className={styles.below}>
-          {below}
-          {related.length > 0 && (
-            <>
-              <h2>Related tools</h2>
-              <ToolList items={related} />
-            </>
-          )}
-          {group && (
-            <p className={styles.hub}>
-              <a className="tap" href={group.href}>
-                {`All tools in ${group.name}`}
-              </a>
-            </p>
-          )}
-        </section>
-      )}
+      {/* From 64rem wide the tool and the text below it sit side by side; narrower they stack. The order in the
+          HTML is the same either way, so keyboard and screen reader order never change. */}
+      <div className={styles.workspace}>
+        <div className={`box ${styles.tool}`}>{children}</div>
+        {hasBelow && (
+          <section className={`box ${styles.below}`}>
+            {below}
+            {related.length > 0 && (
+              <>
+                <h2>Related tools</h2>
+                <ToolList items={related} />
+              </>
+            )}
+            {group && (
+              <p className={styles.hub}>
+                <a className="tap" href={group.href}>
+                  {`All tools in ${group.name}`}
+                </a>
+              </p>
+            )}
+          </section>
+        )}
+      </div>
     </>
   );
 }

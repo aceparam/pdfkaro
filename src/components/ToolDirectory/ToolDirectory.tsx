@@ -35,12 +35,16 @@ export function ToolDirectory({ label, groups, inputId = 'tool-filter' }: Props)
       <p role="status" className={count === 0 ? styles.none : 'visually-hidden'}>
         {status}
       </p>
-      {filtered.map((group) => (
-        <section key={group.id} hidden={group.shown === 0}>
-          <h2>{group.name}</h2>
-          <ToolList items={group.items} />
-        </section>
-      ))}
+      {/* Each group is a white box; the boxes sit in a grid of up to three columns. A group the filter hides keeps
+          the hidden attribute, so the grid closes up. */}
+      <div className={styles.groups}>
+        {filtered.map((group) => (
+          <section key={group.id} className="box" hidden={group.shown === 0}>
+            <h2 className={styles.heading}>{group.name}</h2>
+            <ToolList items={group.items} />
+          </section>
+        ))}
+      </div>
     </div>
   );
 }

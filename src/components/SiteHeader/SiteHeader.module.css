@@ -1,12 +1,18 @@
+/* A white bar from edge to edge, with a line under it. Not sticky. */
 .header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.row {
   display: flex;
   flex-wrap: wrap;
   gap: 0 1.5rem;
   align-items: baseline;
-  padding: 0.3125rem 0;
-  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
 }
-.header a {
+.row a {
   display: inline-block;
   padding: 0.5625rem 0;
 }

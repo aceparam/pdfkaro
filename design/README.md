@@ -4,6 +4,8 @@ Static screens that show how PDFkaro pages should look and behave. Use them as a
 
 `SPEC.md` is the source of truth, then `openspec/specs/`. If a screen here differs from either, the spec wins and the screen should be fixed.
 
+**The owner's choice of 4 Dec 2026 wins over these screens' layout and colours.** The owner chose the "Tool workspace" look for every page; its mockup is saved in `chosen-2026-12-04/` (`home.html`, `tool-page.html` and their pictures, light mode only). The screens below are not redrawn: use them for each state's contents and words, and `chosen-2026-12-04/`, `src/styles/site.css` and `openspec/specs/look-and-feel/` for the frame, boxes and colours.
+
 ## What is here
 
 | Path | What it is |

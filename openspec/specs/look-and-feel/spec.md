@@ -2,7 +2,7 @@
 
 ## Purpose
 
-How every page looks and reads: one plain column, system fonts, a fixed small set of colours, plain words, and a list of patterns that never appear. Also the home page, the header and footer, and the pages only the owner may write. Derived from "Look and feel" in `SPEC.md`, which stays the source of truth if the two ever differ.
+How every page looks and reads: white boxes on a light grey page in a centred frame (one column on a phone, two on a wide tool page), system fonts, a fixed small set of colours, plain words, and a list of patterns that never appear. Also the home page, the header and footer, and the pages only the owner may write. Derived from "Look and feel" in `SPEC.md`, which stays the source of truth if the two ever differ.
 
 ## Requirements
 
@@ -17,17 +17,31 @@ Every page SHALL pass this test: in a screenshot, it could be a page one careful
 
 ### Requirement: Layout
 
-Pages SHALL use one column, 44rem maximum width, left-aligned. Sidebars and card grids MUST NOT be used. Spacing SHALL be generous and uneven where content calls for it. (SPEC.md: What to build)
-
-#### Scenario: A page is viewed at 1280px
-
-- **WHEN** a page is opened at 1280px wide
-- **THEN** content sits in one left-aligned column no wider than 44rem
+By the owner's choice of 4 Dec 2026 ("Tool workspace"), pages SHALL sit in one centred frame at most 72rem wide, with a gutter of at least 16px on each side. Sidebars other than a tool page's text box MUST NOT be used. The order of content in the HTML SHALL NOT change with the layout. Spacing SHALL be generous and uneven where content calls for it. (SPEC.md: What to build, overridden by CLAUDE.md: Owner decisions, 4 Dec 2026)
 
 #### Scenario: A page is viewed at 360px
 
-- **WHEN** a page is opened at 360px wide
-- **THEN** nothing overflows sideways and every control can be reached with one thumb
+- **WHEN** any page is opened at 360px wide
+- **THEN** every box is one column, nothing overflows sideways, every control can be reached with one thumb, and on a tool page the file picker is visible without scrolling
+
+#### Scenario: Keyboard order is checked
+
+- **WHEN** a visitor tabs through a tool page at 1280px
+- **THEN** focus goes through the tool before the text beside it, the same order as at 360px
+
+### Requirement: Boxes
+
+Content SHALL sit in white boxes with a thin edge. The home page SHALL show its groups as boxes in a grid of at most three columns. A tool page at 64rem wide or more SHALL show the tool in one box and the text below the tool in a second box beside it; narrower, the boxes SHALL stack in the served order. Text pages, hub pages and the 404 page SHALL keep their content in one box at most 44rem wide. (CLAUDE.md: Owner decisions, 4 Dec 2026)
+
+#### Scenario: A page is viewed at 1280px
+
+- **WHEN** a tool page is opened at 1280px wide
+- **THEN** the heading and sentence sit above two boxes side by side, the tool on the left and the text below the tool on the right, inside a frame no wider than 72rem
+
+#### Scenario: The home page is viewed at 1280px
+
+- **WHEN** the home page is opened at 1280px wide
+- **THEN** the groups are boxes in a grid of three columns, below the site name, the sentence and the filter box
 
 ### Requirement: Type
 
@@ -40,26 +54,26 @@ Pages SHALL use the system font stack and MUST NOT download a web font. Body tex
 
 ### Requirement: Colours
 
-In light mode the background SHALL be `#fbfaf6`, text `#1b1b1b`, secondary text `#5c5c5c` and links `#0b4fa8`. Links SHALL always be underlined. The main button SHALL have a `#1b1b1b` background, white text and 4px corners. Borders SHALL be 1px solid `#d9d6cc` with corners of 4px at most, except the edge of an input or secondary button, which SHALL be `#5c5c5c`. Dark mode colours SHALL be defined in `src/styles/site.css`. (SPEC.md: What to build; CLAUDE.md: decisions of 10 Nov 2026)
+In light mode the page SHALL be `#f4f5f7`, boxes and header `#ffffff`, text `#16181d`, secondary text `#5b6170` and links `#0b4fa8`. Links SHALL always be underlined. The main button SHALL have a `#16181d` background, white text and 4px corners. Lines and box edges SHALL be 1px solid `#dde0e5`, corners 4px at most; an input's or secondary button's edge SHALL be `#6b7280`. No shadow or gradient SHALL be used. (SPEC.md: What to build; CLAUDE.md: Owner decisions, 4 Dec 2026)
 
 #### Scenario: Light mode styles are checked
 
 - **WHEN** the stylesheet is reviewed
-- **THEN** every light mode colour on a page is one of the listed values, and no corner radius exceeds 4px
+- **THEN** every light mode colour on a page is one of the listed values, no corner radius exceeds 4px, and no shadow or gradient is used
 
 #### Scenario: The edge of a control is checked
 
-- **WHEN** the edge of an input or a secondary button is measured against the page background
-- **THEN** the contrast is at least 3 to 1 in light and dark mode, and dividers and boxes still use the line colour
+- **WHEN** the unit test reads the colour tokens
+- **THEN** text and secondary text are at least 4.5 to 1 and control edges at least 3 to 1, on both the page background and a box, in light and dark mode
 
 #### Scenario: Dark mode styles are checked
 
 - **WHEN** the dark mode colours are reviewed
-- **THEN** the main button is still clearly set apart from the background, and the owner is shown the palette to review
+- **THEN** the main button is still clearly set apart from the background, and the owner is shown the palette in the pull request
 
 ### Requirement: Dark mode
 
-Pages SHALL follow the device's light or dark setting under the same rules, with no toggle. Text contrast SHALL be at least 4.5 to 1 in both modes. (SPEC.md: What to build; Definition of done)
+Pages SHALL follow the device's light or dark setting under the same rules, with no toggle. Dark mode colours SHALL be defined in `src/styles/site.css`. Text contrast SHALL be at least 4.5 to 1 in both modes. (SPEC.md: What to build; Definition of done)
 
 #### Scenario: The device is set to dark
 
@@ -91,12 +105,12 @@ The home page SHALL hold the site name, one sentence, a plain text box that filt
 
 ### Requirement: Header and footer
 
-The header SHALL be the site name as a text link and a link to "All tools". It MUST NOT stick to the top while scrolling. The footer SHALL be five text links: About, Privacy, Changes, Known problems, Contact. (SPEC.md: What to build; Banned patterns)
+The header SHALL be a full-width bar holding the site name as a text link and a link to "All tools". It MUST NOT stick to the top while scrolling. The footer SHALL be five text links: About, Privacy, Changes, Known problems, Contact. (SPEC.md: What to build; Banned patterns)
 
 #### Scenario: A page is scrolled
 
 - **WHEN** a visitor scrolls down a long page
-- **THEN** the header scrolls away with the page
+- **THEN** the header bar scrolls away with the page
 
 ### Requirement: Wording
 

@@ -54,6 +54,7 @@ const group = entry && groupOf(groups, entry.tool);
       title={entry.page.title}
       description={entry.page.description}
       structuredData={toolStructuredData({ page: entry.page, group, origin, base, siteName })}
+      layout="wide"
     >
       <ToolShell
         heading={entry.page.heading}

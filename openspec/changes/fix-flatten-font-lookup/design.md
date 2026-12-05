@@ -2,7 +2,7 @@
 
 ## Context
 
-Built on `main` as it stands after `add-thumbnail-cap` (PR #59, `CLAUDE.md` entry 47). See `proposal.md` for why.
+Built on `main` as it stands after `add-thumbnail-cap` (PR #59, `CLAUDE.md` entry 48). See `proposal.md` for why.
 
 Where the two form tools find a field's font today:
 
@@ -313,7 +313,7 @@ Every reviewer probe was run against this engine with its job (`secff/`, `secff2
 
 **Round 4 (confirm-only), the same shape through a deep tree.** Code review found that the climb stopped at 64 levels and charged nothing, so an array `/Resources` inherited from a root 70 `/Pages` levels up still planned `flatten` (1,000 pages × 100,000: qpdf 6.3 s; 4,000 × 400,000: 100.6 s), and an inherited dictionary below depth 64 skipped its `/XObject` charge too. As the owner's decision covers this (the same shape, not a new one), the plan now fails closed: a climb cut at 64 levels with the next node an unseen dictionary turns the file away (`page-copies`); the cap stays, so the work is at most pages × 64. A test (writer `deepTreeForm`) turns away an array and an inherited `<< /XObject 3 0 R >>` at depth 70 in under 2 s, and charges both exactly at 63 levels; on 211d430 the depth-70 shapes planned `flatten` (`ff-failfirst-R4.log`). `cr-probe6` (depth 70, 4,000 × 400,000) is now turned away (plan and refused job 1.1 s, 517 MB peak for the vitest group); `cr-probe4` is still turned away and `cr-probe5`'s control still flattens in 1.29 s. All 33 fixtures and the five real forms give main's read outcomes and output bytes in both tools (no ordinary file comes near 64 levels). `flatten-pdf-*.js` 6,788 B gzip -9; `flatten-stage2` 55 and `flatten-pdf` 36 unit tests, lint, the type check, `spec` and the build checks pass.
 
-The branch also carries two commits that are not part of this change's build: `ce5d468` (archiving `add-thumbnail-cap` and its `CLAUDE.md` entry 47) and the merge `fadba01` of `origin/claude/fervent-curie-3if62o`, which were on the stage 1 branch this build started from.
+The branch also carries two commits that are not part of this change's build: `ce5d468` (archiving `add-thumbnail-cap` and its `CLAUDE.md` entry 48) and the merge `fadba01` of `origin/claude/fervent-curie-3if62o`, which were on the stage 1 branch this build started from.
 
 ### Departures from the plan
 
