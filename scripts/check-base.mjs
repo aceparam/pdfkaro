@@ -96,7 +96,11 @@ const search = checkSearch(outDir, { origin, base });
 for (const problem of search.problems) problems.push(`${outDir}: ${problem}`);
 
 // No harness page, module or word under the sub-path either (scripts/check-harness.mjs, add-page-placement).
-const harness = spawnSync(process.execPath, [join('scripts', 'check-harness.mjs'), outDir, base], { encoding: 'utf8' });
+// The base goes in as SITE_BASE, not as an argument, the way pages.yml runs the check, so the preview's path is tested here.
+const harness = spawnSync(process.execPath, [join('scripts', 'check-harness.mjs'), outDir], {
+  encoding: 'utf8',
+  env: { ...process.env, SITE_BASE: base },
+});
 if (harness.status !== 0) problems.push(`${outDir}: ${(harness.stderr || harness.stdout).trim()}`);
 
 rmSync(outDir, { recursive: true, force: true });
