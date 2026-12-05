@@ -1,0 +1,35 @@
+---
+// The harness tools' page (add-page-placement, design decision 9): injected only by the harness build
+// (astro.config.mjs), served at /harness-placement and /harness-placement-shape, and rendered exactly as a tool page
+// is by [slug].astro: ToolShell and ToolWidget with the tool's own words. Never in the published build: the registry,
+// [slug].astro, the home page, the hubs and the sitemap know nothing of it.
+import Base from '../layouts/Base.astro';
+import { ToolShell } from '../components/ToolShell/ToolShell';
+import { ToolWidget } from '../components/ToolWidget/ToolWidget';
+import { groups } from '../tools/registry';
+import { groupOf, hubLink, pageWords } from '../tools/queries';
+import type { Tool } from '../tools/registry';
+import { harnessSentinel, harnessTools } from './tools';
+
+// The address as built may end in ".html" (build.format 'file'); the slug is its last part either way.
+const slug = Astro.url.pathname.replace(/\/$/, '').replace(/\.html$/, '').split('/').pop();
+const harness = harnessTools.find((tool) => tool.id === slug);
+if (!harness) throw new Error(`No harness tool for ${Astro.url.pathname}.`);
+// The cast is the harness page's alone: a harness tool is a registry tool with its own slug, so the catalogue's slug type
+// is never widened in shipped code.
+const tool = harness as unknown as Tool;
+const page = tool.pages[0]!;
+const words = pageWords(tool, page);
+const group = groupOf(groups, tool)!;
+const base = import.meta.env.BASE_URL;
+---
+
+<Base path={`/${harness.id}`} title={page.title} description={page.description} layout="wide">
+  <ToolShell heading={page.heading} sentence={page.sentence} related={[]} group={hubLink(group, base)}>
+    {words && <ToolWidget client:load toolId={tool.id} accepts={tool.accepts} words={words} preset={page.preset} />}
+    <Fragment slot="below">
+      <p>Test page. It is never published.</p>
+      <p hidden data-harness={harnessSentinel}></p>
+    </Fragment>
+  </ToolShell>
+</Base>

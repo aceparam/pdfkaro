@@ -203,11 +203,40 @@ export type NewPasswordOption = {
 };
 
 /**
- * An option a tool's working area shows once its file has been read, below the file and above
- * the main button, in registry order: a choice, a text, a drawing, a picture or a new password. One with a
- * condition (`when`) is shown, held and sent only while its condition holds.
+ * Items placed on the pages of the tool's one PDF, each a box on one page (add-page-placement). It is the job's input:
+ * it starts empty, and the main button waits until an item is placed. Its limits are written once, in
+ * src/widget/option-values.ts (`optionPlacements`); the registry holds only its words. It works by keyboard and screen
+ * reader alone, so it may be a tool's first option. The shared words every placement says (the page row, the typed
+ * fields, the box names, the remove button) are written once in src/widget/placement.ts.
  */
-export type ToolOption = ChoiceOption | TextOption | DrawingOption | PictureOption | NewPasswordOption;
+export type PlacementOption = {
+  kind: 'placement';
+  /** The key the engine receives: `places`. No page preset of the tool uses it. */
+  key: string;
+  /** Names the placement's group: "Where to put the text". */
+  label: string;
+  /** Between the label and the page row, as a text's sentence sits: how to place, and the keyboard way. */
+  hint: string;
+  /** One item, lower case, in a box's name, the remove button and sentences: "box", "text box", "signature". */
+  itemName: string;
+  /** Several items, lower case, for the count line: "boxes", "text boxes", "signatures". */
+  itemsName: string;
+  /** The add button: "Add a box on this page". */
+  addLabel: string;
+  /** Tied to the main button while nothing is placed: "Add a box first." */
+  emptySentence: string;
+  /** When the engine refuses the placement. Left out: "Where the <itemName> goes could not be used. Go back to your file and place it again." */
+  refusedSentence?: string;
+  /** Shown only while the earlier choice `key` holds `value` (src/widget/options.ts). Left out, always shown. */
+  when?: OptionCondition;
+};
+
+/**
+ * An option a tool's working area shows once its file has been read, below the file and above
+ * the main button, in registry order: a choice, a text, a drawing, a picture, a new password or a placement. One with
+ * a condition (`when`) is shown, held and sent only while its condition holds.
+ */
+export type ToolOption = ChoiceOption | TextOption | DrawingOption | PictureOption | NewPasswordOption | PlacementOption;
 
 /**
  * A form tool's own words (add-form-fields, design decision 10), for a tool whose engine declares `'form-fields'`:

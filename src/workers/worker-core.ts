@@ -7,11 +7,18 @@ import { partName, pictureExtension } from '../widget/format';
 import { outOfMemory } from '../widget/memory';
 import { fitsInOneZip, TooBigForZip } from '../widget/zip-limits';
 import { drawSet, inOrder, libraryOf } from './libraries';
-import { fieldMessages, fieldsPerMessage, isInspectOutcome, isToWorker, settleHoldMs, type FromWorker, type ThumbnailBox } from './messages';
+import { fieldMessages, fieldsPerMessage, isInspectOutcome, isToWorker, settleHoldMs, type FromWorker, type PagePoints, type ThumbnailBox } from './messages';
 
 /** A document kept open so that several pages can be drawn without reading the file again. */
 export type KeptDocument = {
   render(page: number, box: ThumbnailBox): Promise<Uint8Array>;
+  /**
+   * A page's size as shown, in points, with no drawing, for a placement's preview (add-page-placement). Left out by a
+   * picture tool's document (`openPicture`), which can have no placement (the registry test).
+   */
+  size?(page: number): Promise<{ width: number; height: number }>;
+  /** A page drawn at a preview's size, with PDF.js's canvases held to four times the preview's pixels. Left out as `size` is. */
+  preview?(page: number, box: ThumbnailBox): Promise<Uint8Array>;
   close(): Promise<void>;
 };
 
@@ -78,6 +85,8 @@ export function failureKind(error: unknown): FailureKind {
   if (error instanceof Error && error.name === 'FileDamaged') return 'file-damaged';
   // A form engine refused the answers it was sent (form-answers.ts's `AnswerRefused`). Known by name, as above; its message holds nothing of them.
   if (error instanceof Error && error.name === 'AnswerRefused') return 'answer-refused';
+  // An engine refused the placement it was sent (option-values.ts's `PlacementRefused`). Known by name, as above; its message is fixed text.
+  if (error instanceof Error && error.name === 'PlacementRefused') return 'placement-refused';
   // Not every RangeError: a stack overflow or a bad offset in a damaged file is the engine's failure, not memory.
   if (outOfMemory(error)) return 'memory';
   return 'engine';
@@ -240,6 +249,8 @@ export function createHandler(deps: WorkerDeps) {
   // Thumbnails still waiting for the set, and those the page dropped. A dropped thumbnail is answered with no
   // picture at once and never opens its document, so a file that stalls PDF.js can never hold the next read.
   const waitingThumbnails = new Set<number>();
+  // Which of the waiting requests are previews, so a drop answers each in its own shape.
+  const previewRequests = new Set<number>();
   const droppedThumbnails = new Set<number>();
 
   // At most one document is kept open, for drawing thumbnails of one file's pages.
@@ -262,6 +273,35 @@ export function createHandler(deps: WorkerDeps) {
     return closing;
   }
 
+  // Every drawing (a thumbnail or a preview) runs on one chain over the kept document, so the worker itself keeps to one
+  // drawing at a time whatever the page sends: the canvas budget and the kept-document swap are shared state, and a new
+  // document key closes the old document only once the drawing in progress has settled (add-page-placement, decision 5).
+  let drawings: Promise<void> = Promise.resolve();
+  function oneAtATime<T>(step: () => Promise<T>): Promise<T> {
+    const run = drawings.then(step);
+    drawings = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
+  }
+
+  /** The kept document for `documentKey`, opened (closing any other) when it is not the one kept. Runs on the drawing chain. */
+  async function keptFor(data: { file: Blob; password?: string; documentKey: string }, tools: EngineTools, engine: EngineModule): Promise<KeptDocument | null> {
+    if (!deps.openDocument) return null;
+    if (kept?.key !== data.documentKey) {
+      await closeKept();
+      const opening = deps.openDocument(await bytesOf(data.file), data.password, tools, engine.thumbnails);
+      kept = { key: data.documentKey, doc: opening };
+      // A file that cannot be opened is not kept, so it is tried afresh if asked for again.
+      opening.catch(() => {
+        if (kept?.doc === opening) kept = null;
+      });
+    }
+    const current = kept;
+    return current ? await current.doc : null;
+  }
+
   return async function handle(data: unknown): Promise<void> {
     if (!isToWorker(data)) return;
     const { requestId } = data;
@@ -278,7 +318,52 @@ export function createHandler(deps: WorkerDeps) {
       // Only a thumbnail still waiting is dropped. One already past the wait has posted `prepared` first, in the same
       // turn, so the page knows from the order of replies that the drop came too late.
       droppedThumbnails.add(requestId);
-      if (waitingThumbnails.delete(requestId)) deps.post({ type: 'thumbnail', requestId, image: null });
+      // A waiting preview is dropped the same way (the page names it by its request id), answered with no picture.
+      if (waitingThumbnails.delete(requestId)) deps.post(previewRequests.has(requestId) ? { type: 'preview', requestId, image: null, points: null } : { type: 'thumbnail', requestId, image: null });
+      return;
+    }
+    if (data.type === 'preview') {
+      // A preview never fails the tool: any problem gives no picture, and a page whose size cannot be read gives no size.
+      let image: Uint8Array | null = null;
+      let points: PagePoints | null = null;
+      waitingThumbnails.add(requestId);
+      previewRequests.add(requestId);
+      try {
+        const engine = await ready('read', data.toolId).catch(() => undefined);
+        await settled;
+        if (droppedThumbnails.has(requestId)) return;
+        waitingThumbnails.delete(requestId);
+        // Only a PDF drawn by PDF.js has a preview: a tool that draws its own files, or pictures, has none.
+        if (engine && !engine.drawThumbnail && engine.thumbnails === undefined && deps.openDocument) {
+          const { tools, refused } = gated([...engine.loads.read, ...drawSet(engine)]);
+          await oneAtATime(async () => {
+            const doc = await keptFor(data, tools, engine);
+            if (!doc?.size || !doc.preview) return;
+            const size = await doc.size(data.page).catch(() => null);
+            if (!size || refused()) return;
+            points = { width: size.width, height: size.height };
+            // Said before drawing, so a drawing the page ends at its time limit still leaves the page its size.
+            deps.post({ type: 'preview-size', requestId, points });
+            image = await doc.preview(data.page, data.box).catch(() => null);
+          });
+          if (refused()) {
+            image = null;
+            points = null;
+          }
+        }
+      } catch {
+        image = null;
+      } finally {
+        waitingThumbnails.delete(requestId);
+        previewRequests.delete(requestId);
+      }
+      const picture = image as Uint8Array | null;
+      if (!picture) {
+        deps.post({ type: 'preview', requestId, image: null, points });
+        return;
+      }
+      const moved = ownBuffers([picture]);
+      deps.post({ type: 'preview', requestId, image: moved.outputs[0]!, points }, moved.transfer);
       return;
     }
     if (data.type === 'thumbnail') {
@@ -308,19 +393,12 @@ export function createHandler(deps: WorkerDeps) {
           image = ownImage;
         } else if (engine && deps.openDocument) {
           const { tools, refused } = gated([...engine.loads.read, ...drawSet(engine)]);
-          if (kept?.key !== data.documentKey) {
-            // The engine's `thumbnails` says how its files are drawn. The page asks for one thumbnail at a time, so no
-            // second request lands between closing the last document and keeping the new one.
-            await closeKept();
-            const opening = deps.openDocument(await bytesOf(data.file), data.password, tools, engine.thumbnails);
-            kept = { key: data.documentKey, doc: opening };
-            // A file that cannot be opened is not kept, so it is tried afresh if asked for again.
-            opening.catch(() => {
-              if (kept?.doc === opening) kept = null;
-            });
-          }
-          const current = kept;
-          if (current) image = await (await current.doc).render(data.page, data.box);
+          // The engine's `thumbnails` says how its files are drawn. On the drawing chain, so no second drawing lands
+          // between closing the last document and keeping the new one.
+          image = await oneAtATime(async () => {
+            const doc = await keptFor(data, tools, engine);
+            return doc ? await doc.render(data.page, data.box) : null;
+          });
           if (refused()) image = null;
         }
       } catch {

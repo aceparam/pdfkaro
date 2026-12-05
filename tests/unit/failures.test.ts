@@ -540,3 +540,22 @@ describe('form failures and turned-away files (add-form-fields)', () => {
     expect(unreadableNotice('form.pdf', 'damaged', { ...words, damagedAdvice: 'Damaged advice.' }, false, 'xfa-only').advice).toBe('Damaged advice.');
   });
 });
+
+describe('a placement the engine refused (add-page-placement)', () => {
+  const placement: ToolOption = {
+    kind: 'placement',
+    key: 'places',
+    label: 'Where to put the box',
+    hint: 'Drag it.',
+    itemName: 'text box',
+    itemsName: 'text boxes',
+    addLabel: 'Add a text box on this page',
+    emptySentence: 'Add a text box first.',
+  };
+  it("is said in the item's own words, or the tool's own sentence, with no number in it", () => {
+    expect(failureSentence('placement-refused', { options: [placement] })).toBe('Where the text box goes could not be used. Go back to your file and place it again.');
+    expect(failureSentence('placement-refused', { options: [{ ...placement, refusedSentence: 'Own words.' }] })).toBe('Own words.');
+    expect(failureSentence('placement-refused', {})).toBe('Where the item goes could not be used. Go back to your file and place it again.');
+    expect(failureSentence('placement-refused', { options: [placement] })).not.toMatch(/\d/);
+  });
+});

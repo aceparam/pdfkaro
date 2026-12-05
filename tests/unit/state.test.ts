@@ -564,3 +564,60 @@ describe('a form, its answers and its batches (add-form-fields)', () => {
     expect(read.files[0]?.turnedAway).toBeUndefined();
   });
 });
+
+describe('a placement in the state (add-page-placement)', () => {
+  const places = [{ page: 1, left: 100, top: 200, width: 5000, height: 1500 }];
+  const listed = (pages = 3): State =>
+    [
+      { type: 'added', files: [{ id: 'a', name: 'a.pdf', size: 10 }] },
+      { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages } },
+    ].reduce((now, action) => reducer(now, action as Action), initialState);
+  const placed = () => reducer(listed(), { type: 'placement-set', key: 'places', places });
+
+  it('is set only while listing, and only with the shape of places', () => {
+    expect(placed().choices).toEqual({ places });
+    expect(reducer(initialState, { type: 'placement-set', key: 'places', places }).choices).toEqual({});
+    expect(reducer(listed(), { type: 'placement-set', key: 'places', places: [[1, 2]] as unknown as typeof places }).choices).toEqual({});
+    expect(reducer(listed(), { type: 'placement-set', key: 'places', places: 'x' as unknown as typeof places }).choices).toEqual({});
+    // An empty list is a placement with nothing placed.
+    expect(reducer(placed(), { type: 'placement-set', key: 'places', places: [] }).choices).toEqual({ places: [] });
+  });
+
+  it('is kept through a job, Cancel, a failure and "Go back to your file"', () => {
+    let state = reducer(placed(), { type: 'started' });
+    expect(state.choices).toEqual({ places });
+    state = reducer(state, { type: 'back-to-files' });
+    expect(state.choices).toEqual({ places });
+    state = reducer(reducer(state, { type: 'started' }), { type: 'failed', failure: 'placement-refused' });
+    expect(state.failure).toBe('placement-refused');
+    expect(reducer(state, { type: 'back-to-files' }).choices).toEqual({ places });
+    state = reducer(reducer(placed(), { type: 'started' }), { type: 'finished', result: { name: 'a.txt', size: 3 } });
+    expect(reducer(state, { type: 'back-to-files' }).choices).toEqual({ places });
+  });
+
+  it('is kept when the same file asks for its password again after a result', () => {
+    let state = reducer(placed(), { type: 'password-again', ids: ['a'] });
+    state = reducer(state, { type: 'reading-again', id: 'a' });
+    state = reducer(state, { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } });
+    expect(state.choices).toEqual({ places });
+  });
+
+  it('is cleared by "Start again", removing or replacing the file, a new reading, and leaving the page', () => {
+    // "Start again" and leaving the page (pagehide calls clear('all'), which resets).
+    expect(reducer(placed(), { type: 'reset' }).choices).toEqual({});
+    // Removing the file.
+    expect(reducer(placed(), { type: 'removed', id: 'a' }).choices).toEqual({});
+    // Replacing it ("Choose another file" lists the new file before removing the old).
+    const replaced = reducer(reducer(placed(), { type: 'added', files: [{ id: 'b', name: 'b.pdf', size: 10 }] }), { type: 'removed', id: 'a' });
+    expect(replaced.choices).toEqual({});
+    // A new reading of it.
+    expect(reducer(placed(), { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } }).choices).toEqual({});
+  });
+
+  it('leaves other options alone when places are cleared', () => {
+    const both = reducer(reducer(listed(), { type: 'option-set', key: 'way', value: 'b' }), { type: 'placement-set', key: 'places', places });
+    const drawn = reducer(both, { type: 'drawing-set', key: 'drawing', drawing: [[1, 2, 3, 4]] });
+    const replaced = reducer(drawn, { type: 'added', files: [{ id: 'b', name: 'b.pdf', size: 10 }] });
+    expect(replaced.choices).toEqual({ way: 'b', drawing: [[1, 2, 3, 4]] });
+  });
+});

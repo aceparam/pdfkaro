@@ -553,3 +553,17 @@ describe('the form-word character loop (add-form-fields, stage 2)', () => {
     expect(emoji).toBeLessThan(4 * letters + 20);
   }, 30_000);
 });
+
+describe('the placement-refused failure (add-page-placement)', () => {
+  it('is a failure kind the page accepts, with no page, file or limit', () => {
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'placement-refused' })).toBe(true);
+    expect(isFromWorker({ type: 'failed', requestId: 1, kind: 'placement-refused', page: 3 })).toBe(false);
+  });
+
+  it('is the kind an error named PlacementRefused maps to', async () => {
+    const { failureKind } = await import('../../src/workers/worker-core');
+    const { PlacementRefused } = await import('../../src/widget/option-values');
+    expect(failureKind(new PlacementRefused())).toBe('placement-refused');
+    expect(failureKind(Object.assign(new Error('x'), { name: 'PlacementRefused' }))).toBe('placement-refused');
+  });
+});

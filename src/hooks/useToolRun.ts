@@ -9,12 +9,13 @@ import { shownItems } from '../widget/items';
 import type { Answer } from '../widget/form-answers';
 import { answersToSend, prepareFormSteps } from '../widget/form-fields';
 import { jobOptions, picturesToReread, picturesToSend, rereadPicture, type NewPasswordField, type NewPasswords } from '../widget/options';
-import { pictureRule, type Drawing } from '../widget/option-values';
+import { pictureRule, type Drawing, type Place } from '../widget/option-values';
 import { orderToSend } from '../widget/order';
 import { turnRules } from '../widget/turns';
 import { toggleRules } from '../widget/toggles';
-import { emptyQueue, finished, forget, next, started, stop, want } from '../widget/thumbnails';
+import { emptyQueue, finished, finishedPreview, forget, next, nextPreview, previewKey, started, startedPreview, stop, want, wantPreview, type PreviewAsk } from '../widget/thumbnails';
 import { ToolClient, ToolError, type WorkerLike } from '../workers/client';
+import type { PagePoints } from '../workers/messages';
 import { settleHoldMs } from '../workers/messages';
 
 // Clients whose workspace has gone while a retired worker was still finishing its set (a pick of the wrong kind past
@@ -31,6 +32,17 @@ if (typeof window !== 'undefined') window.addEventListener('pagehide', endLinger
 import { JobTurn, runJob } from './run-job';
 
 export type ToolRunResult = { url: string; name: string };
+
+/**
+ * What the page shows of the one file's page preview (add-page-placement): its page; still being drawn, drawn (with its
+ * `blob:` address), not drawn (its size known, so items can still be typed), or its size unread; and its size in points.
+ */
+export type PreviewState = {
+  page: number;
+  status: 'waiting' | 'drawn' | 'cannot-show' | 'cannot-read';
+  url?: string;
+  points?: PagePoints;
+};
 
 export type ToolRun = {
   state: State;
@@ -76,6 +88,17 @@ export type ToolRun = {
   setOption(key: string, value: string): void;
   /** Sets a drawing's lines, once per finished line or on Clear. */
   setDrawing(key: string, drawing: Drawing): void;
+  /** Sets a placement's items, once per finished move, add or remove (add-page-placement). */
+  setPlacement(key: string, places: readonly Place[]): void;
+  /** The one file's page preview, for a placement: the page last asked for. Null until one is asked for. */
+  preview: PreviewState | null;
+  /**
+   * Asks for a page of the one file at a preview's pixel box. Only the latest is kept; it is drawn before any thumbnail,
+   * one drawing at a time. A page whose preview could not be drawn for this file is never asked again.
+   */
+  askPreview(page: number, box: { width: number; height: number }): void;
+  /** The placer's code could not be fetched: the job fails as the engine's code would, whatever the file holds. */
+  failLoad(): void;
   /** What each new password's two fields hold, exactly as typed. Held here, never in the state. */
   newPasswords: NewPasswords;
   /** Sets what one of a new password's two fields holds. */
@@ -176,6 +199,18 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
 
   const publishThumbnails = useCallback(() => setThumbnails(Object.fromEntries(thumbnailUrls.current)), []);
 
+  // The page preview (add-page-placement): one address at a time, revoked when replaced, when its file is forgotten, on
+  // "Start again", on leaving the page and on unmount; each page's size once read, by file and page; and the ticket of the
+  // latest ask, so an older answer never replaces a newer page and its bytes never become an address.
+  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const previewUrl = useRef<string | null>(null);
+  const previewSizes = useRef(new Map<string, PagePoints>());
+  const previewTicket = useRef(0);
+  const forgetPreviewUrl = useCallback(() => {
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = null;
+  }, []);
+
   // Forgets the thumbnails of a file: its own item, or every page of it.
   const forgetThumbnails = useCallback(
     (fileId: string) => {
@@ -187,9 +222,16 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       for (const id of [...queue.current.wanted, ...queue.current.drawn, ...queue.current.failed]) {
         if (id === fileId || id.startsWith(`${fileId}:`)) queue.current = forget(queue.current, id);
       }
+      // The file's previews, their sizes and failures, and the address shown.
+      queue.current = forget(queue.current, fileId);
+      for (const key of [...previewSizes.current.keys()]) if (key.startsWith(`${fileId}:`)) previewSizes.current.delete(key);
+      if (queue.current.previewWanted === null && queue.current.previewRunning === null) {
+        forgetPreviewUrl();
+        setPreview(null);
+      }
       publishThumbnails();
     },
-    [publishThumbnails],
+    [publishThumbnails, forgetPreviewUrl],
   );
 
   // The file whose document the worker keeps open for drawing its pages, if any.
@@ -225,7 +267,61 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     pumpRef.current();
   }, [forgetDrawing]);
 
+  /** Draws one preview in the drawing slot, and shows it only if it is still the page asked for last. */
+  const drawPreview = useCallback((ask: PreviewAsk, file: File) => {
+    queue.current = startedPreview(queue.current, ask);
+    const token = { id: 'preview', fileId: ask.fileId, stopped: false };
+    drawing.current = token;
+    // The placement's one file keeps its document open in the worker between previews.
+    keptFile.current = ask.fileId;
+    const latest = () => previewTicket.current === ask.token;
+    const key = previewKey(ask.fileId, ask.page);
+    const worker = getClient();
+    void worker
+      .preview(file, passwords.current.get(ask.fileId), ask.page, ask.box, ask.fileId, (points) => {
+        previewSizes.current.set(key, points);
+        if (!token.stopped && latest()) setPreview((now) => (now && now.page === ask.page ? { ...now, points } : now));
+      })
+      .then((outcome) => {
+        if (token.stopped) return;
+        if (drawing.current === token) drawing.current = null;
+        if (!files.current.has(ask.fileId)) {
+          pumpRef.current();
+          return;
+        }
+        if (outcome.kind === 'stopped') {
+          // Dropped while its worker's set was still arriving: asked for again later, unless a newer one is waiting.
+          queue.current = stop(queue.current);
+          pumpRef.current();
+          return;
+        }
+        if (outcome.points) previewSizes.current.set(key, outcome.points);
+        const points = previewSizes.current.get(key);
+        if (outcome.kind === 'drawn') {
+          queue.current = finishedPreview(queue.current, ask, 'drawn');
+          if (latest()) {
+            forgetPreviewUrl();
+            previewUrl.current = URL.createObjectURL(new Blob([outcome.image as BlobPart], { type: 'image/png' }));
+            setPreview({ page: ask.page, status: 'drawn', url: previewUrl.current, ...(points ? { points } : {}) });
+          }
+        } else {
+          // Not drawn, or past the time limit: never asked again for this file; items can still be typed when its size is known.
+          queue.current = finishedPreview(queue.current, ask, 'failed');
+          if (latest()) setPreview({ page: ask.page, status: points ? 'cannot-show' : 'cannot-read', ...(points ? { points } : {}) });
+        }
+        pumpRef.current();
+      });
+  }, [getClient, forgetPreviewUrl]);
+
   const pump = useCallback(() => {
+    // A page preview goes first, in the same one drawing slot (add-page-placement, design decision 5).
+    const ask = nextPreview(queue.current, stateRef.current);
+    if (ask) {
+      const file = files.current.get(ask.fileId);
+      if (!file) return;
+      drawPreview(ask, file);
+      return;
+    }
     // Only the pages shown are made, so a file of very many pages costs the page no more than one batch.
     const items = shownItems(stateRef.current, words.items);
     const id = next(queue.current, stateRef.current, items);
@@ -258,11 +354,32 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         queue.current = finished(queue.current, id, image ? 'drawn' : 'failed');
         pumpRef.current();
       });
-  }, [getClient, publishThumbnails, words.items]);
+  }, [getClient, publishThumbnails, words.items, drawPreview]);
 
   useEffect(() => {
     pumpRef.current = pump;
   }, [pump]);
+
+  const askPreview = useCallback(
+    (page: number, box: { width: number; height: number }) => {
+      const fileId = stateRef.current.files[0]?.id;
+      if (fileId === undefined || !Number.isInteger(page) || page < 1) return;
+      previewTicket.current += 1;
+      const key = previewKey(fileId, page);
+      const points = previewSizes.current.get(key);
+      // A new page lets go of the old page's picture at once; the same page keeps it until the new one is drawn.
+      const samePage = preview?.page === page;
+      if (!samePage) forgetPreviewUrl();
+      if (queue.current.previewFailed.has(key)) {
+        setPreview({ page, status: points ? 'cannot-show' : 'cannot-read', ...(points ? { points } : {}) });
+        return;
+      }
+      setPreview((now) => (now && now.page === page ? now : { page, status: 'waiting', ...(points ? { points } : {}) }));
+      queue.current = wantPreview(queue.current, { fileId, page, box, token: previewTicket.current });
+      pumpRef.current();
+    },
+    [preview?.page, forgetPreviewUrl],
+  );
 
   // Each change of step or of the list may let the next thumbnail be drawn.
   useEffect(() => {
@@ -646,6 +763,8 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const showMoreFields = useCallback(() => dispatch({ type: 'fields-shown-more' }), []);
   const setOption = useCallback((key: string, value: string) => dispatch({ type: 'option-set', key, value }), []);
   const setDrawing = useCallback((key: string, drawing: Drawing) => dispatch({ type: 'drawing-set', key, drawing }), []);
+  const setPlacement = useCallback((key: string, places: readonly Place[]) => dispatch({ type: 'placement-set', key, places }), []);
+  const failLoad = useCallback(() => dispatch({ type: 'failed', failure: 'engine-load' }), []);
 
   // Reads again, in turn, each picture still held among `keys`: those a failure or Cancel left being read.
   const rereadPictures = useCallback(
@@ -711,9 +830,15 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     thumbnailUrls.current.clear();
     queue.current = emptyQueue;
     publishThumbnails();
+    // The page preview's address and sizes go with the thumbnails' (add-page-placement): on "Start again", on leaving
+    // the page (pagehide calls clear('all')) and on unmount.
+    forgetPreviewUrl();
+    previewSizes.current.clear();
+    previewTicket.current += 1;
+    setPreview(null);
     releaseResult();
     dispatch({ type: 'reset' });
-  }, [endPick, forgetNewPasswords, publishThumbnails, releaseResult]);
+  }, [endPick, forgetNewPasswords, publishThumbnails, releaseResult, forgetPreviewUrl]);
 
   // Leaving the page, including into the back-forward cache, drops everything.
   useEffect(() => {
@@ -725,5 +850,5 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     };
   }, [clear]);
 
-  return { state, result, thumbnails, showThumbnail, addFiles, waiting, removeWaiting, submitPassword, removeFile, moveFile, toggleMark, movePage, turnPage, turnAll, showMore, setAnswer, showMoreFields, setOption, setDrawing, newPasswords, setNewPassword, pickPicture, start, cancel, backToFiles, clear };
+  return { state, result, thumbnails, showThumbnail, addFiles, waiting, removeWaiting, submitPassword, removeFile, moveFile, toggleMark, movePage, turnPage, turnAll, showMore, setAnswer, showMoreFields, setOption, setDrawing, setPlacement, preview, askPreview, failLoad, newPasswords, setNewPassword, pickPicture, start, cancel, backToFiles, clear };
 }

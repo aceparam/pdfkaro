@@ -111,6 +111,13 @@ async function need<T>(tools: EngineTools, name: string): Promise<T> {
 /** The most pixels a page is drawn at to measure it (Crop PDF). */
 export const measurePixels = 4_000_000;
 
+/**
+ * The most pixels a page preview may have (add-page-placement, design decision 5): its PDF.js canvas budget is four
+ * times this, not four times `maxImagePixels`, on a drawing the visitor never asked for by pressing a button. The same
+ * number as the worker's `previewLimits.pixels` (a test checks the two agree).
+ */
+export const previewPixels = 4_000_000;
+
 /** A page whose longer shown side is under this many points is measured at this many pixels on that side, not one a point. */
 export const smallPageSide = 288;
 
@@ -158,6 +165,16 @@ export type OpenDocument = {
   pages: number;
   /** Draws page `page` (1-based) to fit inside `box`, keeping its shape, as PNG bytes. */
   render(page: number, box: { width: number; height: number }): Promise<Uint8Array>;
+  /**
+   * Page `page`'s size as shown, in points: PDF.js's viewport at scale 1, so after its crop box, user unit and turn. No
+   * drawing. Read once per page and kept, so a page whose drawing later passes PDF.js's bounds keeps its size.
+   */
+  size(page: number): Promise<{ width: number; height: number }>;
+  /**
+   * Draws page `page` to fit inside `box`, as a thumbnail is drawn, at most `previewPixels`, with PDF.js's canvases held
+   * to four times that (add-page-placement).
+   */
+  preview(page: number, box: { width: number; height: number }): Promise<Uint8Array>;
   /**
    * Draws page `page` (1-based) whole, as it shows in a PDF reader: turned by its `/Rotate`, on white,
    * with form fields drawn with their values and other annotations as their appearances show them.
@@ -469,6 +486,13 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
    */
   const tooLarge = new Set<number>();
 
+  /** Each page's size as shown, once read: kept so a page refused later still has its size (add-page-placement). */
+  const sizes = new Map<number, { width: number; height: number }>();
+  /** Notes a page's size as shown, from its viewport at scale 1. */
+  const noteSize = (page: number, natural: PdfjsViewport) => {
+    if (!sizes.has(page) && Number.isFinite(natural.width) && Number.isFinite(natural.height)) sizes.set(page, { width: natural.width, height: natural.height });
+  };
+
   /** The page, after the checks every drawing makes. Finding a page that passes PDF.js's bounds refuses that page. */
   const pageOf = async (page: number) => {
     if (closed) throw new Error('The document is closed.');
@@ -697,9 +721,30 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
       bounded(page, async () => {
         const pdfPage = await pageOf(page);
         const natural = pdfPage.getViewport({ scale: 1 });
+        noteSize(page, natural);
         const scale = Math.min(box.width / natural.width, box.height / natural.height);
         // Thumbnails keep the way PDF.js draws annotations by default.
         return (await drawPage(pdfPage, scale, { maxPixels: maxImagePixels, format: 'png', annotationMode: pdfjs.AnnotationMode.ENABLE })).bytes;
+      }),
+    async size(page) {
+      const known = sizes.get(page);
+      if (known && !closed) return { ...known };
+      return bounded(page, async () => {
+        const pdfPage = await pageOf(page);
+        noteSize(page, pdfPage.getViewport({ scale: 1 }));
+        const size = sizes.get(page);
+        if (!size) throw new Error('The page has no size.');
+        return { ...size };
+      });
+    },
+    // A preview past PDF.js's bounds throws, as a thumbnail does; its canvases are held to four times its own pixels.
+    preview: (page, box) =>
+      bounded(page, async () => {
+        const pdfPage = await pageOf(page);
+        const natural = pdfPage.getViewport({ scale: 1 });
+        noteSize(page, natural);
+        const scale = Math.min(box.width / natural.width, box.height / natural.height);
+        return (await drawPage(pdfPage, scale, { maxPixels: previewPixels, format: 'png', annotationMode: pdfjs.AnnotationMode.ENABLE })).bytes;
       }),
     async draw(page, options) {
       if (options.format !== 'jpg' && options.format !== 'png') throw new Error('The picture format is not valid.');

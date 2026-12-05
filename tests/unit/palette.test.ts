@@ -83,3 +83,28 @@ describe('the light palette', () => {
     expect(dark['--paper']).toBe('#fff');
   });
 });
+
+describe('the placement box colours (add-page-placement)', () => {
+  const darkBlock = tokens(darkStart);
+  it('are set once and never redefined for dark mode, since the page under a box stays paper', () => {
+    expect(light['--place-dark']).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(light['--place-light']).toMatch(/^#[0-9a-f]{3}([0-9a-f]{3})?$/i);
+    expect(darkBlock['--place-dark']).toBeUndefined();
+    expect(darkBlock['--place-light']).toBeUndefined();
+    expect(css.match(/--place-dark\s*:/g)).toHaveLength(1);
+    expect(css.match(/--place-light\s*:/g)).toHaveLength(1);
+  });
+
+  for (const page of ['#ffffff', '#000000']) {
+    it(`show at least one of their two lines at 3 to 1 on a ${page === '#ffffff' ? 'white' : 'black'} page, in both modes`, () => {
+      for (const palette of [light, dark]) {
+        const best = Math.max(ratio(palette['--place-dark'], page), ratio(palette['--place-light'], page));
+        expect(best).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+
+  it('are set apart from each other, so the two lines read as two', () => {
+    expect(ratio(light['--place-dark'], light['--place-light'])).toBeGreaterThanOrEqual(3);
+  });
+});

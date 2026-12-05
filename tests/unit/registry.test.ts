@@ -2,24 +2,27 @@ import { tooDamagedSentence } from '../../src/widget/failures';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { footerLinks } from '../../src/site';
-import { groups, tools, type Group, type HubSlug, type DrawingOption, type NewPasswordOption, type PictureOption, type TextOption, type Tool, type ToolOption } from '../../src/tools/registry';
+import { groups, tools, type Group, type HubSlug, type DrawingOption, type NewPasswordOption, type PictureOption, type PlacementOption, type TextOption, type Tool, type ToolOption } from '../../src/tools/registry';
 import {
   characterRules,
   drawingRule,
   optionDrawings,
   optionPasswords,
   optionPictures,
+  optionPlacements,
   optionTexts,
   optionValues,
   passwordCharacters,
   passwordRule,
   pictureRule,
+  placementRule,
   sizeTargets,
   textRule,
   type SizeTargetKey,
   type DrawingRule,
   type PasswordRule,
   type PictureRule,
+  type PlacementRule,
   type TextRule,
 } from '../../src/widget/option-values';
 import { passwordAdvice, ruleAdvice } from '../../src/widget/options';
@@ -1317,6 +1320,7 @@ type Texts = Readonly<Record<string, Readonly<Record<string, TextRule>>>>;
 type Drawings = Readonly<Record<string, Readonly<Record<string, DrawingRule>>>>;
 type Pictures = Readonly<Record<string, Readonly<Record<string, PictureRule>>>>;
 type Passwords = Readonly<Record<string, Readonly<Record<string, PasswordRule>>>>;
+type Placements = Readonly<Record<string, Readonly<Record<string, PlacementRule>>>>;
 
 /** Keys the worker itself puts beside the options it hands the engine: an option never uses one. */
 const workerKeys = new Set(['passwords']);
@@ -1338,6 +1342,7 @@ function optionProblems(
   drawings: Drawings = optionDrawings,
   pictures: Pictures = optionPictures,
   passwords: Passwords = optionPasswords,
+  placements: Placements = optionPlacements,
 ): string[] {
   const options = tool.widget?.options ?? [];
   const problems: string[] = [];
@@ -1363,6 +1368,8 @@ function optionProblems(
       problems.push(...pictureProblems(tool.id, option, pictures));
     } else if (option.kind === 'new-password') {
       problems.push(...newPasswordProblems(tool.id, option, passwords));
+    } else if (option.kind === 'placement') {
+      problems.push(...placementProblems(tool.id, option, placements));
     } else {
       problems.push(`${(option as { key: string }).key}: unknown kind`);
     }
@@ -1410,6 +1417,54 @@ function optionProblems(
       if (kindOf(key) !== 'new-password') problems.push(`${key}: in optionPasswords but not a new password of the tool`);
     }
   }
+  if (Object.hasOwn(placements, tool.id)) {
+    for (const key of Object.keys(placements[tool.id] ?? {})) {
+      if (kindOf(key) !== 'placement') problems.push(`${key}: in optionPlacements but not a placement of the tool`);
+    }
+  }
+  return problems;
+}
+
+/** What is wrong with one placement: its words, and its line in optionPlacements (add-page-placement). */
+function placementProblems(toolId: string, option: PlacementOption, placements: Placements): string[] {
+  const problems: string[] = [];
+  const words: [string, string | undefined, boolean][] = [
+    ['label', option.label, true],
+    ['hint', option.hint, true],
+    ['itemName', option.itemName, true],
+    ['itemsName', option.itemsName, true],
+    ['addLabel', option.addLabel, true],
+    ['emptySentence', option.emptySentence, true],
+    ['refusedSentence', option.refusedSentence, false],
+  ];
+  for (const [name, said, needed] of words) {
+    if ((needed || said !== undefined) && !plain(said)) problems.push(`${option.key}: the ${name} is empty or not plain`);
+  }
+  const rule = placementRule(toolId, option.key, placements);
+  if (rule === undefined) {
+    problems.push(`${option.key}: no line in optionPlacements`);
+    return problems;
+  }
+  if (!Number.isInteger(rule.maxItems) || rule.maxItems < 1 || rule.maxItems > 1000) problems.push(`${option.key}: the most items is not a whole number from 1 to 1,000`);
+  if (!(rule.minSide >= 1 && rule.minSide <= 144)) problems.push(`${option.key}: the smallest side is not from 1 to 144 points`);
+  if (!(rule.initial.width >= rule.minSide && rule.initial.height >= rule.minSide && Number.isFinite(rule.initial.width) && Number.isFinite(rule.initial.height))) {
+    problems.push(`${option.key}: the starting size is smaller than the smallest side`);
+  }
+  if (typeof rule.keepShape !== 'boolean') problems.push(`${option.key}: keepShape is not true or false`);
+  return problems;
+}
+
+/**
+ * What is wrong with a tool that has a placement: it takes one PDF, and its engine leaves its thumbnails to PDF.js,
+ * whose set every PDF page already fetches after every pick, so the preview adds no request (`thumbnails` is the
+ * engine's own value). None for a tool with no placement.
+ */
+function placementToolProblems(tool: Pick<Tool, 'accepts' | 'widget'>, thumbnails: 'picture' | undefined): string[] {
+  if (!tool.widget?.options?.some((option) => option.kind === 'placement')) return [];
+  const problems: string[] = [];
+  if (tool.accepts.length !== 1 || tool.accepts[0] !== 'application/pdf') problems.push('a tool with a placement must accept PDF only');
+  if (tool.widget.multiple || tool.widget.minFiles !== 1) problems.push('a tool with a placement must take one file');
+  if (thumbnails !== undefined) problems.push('a tool with a placement must leave its thumbnails to PDF.js');
   return problems;
 }
 
@@ -2356,5 +2411,89 @@ describe('form words (add-form-fields)', () => {
       );
     }
     expect(optionProblems(tool, {}, { 'test-options': { text: { maxLength: 50, characters: 'standard-font' } } })).toEqual([]);
+  });
+});
+
+describe('placements (add-page-placement)', async () => {
+  const { harnessTools } = await import('../../src/harness/tools');
+  const { optionPlacements } = await import('../../src/widget/option-values');
+  type Placements = typeof optionPlacements;
+  const placement: PlacementOption = {
+    kind: 'placement',
+    key: 'places',
+    label: 'Where to put the text',
+    hint: 'Drag a box, or type where it goes.',
+    itemName: 'box',
+    itemsName: 'boxes',
+    addLabel: 'Add a box on this page',
+    emptySentence: 'Add a box first.',
+  };
+  const way: ToolOption = { kind: 'choice', key: 'way', legend: 'How', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' };
+  const watermark = tools.find((each) => each.id === 'watermark-pdf');
+  if (watermark === undefined || watermark.widget === undefined) throw new Error('watermark-pdf has no widget');
+  const base = watermark.widget;
+  const entry = (options: ToolOption[], change: Partial<Tool> = {}, widget: Partial<typeof base> = {}): Tool =>
+    ({ ...watermark, id: 'test-place', ...change, widget: { ...base, ...widget, options } }) as Tool;
+  const rule = { maxItems: 3, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false };
+  const placements: Placements = { 'test-place': { places: rule } };
+  const problems = (tool: Tool, table: Placements = placements, thumbnails?: 'picture') =>
+    [...optionProblems(tool, tool.widget?.options?.some((option) => option.key === 'way') ? { ...optionValues, 'test-place': { way: ['a', 'b'] } } : optionValues, optionTexts, optionDrawings, optionPictures, optionPasswords, table), ...placementToolProblems(tool, thumbnails)];
+
+  it('are sound for every tool and both harness tools, and optionPlacements names only those', () => {
+    for (const tool of tools) expect(problems(tool, optionPlacements), tool.id).toEqual([]);
+    for (const tool of harnessTools) expect(problems(tool as unknown as Tool, optionPlacements), tool.id).toEqual([]);
+    const known = [...tools.map((tool) => tool.id), ...harnessTools.map((tool) => tool.id)];
+    for (const id of Object.keys(optionPlacements)) expect(known).toContain(id);
+    // No published tool has a placement.
+    expect(tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement'))).toEqual([]);
+  });
+
+  it('pass for a sound entry, first or after a choice, with its own refused sentence', () => {
+    expect(problems(entry([placement]))).toEqual([]);
+    expect(problems(entry([way, placement]), placements)).toEqual([]);
+    expect(problems(entry([{ ...placement, refusedSentence: 'Where the box goes could not be used.' }]))).toEqual([]);
+  });
+
+  it('fail when a word is empty or not plain', () => {
+    for (const name of ['label', 'hint', 'itemName', 'itemsName', 'addLabel', 'emptySentence'] as const) {
+      expect(problems(entry([{ ...placement, [name]: ' ' }]))).toContain(`places: the ${name} is empty or not plain`);
+      expect(problems(entry([{ ...placement, [name]: 'Yes!' }]))).toContain(`places: the ${name} is empty or not plain`);
+    }
+    expect(problems(entry([{ ...placement, refusedSentence: '' }]))).toContain('places: the refusedSentence is empty or not plain');
+  });
+
+  it('fail with no line in optionPlacements, or a line that belongs to no placement', () => {
+    expect(problems(entry([placement]), {})).toContain('places: no line in optionPlacements');
+    expect(problems(entry([placement]), { 'test-place': { places: rule, other: rule } })).toContain('other: in optionPlacements but not a placement of the tool');
+    expect(problems(entry([{ ...placement, key: 'toString' }]), placements)).toContain('toString: no line in optionPlacements');
+  });
+
+  it('fail when the rule is out of its bounds', () => {
+    const most = 'places: the most items is not a whole number from 1 to 1,000';
+    const least = 'places: the smallest side is not from 1 to 144 points';
+    const start = 'places: the starting size is smaller than the smallest side';
+    const shape = 'places: keepShape is not true or false';
+    for (const maxItems of [0, 1001, 1.5, Number.NaN]) expect(problems(entry([placement]), { 'test-place': { places: { ...rule, maxItems } } })).toContain(most);
+    for (const minSide of [0.5, 145, Number.NaN, Number.POSITIVE_INFINITY]) expect(problems(entry([placement]), { 'test-place': { places: { ...rule, minSide } } })).toContain(least);
+    expect(problems(entry([placement]), { 'test-place': { places: { ...rule, initial: { width: 11, height: 48 } } } })).toContain(start);
+    expect(problems(entry([placement]), { 'test-place': { places: { ...rule, initial: { width: 144, height: Number.NaN } } } })).toContain(start);
+    expect(problems(entry([placement]), { 'test-place': { places: { ...rule, keepShape: 'yes' as unknown as boolean } } })).toContain(shape);
+    expect(problems(entry([placement]), { 'test-place': { places: { maxItems: 1, minSide: 1, initial: { width: 1, height: 1 }, keepShape: true } } })).toEqual([]);
+    expect(problems(entry([placement]), { 'test-place': { places: { maxItems: 1000, minSide: 144, initial: { width: 144, height: 144 }, keepShape: false } } })).toEqual([]);
+  });
+
+  it('fail unless the tool takes one PDF and draws its thumbnails with PDF.js', () => {
+    expect(problems(entry([placement], { accepts: ['application/pdf', 'image/png'] }))).toContain('a tool with a placement must accept PDF only');
+    expect(problems(entry([placement], {}, { multiple: true }))).toContain('a tool with a placement must take one file');
+    expect(problems(entry([placement], {}, { minFiles: 2 }))).toContain('a tool with a placement must take one file');
+    expect(problems(entry([placement]), placements, 'picture')).toContain("a tool with a placement must leave its thumbnails to PDF.js");
+    // A tool with none is never asked.
+    expect(placementToolProblems(entry([way], { accepts: ['image/png'] }), 'picture')).toEqual([]);
+  });
+
+  it('fail when the key is used twice, by a preset, or by the items', () => {
+    expect(problems(entry([placement, { ...placement }]))).toContain('an option key is used twice');
+    expect(problems(entry([placement], { pages: watermark.pages.map((page) => ({ ...page, preset: { places: 'x' } })) }))).toContain(`places: the preset of ${watermark.pages[0]!.slug} uses the key`);
+    expect(problems(entry([{ ...placement, key: 'order' }]), { 'test-place': { order: rule } })).toContain("order: the key is one the page's items send");
   });
 });

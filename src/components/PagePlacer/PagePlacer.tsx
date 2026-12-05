@@ -1,0 +1,617 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import type { PlacementOption } from '../../tools/registry';
+import type { Place, PlacementRule } from '../../widget/option-values';
+import {
+  added,
+  boxName,
+  countLine,
+  dragged,
+  edgeSentence,
+  entersValue,
+  fieldLabels,
+  handleSide,
+  handleTarget,
+  isTap,
+  layerOf,
+  legendFor,
+  mmOf,
+  mostSentence,
+  pageName,
+  pageRefused,
+  pageStatus,
+  pageWords,
+  previewBox,
+  previewWords,
+  removedSentence,
+  removeLabel,
+  resized,
+  screenScale,
+  stackOrder,
+  stepped,
+  tappedAt,
+  typedValue,
+  type Field,
+  type Layer,
+  type PointerMark,
+} from '../../widget/placement';
+import stylesheet from './PagePlacer.css?url';
+
+/**
+ * The placer's stylesheet, as its own file, linked by the workspace when the placer's code arrives (add-page-placement,
+ * design decision 8). Not a CSS Module: Astro links every CSS Module an island can reach, lazy ones included, on every
+ * tool and hub page before a pick, which would add about 0.9 KB to each. Its class names carry a `pp-` prefix of their own.
+ */
+export const placerStylesheet = stylesheet;
+
+/** The placer's class names, written out, in PagePlacer.css. */
+const styles = {
+  placement: 'pp-placement',
+  label: 'pp-label',
+  note: 'pp-note',
+  error: 'pp-error',
+  pages: 'pp-pages',
+  pageField: 'pp-pageField',
+  control: 'pp-control',
+  pageInput: 'pp-pageInput',
+  stage: 'pp-stage',
+  paper: 'pp-paper',
+  picture: 'pp-picture',
+  waiting: 'pp-waiting',
+  box: 'pp-box',
+  chosen: 'pp-chosen',
+  handle: 'pp-handle',
+  fields: 'pp-fields',
+  field: 'pp-field',
+  number: 'pp-number',
+} as const;
+
+/** What the page shows of the chosen page's preview: still drawn, drawn, not drawn (with its size), or its size unread. */
+export type PreviewView = {
+  page: number;
+  status: 'waiting' | 'drawn' | 'cannot-show' | 'cannot-read';
+  /** The picture's `blob:` address, once drawn. */
+  url?: string;
+  /** The page's size as shown, in points, once known. */
+  points?: { width: number; height: number };
+};
+
+type Props = {
+  option: PlacementOption;
+  /** The placement's id, unique on the page. Its parts take ids built from it. */
+  id: string;
+  /** The tool's rule for this placement (option-values.ts). */
+  rule: PlacementRule;
+  /** How many pages the file has. */
+  pages: number;
+  /** The items placed, from the widget's state. */
+  places: readonly Place[];
+  /** The preview of the shown page, from useToolRun. */
+  preview: PreviewView | null;
+  /** Told once per finished move, size change, add or remove. */
+  onChange(places: readonly Place[]): void;
+  /** Asks for the page's preview at a pixel box: on a new page, and when the preview's width changes by more than a quarter. */
+  onAskPreview(page: number, box: { width: number; height: number }): void;
+  /** A typed value that does not fit, with its sentence, holds the main button; null lets it go. */
+  onHold(sentence: string | null): void;
+  /** Says a sentence once in the status region. */
+  onAnnounce(text: string): void;
+  /** The id the sentence of a typed field that holds a value that does not fit takes, which the main button points at too. */
+  errorId: string;
+  /** Put on the add button, so focus can move to it once the file is read. */
+  focusRef?: RefObject<HTMLButtonElement | null>;
+};
+
+
+/** The frame's gutter around the page, in CSS pixels: wider than a box's focus ring's full reach of 7 px. */
+const gutter = 8;
+/** A page's shape until its size is known. */
+const a4 = { width: 595.276, height: 841.89 };
+const fields: readonly Field[] = ['left', 'top', 'width', 'height'];
+
+/** A drag in progress: in a ref, never in state, so a move costs no render. */
+type Drag = { pointer: number; index: number; mode: 'move' | 'resize'; start: Place; x: number; y: number; now: Place; moved: boolean; frame: number };
+
+/**
+ * One page of the tool's one PDF, shown large, with the items placed on it as boxes, and four ways to place one, each
+ * enough alone: drag a box (or its corner handle) with a mouse, a pen or one finger; tap the page to move the chosen box
+ * there; move a focused box with the arrow keys; type where it goes in millimetres. Every place is said in words. The
+ * page row chooses the page on a file of any length; nothing lists every page. Rules are plain functions in
+ * src/widget/placement.ts; this holds wiring only. It never reads the picture back and writes nothing to storage.
+ */
+export function PagePlacer({ option, id, rule, pages, places, preview, onChange, onAskPreview, onHold, onAnnounce, errorId, focusRef }: Props) {
+  const labelId = `${id}-label`;
+  const hintId = `${id}-hint`;
+  const pageId = `${id}-page`;
+  const ofId = `${id}-of`;
+  const pageErrorId = `${id}-page-error`;
+  const mostId = `${id}-most`;
+  const fieldErrorId = errorId;
+
+  const [page, setPage] = useState(1);
+  const [pageText, setPageText] = useState('1');
+  const [pageError, setPageError] = useState<string | null>(null);
+  // The chosen item, by its index in `places`: the first added on the shown page at first, or none.
+  const firstOn = useCallback((on: number, list: readonly Place[]) => {
+    const index = list.findIndex((place) => place.page === on);
+    return index < 0 ? null : index;
+  }, []);
+  const [chosen, setChosen] = useState<number | null>(() => firstOn(1, places));
+  // What the fields hold as typed, for the place they were typed against; a new place shows its own values.
+  const [typed, setTyped] = useState<{ place: Place; texts: Record<Field, string> } | null>(null);
+  const [fieldError, setFieldError] = useState<{ field: Field; sentence: string } | null>(null);
+  const [frameWidth, setFrameWidth] = useState(0);
+  const [maxHeight, setMaxHeight] = useState(560);
+  const [density, setDensity] = useState(1);
+  // A box's name while it holds focus: unchanged by keyboard moves, so screen readers read the place once (the status region).
+  const [frozen, setFrozen] = useState<{ index: number; name: string } | null>(null);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const boxRefs = useRef(new Map<number, HTMLButtonElement>());
+  const handleRef = useRef<HTMLSpanElement | null>(null);
+  const ownAddRef = useRef<HTMLButtonElement | null>(null);
+  const addRef = focusRef ?? ownAddRef;
+  const dragRef = useRef<Drag | null>(null);
+  const tapRef = useRef<{ pointer: number; mark: PointerMark; touch: boolean } | null>(null);
+  const lastScroll = useRef<number | undefined>(undefined);
+  const keyMove = useRef<{ index: number; place: Place; timer: number; edge: string | null } | null>(null);
+  const pendingFocus = useRef<number | 'add' | null>(null);
+  const asked = useRef<{ page: number; width: number; density: number } | null>(null);
+
+  const points = preview && preview.page === page ? preview.points : undefined;
+  const status = preview && preview.page === page ? preview.status : 'waiting';
+  const layer: Layer | null = points ? layerOf(points) : null;
+  const shape = points ?? a4;
+  const css = previewBox(Math.max(1, frameWidth - 2 * gutter), maxHeight, density, shape).css;
+  const scale = layer ? screenScale(css.width, layer.width) : 0;
+  const words = previewWords(option, page);
+  const onPage = useMemo(() => places.map((place, index) => ({ place, index })).filter((entry) => entry.place.page === page), [places, page]);
+  const z = useMemo(() => stackOrder(onPage.map((entry) => entry.place), onPage.findIndex((entry) => entry.index === chosen)), [onPage, chosen]);
+  const chosenPlace = chosen !== null && places[chosen]?.page === page ? places[chosen] : undefined;
+  const texts: Record<Field, string> =
+    typed && chosenPlace && typed.place === chosenPlace
+      ? typed.texts
+      : chosenPlace
+        ? { left: mmOf(chosenPlace.left), top: mmOf(chosenPlace.top), width: mmOf(chosenPlace.width), height: mmOf(chosenPlace.height) }
+        : { left: '', top: '', width: '', height: '' };
+  const setText = (field: Field, value: string) => {
+    if (chosenPlace) setTyped({ place: chosenPlace, texts: { ...texts, [field]: value } });
+  };
+  const atMost = places.length >= rule.maxItems;
+  const canAdd = !atMost && layer !== null && status !== 'cannot-read';
+
+  // The frame's width, the window's height (75% of it bounds the preview) and the screen's pixel density, followed live.
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const measure = () => {
+      setFrameWidth(stage.clientWidth);
+      setMaxHeight(Math.max(120, Math.round(window.innerHeight * 0.75)));
+      setDensity(window.devicePixelRatio || 1);
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(stage);
+    window.addEventListener('resize', measure);
+    const resolution = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    resolution?.addEventListener('change', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      resolution?.removeEventListener('change', measure);
+    };
+  }, []);
+
+  // A scroll just before a touch makes that touch stop the scroll, never a tap.
+  useEffect(() => {
+    const scrolled = (event: Event) => {
+      lastScroll.current = event.timeStamp;
+    };
+    window.addEventListener('scroll', scrolled, { passive: true, capture: true });
+    return () => window.removeEventListener('scroll', scrolled, { capture: true });
+  }, []);
+
+  // The preview is asked for on a new page, and again when its width changes by more than a quarter or the density changes.
+  useEffect(() => {
+    if (frameWidth <= 0) return;
+    const width = Math.max(1, frameWidth - 2 * gutter);
+    const last = asked.current;
+    if (last && last.page === page && last.density === density && Math.abs(width - last.width) <= last.width / 4) return;
+    asked.current = { page, width, density };
+    // The bounding box the page is fitted into: exactly the size it is shown at, whatever its shape.
+    onAskPreview(page, previewBox(width, maxHeight, density, { width, height: maxHeight }).box);
+  }, [page, frameWidth, maxHeight, density, onAskPreview]);
+
+  // A held typed value is let go when the placer goes.
+  useEffect(() => () => onHold(null), [onHold]);
+
+  // Focus moved after a render: to a new box, the next box after a remove, or the add button.
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (target === null) return;
+    pendingFocus.current = null;
+    if (target === 'add') addRef.current?.focus();
+    else boxRefs.current.get(target)?.focus();
+  });
+
+  const clearFieldError = () => {
+    if (fieldError) {
+      setFieldError(null);
+      onHold(null);
+    }
+  };
+
+  /** Paints one box (and, for the box being moved, its handle) at a place, through the CSSOM, with no render. */
+  function paint(index: number, place: Place, withHandle: boolean) {
+    const element = boxRefs.current.get(index);
+    if (!element || !scale) return;
+    element.style.transform = `translate(${place.left * scale}px, ${place.top * scale}px)`;
+    element.style.width = `${place.width * scale}px`;
+    element.style.height = `${place.height * scale}px`;
+    if (withHandle && handleRef.current) {
+      const target = handleTarget({ x: (place.left + place.width) * scale + gutter, y: (place.top + place.height) * scale + gutter }, { width: css.width + 2 * gutter, height: css.height + 2 * gutter });
+      handleRef.current.style.transform = `translate(${target.left - gutter}px, ${target.top - gutter}px)`;
+    }
+  }
+
+  const withPlace = (index: number, place: Place) => places.map((each, at) => (at === index ? place : each));
+
+  const choosePage = (next: number) => {
+    if (next === page) return;
+    setPage(next);
+    setPageText(String(next));
+    setPageError(null);
+    clearFieldError();
+    setChosen(firstOn(next, places));
+    onAnnounce(pageStatus(next, pages));
+  };
+
+  const takePageText = () => {
+    const typed = pageText.trim();
+    const value = /^\d{1,9}$/.test(typed) ? Number(typed) : Number.NaN;
+    if (!(value >= 1 && value <= pages)) {
+      setPageError(pageRefused(pages));
+      return;
+    }
+    setPageError(null);
+    choosePage(value);
+  };
+
+  const say = (index: number, place: Place, edge: string | null = null) => {
+    const name = boxName(option, index, place);
+    onAnnounce(edge ? `${name}. ${edge}` : name);
+  };
+
+  // ---- Pointer: drag a box or its handle.
+  const startDrag = (event: ReactPointerEvent<HTMLElement>, index: number, mode: Drag['mode']) => {
+    if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0) || !layer) return;
+    // A second pointer while dragging puts the box back (handled on the stage); this one starts nothing.
+    if (dragRef.current) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const start = places[index]!;
+    dragRef.current = { pointer: event.pointerId, index, mode, start, x: event.clientX, y: event.clientY, now: start, moved: false, frame: 0 };
+    tapRef.current = null;
+    if (chosen !== index) {
+      clearFieldError();
+      setChosen(index);
+    }
+  };
+
+  const moveDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointer !== event.pointerId || !layer) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    drag.now = drag.mode === 'move' ? dragged(drag.start, dx, dy, scale, layer) : resized(drag.start, dx, dy, scale, layer, rule);
+    drag.moved = drag.moved || Math.hypot(dx, dy) >= 1;
+    // One paint per animation frame, however many pointer events arrive.
+    if (drag.frame === 0) {
+      drag.frame = requestAnimationFrame(() => {
+        drag.frame = 0;
+        if (dragRef.current === drag) paint(drag.index, drag.now, true);
+      });
+    }
+  };
+
+  const endDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    dragRef.current = null;
+    if (drag.frame) cancelAnimationFrame(drag.frame);
+    if (!drag.moved) return;
+    paint(drag.index, drag.now, true);
+    onChange(withPlace(drag.index, drag.now));
+    say(drag.index, drag.now);
+    // A pointer move updates a focused box's name at once.
+    if (frozen?.index === drag.index) setFrozen({ index: drag.index, name: boxName(option, drag.index, drag.now) });
+  };
+
+  /** A drag cut short (pointer cancelled, capture lost, a second finger): the box goes back to where it began. */
+  const cancelDrag = () => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    if (drag.frame) cancelAnimationFrame(drag.frame);
+    paint(drag.index, drag.start, true);
+  };
+
+  // ---- Pointer: a tap on the page moves the chosen box there.
+  const stageDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragRef.current) {
+      // A second pointer during a drag: the box goes back, and the browser's own zoom has the two fingers.
+      cancelDrag();
+      return;
+    }
+    if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    tapRef.current = { pointer: event.pointerId, mark: { x: event.clientX, y: event.clientY, time: event.timeStamp }, touch: event.pointerType === 'touch' };
+  };
+
+  const stageUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const tap = tapRef.current;
+    tapRef.current = null;
+    if (!tap || tap.pointer !== event.pointerId || !layer || chosen === null || !chosenPlace) return;
+    // Only a touch can be the one that stops a scroll; a mouse click or a pen tap is never taken for it.
+    if (!isTap(tap.mark, { x: event.clientX, y: event.clientY, time: event.timeStamp }, tap.touch ? lastScroll.current : undefined)) return;
+    const paper = event.currentTarget.querySelector(`.${styles.paper}`)?.getBoundingClientRect();
+    if (!paper) return;
+    const place = tappedAt(chosenPlace, event.clientX - paper.left, event.clientY - paper.top, scale, layer);
+    onChange(withPlace(chosen, place));
+    say(chosen, place);
+  };
+
+  // ---- Keyboard: arrow keys on a focused box.
+  const commitKeys = useCallback(() => {
+    const move = keyMove.current;
+    if (!move) return;
+    keyMove.current = null;
+    window.clearTimeout(move.timer);
+    onChange(places.map((each, at) => (at === move.index ? move.place : each)));
+    onAnnounce(move.edge ? `${boxName(option, move.index, move.place)}. ${move.edge}` : boxName(option, move.index, move.place));
+  }, [onChange, onAnnounce, option, places]);
+
+  const keyOnBox = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (!layer) return;
+    const from = keyMove.current?.index === index ? keyMove.current.place : places[index]!;
+    const step = stepped(from, event.key, event.shiftKey, layer);
+    if (!step) return;
+    event.preventDefault();
+    if (keyMove.current && keyMove.current.index !== index) commitKeys();
+    const timer = keyMove.current ? keyMove.current.timer : 0;
+    window.clearTimeout(timer);
+    keyMove.current = { index, place: step.place, edge: step.edge ? edgeSentence(step.edge) : null, timer: window.setTimeout(commitKeys, 500) };
+    paint(index, step.place, index === chosen);
+  };
+
+  // ---- Typing.
+  const takeField = (field: Field) => {
+    if (chosen === null || !chosenPlace || !layer) return;
+    const result = typedValue(field, texts[field], chosenPlace, layer, rule);
+    if ('refused' in result) {
+      setFieldError({ field, sentence: result.refused });
+      onHold(result.refused);
+      return;
+    }
+    clearFieldError();
+    if (result.place.left === chosenPlace.left && result.place.top === chosenPlace.top && result.place.width === chosenPlace.width && result.place.height === chosenPlace.height) {
+      setTyped(null);
+      return;
+    }
+    onChange(withPlace(chosen, result.place));
+    say(chosen, result.place);
+  };
+
+  // ---- Add and remove.
+  const add = () => {
+    if (!canAdd || !layer) return;
+    let last: Place | undefined;
+    for (let at = places.length - 1; at >= 0; at -= 1) {
+      if (places[at]!.page === page) {
+        last = places[at];
+        break;
+      }
+    }
+    const place = added(page, layer, rule, last);
+    if (!place) return;
+    clearFieldError();
+    const index = places.length;
+    setChosen(index);
+    pendingFocus.current = index;
+    onChange([...places, place]);
+  };
+
+  const remove = () => {
+    if (chosen === null || !chosenPlace) return;
+    const index = chosen;
+    const left = places.filter((_, at) => at !== index);
+    // Focus goes to the next box on the page, else the one before, else the add button.
+    const after = onPage.find((entry) => entry.index > index);
+    const before = [...onPage].reverse().find((entry) => entry.index < index);
+    const next = after ? after.index - 1 : before ? before.index : null;
+    clearFieldError();
+    setChosen(next);
+    pendingFocus.current = next ?? 'add';
+    onChange(left);
+    onAnnounce(removedSentence(option, index));
+  };
+
+  const nameOf = (index: number, place: Place) => (frozen?.index === index ? frozen.name : boxName(option, index, place));
+  const handleAt = chosenPlace && scale ? handleTarget({ x: (chosenPlace.left + chosenPlace.width) * scale + gutter, y: (chosenPlace.top + chosenPlace.height) * scale + gutter }, { width: css.width + 2 * gutter, height: css.height + 2 * gutter }) : null;
+
+  return (
+    <div className={styles.placement} role="group" aria-labelledby={labelId}>
+      <p id={labelId} className={styles.label}>
+        {option.label}
+      </p>
+      <p id={hintId} className={styles.note}>
+        {option.hint}
+      </p>
+      <div className={styles.pages}>
+        <button type="button" className="button-secondary" aria-disabled={page <= 1} onClick={() => page > 1 && choosePage(page - 1)}>
+          {pageWords.previous}
+        </button>
+        <span className={styles.pageField}>
+          <label htmlFor={pageId}>{pageWords.label}</label>
+          <input
+            id={pageId}
+            className={`${styles.control} ${styles.pageInput}`}
+            type="text"
+            inputMode="numeric"
+            enterKeyHint="go"
+            autoComplete="off"
+            spellCheck={false}
+            value={pageText}
+            aria-invalid={pageError ? true : undefined}
+            aria-describedby={pageError ? `${ofId} ${pageErrorId}` : ofId}
+            onChange={(event) => setPageText(event.currentTarget.value)}
+            onBlur={takePageText}
+            onKeyDown={(event) => {
+              if (entersValue(event)) {
+                event.preventDefault();
+                takePageText();
+              }
+            }}
+          />
+          <span id={ofId}>{pageWords.of(pages)}</span>
+        </span>
+        <button type="button" className="button-secondary" aria-disabled={page >= pages} onClick={() => page < pages && choosePage(page + 1)}>
+          {pageWords.next}
+        </button>
+      </div>
+      {pageError ? (
+        <p id={pageErrorId} className={styles.error}>
+          {pageError}
+        </p>
+      ) : null}
+      <div
+        ref={stageRef}
+        className={styles.stage}
+        onPointerDown={stageDown}
+        onPointerUp={stageUp}
+        onPointerCancel={() => {
+          tapRef.current = null;
+        }}
+      >
+        <div className={styles.paper} style={{ width: `${css.width}px`, height: `${css.height}px` }}>
+          {status === 'drawn' && preview?.url ? (
+            <img className={styles.picture} src={preview.url} alt={pageName(page, pages)} draggable={false} />
+          ) : (
+            <p className={styles.waiting}>{status === 'cannot-show' ? words.cannotShow : status === 'cannot-read' ? words.cannotRead : words.waiting}</p>
+          )}
+          {layer && status !== 'cannot-read'
+            ? onPage.map(({ place, index }, at) => (
+                <button
+                  key={index}
+                  ref={(element) => {
+                    if (element) boxRefs.current.set(index, element);
+                    else boxRefs.current.delete(index);
+                  }}
+                  type="button"
+                  className={index === chosen ? `${styles.box} ${styles.chosen}` : styles.box}
+                  aria-label={nameOf(index, place)}
+                  aria-describedby={hintId}
+                  style={{ transform: `translate(${place.left * scale}px, ${place.top * scale}px)`, width: `${place.width * scale}px`, height: `${place.height * scale}px`, zIndex: z[at] }}
+                  onFocus={() => {
+                    setFrozen({ index, name: boxName(option, index, place) });
+                    if (chosen !== index) {
+                      clearFieldError();
+                      setChosen(index);
+                    }
+                  }}
+                  onBlur={() => {
+                    commitKeys();
+                    setFrozen(null);
+                  }}
+                  onKeyDown={(event) => keyOnBox(event, index)}
+                  onPointerDown={(event) => startDrag(event, index, 'move')}
+                  onPointerMove={moveDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={cancelDrag}
+                  onLostPointerCapture={(event) => {
+                    if (dragRef.current?.pointer === event.pointerId) cancelDrag();
+                  }}
+                  onContextMenu={(event) => event.preventDefault()}
+                />
+              ))
+            : null}
+          {handleAt && chosen !== null ? (
+            <span
+              ref={handleRef}
+              className={styles.handle}
+              aria-hidden="true"
+              style={{ transform: `translate(${handleAt.left - gutter}px, ${handleAt.top - gutter}px)`, width: `${handleSide}px`, height: `${handleSide}px`, zIndex: onPage.length + 2 }}
+              onPointerDown={(event) => startDrag(event, chosen, 'resize')}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={cancelDrag}
+              onLostPointerCapture={(event) => {
+                if (dragRef.current?.pointer === event.pointerId) cancelDrag();
+              }}
+              onContextMenu={(event) => event.preventDefault()}
+            />
+          ) : null}
+        </div>
+      </div>
+      <p className={styles.note}>{countLine(option, onPage.length, places.length)}</p>
+      {chosenPlace && chosen !== null && layer && status !== 'cannot-read' ? (
+        <fieldset className={styles.fields}>
+          <legend>{legendFor(option, chosen, page)}</legend>
+          {fieldError ? (
+            <p id={fieldErrorId} className={styles.error}>
+              {fieldError.sentence}
+            </p>
+          ) : null}
+          {fields.map((field) => (
+            <span key={field} className={styles.field}>
+              <label htmlFor={`${id}-${field}`}>{fieldLabels[field]}</label>
+              <input
+                id={`${id}-${field}`}
+                className={`${styles.control} ${styles.number}`}
+                type="text"
+                inputMode="decimal"
+                enterKeyHint="done"
+                autoComplete="off"
+                spellCheck={false}
+                value={texts[field]}
+                aria-invalid={fieldError?.field === field ? true : undefined}
+                aria-describedby={fieldError?.field === field ? fieldErrorId : undefined}
+                onChange={(event) => setText(field, event.currentTarget.value)}
+                onBlur={() => takeField(field)}
+                onKeyDown={(event) => {
+                  // Enter only takes the value; it never starts the job.
+                  if (entersValue(event)) {
+                    event.preventDefault();
+                    takeField(field);
+                  }
+                }}
+              />
+            </span>
+          ))}
+        </fieldset>
+      ) : null}
+      <div className="actions">
+        <button
+          ref={addRef}
+          type="button"
+          className="button-secondary"
+          aria-disabled={!canAdd}
+          aria-describedby={atMost ? mostId : undefined}
+          onClick={add}
+        >
+          {option.addLabel}
+        </button>
+        {chosenPlace && chosen !== null && status !== 'cannot-read' ? (
+          <button type="button" className="button-secondary" onClick={remove}>
+            {removeLabel(option, chosen)}
+          </button>
+        ) : null}
+      </div>
+      {atMost ? (
+        <p id={mostId} className={styles.note}>
+          {mostSentence(option, rule.maxItems)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export default PagePlacer;

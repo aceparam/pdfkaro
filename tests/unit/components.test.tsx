@@ -1178,3 +1178,124 @@ describe('FormFieldList, the fields of a test form (add-form-fields)', async () 
     expect(focusTargetId(base, form, 7, {})).toBe(fieldId(base, 7));
   });
 });
+
+describe('PagePlacer, a placement of a test entry (add-page-placement)', async () => {
+  const { PagePlacer } = await import('../../src/components/PagePlacer/PagePlacer');
+  const { placementErrorId } = await import('../../src/widget/option-values');
+  const option = {
+    kind: 'placement' as const,
+    key: 'places',
+    label: 'Where to put the box',
+    hint: 'Drag a box, or type where it goes.',
+    itemName: 'box',
+    itemsName: 'boxes',
+    addLabel: 'Add a box on this page',
+    emptySentence: 'Add a box first.',
+  };
+  const rule = { maxItems: 3, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false };
+  const points = { width: 595.276, height: 841.89 };
+  const draw = (places: { page: number; left: number; top: number; width: number; height: number }[], preview: Parameters<typeof PagePlacer>[0]['preview']) =>
+    renderToStaticMarkup(
+      <PagePlacer option={option} id="r1-places" rule={rule} pages={500} places={places} preview={preview} onChange={noop} onAskPreview={noop} onHold={noop} onAnnounce={noop} errorId={placementErrorId('r1-places')} />,
+    );
+  const empty = draw([], { page: 1, status: 'waiting', points });
+  const one = draw([{ page: 1, left: 5669, top: 68031, width: 14173, height: 4252 }], { page: 1, status: 'drawn', url: 'blob:x', points });
+
+  it('is a group named by its label, with the hint between the label and the page row', () => {
+    expect(empty).toMatch(/^<div class="[^"]+" role="group" aria-labelledby="r1-places-label"><p id="r1-places-label" class="[^"]+">Where to put the box<\/p><p id="r1-places-hint" class="[^"]+">Drag a box, or type where it goes\.<\/p>/);
+    expect(empty.indexOf('r1-places-hint')).toBeLessThan(empty.indexOf('Previous page'));
+    expect(empty).not.toContain('<form');
+    expect(empty).not.toMatch(/ name="/);
+  });
+
+  it('has a page row: Previous and Next marked unavailable, never disabled, and the page field read with its total', () => {
+    expect(empty).toMatch(/<button type="button" class="button-secondary" aria-disabled="true">Previous page<\/button>/);
+    expect(empty).toMatch(/<button type="button" class="button-secondary" aria-disabled="false">Next page<\/button>/);
+    expect(empty).not.toMatch(/disabled=""/);
+    expect(empty).toMatch(/<label for="r1-places-page">Page<\/label><input id="r1-places-page"[^>]*aria-describedby="r1-places-of"/);
+    expect(empty).toContain('<span id="r1-places-of">of 500</span>');
+    expect(empty).toMatch(/id="r1-places-page"[^>]*autoComplete="off"|id="r1-places-page"[^>]*autocomplete="off"/);
+  });
+
+  it('shows the waiting sentence as text in the blank paper box, with no picture element', () => {
+    expect(empty).toContain('Getting page 1 ready</p>');
+    expect(empty).not.toContain('<img');
+    expect(draw([], { page: 1, status: 'cannot-show', points })).toContain('This page could not be shown. You can still place the box by typing where it goes.');
+    const unread = draw([], { page: 1, status: 'cannot-read' });
+    expect(unread).toContain('This page cannot be read, so nothing can be placed on it. Choose another page.');
+    expect(unread).toMatch(/aria-disabled="true">Add a box on this page<\/button>/);
+  });
+
+  it('shows the picture once there is one, named by its page, never draggable', () => {
+    expect(one).toMatch(/<img class="[^"]+" src="blob:x" alt="Page 1 of 500" draggable="false"/);
+  });
+
+  it('says nothing is placed yet, and offers the add button, with no fields and no remove button', () => {
+    expect(empty).toContain('No boxes placed yet.');
+    expect(empty).toMatch(/<button type="button" class="button-secondary"[^>]*>Add a box on this page<\/button>/);
+    expect(empty).not.toContain('<fieldset');
+    expect(empty).not.toContain('Remove box');
+  });
+
+  it('draws each box as a button named by its item, page and place, described by the hint, and the handle hidden from screen readers', () => {
+    expect(one).toMatch(/<button type="button" class="[^"]+" aria-label="Box 1 on page 1, 20 mm from the left, 240 mm from the top, 50 mm wide, 15 mm tall" aria-describedby="r1-places-hint"/);
+    expect(one).toMatch(/<span class="[^"]+" aria-hidden="true"[^>]*><\/span>/);
+  });
+
+  it('gives the chosen item its fields under a legend naming it, and a remove button naming it', () => {
+    expect(one).toContain('<legend>Box 1 on page 1</legend>');
+    for (const label of ['From the left edge (mm)', 'From the top edge (mm)', 'Width (mm)', 'Height (mm)']) expect(one).toContain(`>${label}</label>`);
+    expect(one).toMatch(/inputMode="decimal"|inputmode="decimal"/);
+    expect(one).toContain('value="20.0"');
+    expect(one).toContain('value="240.0"');
+    expect(one).toContain('value="50.0"');
+    expect(one).toContain('value="15.0"');
+    expect(one).toMatch(/>Remove box 1<\/button>/);
+    expect(one).toContain('1 box on this page, 1 box in all.');
+    expect(placementErrorId('r1-places')).toBe('r1-places-field-error');
+  });
+
+  it('marks the add button unavailable at the most, with the sentence tied to it', () => {
+    const full = draw(
+      [1, 2, 3].map((n) => ({ page: 1, left: 1000 * n, top: 1000, width: 5000, height: 1500 })),
+      { page: 1, status: 'drawn', url: 'blob:x', points },
+    );
+    expect(full).toMatch(/aria-disabled="true" aria-describedby="r1-places-most">Add a box on this page<\/button>/);
+    expect(full).toContain('id="r1-places-most"');
+    expect(full).toContain('You can place up to 3 boxes.');
+  });
+
+  it('takes touch for its boxes and handle only, with no shadow, hover, transition or animation, and every control at least 44 px', () => {
+    const raw = readFileSync(new URL('../../src/components/PagePlacer/PagePlacer.css', import.meta.url), 'utf8');
+    const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+    const block = (selector: string) => css.match(new RegExp(`${selector.replace('.', '\\.pp-')} \\{([^}]*)\\}`))?.[1] ?? '';
+    expect(block('.box')).toContain('touch-action: pinch-zoom;');
+    expect(block('.handle')).toContain('touch-action: pinch-zoom;');
+    expect(css.match(/touch-action/g)).toHaveLength(2);
+    expect(css).not.toMatch(/shadow|gradient|animation|transition|:hover/);
+    expect(css).toContain('var(--place-dark)');
+    expect(css).toContain('var(--place-light)');
+    expect(css).not.toMatch(/#[0-9a-f]{3,6}\b/i);
+    // The frame's gutter is wider than the focus ring's full reach of 7 px, and nothing scrolls sideways.
+    expect(block('.stage')).toContain('padding: 8px;');
+    expect(block('.stage')).toContain('overflow: clip;');
+    for (const control of ['.control', '.number']) expect(block(control), control).toMatch(/min-height: (2\.75|3)rem;/);
+    expect(css).toMatch(/border-radius: 4px;/);
+    expect(css).not.toMatch(/border-radius: ([5-9]|\d\d)px/);
+  });
+
+  it('never makes a picture of the page, reads one back, or writes to storage', () => {
+    const source = readFileSync(new URL('../../src/components/PagePlacer/PagePlacer.tsx', import.meta.url), 'utf8');
+    const rules = readFileSync(new URL('../../src/widget/placement.ts', import.meta.url), 'utf8');
+    for (const code of [source, rules]) {
+      for (const word of ['toDataURL', 'toBlob', 'getImageData', 'convertToBlob', 'localStorage', 'sessionStorage', 'indexedDB', 'console.', 'data:']) expect(code, word).not.toContain(word);
+    }
+  });
+
+  it('starts drags on pointer events, with capture, one primary pointer, ended by cancel or lost capture, and the menu prevented on boxes', () => {
+    const source = readFileSync(new URL('../../src/components/PagePlacer/PagePlacer.tsx', import.meta.url), 'utf8');
+    for (const wiring of ['setPointerCapture', 'event.isPrimary', 'onPointerCancel', 'onLostPointerCapture', 'requestAnimationFrame', 'onContextMenu']) expect(source, wiring).toContain(wiring);
+    // Enter in a field only takes its value: the job is never started from here.
+    expect(source).not.toContain('onStart');
+  });
+});

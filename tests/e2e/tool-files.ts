@@ -11,7 +11,8 @@ import type { EngineModule, LibraryName } from '../../src/engines/types';
 import { drawSet, inOrder } from '../../src/workers/libraries';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const assets = join(here, '../../dist/_astro');
+/** The built files' folder for a build folder: dist/ (the published build) by default, or dist-harness/ (add-page-placement). */
+const assetsOf = (root = 'dist') => join(here, '../..', root, '_astro');
 
 /** Every engine in src/engines/tools/, by tool id, read once when this file loads: a new engine is found without a list. */
 const engineDir = join(here, '../../src/engines/tools');
@@ -34,18 +35,23 @@ export const libraryFiles: Record<LibraryName, RegExp> = {
   pictureThumbnail: new RegExp(`^picture-thumbnail-${hash}\\.js$`),
 };
 
-/** The files every tool page fetches after a pick: the workspace, a copy of the picker's styles, and the worker. */
-export const sharedFiles = new RegExp(`^(ToolWorkspace\\.${hash}\\.js|FilePicker\\.${hash}\\.css|tool\\.worker-${hash}\\.js)$`);
+/**
+ * The files every tool page fetches after a pick: the workspace, a copy of the picker's styles, and the worker. The copy
+ * of the picker's styles is named after the chunk the picker shares, FilePicker, or the bundler's preload helper once the
+ * workspace has a dynamic import of its own (add-page-placement): the same bytes, under one name or the other.
+ */
+export const sharedFiles = new RegExp(`^(ToolWorkspace\\.${hash}\\.js|(FilePicker|preload-helper)\\.${hash}\\.css|tool\\.worker-${hash}\\.js)$`);
 
-const built = () => readdirSync(assets);
+/** The built files of a build folder (dist/ by default). */
+export const built = (root?: string) => readdirSync(assetsOf(root));
 const address = (name: string) => `/_astro/${name}`;
 
 /** The files a built file statically imports, and theirs, itself included. */
-function staticClosure(name: string, files: string[]): Set<string> {
+export function staticClosure(name: string, files: string[], root?: string): Set<string> {
   const seen = new Set([name]);
   const queue = [name];
   while (queue.length > 0) {
-    const source = readFileSync(join(assets, queue.shift()!), 'utf8');
+    const source = readFileSync(join(assetsOf(root), queue.shift()!), 'utf8');
     for (const match of source.matchAll(/(?:from|import)\s*["'`]\.\/([^"'`]+)["'`]/g)) {
       const next = match[1]!;
       if (seen.has(next) || !files.includes(next)) continue;
@@ -63,12 +69,12 @@ function engineFor(toolId: string): Pick<EngineModule, 'loads' | 'thumbnails'> {
 }
 
 /** The files of these libraries, with what each statically imports, as addresses. */
-function filesOf(names: readonly LibraryName[], files: string[]): Set<string> {
+export function filesOf(names: readonly LibraryName[], files: string[], root?: string): Set<string> {
   const out = new Set<string>();
   for (const name of inOrder(names)) {
     const matched = files.filter((file) => libraryFiles[name].test(file));
     if (matched.length === 0) throw new Error(`No built file for the ${name} library.`);
-    for (const file of matched) for (const each of staticClosure(file, files)) out.add(each);
+    for (const file of matched) for (const each of staticClosure(file, files, root)) out.add(each);
   }
   return out;
 }
@@ -105,9 +111,9 @@ export function toolFiles(toolId: string): ToolFiles {
  * What a page fetches before any pick, read from its built HTML in dist/ (`<slug>.html`): the page's own address, every local file its
  * markup names (stylesheets, scripts, the island and its renderer, icons), and what those scripts import statically.
  */
-export function pageFiles(slug: string): string[] {
-  const files = built();
-  const html = readFileSync(join(assets, '..', `${slug}.html`), 'utf8');
+export function pageFiles(slug: string, root?: string): string[] {
+  const files = built(root);
+  const html = readFileSync(join(assetsOf(root), '..', `${slug}.html`), 'utf8');
   const named = new Set<string>();
   for (const match of html.matchAll(/(?:href|src|component-url|renderer-url|before-hydration-url)\s*=\s*["']([^"']+)["']/g)) {
     const path = match[1]!.split(/[?#]/)[0]!;
@@ -118,7 +124,7 @@ export function pageFiles(slug: string): string[] {
   for (const path of named) {
     out.add(path);
     const name = path.startsWith('/_astro/') ? path.slice('/_astro/'.length) : undefined;
-    if (name && files.includes(name) && name.endsWith('.js')) for (const each of staticClosure(name, files)) out.add(address(each));
+    if (name && files.includes(name) && name.endsWith('.js')) for (const each of staticClosure(name, files, root)) out.add(address(each));
   }
   return [...out].sort();
 }

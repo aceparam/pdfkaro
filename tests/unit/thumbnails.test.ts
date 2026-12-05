@@ -90,3 +90,59 @@ describe('the thumbnail queue', () => {
     expect(next(queue, listing(file('f2')), [{ id: 'f1:1', fileId: 'f1' }])).toBeUndefined();
   });
 });
+
+describe('the preview slot (add-page-placement)', async () => {
+  const { wantPreview, nextPreview, startedPreview, finishedPreview, previewKey } = await import('../../src/widget/thumbnails');
+  const ask = (page: number, n = 1) => ({ fileId: 'a', page, box: { width: 984, height: 1392 }, token: n });
+
+  it('is drawn before any waiting thumbnail, one drawing at a time', () => {
+    let queue = wantPreview(want(emptyQueue, 'a'), ask(1));
+    expect(nextPreview(queue, listing(file('a')))).toEqual(ask(1));
+    // While the preview is drawn, no thumbnail and no second preview.
+    queue = startedPreview(queue, ask(1));
+    expect(nextOf(queue, listing(file('a')))).toBeUndefined();
+    expect(nextPreview(queue, listing(file('a')))).toBeUndefined();
+    queue = finishedPreview(queue, ask(1), 'drawn');
+    expect(nextPreview(queue, listing(file('a')))).toBeUndefined();
+    expect(nextOf(queue, listing(file('a')))).toBe('a');
+  });
+
+  it('keeps only the latest page asked, and never doubles a running one', () => {
+    let queue = wantPreview(emptyQueue, ask(1, 1));
+    queue = startedPreview(queue, ask(1, 1));
+    // Five quick presses of Next: each replaces the waiting one.
+    for (let page = 2; page <= 6; page += 1) queue = wantPreview(queue, ask(page, page));
+    expect(nextPreview(queue, listing(file('a')))).toBeUndefined();
+    // The running one answers (its answer will be dropped by the page): only page 6 is drawn next.
+    queue = finishedPreview(queue, ask(1, 1), 'drawn');
+    expect(nextPreview(queue, listing(file('a')))).toEqual(ask(6, 6));
+  });
+
+  it('marks a page that could not be drawn as failed for its file, and never asks again for it', () => {
+    let queue = startedPreview(wantPreview(emptyQueue, ask(3)), ask(3));
+    queue = finishedPreview(queue, ask(3), 'failed');
+    expect(queue.previewFailed.has(previewKey('a', 3))).toBe(true);
+    // A resize asks again at a new size: refused for a failed page.
+    queue = wantPreview(queue, { ...ask(3, 2), box: { width: 500, height: 700 } });
+    expect(nextPreview(queue, listing(file('a')))).toBeUndefined();
+    queue = wantPreview(queue, ask(4, 3));
+    expect(nextPreview(queue, listing(file('a')))).toEqual(ask(4, 3));
+  });
+
+  it('asks again for one stopped on purpose, and forgets everything of a removed file', () => {
+    let queue = startedPreview(wantPreview(emptyQueue, ask(2)), ask(2));
+    queue = stop(queue);
+    expect(nextPreview(queue, listing(file('a')))).toEqual(ask(2));
+    queue = finishedPreview(startedPreview(queue, ask(2)), ask(2), 'failed');
+    queue = forget(queue, 'a');
+    expect(queue.previewFailed.size).toBe(0);
+    expect(queue.previewWanted).toBeNull();
+  });
+
+  it('draws nothing while a file is read or outside the list', () => {
+    const queue = wantPreview(emptyQueue, ask(1));
+    expect(nextPreview(queue, listing(file('a', 'reading')))).toBeUndefined();
+    expect(nextPreview(queue, { step: 'working', files: [file('a')] })).toBeUndefined();
+    expect(nextPreview(queue, listing(file('b')))).toBeUndefined();
+  });
+});

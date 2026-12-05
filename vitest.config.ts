@@ -3,6 +3,10 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   // As in astro.config.mjs: PDF.js's Type 1 fonts and decoders are bundled as data.
   assetsInclude: ['**/*.pfb', '**/*.wasm'],
+  // The harness build's flag, true here so unit tests see the harness tool's placement line (add-page-placement,
+  // decisions 2 and 9, option (a)). That the published build folds it away is proven by the build guard and
+  // check:harness, never by Vitest.
+  define: { 'import.meta.env.PDFKARO_HARNESS': 'true' },
   test: {
     environment: 'node',
     include: ['tests/unit/**/*.test.{ts,tsx}'],

@@ -10,9 +10,9 @@ import { expect, type BrowserContext, type Page, type Request } from '@playwrigh
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** The built files whose names match, as the addresses a page asks for. */
-export function builtFiles(pattern: RegExp): string[] {
-  return readdirSync(join(here, '../../dist/_astro'))
+/** The built files whose names match, as the addresses a page asks for, from dist/ or another build folder (dist-harness/). */
+export function builtFiles(pattern: RegExp, root = 'dist'): string[] {
+  return readdirSync(join(here, '../..', root, '_astro'))
     .filter((name) => pattern.test(name))
     .map((name) => `/_astro/${name}`);
 }

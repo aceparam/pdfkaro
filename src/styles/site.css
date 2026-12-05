@@ -34,6 +34,10 @@
   --field: transparent;
   /* The paper a page thumbnail is drawn on: white in light and dark mode alike. */
   --paper: #fff;
+  /* A placed box's two lines (add-page-placement): near-black inside, white outside, in light and dark mode alike, since
+     the page under a box stays paper. Never redefined for dark mode (tests/unit/palette.test.ts). */
+  --place-dark: #16181d;
+  --place-light: #fff;
 }
 
 @media (prefers-color-scheme: dark) {

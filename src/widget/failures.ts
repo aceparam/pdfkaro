@@ -2,7 +2,7 @@
 // runs. Plain functions over the registry's words, tested in Node.
 
 import type { Progress, TurnedAwayReason } from '../engines/types';
-import type { DrawingOption, NewPasswordOption, PictureOption, TextOption, ToolWidgetWords } from '../tools/registry';
+import type { DrawingOption, NewPasswordOption, PictureOption, PlacementOption, TextOption, ToolWidgetWords } from '../tools/registry';
 import { fileCount, formatSize, number, progressLine } from './format';
 import { chosenPicture, shownOptions, type Choices } from './options';
 import type { FailureKind, PictureEntry } from './state';
@@ -101,6 +101,15 @@ export const pictureTooLargeAdvice = 'Choose a smaller picture.';
  * `page` (the state's `failedPage`) is the page a `page-too-large` failure names; `limit` (`failedLimit`) the size an
  * `output-too-large` failure names, null for the work stop.
  */
+/**
+ * When an engine refuses a placement the page sent (add-page-placement): fixed words built from the item's name, never a
+ * page size or a value sent. A draft for the owner's text review. Written here, not in src/widget/placement.ts, so the
+ * placer's lazy chunk is not pulled into the workspace for it.
+ */
+export function placementRefusedSentence(itemName: string): string {
+  return `Where the ${itemName} goes could not be used. Go back to your file and place it again.`;
+}
+
 export function failureSentence(
   kind: FailureKind,
   words: Pick<ToolWidgetWords, 'memoryAdvice' | 'zipLimitAdvice' | 'options' | 'pageTooLargeAction' | 'outputTooLarge'>,
@@ -124,6 +133,11 @@ export function failureSentence(
   if (kind === 'file-damaged') return fileDamagedSentence;
   if (kind === 'output-too-large') return outputTooLargeSentence(limit ?? undefined, words.outputTooLarge);
   if (kind === 'answer-refused') return answerRefusedSentence;
+  // A placement the engine refused: the first shown placement's own words, else fixed words built from its item's name.
+  if (kind === 'placement-refused') {
+    const placement = shownOptions(words.options, choices).find((option): option is PlacementOption => option.kind === 'placement');
+    return placement?.refusedSentence ?? placementRefusedSentence(placement?.itemName ?? 'item');
+  }
   // The page should never send a text the engine refuses; if the two disagree, the first shown text's own words, else the shared ones.
   // A hidden text is never sent, so its words never apply (shownOptions decides what is shown, in one place).
   if (kind === 'text-refused') {

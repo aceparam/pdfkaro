@@ -57,6 +57,9 @@ jobs:
         run: npm run build
       - name: Search tags and sitemap
         run: npm run check:seo
+      # The files that go public hold nothing of the harness (add-page-placement); a failure stops the upload.
+      - name: No harness in the built site
+        run: npm run check:harness
       - name: Upload the built site
         uses: actions/upload-pages-artifact@v3
         with:
