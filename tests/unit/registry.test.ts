@@ -665,15 +665,34 @@ describe('Grayscale PDF', () => {
 });
 
 describe('the verb for a page with too much drawing', () => {
-  it('is named by every tool whose engine can stop with PageTooLarge, Grayscale PDF as "convert"', async () => {
+  it('is named by every tool whose engine can stop with PageTooLarge or draws through PDF.js, Grayscale PDF as "convert"', async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
+    // An engine can stop with it when its source names it, or when it opens documents through the drawing step, whose
+    // PDF.js bounds throw it (add-thumbnail-cap). A value import only: `import type` brings no `openDocument` with it.
+    const drawsThroughPdfjs = (source: string) =>
+      /^import\s+(?!type\b)\{[^}]*(?<![\w ]type\s)\bopenDocument\b[^}]*\}\s+from\s+'\.\.\/thumbnail';/m.test(source);
+    const drawing: string[] = [];
     for (const each of tools.filter((tool) => tool.runsIn === 'browser')) {
       const source = readFileSync(join(__dirname, '../../src/engines/tools', `${each.id}.ts`), 'utf8');
-      if (/\bPageTooLarge\b/.test(source)) expect(each.widget?.pageTooLargeAction, each.id).toMatch(/^[a-z][a-z ]+[a-z]$/);
+      if (drawsThroughPdfjs(source)) drawing.push(each.id);
+      if (/\bPageTooLarge\b/.test(source) || drawsThroughPdfjs(source)) expect(each.widget?.pageTooLargeAction, each.id).toMatch(/^[a-z][a-z ]+[a-z]$/);
     }
+    expect(drawing.sort()).toEqual(['crop-pdf', 'pdf-to-images', 'pdf-to-text']);
+    // Type-only imports from the drawing step do not count.
+    for (const id of ['compress-pdf', 'compress-to-target', 'webp-tiff-to-pdf']) {
+      const source = readFileSync(join(__dirname, '../../src/engines/tools', `${id}.ts`), 'utf8');
+      expect(source, id).toMatch(/from '\.\.\/thumbnail'/);
+      expect(drawsThroughPdfjs(source), id).toBe(false);
+    }
+    expect(drawsThroughPdfjs("import { maxImagePixels, openDocument } from '../thumbnail';")).toBe(true);
+    expect(drawsThroughPdfjs("import type { openDocument } from '../thumbnail';")).toBe(false);
+    expect(drawsThroughPdfjs("import { type openDocument, maxImagePixels } from '../thumbnail';")).toBe(false);
     expect(tools.find((each) => each.id === 'grayscale-pdf')?.widget?.pageTooLargeAction).toBe('convert');
     expect(tools.find((each) => each.id === 'repair-pdf')?.widget?.pageTooLargeAction).toBe('repair');
+    expect(tools.find((each) => each.id === 'pdf-to-images')?.widget?.pageTooLargeAction).toBe('convert');
+    expect(tools.find((each) => each.id === 'pdf-to-text')?.widget?.pageTooLargeAction).toBe('convert');
+    expect(tools.find((each) => each.id === 'crop-pdf')?.widget?.pageTooLargeAction).toBe('crop');
   });
 });
 

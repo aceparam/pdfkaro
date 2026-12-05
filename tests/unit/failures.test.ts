@@ -124,7 +124,10 @@ describe('the sentence for a page whose drawing is too large (Grayscale PDF)', (
   });
 
   it('names no page when none came', () => {
-    expect(failureSentence('page-too-large', { pageTooLargeAction: 'convert' })).toBe('A page has too much drawing on it to convert here. Delete that page, or split the file, and convert the rest.');
+    // No page to delete is named: the file is to be split instead (stage 2 UX review).
+    expect(failureSentence('page-too-large', { pageTooLargeAction: 'convert' })).toBe('A page of this file has too much drawing on it to convert here. Split the file, and convert the parts one at a time.');
+    expect(pageTooLargeSentence(undefined, 'crop')).toBe('A page of this file has too much drawing on it to crop here. Split the file, and crop the parts one at a time.');
+    expect(failureSentence('page-too-large', { pageTooLargeAction: 'convert' })).not.toMatch(/Delete that page/);
     expect(failureSentence('page-too-large', {}, {}, {}, 0)).not.toMatch(/Page 0/);
   });
 

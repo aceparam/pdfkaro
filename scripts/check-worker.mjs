@@ -518,7 +518,45 @@ else {
 }
 for (const name of files.filter((each) => /^(text-box|standard-widths)-[A-Za-z0-9_-]{8}\.js$/.test(each))) problems.push(`${name} is a file of its own; the box layout and the width table stay in Fill a form's engine file.`);
 
+// PDF.js's worker is shipped with PDFkaro's bounds added at build time (add-thumbnail-cap, scripts/pdfjs-guard.mjs and
+// scripts/pdfjs-guard-plugin.mjs): exactly one worker file, the same bytes the plugin makes, holding the guard's fixed
+// text, PDF.js's licence notice and version lines and the changed-file notice; started by the tool worker; no other file
+// holding PDF.js's code apart from its display file; no measuring hook; and no more requests than PDF.js's own worker.
+const { shippedWorker } = await import('./pdfjs-guard-plugin.mjs');
+const { changedFileNotice, pdfjsVersion } = await import('./pdfjs-guard.mjs');
+const walkDist = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walkDist(join(dir, entry.name)) : [join(dir, entry.name)]));
+const distFiles = walkDist('dist');
+let guardedNote = '';
+if (pdfjsWorker.length === 1) {
+  const name = pdfjsWorker[0];
+  const shipped = readFileSync(join(assets, name), 'utf8');
+  if (shipped !== (await shippedWorker())) problems.push(`${name} is not the guarded PDF.js worker the plugin makes.`);
+  for (const text of ['PDFkaro: past a bound', 'pdfkaroLimit', 'PdfkaroLimit', changedFileNotice, '@licstart', `pdfjsVersion = ${pdfjsVersion}`, ' * pdfjsBuild = ']) {
+    if (!shipped.includes(text)) problems.push(`${name} does not hold "${text.split('\n')[0]}", so it may not be guarded.`);
+  }
+  if (!shipped.startsWith('/**\n * @licstart')) problems.push(`${name} does not start with PDF.js's licence notice.`);
+  for (const hook of ['__pkStats', 'process.env']) if (shipped.includes(hook)) problems.push(`${name} holds "${hook}", a measuring hook.`);
+  if (!worker.includes(`"/${assets.split(sep).slice(1).join('/')}/${name}"`) && !new RegExp(`["'\`][^"'\`]*/_astro/${name.replaceAll('.', '\\.')}["'\`]`).test(worker)) {
+    problems.push(`The tool worker does not name ${name} as a base-prefixed address, so it may not start it.`);
+  }
+  const original = readFileSync(join('node_modules', 'pdfjs-dist', 'build', 'pdf.worker.min.mjs'), 'utf8');
+  const count = (text, part) => text.split(part).length - 1;
+  // Calls, not names: a minifier writes property names such as fetchUncompressed differently, never calls.
+  for (const part of ['fetch(', 'XMLHttpRequest', 'import(', 'new URL', 'import.meta.url']) {
+    if (count(shipped, part) !== count(original, part)) problems.push(`${name} holds "${part}" ${count(shipped, part)} times, PDF.js's own minified worker ${count(original, part)}.`);
+  }
+  guardedNote = `; PDF.js's worker guarded (${name})`;
+}
+for (const path of distFiles) {
+  if (!/\.(m?js|map)$/.test(path)) continue;
+  const base = path.split(sep).at(-1);
+  if (/^pdf\.worker/.test(base) && !pdfjsWorker.includes(base)) problems.push(`${path} is another file for PDF.js's worker.`);
+  if (pdfjsWorker.includes(base) || pdfjsDisplay.includes(base) || base.endsWith('.map')) continue;
+  if (readFileSync(path, 'utf8').includes('pdfjsVersion')) problems.push(`${path} holds PDF.js's code, apart from its worker and display files.`);
+}
+
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js${guardedNote}; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts.`,
 );

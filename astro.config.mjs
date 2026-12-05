@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withPolicy } from './scripts/csp.mjs';
+import { pdfkaroGuardedPdfjs } from './scripts/pdfjs-guard-plugin.mjs';
 import { defaultOrigin, isSiteBase, isSiteOrigin } from './src/site.ts';
 
 // The site normally sits at the root of its address. A preview on GitHub Pages
@@ -65,8 +66,13 @@ export default defineConfig({
   vite: {
     // Workers are ES modules, so each tool's engine stays its own file and is
     // fetched only when that tool runs.
+    // PDF.js's worker is shipped with PDFkaro's bounds added (scripts/pdfjs-guard-plugin.mjs). The tool worker imports it,
+    // so the build guards it here, while it bundles the tool worker: this is the only path to the shipped worker. The
+    // dev server serves workers through the page's own plugins, below.
+    plugins: [pdfkaroGuardedPdfjs({ mode: 'serve' })],
     worker: {
       format: 'es',
+      plugins: () => [pdfkaroGuardedPdfjs({ mode: 'build' })],
       rollupOptions: {
         output: {
           // fflate's file is called browser.js; it is named for what it is, so the page-weight and
