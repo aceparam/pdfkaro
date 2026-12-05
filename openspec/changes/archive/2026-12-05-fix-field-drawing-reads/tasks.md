@@ -124,12 +124,12 @@ The weigher and the `/DR`-font charge are already in `fields.ts` from task 0.2.
 
 ## 7. Checks
 
-- [ ] 7.1 Run `npm run lint`, `npm run check`, `npm test` (one file at a time with `--maxWorkers=2` where run by hand), `npm run e2e -- --trace off` after the build with nothing building meanwhile, and `npm run spec`. All must pass, with no test skipped, disabled or weakened.
+- [x] 7.1 Run `npm run lint`, `npm run check`, `npm test` (one file at a time with `--maxWorkers=2` where run by hand), `npm run e2e -- --trace off` after the build with nothing building meanwhile, and `npm run spec`. All must pass, with no test skipped, disabled or weakened.
 - [x] 7.2 Write in design "As built" the measured figures of tasks 1.3, 2.6, 2.7, 3.2, 3.3 and 6.1, and any departure from the plan.
 
 ## 8. Review
 
-- [ ] 8.1 Run the review panel, stage 2 (`review-panel` skill), and settle every must-fix finding with failing-first tests. Put the verdicts, the measurements and the three owner questions (proposal, each with its default, none blocking) in the pull request description.
+- [x] 8.1 Run the review panel, stage 2 (`review-panel` skill), and settle every must-fix finding with failing-first tests. Put the verdicts, the measurements and the three owner questions (proposal, each with its default, none blocking) in the pull request description.
 
 ## Workflow follow-up
 
@@ -138,3 +138,5 @@ The weigher and the `/DR`-font charge are already in `fields.ts` from task 0.2.
 - Add the three owner questions, with their defaults, under "Questions waiting for the owner".
 - Fill a form (4): 2,000 boxes take about 5.1 s at the phone estimate on an ordinary form, 6.2 s at the copy bound.
 - Task 7.1's end-to-end item: tick once CI's full run on port 4321 (including `sign-pdf` and `performance`) passes.
+
+Ticked after merge: CI's full run on PR #63 (head 35f3ca5) passed 1,420 end-to-end tests in 29.0 min, `sign-pdf` and `performance` included, and 3,775 unit tests; the panel's verdicts are in the pull request.
