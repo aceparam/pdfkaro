@@ -46,7 +46,7 @@ A fix to two shipped tools' engines, not a new tool: no registry entry, page tex
 
 ## 7. Checks
 
-- [ ] 7.1 Run `npm run lint`, `npm run check`, `npm test` (one file at a time with `--maxWorkers=2` where run by hand), `npm run e2e -- --trace off` after the build with nothing building meanwhile, and `npm run spec`. All pass, with no test skipped, disabled or loosened.
+- [x] 7.1 Run `npm run lint`, `npm run check`, `npm test` (one file at a time with `--maxWorkers=2` where run by hand), `npm run e2e -- --trace off` after the build with nothing building meanwhile, and `npm run spec`. All pass, with no test skipped, disabled or loosened.
 - [x] 7.2 No dependency is added or changed. Verify `git diff main -- package.json package-lock.json LICENSES.md` is empty.
 - [ ] 7.3 Once merged, write the `CLAUDE.md` "Where the project stands" line for this change: Flatten PDF finds a field's font in qpdf's order through the one shared `fontPlace`, and counts qpdf's drawing-resource copies against `limits.drawingCopies`; cases K, M and N, the two character rules and Fill a form's copy exposure (for `fix-field-drawing-reads`, where the count moves into `fields.ts` when that change adds it to Fill a form) are recorded for later. In entry 45, rewrite the parenthetical "(after `fix-flatten-font-lookup`, which must change `fontPlace` with `fieldFont` and move the `/Tx` editing into a shared file)" to "(after `fix-flatten-font-lookup`; the `/Tx` editing moves into a shared file as the first step of Flatten's box drawing)".
 

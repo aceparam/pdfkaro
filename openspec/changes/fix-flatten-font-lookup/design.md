@@ -239,7 +239,7 @@ gzip -9 against main built from the same tree: `fields-*.js` 4,040 → 4,093 B (
 
 ### Checks (task 7.1, in part)
 
-`npm run lint`, `npm run check` (0 errors) and `npm run spec` (34 passed) pass; all 108 unit files, run one at a time with `--maxWorkers=2`, pass (3,718 tests, none skipped). End-to-end after the build, nothing building meanwhile: `flatten-pdf.spec.ts` 38 passed (the two new cases at both widths), `fill-pdf-form.spec.ts` 38 passed, `uniform-requests.spec.ts` 38 passed (9.9 min). The rest of the end-to-end suite was not run in this build.
+`npm run lint`, `npm run check` (0 errors) and `npm run spec` (34 passed) pass; all 108 unit files, run one at a time with `--maxWorkers=2`, pass (3,718 tests, none skipped). End-to-end after the build, nothing building meanwhile: `flatten-pdf.spec.ts` 38 passed (the two new cases at both widths), `fill-pdf-form.spec.ts` 38 passed, `uniform-requests.spec.ts` 38 passed (9.9 min). After the stage 2 fix (19a89a3), the whole suite, `npm run e2e -- --trace off`, on this tree's own build with nothing building meanwhile: 1,338 passed in 29.3 min, none failed, skipped or flaky; the Flatten PDF and Fill a form unit files pass again (36 and 46, 20 and 53), as do lint, the type check and `spec`.
 
 ### Stage 2 security finding F1: the `/DR` side and drawings qpdf makes
 
@@ -261,7 +261,9 @@ The bound re-checked, each shape sized to exactly the bound (5 units an entry no
 | a direct array in `/DR /Font` | 0.90 s → 3.15 s | – |
 | 10 widgets, each `/DR` shape | 0.26–0.81 s → 0.9–2.8 s | – |
 
-The same files with one-entry values: 0.66–0.71 s at 166–197 MB for 1,000 widgets, 0.07–0.08 s for 10. At 60,000 the `/DR /Font` shape failed the rule, so `limits.drawingCopies` is now **50,000**; maxRSS at 50,000 is at most +33 MB over the one-entry file of the same shape (198 against 169 MB; at 60,000, 10 widgets were +55 MB). The Chromium figures above were taken at 60,000 before this fix; see "Chromium at 50,000".
+The same files with one-entry values: 0.66–0.71 s at 166–197 MB for 1,000 widgets, 0.07–0.08 s for 10. At 60,000 the `/DR /Font` shape failed the rule, so `limits.drawingCopies` is now **50,000**; maxRSS at 50,000 is at most +33 MB over the one-entry file of the same shape (198 against 169 MB; at 60,000, 10 widgets were +55 MB). The Chromium figures above were taken at 60,000 before this fix. **Chromium at 50,000** (`/flatten-pdf`, built site, three runs each): the 1,000-widget `/DR /Font` file at the bound reads in 0.78–0.82 s and its job takes 1.33, 1.33 and 1.86 s (median × 3.5 = 4.6 s; the slow run 6.5 s) at +114 to +136 MB over the page, against the one-entry file's 0.84–1.36 s at +108 to +113 MB, so Chromium's runs spread widely here; the same shape with 1,000 entries is turned away 0.78 s after the pick.
+
+Built files after the stage 2 fix (gzip -9): `flatten-pdf-*.js` 6,386 B (main 5,905; +481), `fields-*.js` 4,090 B, `fill-pdf-form-*.js` 12,619 B; most fetched after a pick 2,103.6 KB; `weigh`, `check:worker`, `check:csp` and `check:seo` pass.
 
 ### Departures from the plan
 
