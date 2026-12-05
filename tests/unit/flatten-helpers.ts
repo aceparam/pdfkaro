@@ -2,14 +2,14 @@
 // Every value a result must not keep starts SECRET.
 
 import { deflateSync } from 'node:zlib';
-import { makeQpdf, fixture } from './stamp-helpers';
+import { fflateTool, makeQpdf, fixture } from './stamp-helpers';
 import { pdf, stream } from './resize-helpers';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
 import { judgeFile, run, type Limits } from '../../src/engines/tools/flatten-pdf';
 import type { EngineTools, Progress } from '../../src/engines/types';
 
-export const tools: EngineTools = { qpdf: makeQpdf };
+export const tools: EngineTools = { qpdf: makeQpdf, fflate: fflateTool };
 export { fixture };
 
 type FormOptions = {
@@ -113,6 +113,10 @@ export {
   deepTreeForm,
   directWidgets,
   drMergeForm,
+  drawingBombForm,
+  edgeContent,
+  edgeDrawingsForm,
+  edgeShapes,
   fieldsFile,
   fontObjects,
   fontPlaceCases,
@@ -123,6 +127,7 @@ export {
   orphanWidgets,
   pageResourcesForm,
   parentLoop,
+  predictorForm,
   sharedCommentForm,
   sharedFontForm,
   sharedJunkResources,
@@ -132,9 +137,11 @@ export {
   utf16Zoe,
   zeros,
   type DrMergeShape,
+  type EdgeShape,
   type FlattenedKind,
   type FontPlaceOptions,
   type PageResourcesShape,
+  type PredictorShape,
   type SharedFontOptions,
 } from './flatten-files';
 

@@ -24,8 +24,10 @@
 import { editContent, nameValue, type Editor } from '../content';
 import {
   cleanLabel,
+  copyWeigher,
   daFont,
   daLimit,
+  drFontCopies,
   fieldIdentityReader,
   fullNameWork,
   flag,
@@ -33,6 +35,7 @@ import {
   fontRule,
   fullNameReader,
   nameText,
+  noObjects,
   reachedFieldsOf,
   readDrawings,
   resolverFor,
@@ -55,7 +58,7 @@ import { outOfMemory } from '../../widget/memory';
 import { characterRules } from '../../widget/option-values';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
-export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['qpdf'] };
+export const loads: EngineModule['loads'] = { read: ['qpdf', 'fflate'], job: ['qpdf', 'fflate'] };
 
 /** Every ready outcome carries the file's fields, and a file may be turned away for a reason of its own. */
 export const outcomes: readonly DeclaredOutcome[] = ['form-fields'];
@@ -70,6 +73,12 @@ export const limits = {
   fieldEntries: 1000,
   /** The most drawing and field text qpdf may redraw, and the most drawing data read: 32 MiB. */
   textWork: 32 * 1024 * 1024,
+  /**
+   * The most units qpdf may copy while it draws the changed boxes it draws (fix-field-drawing-reads, decision 6): for
+   * each one whose font is found only in /AcroForm /DR, the drawing's indirect /Resources and its /Font when indirect,
+   * weighed as Flatten PDF weighs them (`copyWeigher`), less 5 units a box. Set by measurement (design "As built").
+   */
+  drawingCopies: 80_000,
   /**
    * The most UTF-16 units of full field names qpdf's drawing call builds, one for every field it knows (task 2.4's
    * stop): its time and memory follow names × fields. 1 MiB; the real forms measured are far below (design, "As built").
@@ -307,6 +316,8 @@ type WidgetPlan = {
   onState?: string;
   /** How this tool draws it, when it is one of the four kinds qpdf cannot place (add-form-box-drawing, decision 2). */
   drawn?: DrawnWidget;
+  /** Text and drop-down widgets: whether the font is found only in /AcroForm /DR, so qpdf's drawing copies the font list. */
+  fromDr?: boolean;
 };
 
 /** What drawing one widget needs: where, how, measured with what, and where its font is found. */
@@ -620,6 +631,8 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
       if (place === undefined || rule === undefined) return left('cannot-check');
       characters = stricter(characters, rule);
       fonts.set(widget, { place, drawingDict });
+      // Whether qpdf, drawing this box itself, would copy the drawing's font list (fix-field-drawing-reads, decision 6).
+      widget.fromDr = place.fromDr;
     }
     const rule = characters!;
     if (text) {
@@ -812,7 +825,7 @@ export function finish(plan: FormPlan, drawings: ReadonlyMap<string, Uint8Array 
 /** The plan for the plain copy, with its drawings read in the one call every file makes (decision 7). */
 export async function formOf(tools: EngineTools, plain: Uint8Array, read: PagesRead, bounds: Limits = limits): Promise<{ plan: FormPlan; drawings: ReadonlyMap<string, Uint8Array | undefined> | 'over' }> {
   const first = survey(read, bounds);
-  const drawings = await readDrawings(tools, plain, first.kind === 'form' ? first.drawingIds : [], bounds.textWork);
+  const drawings = await readDrawings(tools, plain, first.kind === 'form' ? first.drawingIds : [], bounds.textWork, resolverFor(read));
   return { plan: finish(first, drawings), drawings };
 }
 
@@ -869,6 +882,21 @@ function changesFor(read: PagesRead, plan: Extract<FormPlan, { kind: 'form' }>, 
   const spend = (bytes: number) => {
     work += bytes;
     if (work > bounds.textWork) throw new OutputLimit();
+  };
+  // qpdf's copies when it draws a box with a font found only in /AcroForm /DR (decision 6 of fix-field-drawing-reads):
+  // the drawing's /Resources again when indirect, and its /Font when indirect. Each box's first `copyAllowance` units
+  // are not counted, as in Flatten PDF.
+  const copyAllowance = 5;
+  const weigh = copyWeigher(bounds.drawingCopies + copyAllowance + 1, read.longestNumber);
+  let copies = 0;
+  const chargeCopies = (widget: WidgetPlan) => {
+    if (!widget.fromDr || widget.drawing === undefined) return;
+    const dict = streamDict(widget.drawing);
+    const raw = dict ? dict['/Resources'] : undefined;
+    const resources = resolve(raw);
+    if (!isDict(resources)) return;
+    copies += Math.max(0, drFontCopies(resources, isRef(raw), resolve, weigh) - copyAllowance);
+    if (copies > bounds.drawingCopies) throw new OutputLimit();
   };
   // New resources objects, one per (source resources, font) pair, and /DR fonts given inline, each written once.
   const resourcesMade = new Map<string, string>();
@@ -957,6 +985,7 @@ function changesFor(read: PagesRead, plan: Extract<FormPlan, { kind: 'form' }>, 
         continue;
       }
       redrawn.add(widget.ref);
+      chargeCopies(widget);
       // The text work qpdf does for this widget: its drawing read decoded, its /DA and its value.
       work += fill.da.length + text.length;
       const copy = edit(widget.ref);
@@ -1219,7 +1248,7 @@ async function firstStage(tools: EngineTools, file: Uint8Array, options: Options
   // The plain copy is handed over in an object and read only through it, so it can be let go once qpdf holds it.
   const source: PlainSource = { plain: (await plainCopy(tools, file, passwordFrom(options))).plain };
   const plainBytes = source.plain!.length;
-  const held: { read?: PagesRead; drawings?: ReadonlyMap<string, Uint8Array | undefined> | 'over' } = { read: await readPages(tools, source.plain!, { objects: true }) };
+  const held: { read?: PagesRead; drawings?: ReadonlyMap<string, Uint8Array | undefined> | 'over' } = { read: await readPages(tools, source.plain!, { objects: true, numbers: true }) };
   // The drawings are held only in `held`, so they can be let go once copied into the first update.
   const formRead: { plan: FormPlan; drawings?: ReadonlyMap<string, Uint8Array | undefined> | 'over' } = await formOf(tools, source.plain!, held.read!, bounds);
   held.drawings = formRead.drawings;
@@ -1284,12 +1313,12 @@ export function makeInspect(bounds: Limits = limits): Inspector {
     }
     let read: PagesRead;
     try {
-      read = await readPages(tools, plain, { objects: true });
+      read = await readPages(tools, plain, { objects: true, numbers: true });
     } catch (error) {
       if (outOfMemory(error)) throw error;
       // Dictionaries over the shared caps, or pages that cannot be read: the drawings call still runs, so how many qpdf
       // instances are started does not follow the file (decision 10).
-      await readDrawings(tools, plain, [], bounds.textWork);
+      await readDrawings(tools, plain, [], bounds.textWork, noObjects);
       return { kind: 'unsupported', reason: 'too-large-to-check' };
     }
     const { plan } = await formOf(tools, plain, read, bounds);

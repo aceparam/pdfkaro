@@ -419,7 +419,7 @@ test.describe('nothing is uploaded', () => {
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // qpdf (pick and job), PDF.js with its worker and data (pick), fflate, the engine and its static imports were fetched; pdf-lib was not.
-    for (const name of [/\/qpdf-[A-Za-z0-9_-]{8}\.wasm$/, /\/extract-images-/, /\/pdf-[A-Za-z0-9_-]{8}\.js$/, /\/pdf\.worker\.min-/, /\/pdfjs-data-/, /\/thumbnail-/, /\/fflate-/, /\/content-/, /\/picture-[A-Za-z0-9_-]{8}\.js$/, /\/pages-/, /\/plain-/, /\/zlib-/, /\/ccitt-[A-Za-z0-9_-]{8}\.js$/]) {
+    for (const name of [/\/qpdf-[A-Za-z0-9_-]{8}\.wasm$/, /\/extract-images-/, /\/pdf-[A-Za-z0-9_-]{8}\.js$/, /\/pdf\.worker\.min-/, /\/pdfjs-data-/, /\/thumbnail-/, /\/fflate-/, /\/content-/, /\/picture-[A-Za-z0-9_-]{8}\.js$/, /\/pages-/, /\/plain-/, /\/zlib-/, /\/ccitt-[A-Za-z0-9_-]{8}\.js$/, /\/decode-[A-Za-z0-9_-]{8}\.js$/]) {
       expect(fetched.some((each) => name.test(each)), String(name)).toBe(true);
     }
     // The fax decoder is the file fetched under that name: its marker is in it.

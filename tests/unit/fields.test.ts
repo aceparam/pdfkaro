@@ -3,10 +3,18 @@
 // in qpdf's JSON form, so nothing here depends on qpdf.
 
 import { describe, expect, it } from 'vitest';
-import { cleanLabel, cutUnits, fieldDepthLimit, fieldIdentityReader, fontDraws, fontPlace, fontRule, fullNameReader, fullNameWork, nameText, readDrawings, reachedFieldsOf, resolverFor, stateWord, widgetSettingsReader } from '../../src/engines/fields';
+import { cleanLabel, cutUnits, dictionaryRoom, fieldDepthLimit, fieldIdentityReader, fontDraws, fontPlace, fontRule, fullNameReader, fullNameWork, measureDrawings, nameText, readDrawings, reachedFieldsOf, resolverFor, stateWord, widgetSettingsReader, type Resolver } from '../../src/engines/fields';
 import type { PagesRead } from '../../src/engines/pages';
 import type { ObjectEntry } from '../../src/engines/qpdf-json';
-import { makeQpdf } from './stamp-helpers';
+import { createHash, randomBytes } from 'node:crypto';
+import { deflateSync } from 'node:zlib';
+import { readPages } from '../../src/engines/pages';
+import { plainCopy } from '../../src/engines/plain';
+import { isDict } from '../../src/engines/qpdf-json';
+import { fflateTool, makeQpdf, qpdfOn, recordingTools } from './stamp-helpers';
+import { drawingBombForm, edgeContent, edgeDrawingsForm, edgeShapes, predictorForm, sharedFontForm } from './flatten-files';
+import { fixtureDrawings } from './field-drawings-helpers';
+import expected from './field-drawings-expected.json';
 import { pdf, stream } from './resize-helpers';
 
 type Json = Record<string, unknown>;
@@ -419,15 +427,202 @@ describe('Fill a form: reading drawings', { timeout: 60_000 }, () => {
   ]);
   it('gives each drawing’s decoded bytes in one qpdf call, and starts one even with nothing to read', async () => {
     let made = 0;
-    const tools = { qpdf: async () => ((made += 1), makeQpdf()) };
-    const read = await readDrawings(tools, file, ['4 0 R', '5 0 R'], 1024);
+    const tools = { qpdf: async () => ((made += 1), makeQpdf()), fflate: fflateTool };
+    const resolver = resolverFor(await readPages({ qpdf: makeQpdf }, file, { objects: true }));
+    const read = await readDrawings(tools, file, ['4 0 R', '5 0 R'], 1024, resolver);
     expect(made).toBe(1);
     expect(read).not.toBe('over');
     const drawings = read as Map<string, Uint8Array | undefined>;
     expect(Buffer.from(drawings.get('4 0 R')!).toString('latin1')).toBe('/Tx BMC (plain) Tj EMC');
-    expect(drawings.get('5 0 R')).toBeDefined();
-    expect((await readDrawings(tools, file, [], 1024)) as Map<string, unknown>).toEqual(new Map());
+    // A lone ASCIIHex stream never reaches the reads (the plain copy packs it as Flate), and the shared decoder does not
+    // take one: it is not read (fix-field-drawing-reads; qpdf unpacked it before).
+    expect(drawings.has('5 0 R')).toBe(true);
+    expect(drawings.get('5 0 R')).toBeUndefined();
+    expect((await readDrawings(tools, file, [], 1024, resolver)) as Map<string, unknown>).toEqual(new Map());
     expect(made).toBe(2);
-    expect(await readDrawings(tools, file, ['4 0 R'], 10)).toBe('over');
+    expect(await readDrawings(tools, file, ['4 0 R'], 10, resolver)).toBe('over');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The drawing reads unpack drawings with our own decoder (fix-field-drawing-reads, tasks 1.1 and 1.2).
+
+const MiB = 1024 * 1024;
+const budget = 32 * MiB;
+
+/** A file's plain copy, the resolver over it, and each text widget's /AP /N drawing by the widget's /T. */
+async function plainForm(bytes: Uint8Array) {
+  const qpdfTools = { qpdf: makeQpdf };
+  const { plain } = await plainCopy(qpdfTools, bytes, undefined);
+  const read = await readPages(qpdfTools, plain, { objects: true });
+  const resolver = resolverFor(read);
+  const drawingOf = new Map<string, string>();
+  for (const page of read.pages) {
+    const annots = resolver.resolve(page.dict['/Annots']);
+    for (const each of Array.isArray(annots) ? annots : []) {
+      const widget = resolver.resolve(each);
+      if (!isDict(widget) || typeof widget['/T'] !== 'string') continue;
+      const ap = resolver.resolve(widget['/AP']);
+      if (isDict(ap) && typeof ap['/N'] === 'string') drawingOf.set(widget['/T'].replace(/^u:/, ''), ap['/N']);
+    }
+  }
+  return { plain, resolver, drawingOf };
+}
+
+/** The same resolver, with the stream dictionaries given reported differently (a lying or bad /Length). */
+function withDicts(resolver: Resolver, dicts: Record<string, Record<string, unknown>>): Resolver {
+  return { resolve: resolver.resolve, streamDict: (value) => (typeof value === 'string' && dicts[value] ? dicts[value] : resolver.streamDict(value)) };
+}
+
+const text = (bytes: Uint8Array | undefined) => (bytes === undefined ? undefined : Buffer.from(bytes).toString('latin1'));
+
+describe('the drawing reads: the crafted shapes open', { timeout: 120_000 }, () => {
+  it('opens every crafted shape in qpdf, --check passing', async () => {
+    const files = [drawingBombForm(64 * MiB), drawingBombForm(64 * MiB, { need: true, value: true }), edgeDrawingsForm(), predictorForm('png'), predictorForm('tiff'), predictorForm('huge', { need: true, value: true }), sharedFontForm(2, 20)];
+    for (const bytes of files) expect((await qpdfOn(bytes, ['--check'])).code).toBe(0);
+    expect(predictorForm('huge').length).toBeLessThan(1400);
+  });
+});
+
+describe('the drawing reads: our own decoder', { timeout: 120_000 }, () => {
+  it('never asks qpdf to unpack: every call it makes reads raw data (--decode-level=none)', async () => {
+    const { plain, resolver, drawingOf } = await plainForm(edgeDrawingsForm(['good', 'png12']));
+    const { tools, calls } = recordingTools();
+    await readDrawings(tools, plain, [...drawingOf.values()], budget, resolver);
+    await measureDrawings(tools, plain, [...drawingOf.values()], budget, resolver);
+    const levels = calls.flat().flat().filter((arg) => arg.startsWith('--decode-level='));
+    expect(levels.length).toBeGreaterThan(0);
+    expect(new Set(levels)).toEqual(new Set(['--decode-level=none']));
+  });
+
+  it('stops a drawing that unpacks to 256 MiB at the budget, without qpdf unpacking it', async () => {
+    const { plain, resolver, drawingOf } = await plainForm(drawingBombForm(256 * MiB));
+    const { tools, calls } = recordingTools();
+    expect(await readDrawings(tools, plain, [drawingOf.get('bomb')!], budget, resolver)).toBe('over');
+    expect(await measureDrawings(tools, plain, [drawingOf.get('bomb')!], budget, resolver)).toBe('over');
+    expect(calls.flat().flat()).not.toContain('--decode-level=generalized');
+  });
+
+  it('reads each edge shape as the design table says, the good ones beside raw deflate still read', async () => {
+    const { plain, resolver, drawingOf } = await plainForm(edgeDrawingsForm());
+    const ids = edgeShapes.map((shape) => drawingOf.get(shape)!);
+    const read = await readDrawings({ qpdf: makeQpdf, fflate: fflateTool }, plain, ids, budget, resolver);
+    expect(read).not.toBe('over');
+    const got = Object.fromEntries(edgeShapes.map((shape) => [shape, text((read as Map<string, Uint8Array | undefined>).get(drawingOf.get(shape)!))]));
+    expect(got).toEqual({
+      good: edgeContent,
+      cut: undefined,
+      trailing: edgeContent,
+      badAdler: edgeContent,
+      png12: edgeContent,
+      tiff2: edgeContent,
+      predictor5: undefined,
+      rawDeflate: undefined,
+      fKey: undefined,
+      arrayFilter: edgeContent,
+      empty: '',
+    });
+    // Measuring needs every size: one drawing not read makes the whole set over, as before.
+    expect(await measureDrawings({ qpdf: makeQpdf, fflate: fflateTool }, plain, ids, budget, resolver)).toBe('over');
+    const good = ['good', 'png12', 'tiff2'].map((shape) => drawingOf.get(shape)!);
+    expect(await measureDrawings({ qpdf: makeQpdf, fflate: fflateTool }, plain, good, budget, resolver)).toEqual(new Map(good.map((id) => [id, edgeContent.length])));
+  });
+
+  it('gives over when the raw data is longer than its stated size allows into the capped file', async () => {
+    // 100 KB that does not pack: its raw data far past what a stated /Length of 10 lets into the file.
+    const data = deflateSync(randomBytes(100_000));
+    const bytes = pdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+      `<< /Length ${data.length} /Filter /FlateDecode >>\nstream\n${data.toString('latin1')}\nendstream`,
+    ]);
+    const resolver = resolverFor(await readPages({ qpdf: makeQpdf }, bytes, { objects: true }));
+    const lying = withDicts(resolver, { '4 0 R': { ...resolver.streamDict('4 0 R'), '/Length': 10 } });
+    expect(await readDrawings({ qpdf: makeQpdf, fflate: fflateTool }, bytes, ['4 0 R'], budget, lying)).toBe('over');
+  });
+
+  it('gives over from the stated sizes alone, starting its one qpdf and making no call; under the budget the file is capped at the stated sizes', async () => {
+    const { plain, resolver, drawingOf } = await plainForm(edgeDrawingsForm(['good', 'trailing']));
+    const ids = [drawingOf.get('good')!, drawingOf.get('trailing')!];
+    const stated = ids.map((id) => resolver.streamDict(id)!['/Length'] as number);
+    const sum = stated[0]! + stated[1]!;
+    for (const reader of [readDrawings, measureDrawings]) {
+      const over = recordingTools();
+      expect(await reader(over.tools, plain, ids, sum - 1, resolver)).toBe('over');
+      expect(over.made()).toBe(1);
+      expect(over.calls[0]).toEqual([]);
+      const under = recordingTools();
+      expect(await reader(under.tools, plain, ids, budget, resolver)).not.toBe('over');
+      expect(under.made()).toBe(1);
+      const room = ids.reduce((total, id) => total + dictionaryRoom(resolver.streamDict(id)!), 0);
+      expect(under.caps.map((cap) => cap.limit)).toEqual([Math.ceil((sum * 4) / 3) + room + 1024 * ids.length + 4096]);
+    }
+  });
+
+  it('gives a large or deeply nested dictionary room in the capped file, so a small drawing beside it is still read', async () => {
+    // qpdf writes each dictionary indented beside the data: 100,000 fonts given directly, and 60 levels of nesting, which
+    // qpdf's file holds at many times their compact size (found in the build: a cap from the stated sizes alone left
+    // such a field, which was filled before).
+    const fonts = Array.from({ length: 100_000 }, (_, at) => `/F${at} 3 0 R`).join(' ');
+    let nested = '<< /K 1 >>';
+    for (let level = 0; level < 60; level++) nested = `<< /A ${nested} /B [1 2 3] >>`;
+    for (const resources of [`<< /Font << ${fonts} >> >>`, nested]) {
+      const data = deflateSync(Buffer.from(edgeContent, 'latin1')).toString('latin1');
+      const bytes = pdf([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>',
+        `<< /Length ${Buffer.byteLength(data, 'latin1')} /Filter /FlateDecode /Resources ${resources} >>\nstream\n${data}\nendstream`,
+      ]);
+      const { plain } = await plainCopy({ qpdf: makeQpdf }, bytes, undefined);
+      const resolver = resolverFor(await readPages({ qpdf: makeQpdf }, plain, { objects: true }));
+      const id = [...Array(10).keys()].map((n) => `${n + 1} 0 R`).find((ref) => resolver.streamDict(ref)?.['/Resources'] !== undefined)!;
+      const read = await readDrawings({ qpdf: makeQpdf, fflate: fflateTool }, plain, [id], budget, resolver);
+      expect(text((read as Map<string, Uint8Array>).get(id))).toBe(edgeContent);
+    }
+  });
+
+  it('counts a negative, a fractional or an indirect /Length as past the budget, with no call made', async () => {
+    const { plain, resolver, drawingOf } = await plainForm(edgeDrawingsForm(['good']));
+    const id = drawingOf.get('good')!;
+    for (const length of [-1, 1.5, '9 0 R', 'u:12', null]) {
+      const bad = withDicts(resolver, { [id]: { ...resolver.streamDict(id), '/Length': length } });
+      for (const reader of [readDrawings, measureDrawings]) {
+        const given = recordingTools();
+        expect(await reader(given.tools, plain, [id], budget, bad), JSON.stringify(length)).toBe('over');
+        expect(given.made()).toBe(1);
+        expect(given.calls[0]).toEqual([]);
+      }
+    }
+  });
+
+  it('does not read a predictor asking for rows of 500,000,000 columns, and reads the field beside it', async () => {
+    const { plain, resolver, drawingOf } = await plainForm(edgeDrawingsForm(['good']));
+    const huge = await plainForm(predictorForm('huge'));
+    const read = await readDrawings({ qpdf: makeQpdf, fflate: fflateTool }, huge.plain, [huge.drawingOf.get('pred')!], budget, huge.resolver);
+    expect(read).not.toBe('over');
+    expect((read as Map<string, unknown>).get(huge.drawingOf.get('pred')!)).toBeUndefined();
+    expect(text(((await readDrawings({ qpdf: makeQpdf, fflate: fflateTool }, plain, [drawingOf.get('good')!], budget, resolver)) as Map<string, Uint8Array>).get(drawingOf.get('good')!))).toBe(edgeContent);
+  });
+
+  it('gives every fixture drawing the bytes and size the earlier reader gave (recorded at 3d0fb90)', async () => {
+    const table = expected as Record<string, Record<string, { length: number; sha256: string } | null>>;
+    const tools = { qpdf: makeQpdf, fflate: fflateTool };
+    const seen: string[] = [];
+    for (const { name, plain, resolver, ids } of await fixtureDrawings(tools)) {
+      if (ids.length === 0) continue;
+      seen.push(name);
+      const read = await readDrawings(tools, plain, ids, budget, resolver);
+      const sizes = await measureDrawings(tools, plain, ids, budget, resolver);
+      expect(read, name).not.toBe('over');
+      const rows = Object.fromEntries(ids.map((id) => {
+        const bytes = (read as Map<string, Uint8Array | undefined>).get(id);
+        return [id, bytes ? { length: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') } : null];
+      }));
+      expect(rows, name).toEqual(table[name]);
+      expect(sizes, name).toEqual(new Map(ids.map((id) => [id, table[name]![id]!.length])));
+    }
+    expect(seen).toEqual(Object.keys(table).sort());
   });
 });
