@@ -2007,9 +2007,9 @@ export const tools: Tool[] = [
       ],
       // The whiteout note first, whatever was placed (owner, 6 Dec 2026). Page tools drop passwords and restrictions (13 Nov 2026).
       resultNotes: [
-        'What is under a whiteout stays in the new file, and anyone who has the file can get it back: ordinary PDF readers can find, select and copy the covered text, and screen readers read it aloud. Links, form fields with their values, and notes are not covered, and still show and work. Stored page thumbnails were removed from the pages with items.',
+        'What is under a whiteout stays in the new file, and anyone who has the file can get it back: ordinary PDF readers can find, select and copy the covered text, and screen readers read it aloud. Links, form fields with their values, and notes are not covered, and still show and work.',
         "The items are drawn on the pages. The PDF's own text is not changed.",
-        'Text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature already in the file will no longer be valid.',
+        'Text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature already in the file will no longer be valid. Stored page thumbnails were removed from the pages with items.',
         'The new file has no password and no restrictions, even if the file you chose had them.',
       ],
     },

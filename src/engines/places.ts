@@ -1,12 +1,12 @@
 // Placements on the page as shown (add-page-placement, design decision 2): the engine-only steps, for an engine that
 // draws placed items. A file of its own, not pages.ts: the page tools that read pages (Crop PDF, Grayscale PDF, the
 // drawing step) must not fetch option-values-*.js through pages-*.js for steps they never use; and not option-values.ts,
-// which every tool page fetches after a pick. Only engines with a placement import it.
+// whose built file several tools' engines fetch after a pick (those with options). Only engines with a placement import it.
 
 //
 // The placement checks live here too (add-placement-contents, design decision 1): `acceptedPlacements`, its limits,
-// `layerHundredths` and `PlacementRefused` moved from option-values.ts unchanged, so the file every tool fetches after
-// a pick never carries them once an engine imports them (scripts/check-worker.mjs holds it). The rules they read
+// `layerHundredths` and `PlacementRefused` moved from option-values.ts unchanged, so the option tools' shared file never
+// carries them once an engine imports them (scripts/check-worker.mjs holds it). The rules they read
 // (`placementRule`, `optionPlacements`) stay in option-values.ts, beside every other option's rules.
 
 import { cleanText, optionPlacements, placementRule, textProblem, type Hundredths, type Place, type PlacedContent, type PlacementTable } from '../widget/option-values';

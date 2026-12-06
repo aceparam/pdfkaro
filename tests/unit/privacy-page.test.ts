@@ -183,7 +183,7 @@ describe('the Privacy page', () => {
       for (const words of ['anyone who has the file can get it back', 'find, select and copy the covered text', 'Links, form fields with their values, and notes are not covered', 'Stored page thumbnails are removed'])
         expect(toolText).toContain(words);
       expect(edit!.widget!.resultNotes[0]).toContain('anyone who has the file can get it back');
-      expect(edit!.widget!.resultNotes[0]).toContain('Stored page thumbnails were removed');
+      expect(edit!.widget!.resultNotes[2]).toContain('Stored page thumbnails were removed');
     });
 
     it('widens the kept-open sentence to a tool that shows one page large, and names Start again among the preview address’s moments', () => {
@@ -193,13 +193,21 @@ describe('the Privacy page', () => {
       const preview = section('How long the page holds your file').paragraphs.find((paragraph) => paragraph.includes('temporary address'));
       expect(preview).toBeDefined();
       // Edit PDF lists its one file with no Remove button, so replacing it is the way it goes (add-edit-pdf, departure).
+      // Kept through a job, so "Go back to your file" shows the page again, also while a password is asked again.
+      expect(preview).toContain('keeps that address while a job runs and after the new file is made');
       for (const moment of ['when you show another page of the file', 'when you choose another file in its place', 'when you press “Start again”', 'when you leave the page']) expect(preview).toContain(moment);
     });
 
     it('says where its places and words go, and when they are kept and forgotten', () => {
       const text = section('Text, drawings and pictures').text;
       expect(text).toContain(`${name} asks where to put each item and the words of each text.`);
-      for (const words of ['used only by the page and by the tool’s fresh worker that writes the new file', 'through Cancel, a failed job and “Go back to your file”', 'when you choose another file in its place, when you press “Start again”, when the file is read again, and when you leave the page'])
+      for (const words of [
+        'used only by the page and by the tool’s fresh worker that writes the new file',
+        'through Cancel, a failed job and “Go back to your file”, and after the new file is made',
+        'when you choose another file in its place, when you press “Start again”, when the file is read again, and when you leave the page',
+        // The same file read again after a result, its password typed again, keeps them (src/widget/state.ts, askedAgain).
+        'with one exception: after the new file is made, if you go back to a file that has a password and type its password again, they are kept.',
+      ])
         expect(text).toContain(words);
       expect(section('In short').text).toContain('or where you place things on a page');
     });

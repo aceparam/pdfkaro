@@ -229,7 +229,7 @@ describe('the tools no other loop covers keep the text and content of every page
     const [output] = await runOn(editPdf, [multilingual], { places, items, passwords: [undefined] });
     const [textBefore, textAfter] = [await pageTexts(multilingual), await pageTexts(output!)];
     textAfter.forEach((text, index) => {
-      expect(text.startsWith(textBefore[index]!) || text.includes(textBefore[index]!), `page ${index + 1}`).toBe(true);
+      expect(text, `page ${index + 1}`).toContain(textBefore[index]!);
       expect(text, `page ${index + 1}`).toContain('Added');
     });
     const [streamsBefore, streamsAfter] = [await pageStreams(multilingual), await pageStreams(output!)];

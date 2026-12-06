@@ -35,6 +35,7 @@ describe('Edit PDF’s page text', () => {
       'Can I add a picture?',
       'Which letters can text use?',
       'How large is the text?',
+      'Which way does a line go?',
       'What if two items overlap?',
       'What stays the same?',
       'What does not stay the same?',
@@ -52,9 +53,10 @@ describe('Edit PDF’s page text', () => {
       'Ordinary PDF readers can find, select and copy the covered text, and screen readers read it aloud.',
       'Links, form fields with their values, and notes are not covered, and still show and work.',
       'Do not use whiteout to hide private details.',
-      'Stored page thumbnails are removed from the pages you add items to.',
     ])
       expect(text).toContain(fact);
+    // Stored thumbnails are said with what does not stay the same (stage 2, UX).
+    expect(answer('What does not stay the same?')).toContain('Stored page thumbnails are removed from the pages you add items to.');
   });
 
   it("says pictures cannot be added yet, the PDF's own words cannot be changed, the drawing order and the output name", () => {
@@ -62,6 +64,8 @@ describe('Edit PDF’s page text', () => {
     expect(answer('Can I change the words already in the PDF?')).toContain("It cannot change or remove the PDF's own text or pictures.");
     expect(answer('What if two items overlap?')).toContain('Whiteout is drawn first, then highlights, then rectangles and lines, then text');
     expect(answer('Is my original file changed?')).toContain('report-edited.pdf');
+    expect(answer('Which way does a line go?')).toContain('Along the longer side of its box.');
+    expect(answer('Is my file uploaded?')).toContain('when you choose another file in its place');
   });
 
   it('holds no banned word and no exclamation mark', () => {

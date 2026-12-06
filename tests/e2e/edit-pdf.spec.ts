@@ -427,12 +427,19 @@ test.describe('editing', () => {
     await add(page, 'whiteout');
     await editAndDownload(page);
     await goBack(page).click();
+    // The page's preview shows again, and draws the next page when asked (the worker ended with the job).
+    await expect(page.getByRole('img', { name: 'Page 1 of 3' })).toBeVisible({ timeout: 30000 });
     await expect(boxes(page)).toHaveCount(2, { timeout: 30000 });
     await boxes(page).first().focus();
     await expect(words(page)).toHaveValue('Paid in full');
     await boxes(page).nth(1).focus();
     await expect(page.getByText(whiteoutNote, { exact: true })).toBeVisible();
     await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(page.getByRole('img', { name: 'Page 2 of 3' })).toBeVisible({ timeout: 30000 });
+    await expect(preview(page)).toHaveAttribute('src', /^blob:/);
+    await page.getByRole('button', { name: 'Previous page' }).click();
+    await expect(page.getByRole('img', { name: 'Page 1 of 3' })).toBeVisible({ timeout: 30000 });
     const { bytes } = await editAndDownload(page);
     expect((await qpdfOn(bytes, ['--check'])).code).toBe(0);
   });
@@ -445,6 +452,7 @@ test.describe('editing', () => {
     await page.keyboard.press('Enter');
     await waitUntilRead(page);
     await add(page, 'text', 'Paid');
+    const shown = await preview(page).getAttribute('src');
     await editAndDownload(page);
     await goBack(page).click();
     const field = page.getByLabel('Password for password.pdf');
@@ -452,6 +460,8 @@ test.describe('editing', () => {
     await field.fill(password);
     await page.keyboard.press('Enter');
     await waitUntilRead(page);
+    // The preview kept its address through the job and the password asked again (the Privacy draft says so).
+    await expect(preview(page)).toHaveAttribute('src', shown!);
     await expect(boxes(page)).toHaveCount(1);
     await boxes(page).first().focus();
     await expect(words(page)).toHaveValue('Paid');
@@ -763,6 +773,8 @@ test.describe('nothing is uploaded', () => {
     ];
     const consoleText: string[] = [];
     page.on('console', (message) => consoleText.push(message.text()));
+    // The workers' own consoles too: the page's console event may not carry them.
+    page.on('worker', (worker) => worker.on('console', (message) => consoleText.push(message.text())));
     await open(page);
     const seen = watch(context, page);
     for (const name of ['rich.pdf', 'tagged.pdf', 'form.pdf']) {

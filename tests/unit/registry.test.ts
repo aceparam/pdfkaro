@@ -875,11 +875,13 @@ describe('Edit PDF', () => {
   });
 
   it('puts the whiteout note first among the result notes', () => {
-    const [first, second] = tool.widget!.resultNotes;
+    const [first, second, third] = tool.widget!.resultNotes;
     expect(first).toMatch(/^What is under a whiteout stays in the new file, and anyone who has the file can get it back/);
     expect(first).toContain('Links, form fields with their values, and notes are not covered');
-    expect(first).toContain('Stored page thumbnails were removed from the pages with items.');
     expect(second).toBe("The items are drawn on the pages. The PDF's own text is not changed.");
+    // Stored thumbnails go with what does not stay the same (stage 2, UX).
+    expect(third).toContain('Stored page thumbnails were removed from the pages with items.');
+    expect(first).not.toContain('thumbnail');
   });
 });
 

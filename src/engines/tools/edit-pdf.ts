@@ -24,6 +24,7 @@
 import type * as PdfLib from '@cantoo/pdf-lib';
 import { inspectPdf } from '../inspect';
 import { acceptedContents, acceptedPlacements, fitPlace, PlacementRefused, placeToLayer } from '../places';
+import type { Place } from '../../widget/option-values';
 import { passwordFrom, plainCopy } from '../plain';
 import { stampPages } from '../stamp';
 import type { Engine, EngineModule, Inspector } from '../types';
@@ -107,6 +108,9 @@ function drawItem(lib: Lib, page: PdfLib.PDFPage, kind: Kind, exact: Box, text: 
 
 const isKind = (kind: string): kind is Kind => (kindOrder as readonly string[]).includes(kind);
 
+/** One checked item: its place, its kind, its words when its kind holds them, its rank in `kindOrder` and its place in the order added. */
+type Item = { place: Place; kind: Kind; text: string | undefined; rank: number; added: number };
+
 export const run: Engine<Options> = async (files, options, onProgress, tools) => {
   const file = files[0];
   if (!file || files.length !== 1) throw new Error('Edit PDF takes one file.');
@@ -114,18 +118,28 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   const places = acceptedPlacements('edit-pdf', 'places', options.places);
   if (places === undefined) throw new PlacementRefused();
   const contents = acceptedContents('edit-pdf', 'places', options.items, places.length);
-  if (contents === undefined || !contents.every((content) => isKind(content.kind))) throw new PlacementRefused();
+  if (contents === undefined) throw new PlacementRefused();
+  // Each item once, its place, its kind narrowed and its words, matched by index (acceptedContents held the lengths equal).
+  const items: Item[] = [];
+  for (const [index, place] of places.entries()) {
+    const content = contents[index];
+    if (content === undefined || !isKind(content.kind)) throw new PlacementRefused();
+    items.push({ place, kind: content.kind, text: content.text, rank: kindOrder.indexOf(content.kind), added: index });
+  }
   onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
   // The plain copy is handed over in an object, so the drawing step can let go of it once qpdf holds it.
   const copy: { plain?: Uint8Array; pages: number } = await plainCopy(tools, file, passwordFrom(options));
   // Only a crafted message names a page the file does not have: the page offers only the file's own pages.
-  if (places.some((place) => place.page > copy.pages)) throw new PlacementRefused();
+  if (items.some((item) => item.place.page > copy.pages)) throw new PlacementRefused();
 
   // Each page's items, by page index from 0, in kind order, then the order added.
-  const rank = (index: number) => kindOrder.indexOf(contents[index]!.kind as Kind);
-  const byPage = new Map<number, number[]>();
-  places.forEach((place, index) => byPage.set(place.page - 1, [...(byPage.get(place.page - 1) ?? []), index]));
-  for (const list of byPage.values()) list.sort((a, b) => rank(a) - rank(b) || a - b);
+  const byPage = new Map<number, Item[]>();
+  for (const item of items) {
+    const list = byPage.get(item.place.page - 1);
+    if (list) list.push(item);
+    else byPage.set(item.place.page - 1, [item]);
+  }
+  for (const list of byPage.values()) list.sort((a, b) => a.rank - b.rank || a.added - b.added);
 
   const output = await stampPages(tools, copy, {
     only: (index) => byPage.has(index),
@@ -136,9 +150,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
     draw: (page, area, index, font, lib) => {
       for (const item of byPage.get(index) ?? []) {
         // A place past its page's edge is refused here, before this run's update is written.
-        const box = placeToLayer(fitPlace(places[item]!, area), area);
-        const content = contents[item]!;
-        drawItem(lib, page, content.kind as Kind, box, content.text, font);
+        drawItem(lib, page, item.kind, placeToLayer(fitPlace(item.place, area), area), item.text, font);
       }
     },
     // The pages fill the bar to 0.8; qpdf's write is reported from 75% and held at 95% until the check is done.

@@ -4,7 +4,7 @@
 
 import * as PdfLib from '@cantoo/pdf-lib';
 import { PDFDocument, PDFName, PDFNumber, PDFOperator, rgb } from '@cantoo/pdf-lib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { plainCopy } from '../../src/engines/plain';
 import { pageBox, sizeLimit } from '../../src/engines/pages';
 import { OutputLimit, fromPdfLib, layerMatrix, leavableKeys, pageEstimate, sharedText, stampPages, type NewObjects, type StampSteps } from '../../src/engines/stamp';
@@ -737,4 +737,29 @@ describe('the budget of the pages drawn on', { timeout: 300_000 }, () => {
     expect((failed as Error).message).toBe('A budget that is not known was named.');
     expect(made).toBe(0);
   });
+});
+
+// ---------------------------------------------------------------------------
+// The two settings left out mean exactly what a tool that never names them got before (add-edit-pdf, task 2.0, stage 2):
+// Add page numbers, Watermark and Sign PDF pass neither, so the step is run here with them left out and with their
+// neutral values named (`leave: []`, `budget: 'all'`), on files with and without a stored thumbnail, and the bytes
+// compared, `Date.now` fixed and the trailer /ID blanked. The tools' own outputs were compared before and after the
+// change once (design.md); this guards the defaults from here on. The budget changes only where the job stops, which
+// the budget tests above check with the setting left out.
+describe('the settings left out', { timeout: 120_000 }, () => {
+  const blankId = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1').replace(/\/ID\s*\[\s*<[0-9a-fA-F]*>\s*<[0-9a-fA-F]*>\s*\]/g, '/ID[]');
+  for (const name of ['grey-only.pdf', 'rich.pdf', 'tagged.pdf', 'mixed.pdf']) {
+    it(`${name}: the same bytes as with leave: [] and budget: 'all', drawn on every page or on some`, async () => {
+      vi.spyOn(Date, 'now').mockReturnValue(1_765_000_000_000);
+      try {
+        for (const only of [undefined, (index: number) => index % 2 === 1 || index === 0]) {
+          const left = await stamp(fixture(name), redMark, { only });
+          const named = await stamp(fixture(name), redMark, { only, leave: [], budget: 'all' });
+          expect(blankId(left) === blankId(named), `${name}, ${only ? 'some pages' : 'every page'}`).toBe(true);
+        }
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+  }
 });
