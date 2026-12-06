@@ -212,3 +212,41 @@ describe('the harness test engine with item pictures (add-placement-pictures)', 
     expect(await read('other', pictureFile('wide.jpg'), tools, 'photo')).toEqual({ kind: 'damaged' });
   });
 });
+
+describe('the item-picture harness engine on every fixture (add-placement-pictures, task 6.1)', { timeout: 300_000 }, async () => {
+  const { readdirSync } = await import('node:fs');
+  const picturesEngine = harnessEngines['harness-placement-pictures']!;
+  const fixtures = readdirSync(new URL('../fixtures/', import.meta.url)).filter((name) => name.endsWith('.pdf')).sort();
+  const wide = new Uint8Array(readFileSync(new URL('../fixtures/pictures/wide.jpg', import.meta.url)));
+  const place = { page: 1, left: 0, top: 0, width: 1200, height: 1200 };
+  const outcome = async (file: Uint8Array, picture: Uint8Array, password?: string) => {
+    try {
+      const out = await picturesEngine.run([file], { places: [place, place], items: [{ kind: 'box' }, { kind: 'photo' }], pictures: [null, picture], passwords: [password] }, noProgress, tools);
+      return new TextDecoder().decode(out[0]!).trim().split('\n').at(-1)!.replace(/^.* kind /, 'kind ');
+    } catch (error) {
+      return (error as Error).name;
+    }
+  };
+
+  it('gives its report, or a clear failure, for every PDF with a box and a photo holding wide.jpg', async () => {
+    const results: Record<string, string> = {};
+    for (const name of fixtures) results[name] = await outcome(fixture(name), wide, name.includes('password') ? 'open-sesame' : undefined);
+    // Every readable fixture reports the photo's picture; the damaged and wrong-kind files fail as the engine's reading does.
+    for (const [name, said] of Object.entries(results)) expect(said, name).toMatch(/^kind photo picture jpeg 2000 1500$|^(Error|QpdfError|PlacementRefused)$/);
+    expect(results['text.pdf']).toBe('kind photo picture jpeg 2000 1500');
+    expect(results['password.pdf']).toBe('kind photo picture jpeg 2000 1500');
+  });
+
+  it('on mixed.pdf, takes every ready fixture picture and refuses the rest with PictureRefused', async () => {
+    const folder = new URL('../fixtures/pictures/', import.meta.url);
+    const results: Record<string, string> = {};
+    for (const name of readdirSync(folder).sort()) results[name] = await outcome(fixture('mixed.pdf'), new Uint8Array(readFileSync(new URL(name, folder))));
+    for (const name of ['bomb.png', 'narrow.png']) results[name] = await outcome(fixture('mixed.pdf'), new Uint8Array(readFileSync(new URL(`../fixtures/item-pictures/${name}`, import.meta.url))));
+    expect(results['bomb.png']).toBe('PictureRefused');
+    expect(results['data-bomb.png']).toBe('PictureRefused');
+    expect(results['broken.png']).toBe('PictureRefused');
+    expect(results['arithmetic.jpg']).toBe('PictureRefused');
+    expect(results['huge.png']).toBe('kind photo picture png 16000 16000');
+    expect(results['turn-6.jpg']).toBe('kind photo picture jpeg 160 100');
+  });
+});

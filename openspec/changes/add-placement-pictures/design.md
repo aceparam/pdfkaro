@@ -221,7 +221,24 @@ PNGs made in a scratch folder (not committed): the two phone screenshots with `@
 
 Built at tasks 2.4 to 4.6 (`npm run build`, `SITE_ORIGIN=http://localhost:4391`, gzip -9): `ToolWorkspace-*.js` **38,437 B, +2,214 B** over 36,223 B, past the 1,600 B the task allows, so the build stopped before task 5 to ask the owner (new owner question 3a below). By stubbing (not committed): the state's item-picture actions, token trust, pruning and the job budget cost about 793 B of it (the budget recount and pruning alone about 431 B); the holds, the sending, `useToolRun`'s picking and generalised reads and the workspace's wiring the other about 1,421 B. A first version that kept the item sentences and the two notices in `options.ts` was 39,057 B (+2,834 B); they moved to the slot's chunk (departure 2). Other files: `PagePlacer-*.js` 7,265 B (+153 B), `ItemPictureSlot-*.js` 1,884 B and `ItemPictureSlot-*.css` 281 B (fetched by no published page), `tool.worker-*.js` 8,216 B (+259 B), `ToolWorkspace-*.css`, `PagePlacer-*.css`, `FilePicker-*.js`, `option-values-*.js`, `picture-*.js` and `images-to-pdf-*.js` byte-identical; 70 files in `dist/_astro` (the slot's two added); before a pick every published page within 0.05 KB (`/merge-pdf` 79.7 KB, `/sign-pdf` 81.0 KB, `/edit-pdf` 80.9 KB, `/` 75.5 KB), every published island's props byte-identical; most fetched after a pick 2,123.6 KB (56 files, was 2,119.8 KB, 54).
 
-**Owner question 3a (new):** every tool fetches about 2.2 KB more after a pick (the plan estimated 0.9 to 1.4 KB and set the stop at 1.6 KB). Accept 2.2 KB, or ask for a further split (for example the reducer's item-picture actions injected with the slot's chunk, about 0.8 KB, which the design's Risks judged not worth its complexity)?
+**Owner question 3a, answered:** every tool fetches about 2.2 KB more after a pick (the plan estimated 0.9 to 1.4 KB and set the stop at 1.6 KB). Asked with these figures, the owner chose "Accept 2.2 KB" (6 Dec 2026), so the stop rule is passed by decision and the build went on from task 5.1.
+
+### Measured at task 6.3
+
+Final build (`SITE_ORIGIN=http://localhost:4391`, gzip -9): `ToolWorkspace-*.js` 38,437 B (+2,214 B, accepted by the owner), `ToolWorkspace-*.css` 2,058 B and `PagePlacer-*.css` 962 B unchanged, `PagePlacer-*.js` 7,265 B (+153 B), `ItemPictureSlot-*.js` 1,884 B and `.css` 281 B (built, named in `scripts/built-files.mjs`, fetched by no published page: `check:harness`, `weigh` and `tests/e2e/tool-files.ts`, which lists them for no published tool), `tool.worker-*.js` 8,216 B (+259 B); `option-values-*.js`, `picture-*.js`, `images-to-pdf-*.js` and `FilePicker-*.js` keep their hashes; 70 files in `dist/_astro`. `npm run weigh`: `/merge-pdf` 79.7 KB, `/sign-pdf` 81.0 KB, `/edit-pdf` 80.9 KB, `/` 75.5 KB, as before; most fetched after a pick 2,124.4 KB (56 files). Every published island's props byte-identical to task 0.1's.
+
+**Departure 9 confirmed:** built from `e4ad99c` in a separate worktree with the same origin, `sign-pdf-*.js` and `edit-pdf-*.js` are byte-identical to this build's once the hashes in the imported file names are replaced by one placeholder.
+
+**The at-budget picture in Chromium** (8,192 × 8,191 RGBA 16-bit, 95.1 MB, work 536,814,591 bytes; harness page, read time from the pick to its line): 22.4 s at CPU ×1 and 25.7 s at CPU ×4 (the throttling slows the page, not the worker much). So a picture at the budget holds the next read and the preview for about 25 s, not "a few seconds" as decision 3 estimated; a crafted one over it answers at once.
+
+**Requests (task 5.4):** in fresh contexts against the stand-in host (`host-log.ts` serving `dist-harness/` with GitHub Pages' cache headers), the pick fetched the same files the same number of times in every case (no picture, a JPG, a PNG, damaged, the wrong type, over the budget, replaced or removed after its read), reading a picture fetched nothing, and every job fetched the same list. In the named exception's two cases (replaced or removed while a 400 MiB PNG of zeros was still read), the host received **no** extra request: the fresh reading worker's read set came from the browser's cache within its 10-minute lifetime. The test allows at most one more fetch of each read-set file and records what arrived; the Privacy fact stays as written, since a host without such caching, or a copy older than the cache lifetime, would see the fetch.
+
+### Hand checks for issue #7 (task 7.1, for the main session to post)
+
+- Picking an item picture from iOS Photos and Android's gallery: a HEIC photo turned into a JPG by the system picker, or turned away with the wrong-type sentence.
+- Safari's and iOS Safari's file picker for the item's "Choose a picture" button.
+- VoiceOver and TalkBack over the status sentences: the picture's line, the reshape words, each problem, and the box's new size read after a reshape.
+- The keep-shape sentence read with the width and height fields; the notice above the main button read with the button.
 
 ### Stand-in checks for the `check:worker` rules (task 2.5, not committed)
 
@@ -248,6 +265,7 @@ Each new rule failed on a stand-in and passed once it was removed: `import './pi
 - 5 and 6 Dec 2026: Edit PDF with all five kinds, published before images, images after a shared per-item picture piece.
 - 6 Dec 2026: "Take picture's shape" (decision 5) and "Work budget, refuse" (decision 3).
 - 6 Dec 2026: "Keep 512 MB / 2 GB" (decision 3's numbers, asked at task 2.3 with the measured table).
+- 6 Dec 2026: "Accept 2.2 KB" (the workspace chunk's growth after a pick, asked at the task 6.3 stop with the measured figure).
 
 ## Privacy draft facts for `add-edit-pdf-images`
 

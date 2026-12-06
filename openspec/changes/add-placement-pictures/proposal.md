@@ -46,6 +46,7 @@ Pictures are read only in the tool worker, as Sign PDF's picture is; the page re
 - **Edit PDF: drag-and-place first, all five kinds (5 Dec 2026).**
 - **Edit PDF: published before images (6 Dec 2026, "Publish now, images later"):** a shared per-item picture piece, then `add-edit-pdf-images`.
 - **Item pictures take the picture's shape and have a work budget (6 Dec 2026, "Take picture's shape", "Work budget, refuse").**
+- **Page weight (6 Dec 2026, "Accept 2.2 KB"):** asked when the built workspace chunk passed the 1.6 KB stop (38,437 B, +2,214 B), the owner accepted every tool fetching about 2.2 KB more after a pick.
 - **The work budget's numbers (6 Dec 2026, "Keep 512 MB / 2 GB"):** asked at task 2.3 with the measured figures (16-bit 48-megapixel exports at 54.5% and 72.7% of the per-picture budget, still ready), the owner kept 512 MiB of unpacked data for one picture and 2 GiB for a job.
 - **Very large signature pictures get a notice, not a refusal (21 Nov 2026):** applied to each item's picture, with the work budget as the one exception for crafted pictures.
 - **WebP and TIFF to PDF limits (30 Nov 2026):** the model for counting work before decoding and refusing when first read.
@@ -59,7 +60,6 @@ Pictures are read only in the tool worker, as Sign PDF's picture is; the page re
 
 ### New questions for the owner (defaults used; none blocks the build)
 
-3. **Page weight:** every tool fetches an estimated 0.9 to 1.4 KB more after a pick (the workspace chunk); placement tools with a picture kind also fetch the slot's chunk (about 2 KB). Accept? Default yes. The build stops and asks if the workspace grows more than 1.6 KB.
 4. **No picture shown on the page:** each item's picture is named by its file name and size, never drawn in its box, as Sign PDF's picture is. Default: keep it so.
 5. **A notice when item pictures together pass 100 MB,** never a refusal for size. Default yes.
 6. **Pictures kept after the result,** so "Go back to your file" keeps each item with its picture, as it keeps the items and their words (entry 56). Default yes.
