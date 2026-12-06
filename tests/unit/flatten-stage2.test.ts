@@ -503,6 +503,8 @@ describe('full field names qpdf builds, counted before flattening (fix-flatten-f
     const best = { judge: Infinity, read: Infinity, job: Infinity, jobReference: Infinity, readReference: Infinity };
     for (let round = 0; round < 2; round += 1) {
       best.jobReference = Math.min(best.jobReference, await referenceMs(bytes, counting, false));
+      // The step named 'plan' times plainCopy, readPages and judgeFile together (judgeFile runs plan()), as the old
+      // check did, so it is compared with the job's reference, which times the same steps without plan().
       let started = performance.now();
       const { plain } = await plainCopy(counting, bytes, undefined);
       expect(await judgeFile(counting, plain, await readPages(counting, plain, { objects: true, numbers: true })), label).toEqual({ kind: 'doubt', doubt: 'full-names' });
