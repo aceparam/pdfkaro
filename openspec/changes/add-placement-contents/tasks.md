@@ -40,9 +40,9 @@ This is a shared piece with no published page, so it has no tool registry entry,
 
 ## 6. Checks and screenshots
 
-- [ ] 6.1 Take the screenshots in design.md "Tests" at 360px and 1280px into `.github/pr-screenshots/add-placement-contents/`, and check the harness page against "Banned patterns"; verify the files exist.
-- [ ] 6.2 Run `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:csp`, `npm run check:seo`, `npm run check:harness`, `npm run check:base`, `npm run e2e -- --trace off` and `npm run spec`; verify all pass, that `package.json` and `LICENSES.md` are unchanged, and record the measured page weights (including `option-values-*.js` unchanged) in design.md.
-- [ ] 6.3 Diff every published island's props against 0.1; verify they are byte-identical.
+- [x] 6.1 Take the screenshots in design.md "Tests" at 360px and 1280px into `.github/pr-screenshots/add-placement-contents/`, and check the harness page against "Banned patterns"; verify the files exist.
+- [x] 6.2 Run `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:csp`, `npm run check:seo`, `npm run check:harness`, `npm run check:base`, `npm run e2e -- --trace off` and `npm run spec`; verify all pass, that `package.json` and `LICENSES.md` are unchanged, and record the measured page weights (including `option-values-*.js` unchanged) in design.md.
+- [x] 6.3 Diff every published island's props against 0.1; verify they are byte-identical.
 
 ## 7. Review
 
