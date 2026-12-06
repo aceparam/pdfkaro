@@ -56,3 +56,36 @@ test('dragging a box for two seconds blocks a CPU slowed four times for no more 
   expect([...seenValues]).toEqual([before]);
   expect(counts.status).toBeLessThanOrEqual(2);
 });
+
+test('typing 200 characters into a label with 100 items placed blocks a CPU slowed four times for no more than 100 ms (add-placement-contents)', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CPU throttling is a Chromium feature');
+  test.setTimeout(180_000);
+  await page.goto('/harness-placement-kinds');
+  await page.waitForLoadState('networkidle');
+  await page.locator('input[type=file]').first().setInputFiles(join(here, '../../fixtures/text.pdf'));
+  await expect(page.locator('.pp-picture')).toBeVisible({ timeout: 60000 });
+  const add = page.getByRole('button', { name: 'Add it on this page' });
+  await page.getByRole('combobox', { name: 'What to add' }).selectOption('label');
+  for (let n = 1; n <= 100; n += 1) {
+    await add.click();
+    await expect(page.locator('.pp-box')).toHaveCount(n);
+  }
+  await expect(page.getByText('100 items on this page, 100 items in all.')).toBeVisible();
+  const words = page.getByRole('textbox', { name: 'Words' });
+  await words.focus();
+  const cdp = await page.context().newCDPSession(page);
+  await page.evaluate(() => {
+    const long: number[] = [];
+    (window as unknown as { longTasks: number[] }).longTasks = long;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) long.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+  });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const typed = 'Paid in full, thanks. '.repeat(10).slice(0, 200);
+  await page.keyboard.type(typed);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  await expect(words).toHaveValue(typed);
+  const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks.filter((duration) => duration > 100));
+  expect(long).toEqual([]);
+});

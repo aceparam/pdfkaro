@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Progress } from '../../engines/types';
-import type { DrawingOption, ToolWidgetWords } from '../../tools/registry';
+import type { DrawingOption, PlacementOption, ToolWidgetWords } from '../../tools/registry';
 import { loadOnce } from '../../hooks/load-once';
 import { createToolWorker } from '../../hooks/tool-worker';
 import { useFileDrop } from '../../hooks/useFileDrop';
@@ -20,19 +20,21 @@ import {
   optionsHold,
   optionsShown,
   pictureLine,
+  placedContents,
   placedItems,
   pictureNotice,
   picturePicked,
   pictureSentence,
   readyKey,
   shownOptions,
+  textSentence,
   typedPasswords,
   typedText,
   type Held,
   type NewPasswordField as PasswordFieldName,
   type OptionHold,
 } from '../../widget/options';
-import { drawingRule, pictureRule, placementErrorId, placementRule, type Drawing } from '../../widget/option-values';
+import { cleanText, drawingRule, pictureRule, placementErrorId, placementRule, textProblem, type Drawing, type PlacedContent, type TextRule } from '../../widget/option-values';
 import { orderSummary } from '../../widget/order';
 import { allAnnouncement, turnAnnouncement, turnCaption, turnChunk, turnedAll, turnedPage, turnOf, turnRules, turnsVersion, type Turns } from '../../widget/turns';
 import { toggledMarks, toggleRules } from '../../widget/toggles';
@@ -99,6 +101,28 @@ function linkStylesheet(href: string): Promise<void> {
 }
 const noHold = () => {};
 type Placer = typeof import('../PagePlacer/PagePlacer').PagePlacer;
+
+/** The id of a placed item's words field, from the placement's own id and the item's index (add-placement-contents). */
+const itemWordsId = (placementId: string, index: number) => `${placementId}-words-${index}`;
+
+/** What is wrong with an item's words, shown by its field: the text's own sentence, nothing while it is only empty. */
+function itemWordsError(raw: string, rule: TextRule | undefined): string | undefined {
+  if (rule === undefined) return undefined;
+  const problem = textProblem(cleanText(raw), rule);
+  return problem === null || problem.kind === 'empty' ? undefined : textSentence({ emptySentence: '' }, rule, problem);
+}
+
+/**
+ * A placed item's words field, drawn by the workspace in the placer's slot (the placer imports nothing from this chunk):
+ * a TextField whose Enter only takes the value, taking focus once when the placer asks (the render after the item is added).
+ */
+function ItemWordsField({ id, words, raw, error, focus, onType }: { id: string; words: { label: string; hint: string }; raw: string; error?: string; focus: boolean; onType(value: string): void }) {
+  const ref = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (focus) ref.current?.focus();
+  }, [focus]);
+  return <TextField option={words} id={id} raw={raw} error={error} enter="value" onType={onType} onEnter={noHold} focusRef={ref} />;
+}
 
 /** How many pages are put on the page first (about a screenful), and how many are added each frame after. */
 const drawFirst = 30;
@@ -394,8 +418,16 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     }
     return holds;
   }, [options]);
-  // The placer's add button: where focus goes once the file is read when the placement is the first option.
-  const placerFocusRef = useRef<HTMLButtonElement | null>(null);
+  // A placed item's words sentence said once, when it first appears or changes kind, by item, kind and how many items
+  // there are (add-placement-contents), so after a removal another item with the same problem is said again.
+  const itemWordsSaid = useRef<Record<string, string>>({});
+  // The placer reports each change of its chosen item (an add, a removal, another item, the placer gone on "Start
+  // again"): the remembered sentence is forgotten, so it is said again next time (stage 2, code 3).
+  const forgetItemWords = useCallback(() => {
+    itemWordsSaid.current = {};
+  }, []);
+  // The placer's first control: where focus goes once the file is read when the placement is the first option.
+  const placerFocusRef = useRef<HTMLElement | null>(null);
   const focusPending = useRef(false);
   // The options drawn: those whose condition holds, in registry order, so one shown by a choice comes after the
   // options before it. Changing the choice neither moves focus nor says anything; the next Tab reaches the option
@@ -726,6 +758,31 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const describedBy = [tiedSentence ? whyNotId : null, form && !formHasFields ? noFieldsId : null, fieldHoldId, ...huge.map(hugeId), ...pictureNotices.map(({ key }) => pictureNoticeId(key))]
     .filter(Boolean)
     .join(' ');
+  // A placed item's words field (add-placement-contents), drawn in the placer's slot for the chosen item when its kind
+  // holds words. Typing sets the contents, the places given again as they are, in one action.
+  const itemWordsSlot = (option: PlacementOption, index: number, focus: boolean): ReactNode => {
+    const places = placedItems(option, state.choices);
+    const contents = placedContents(option, state.choices);
+    const content = contents[index];
+    const words = option.kinds?.find((kind) => kind.value === content?.kind)?.text;
+    const rules = placementRule(toolId, option.key)?.kinds;
+    const rule = content && rules && Object.hasOwn(rules, content.kind) ? rules[content.kind]?.text : undefined;
+    if (!content || !words || !option.contentsKey) return null;
+    const contentsKey = option.contentsKey;
+    const id = itemWordsId(fieldId(option.key), index);
+    const raw = typeof content.text === 'string' ? content.text : '';
+    const type = (value: string) => {
+      const items: PlacedContent[] = contents.map((each, at) => (at === index ? { kind: each.kind, text: value } : each));
+      run.setPlacement(option.key, places, { key: contentsKey, items });
+      // Its sentence is said once when it first appears or changes kind, never for each character, nothing when it goes.
+      const problem = rule ? textProblem(cleanText(value), rule) : null;
+      const said = problem && problem.kind !== 'empty' ? `${contents.length}:${index}:${problem.kind}` : '';
+      if (said !== '' && itemWordsSaid.current[option.key] !== said) setAnnouncement(itemWordsError(value, rule) ?? '');
+      itemWordsSaid.current[option.key] = said;
+    };
+    return <ItemWordsField key={id} id={id} words={words} raw={raw} error={itemWordsError(raw, rule)} focus={focus} onType={type} />;
+  };
+
   // The main button's press, and Enter in a text's field: starts the job only when the button works. A press also
   // ends the typing of any new password, so a space at the end of one is shown by its field.
   const pressMain = () => {
@@ -1072,8 +1129,11 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
                       rule={placementRule(toolId, option.key) ?? { maxItems: 0, minSide: 1, initial: { width: 1, height: 1 }, keepShape: false }}
                       pages={state.files[0]?.pages ?? 0}
                       places={placedItems(option, state.choices)}
+                      contents={option.kinds ? placedContents(option, state.choices) : undefined}
                       preview={run.preview}
-                      onChange={(places) => run.setPlacement(option.key, places)}
+                      onChange={(places, contents) => run.setPlacement(option.key, places, contents && option.contentsKey ? { key: option.contentsKey, items: contents } : undefined)}
+                      onChoose={option.kinds ? forgetItemWords : undefined}
+                      itemFields={option.kinds ? (index, focus) => itemWordsSlot(option, index, focus) : undefined}
                       onAskPreview={run.askPreview}
                       onHold={placementHolds.get(option.key) ?? noHold}
                       onAnnounce={setAnnouncement}

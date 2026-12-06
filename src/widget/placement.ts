@@ -6,14 +6,14 @@
 //
 // The words are drafts for the owner's text review, as src/widget/failures.ts marks its shared sentences.
 
-import type { PlacementOption } from '../tools/registry';
-import type { Hundredths, Place, PlacementRule } from './option-values';
+import type { PlacementKind, PlacementOption } from '../tools/registry';
+import type { Hundredths, Place, PlacedContent, PlacementRule } from './option-values';
 
 /** A page's layer in whole hundredths: its width and height as shown. */
 export type Layer = { width: Hundredths; height: Hundredths };
 
 /**
- * A layer side in whole hundredths, rounded down past float noise: the same rule as option-values.ts's `layerHundredths`,
+ * A layer side in whole hundredths, rounded down past float noise: the same rule as places.ts's `layerHundredths`,
  * which the engine counts with (tests/unit/placement.test.ts checks the two agree). Its own copy, so the placer's chunk
  * takes no code from the workspace's: a shared import there makes the bundler add a namespace helper to the runtime file
  * every page with an island loads before a pick (add-page-placement).
@@ -196,11 +196,14 @@ export function pageTakesBoxes(layer: Layer, rule: PlacementRule): boolean {
  * added on that page (`last`), 10 mm down and right of it, held inside, and 10 mm up and left instead when holding it
  * inside would bring it back onto the last. Null on a page narrower or lower than the rule's smallest side.
  */
-export function added(page: number, layer: Layer, rule: PlacementRule, last?: Place): Place | null {
+export function added(page: number, layer: Layer, rule: PlacementRule, last?: Place, kind?: string): Place | null {
   if (!pageTakesBoxes(layer, rule)) return null;
   const least = leastOf(rule);
-  const width = Math.min(Math.max(Math.round(rule.initial.width * 100), least), layer.width);
-  const height = Math.min(Math.max(Math.round(rule.initial.height * 100), least), layer.height);
+  // A kind's own starting size when its rule gives one (add-placement-contents), else the placement's.
+  const own = kind !== undefined && rule.kinds !== undefined && Object.hasOwn(rule.kinds, kind) ? rule.kinds[kind]?.initial : undefined;
+  const initial = own ?? rule.initial;
+  const width = Math.min(Math.max(Math.round(initial.width * 100), least), layer.width);
+  const height = Math.min(Math.max(Math.round(initial.height * 100), least), layer.height);
   if (!last) return { page, left: Math.floor((layer.width - width) / 2), top: Math.floor((layer.height - height) / 2), width, height };
   const at = (by: number) => ({
     page,
@@ -299,27 +302,60 @@ export function previewBox(cssWidth: number, cssMaxHeight: number, dpr: number, 
 // ---------------------------------------------------------------------------
 // The shared words: drafts for the owner's text review (design.md "Draft words").
 
-type ItemWords = Pick<PlacementOption, 'itemName' | 'itemsName'>;
+type ItemWords = Pick<PlacementOption, 'itemName' | 'itemsName'> & Partial<Pick<PlacementOption, 'itemWithArticle' | 'kinds'>>;
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
+/** An item's number among the items of its kind, counting in the order added, from 1 (add-placement-contents). */
+export function itemNumber(contents: readonly Pick<PlacedContent, 'kind'>[], index: number): number {
+  const kind = contents[index]?.kind;
+  let n = 0;
+  for (let at = 0; at <= index && at < contents.length; at += 1) if (contents[at]?.kind === kind) n += 1;
+  return n;
+}
+
+/**
+ * The name and number an item is said by: with kinds and its content, its kind's name and its number within its kind
+ * ("label", 2); else the placement's item name and its number among all items ("box", 3), as before.
+ */
+function itemCalled(option: ItemWords, index: number, contents?: readonly Pick<PlacedContent, 'kind'>[]): { name: string; n: number } {
+  const kind = option.kinds && contents ? option.kinds.find((each) => each.value === contents[index]?.kind) : undefined;
+  return kind && contents ? { name: kind.name, n: itemNumber(contents, index) } : { name: option.itemName, n: index + 1 };
+}
+
+/** The short name shown inside a box and leading its legend: "Label 2", "Box 3". */
+export function shortName(option: ItemWords, index: number, contents?: readonly Pick<PlacedContent, 'kind'>[]): string {
+  const { name, n } = itemCalled(option, index, contents);
+  return `${capital(name)} ${groupedNumber(n)}`;
+}
+
 /** "Box 1 on page 3, 20 mm from the left, 240 mm from the top, 50 mm wide, 15 mm tall". `index` from 0, in the order added. */
-export function boxName(option: ItemWords, index: number, place: Place): string {
-  return `${capital(option.itemName)} ${groupedNumber(index + 1)} on page ${groupedNumber(place.page)}, ${mmWords(place.left)} mm from the left, ${mmWords(place.top)} mm from the top, ${mmWords(place.width)} mm wide, ${mmWords(place.height)} mm tall`;
+export function boxName(option: ItemWords, index: number, place: Place, contents?: readonly Pick<PlacedContent, 'kind'>[]): string {
+  return `${shortName(option, index, contents)} on page ${groupedNumber(place.page)}, ${mmWords(place.left)} mm from the left, ${mmWords(place.top)} mm from the top, ${mmWords(place.width)} mm wide, ${mmWords(place.height)} mm tall`;
 }
 
 /** The typed fields' legend: "Box 2 on page 3". */
-export function legendFor(option: ItemWords, index: number, page: number): string {
-  return `${capital(option.itemName)} ${groupedNumber(index + 1)} on page ${groupedNumber(page)}`;
+export function legendFor(option: ItemWords, index: number, page: number, contents?: readonly Pick<PlacedContent, 'kind'>[]): string {
+  return `${shortName(option, index, contents)} on page ${groupedNumber(page)}`;
 }
 
 /** The remove button, naming its item: "Remove box 2". */
-export function removeLabel(option: ItemWords, index: number): string {
-  return `Remove ${option.itemName} ${groupedNumber(index + 1)}`;
+export function removeLabel(option: ItemWords, index: number, contents?: readonly Pick<PlacedContent, 'kind'>[]): string {
+  const { name, n } = itemCalled(option, index, contents);
+  return `Remove ${name} ${groupedNumber(n)}`;
 }
 
 /** Said after removing: "Box 2 removed." */
-export function removedSentence(option: ItemWords, index: number): string {
-  return `${capital(option.itemName)} ${groupedNumber(index + 1)} removed.`;
+export function removedSentence(option: ItemWords, index: number, contents?: readonly Pick<PlacedContent, 'kind'>[]): string {
+  return `${shortName(option, index, contents)} removed.`;
+}
+
+/**
+ * Whether a box's short name is shown inside it: only when the box as drawn is wider and taller than the label with its
+ * padding (add-placement-contents, design decision 4), so a thin box is never covered or cut through its letters. A
+ * label not yet measured (0 wide) is not shown.
+ */
+export function nameFits(box: { width: number; height: number }, label: { width: number; height: number }): boolean {
+  return label.width > 0 && label.height > 0 && box.width > label.width && box.height > label.height;
 }
 
 const counted = (option: ItemWords, count: number) => `${groupedNumber(count)} ${count === 1 ? option.itemName : option.itemsName}`;
@@ -370,9 +406,12 @@ function chooseAnother(pages: number): string {
   return pages > 1 ? 'Choose another page.' : 'Choose another file.';
 }
 
-/** Tied to the add button on a page smaller than the smallest box. A draft for the owner. */
-export function tooSmallSentence(option: ItemWords, pages: number): string {
-  return `This page is too small to place a ${option.itemName} on. ${chooseAnother(pages)}`;
+/**
+ * Tied to the add button on a page smaller than the smallest box: the chosen kind's own words with their article, else
+ * the placement's ("a box", "an image"), so no a/an rule is written in code (add-placement-contents). A draft for the owner.
+ */
+export function tooSmallSentence(option: Pick<PlacementOption, 'itemWithArticle'>, pages: number, kind?: Pick<PlacementKind, 'withArticle'>): string {
+  return `This page is too small to place ${kind?.withArticle ?? option.itemWithArticle} on. ${chooseAnother(pages)}`;
 }
 
 /** The typed fields' labels. */

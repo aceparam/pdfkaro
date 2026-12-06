@@ -203,6 +203,32 @@ export type NewPasswordOption = {
 };
 
 /**
+ * One kind of item a placement offers (add-placement-contents): words only. Whether it holds words, their limit and
+ * character rule, and its own starting size are written once in src/widget/option-values.ts, inside the placement's
+ * line in `optionPlacements` (`PlacementKindRule`), by `value`.
+ */
+export type PlacementKind = {
+  /** The value sent in each item's content: 'text', 'whiteout'. A lower-case word, unique in the placement. */
+  value: string;
+  /** One item of this kind, lower case: "text", "whiteout". Its number among items of its kind is added: "Text 2". */
+  name: string;
+  /** Several, lower case: "texts". */
+  names: string;
+  /** One, with its article, for a sentence that names one: "a text", "an image". */
+  withArticle: string;
+  /** The drop-down's words for this kind: "Text". */
+  option: string;
+  /** Present exactly when the kind's rule holds a text: the chosen item's text field's label and hint. */
+  text?: { label: string; hint: string };
+  /**
+   * A fixed sentence shown in the chosen item's group, under its legend, whenever an item of this kind is chosen, and
+   * tied to its box's description (owner, 6 Dec 2026, "Add the sentence"). Words only; never a pop-up, never said by
+   * the status region.
+   */
+  note?: string;
+};
+
+/**
  * Items placed on the pages of the tool's one PDF, each a box on one page (add-page-placement). It is the job's input:
  * it starts empty, and the main button waits until an item is placed. Its limits are written once, in
  * src/widget/option-values.ts (`optionPlacements`); the registry holds only its words. It works by keyboard and screen
@@ -229,6 +255,17 @@ export type PlacementOption = {
   refusedSentence?: string;
   /** Shown only while the earlier choice `key` holds `value` (src/widget/options.ts). Left out, always shown. */
   when?: OptionCondition;
+  /** One item with its article, for a sentence that names one: "a box" (add-placement-contents; no a/an rule in code). */
+  itemWithArticle: string;
+  /**
+   * The kinds the visitor chooses from, in the drop-down's order (add-placement-contents). Left out: one plain kind,
+   * every item named by `itemName`, as before.
+   */
+  kinds?: readonly PlacementKind[];
+  /** With kinds, and only then: the key the items' contents are sent under ("items"), checked as an option key is. */
+  contentsKey?: string;
+  /** With kinds, and only then: the drop-down's label, "What to add". */
+  kindLabel?: string;
 };
 
 /**

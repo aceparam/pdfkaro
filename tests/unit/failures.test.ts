@@ -551,6 +551,7 @@ describe('a placement the engine refused (add-page-placement)', () => {
     itemsName: 'text boxes',
     addLabel: 'Add a text box on this page',
     emptySentence: 'Add a text box first.',
+    itemWithArticle: 'a text box',
   };
   it("is said in the item's own words, or the tool's own sentence, with no number in it", () => {
     expect(failureSentence('placement-refused', { options: [placement] })).toBe('Where the text box goes could not be used. Go back to your file and place it again.');

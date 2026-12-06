@@ -27,10 +27,10 @@ const harnessHere = Boolean(process.env.CI) || existsSync('dist-harness');
 const harnessProjects = harnessHere
   ? [
       // Phone with touch, desktop with a mouse and keyboard, in Chromium.
-      { name: 'harness-phone', use: { baseURL: harnessOrigin, viewport: { width: 360, height: 740 }, hasTouch: true }, testMatch: /harness\/placement\.spec\.ts/, grepInvert: /@desktop/ },
-      { name: 'harness-desktop', use: { baseURL: harnessOrigin, viewport: { width: 1280, height: 800 } }, testMatch: /harness\/placement\.spec\.ts/ },
+      { name: 'harness-phone', use: { baseURL: harnessOrigin, viewport: { width: 360, height: 740 }, hasTouch: true }, testMatch: /harness\/placement(-kinds)?\.spec\.ts/, grepInvert: /@desktop/ },
+      { name: 'harness-desktop', use: { baseURL: harnessOrigin, viewport: { width: 1280, height: 800 } }, testMatch: /harness\/placement(-kinds)?\.spec\.ts/ },
       // The pointer and keyboard cases also in Firefox, as the policy checks are.
-      ...(firefoxHere ? [{ name: 'harness-firefox', use: { ...devices['Desktop Firefox'], baseURL: harnessOrigin, viewport: { width: 1280, height: 800 } }, testMatch: /harness\/placement\.spec\.ts/, grep: /@pointer|@keyboard/ }] : []),
+      ...(firefoxHere ? [{ name: 'harness-firefox', use: { ...devices['Desktop Firefox'], baseURL: harnessOrigin, viewport: { width: 1280, height: 800 } }, testMatch: /harness\/placement(-kinds)?\.spec\.ts/, grep: /@pointer|@keyboard/ }] : []),
       // The timing check, at phone size, once the others are done, as the main performance project.
       { name: 'harness-performance', use: { baseURL: harnessOrigin, viewport: { width: 360, height: 740 }, hasTouch: true }, testMatch: /harness\/performance\.spec\.ts/, dependencies: ['harness-phone', 'harness-desktop'] },
     ]

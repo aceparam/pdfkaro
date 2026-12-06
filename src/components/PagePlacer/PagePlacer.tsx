@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import type { PlacementOption } from '../../tools/registry';
-import type { Place, PlacementRule } from '../../widget/option-values';
+import type { Place, PlacedContent, PlacementRule } from '../../widget/option-values';
 import {
   added,
   boxName,
@@ -16,6 +16,7 @@ import {
   legendFor,
   mmOf,
   mostSentence,
+  nameFits,
   pageName,
   pageTakesBoxes,
   pageRefused,
@@ -27,6 +28,7 @@ import {
   removeLabel,
   resized,
   screenScale,
+  shortName,
   stackOrder,
   stepped,
   tappedAt,
@@ -65,6 +67,11 @@ const styles = {
   fields: 'pp-fields',
   field: 'pp-field',
   number: 'pp-number',
+  name: 'pp-name',
+  measure: 'pp-measure',
+  kind: 'pp-kind',
+  count: 'pp-count',
+  kindNote: 'pp-kindNote',
 } as const;
 
 /** What the page shows of the chosen page's preview: still drawn, drawn, not drawn (with its size), or its size unread. */
@@ -89,8 +96,21 @@ type Props = {
   places: readonly Place[];
   /** The preview of the shown page, from useToolRun. */
   preview: PreviewView | null;
-  /** Told once per finished move, size change, add or remove. */
-  onChange(places: readonly Place[]): void;
+  /**
+   * What each item holds, item i for place i (add-placement-contents), for a placement with kinds; left out, none. The
+   * placer keeps it in step with the places on add and remove, and never reads or changes an item's words.
+   */
+  contents?: readonly PlacedContent[];
+  /** Told once per finished move, size change, add or remove: the places and, with kinds, the contents in step with them. */
+  onChange(places: readonly Place[], contents?: readonly PlacedContent[]): void;
+  /** Told whenever the chosen item changes (a press, focus, add, remove, a page change): its index, or null for none shown. */
+  onChoose?(index: number | null): void;
+  /**
+   * The slot for the chosen item's own fields, drawn by the workspace (the placer imports nothing from its chunk), shown
+   * in the chosen item's group after its legend and note, before the place fields, when its kind holds words. `focus` is
+   * true once, on the render after an item of such a kind is added, so the field takes focus.
+   */
+  itemFields?(index: number, focus: boolean): ReactNode;
   /** Asks for the page's preview at a pixel box: on a new page, and when the preview's width changes by more than a quarter. */
   onAskPreview(page: number, box: { width: number; height: number }): void;
   /** A typed value that does not fit, with its sentence, holds the main button; null lets it go. */
@@ -99,9 +119,14 @@ type Props = {
   onAnnounce(text: string): void;
   /** The id the sentence of a typed field that holds a value that does not fit takes, which the main button points at too. */
   errorId: string;
-  /** Put on the add button, so focus can move to it once the file is read. */
-  focusRef?: RefObject<HTMLButtonElement | null>;
+  /** Put on the first control (the kind drop-down with kinds, else the add button), so focus can move to it once the file is read. */
+  focusRef?: RefObject<HTMLElement | null>;
 };
+
+/** One shared empty list of contents. */
+const noContents: readonly PlacedContent[] = Object.freeze([]);
+/** The short name's inset inside its box, on each side, in CSS pixels (PagePlacer.css's `.pp-name` left and top). */
+const nameInset = 2;
 
 
 /** The frame's gutter around the page, in CSS pixels: wider than a box's focus ring's full reach of 7 px. */
@@ -120,7 +145,7 @@ type Drag = { pointer: number; index: number; mode: 'move' | 'resize'; start: Pl
  * page row chooses the page on a file of any length; nothing lists every page. Rules are plain functions in
  * src/widget/placement.ts; this holds wiring only. It never reads the picture back and writes nothing to storage.
  */
-export function PagePlacer({ option, id, rule, pages, places, preview, onChange, onAskPreview, onHold, onAnnounce, errorId, focusRef }: Props) {
+export function PagePlacer({ option, id, rule, pages, places, contents = noContents, preview, onChange, onChoose, itemFields, onAskPreview, onHold, onAnnounce, errorId, focusRef }: Props) {
   const labelId = `${id}-label`;
   const hintId = `${id}-hint`;
   const pageId = `${id}-page`;
@@ -128,6 +153,19 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
   const pageErrorId = `${id}-page-error`;
   const mostId = `${id}-most`;
   const fieldErrorId = errorId;
+  const kindId = `${id}-kind`;
+  const kindNoteId = `${id}-kind-note`;
+  // Kinds (add-placement-contents): the drop-down's value is view state, never sent; the first kind at first.
+  const kinds = option.kinds;
+  const [kindValue, setKindValue] = useState(() => kinds?.[0]?.value ?? '');
+  const addKind = kinds?.find((kind) => kind.value === kindValue) ?? kinds?.[0];
+  // The contents passed back with every change, in step with the places; none for a placement with no kinds.
+  const sentContents = kinds ? contents : undefined;
+  // The item whose words field takes focus on the next render, once (the render after it is added).
+  const [wordsFocus, setWordsFocus] = useState<number | null>(null);
+  // Each short name's drawn size, measured once per name and mount by one hidden span, with the box's inset.
+  const measureRef = useRef<HTMLSpanElement | null>(null);
+  const [nameSizes, setNameSizes] = useState<ReadonlyMap<string, { width: number; height: number }>>(() => new Map());
 
   const [page, setPage] = useState(1);
   const [pageText, setPageText] = useState('1');
@@ -138,6 +176,11 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     return index < 0 ? null : index;
   }, []);
   const [chosen, setChosen] = useState<number | null>(() => firstOn(1, places));
+  // Choosing an item lets go of a words field's one focus, so choosing it again later never moves focus into the field.
+  const choose = (index: number | null) => {
+    setChosen(index);
+    setWordsFocus(null);
+  };
   // What the fields hold as typed, for the place they were typed against; a new place shows its own values.
   const [typed, setTyped] = useState<{ place: Place; texts: Record<Field, string> } | null>(null);
   const [fieldError, setFieldError] = useState<{ field: Field; sentence: string } | null>(null);
@@ -151,7 +194,8 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
   const boxRefs = useRef(new Map<number, HTMLButtonElement>());
   const handleRef = useRef<HTMLSpanElement | null>(null);
   const ownAddRef = useRef<HTMLButtonElement | null>(null);
-  const addRef = focusRef ?? ownAddRef;
+  // With kinds the drop-down comes first and takes the first focus; the add button keeps its own ref.
+  const addRef = (kinds ? ownAddRef : (focusRef ?? ownAddRef)) as RefObject<HTMLButtonElement | null>;
   const dragRef = useRef<Drag | null>(null);
   const tapRef = useRef<{ pointer: number; mark: PointerMark; touch: boolean } | null>(null);
   const lastScroll = useRef<number | undefined>(undefined);
@@ -183,6 +227,32 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
   const tooSmall = layer !== null && status !== 'cannot-read' && !pageTakesBoxes(layer, rule);
   const canAdd = !atMost && layer !== null && status !== 'cannot-read' && !tooSmall;
   const tooSmallId = `${id}-too-small`;
+  // The chosen item's kind, shown on this page, with kinds.
+  const shownChosen = chosenPlace && chosen !== null && status !== 'cannot-read' ? chosen : null;
+  const chosenKind = kinds && shownChosen !== null ? kinds.find((kind) => kind.value === contents[shownChosen]?.kind) : undefined;
+
+  // The workspace is told the chosen item, so a sentence about its words can point at its field.
+  useEffect(() => {
+    onChoose?.(shownChosen);
+  }, [shownChosen, onChoose]);
+  useEffect(() => () => onChoose?.(null), [onChoose]);
+  // The short names on this page, each measured once per mount by the hidden span: its width, its height and the inset.
+  const shownNames = kinds ? onPage.map(({ index }) => shortName(option, index, contents)) : [];
+  const namesKey = shownNames.join('\n');
+  useLayoutEffect(() => {
+    const measurer = measureRef.current;
+    if (!measurer || namesKey === '') return;
+    const missing = [...new Set(namesKey.split('\n'))].filter((name) => !nameSizes.has(name));
+    if (missing.length === 0) return;
+    const next = new Map(nameSizes);
+    for (const name of missing) {
+      measurer.textContent = name;
+      next.set(name, { width: measurer.offsetWidth + 2 * nameInset, height: measurer.offsetHeight + 2 * nameInset });
+    }
+    measurer.textContent = '';
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a label's drawn size can only be read from the page, after layout
+    setNameSizes(next);
+  }, [namesKey, nameSizes]);
 
   // The frame's width, the window's height (75% of it bounds the preview) and the screen's pixel density, followed live.
   useLayoutEffect(() => {
@@ -273,7 +343,7 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     setPageText(String(next));
     setPageError(null);
     clearFieldError();
-    setChosen(firstOn(next, places));
+    choose(firstOn(next, places));
     onAnnounce(pageStatus(next, pages));
   };
 
@@ -289,7 +359,7 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
   };
 
   const say = (index: number, place: Place, edge: string | null = null) => {
-    const name = boxName(option, index, place);
+    const name = boxName(option, index, place, contents);
     onAnnounce(edge ? `${name}. ${edge}` : name);
   };
 
@@ -305,7 +375,7 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     tapRef.current = null;
     if (chosen !== index) {
       clearFieldError();
-      setChosen(index);
+      choose(index);
     }
   };
 
@@ -334,10 +404,10 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     paint(drag.index, drag.now, true);
     // A place set outside the fields lets go of any refused typed value: the fields show the new place (stage 2, C2).
     clearFieldError();
-    onChange(withPlace(drag.index, drag.now));
+    onChange(withPlace(drag.index, drag.now), sentContents);
     say(drag.index, drag.now);
     // A pointer move updates a focused box's name at once.
-    if (frozen?.index === drag.index) setFrozen({ index: drag.index, name: boxName(option, drag.index, drag.now) });
+    if (frozen?.index === drag.index) setFrozen({ index: drag.index, name: boxName(option, drag.index, drag.now, contents) });
   };
 
   /** A drag cut short (pointer cancelled, capture lost, a second finger): the box goes back to where it began. */
@@ -370,7 +440,7 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     if (!paper) return;
     const place = tappedAt(chosenPlace, event.clientX - paper.left, event.clientY - paper.top, scale, layer);
     clearFieldError();
-    onChange(withPlace(chosen, place));
+    onChange(withPlace(chosen, place), sentContents);
     say(chosen, place);
   };
 
@@ -383,9 +453,12 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     // As a drag or a tap: a refused typed value is let go once the box has moved.
     setFieldError(null);
     onHold(null);
-    onChange(places.map((each, at) => (at === move.index ? move.place : each)));
-    onAnnounce(move.edge ? `${boxName(option, move.index, move.place)}. ${move.edge}` : boxName(option, move.index, move.place));
-  }, [onChange, onAnnounce, onHold, option, places]);
+    onChange(
+      places.map((each, at) => (at === move.index ? move.place : each)),
+      sentContents,
+    );
+    onAnnounce(move.edge ? `${boxName(option, move.index, move.place, contents)}. ${move.edge}` : boxName(option, move.index, move.place, contents));
+  }, [onChange, onAnnounce, onHold, option, places, contents, sentContents]);
 
   const keyOnBox = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
     if (!layer) return;
@@ -414,7 +487,7 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
       setTyped(null);
       return;
     }
-    onChange(withPlace(chosen, result.place));
+    onChange(withPlace(chosen, result.place), sentContents);
     say(chosen, result.place);
   };
 
@@ -428,13 +501,18 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
         break;
       }
     }
-    const place = added(page, layer, rule, last);
+    const place = added(page, layer, rule, last, addKind?.value);
     if (!place) return;
     clearFieldError();
     const index = places.length;
-    setChosen(index);
-    pendingFocus.current = index;
-    onChange([...places, place]);
+    choose(index);
+    if (addKind?.text) {
+      // An item that holds words: focus goes to its words field, drawn by the workspace in the slot.
+      setWordsFocus(index);
+    } else {
+      pendingFocus.current = index;
+    }
+    onChange([...places, place], addKind ? [...contents, addKind.text ? { kind: addKind.value, text: '' } : { kind: addKind.value }] : undefined);
   };
 
   const remove = () => {
@@ -446,13 +524,111 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
     const before = [...onPage].reverse().find((entry) => entry.index < index);
     const next = after ? after.index - 1 : before ? before.index : null;
     clearFieldError();
-    setChosen(next);
+    choose(next);
     pendingFocus.current = next ?? 'add';
-    onChange(left);
-    onAnnounce(removedSentence(option, index));
+    // Its content goes with it, so item i still holds place i's.
+    onChange(left, sentContents ? sentContents.filter((_, at) => at !== index) : undefined);
+    onAnnounce(removedSentence(option, index, contents));
   };
 
-  const nameOf = (index: number, place: Place) => (frozen?.index === index ? frozen.name : boxName(option, index, place));
+  const nameOf = (index: number, place: Place) => (frozen?.index === index ? frozen.name : boxName(option, index, place, contents));
+  /** The short name inside a box ("Label 2"), only when the box as drawn is larger than it (add-placement-contents). */
+  const shortNameIn = (index: number, place: Place) => {
+    const name = shortName(option, index, contents);
+    const size = nameSizes.get(name);
+    if (!size || !nameFits({ width: place.width * scale, height: place.height * scale }, size)) return null;
+    return (
+      <span className={styles.name} aria-hidden="true">
+        {name}
+      </span>
+    );
+  };
+
+  const removeButton = () =>
+    chosenPlace && chosen !== null && status !== 'cannot-read' ? (
+      <button type="button" className="button-secondary" onClick={remove}>
+        {removeLabel(option, chosen, contents)}
+      </button>
+    ) : null;
+
+  /** The add button, with the remove button beside it when there are no kinds (as before), and the sentence tied to it. */
+  const addRow = (withRemove: boolean) => (
+    <>
+      <div className="actions">
+        <button
+          ref={addRef}
+          type="button"
+          className="button-secondary"
+          aria-disabled={!canAdd}
+          aria-describedby={atMost ? mostId : tooSmall ? tooSmallId : undefined}
+          onClick={add}
+        >
+          {option.addLabel}
+        </button>
+        {withRemove ? removeButton() : null}
+      </div>
+      {atMost ? (
+        <p id={mostId} className={styles.note}>
+          {mostSentence(option, rule.maxItems)}
+        </p>
+      ) : tooSmall ? (
+        <p id={tooSmallId} className={styles.note}>
+          {tooSmallSentence(option, pages, addKind)}
+        </p>
+      ) : null}
+    </>
+  );
+
+  /**
+   * The chosen item's group: its legend, with kinds its kind's note and the slot for its words, the four place fields
+   * and, with kinds, its remove button last.
+   */
+  const fieldsGroup = (withRemove: boolean) =>
+    chosenPlace && chosen !== null && layer && status !== 'cannot-read' ? (
+      <fieldset className={styles.fields}>
+        <legend>{legendFor(option, chosen, page, contents)}</legend>
+        {chosenKind?.note ? (
+          <p id={kindNoteId} className={`${styles.note} ${styles.kindNote}`}>
+            {chosenKind.note}
+          </p>
+        ) : null}
+        {chosenKind?.text && itemFields ? itemFields(chosen, wordsFocus === chosen) : null}
+        {fields.map((field) => (
+          <span key={field} className={styles.field}>
+            <label htmlFor={`${id}-${field}`}>{fieldLabels[field]}</label>
+            {/* What is wrong, between the label and its field, as a typed text's sentence sits, where a phone keyboard does not hide it. */}
+            {fieldError?.field === field ? (
+              <p id={fieldErrorId} className={styles.error}>
+                {fieldError.sentence}
+              </p>
+            ) : null}
+            <input
+              id={`${id}-${field}`}
+              className={`${styles.control} ${styles.number}`}
+              type="text"
+              inputMode="decimal"
+              enterKeyHint="done"
+              autoComplete="off"
+              spellCheck={false}
+              value={texts[field]}
+              aria-invalid={fieldError?.field === field ? true : undefined}
+              aria-describedby={fieldError?.field === field ? fieldErrorId : undefined}
+              onChange={(event) => setText(field, event.currentTarget.value)}
+              onBlur={() => takeField(field)}
+              onKeyDown={(event) => {
+                // Enter only takes the value; it never starts the job.
+                if (entersValue(event)) {
+                  event.preventDefault();
+                  takeField(field);
+                }
+              }}
+            />
+          </span>
+        ))}
+        {withRemove ? <div className="actions">{removeButton()}</div> : null}
+      </fieldset>
+    ) : null;
+
   const handleAt = chosenPlace && scale ? handleTarget({ x: (chosenPlace.left + chosenPlace.width) * scale + gutter, y: (chosenPlace.top + chosenPlace.height) * scale + gutter }, { width: css.width + 2 * gutter, height: css.height + 2 * gutter }) : null;
 
   return (
@@ -526,13 +702,13 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
                   type="button"
                   className={index === chosen ? `${styles.box} ${styles.chosen}` : styles.box}
                   aria-label={nameOf(index, place)}
-                  aria-describedby={hintId}
+                  aria-describedby={index === shownChosen && chosenKind?.note ? `${hintId} ${kindNoteId}` : hintId}
                   style={{ transform: `translate(${place.left * scale}px, ${place.top * scale}px)`, width: `${place.width * scale}px`, height: `${place.height * scale}px`, zIndex: z[at] }}
                   onFocus={() => {
-                    setFrozen({ index, name: boxName(option, index, place) });
+                    setFrozen({ index, name: boxName(option, index, place, contents) });
                     if (chosen !== index) {
                       clearFieldError();
-                      setChosen(index);
+                      choose(index);
                     }
                   }}
                   onBlur={() => {
@@ -548,7 +724,9 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
                     if (dragRef.current?.pointer === event.pointerId) cancelDrag();
                   }}
                   onContextMenu={(event) => event.preventDefault()}
-                />
+                >
+                  {kinds ? shortNameIn(index, place) : null}
+                </button>
               ))
             : null}
           {handleAt && chosen !== null ? (
@@ -569,70 +747,37 @@ export function PagePlacer({ option, id, rule, pages, places, preview, onChange,
           ) : null}
         </div>
       </div>
-      <p className={styles.note}>{countLine(option, onPage.length, places.length)}</p>
-      {chosenPlace && chosen !== null && layer && status !== 'cannot-read' ? (
-        <fieldset className={styles.fields}>
-          <legend>{legendFor(option, chosen, page)}</legend>
-          {fields.map((field) => (
-            <span key={field} className={styles.field}>
-              <label htmlFor={`${id}-${field}`}>{fieldLabels[field]}</label>
-              {/* What is wrong, between the label and its field, as a typed text's sentence sits, where a phone keyboard does not hide it. */}
-              {fieldError?.field === field ? (
-                <p id={fieldErrorId} className={styles.error}>
-                  {fieldError.sentence}
-                </p>
-              ) : null}
-              <input
-                id={`${id}-${field}`}
-                className={`${styles.control} ${styles.number}`}
-                type="text"
-                inputMode="decimal"
-                enterKeyHint="done"
-                autoComplete="off"
-                spellCheck={false}
-                value={texts[field]}
-                aria-invalid={fieldError?.field === field ? true : undefined}
-                aria-describedby={fieldError?.field === field ? fieldErrorId : undefined}
-                onChange={(event) => setText(field, event.currentTarget.value)}
-                onBlur={() => takeField(field)}
-                onKeyDown={(event) => {
-                  // Enter only takes the value; it never starts the job.
-                  if (entersValue(event)) {
-                    event.preventDefault();
-                    takeField(field);
-                  }
-                }}
-              />
-            </span>
-          ))}
-        </fieldset>
-      ) : null}
-      <div className="actions">
-        <button
-          ref={addRef}
-          type="button"
-          className="button-secondary"
-          aria-disabled={!canAdd}
-          aria-describedby={atMost ? mostId : tooSmall ? tooSmallId : undefined}
-          onClick={add}
-        >
-          {option.addLabel}
-        </button>
-        {chosenPlace && chosen !== null && status !== 'cannot-read' ? (
-          <button type="button" className="button-secondary" onClick={remove}>
-            {removeLabel(option, chosen)}
-          </button>
-        ) : null}
-      </div>
-      {atMost ? (
-        <p id={mostId} className={styles.note}>
-          {mostSentence(option, rule.maxItems)}
-        </p>
-      ) : tooSmall ? (
-        <p id={tooSmallId} className={styles.note}>
-          {tooSmallSentence(option, pages)}
-        </p>
-      ) : null}
+      <p className={kinds ? `${styles.note} ${styles.count}` : styles.note}>{countLine(option, onPage.length, places.length)}</p>
+      {kinds ? (
+        <>
+          {/* With kinds, the add row comes before the chosen item's group, so a second item is added without scrolling past the first one's fields. */}
+          <span className={styles.field}>
+            <label htmlFor={kindId}>{option.kindLabel}</label>
+            <select
+              id={kindId}
+              ref={focusRef as RefObject<HTMLSelectElement | null> | undefined}
+              className={`${styles.control} ${styles.kind}`}
+              value={addKind?.value ?? ''}
+              onChange={(event) => setKindValue(event.currentTarget.value)}
+            >
+              {kinds.map((kind) => (
+                <option key={kind.value} value={kind.value}>
+                  {kind.option}
+                </option>
+              ))}
+            </select>
+          </span>
+          {addRow(false)}
+          {fieldsGroup(true)}
+        </>
+      ) : (
+        <>
+          {fieldsGroup(false)}
+          {addRow(true)}
+        </>
+      )}
+      {/* Measures each short name once, unseen. */}
+      {kinds ? <span ref={measureRef} className={`${styles.name} ${styles.measure}`} aria-hidden="true" /> : null}
     </div>
   );
 }

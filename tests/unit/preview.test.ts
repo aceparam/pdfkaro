@@ -128,7 +128,7 @@ describe('the preview and the engine agree on every fixture', { timeout: 300_000
   const { join } = await import('node:path');
   const { plainCopy } = await import('../../src/engines/plain');
   const { readPages } = await import('../../src/engines/pages');
-  const { layerHundredths } = await import('../../src/widget/option-values');
+  const { layerHundredths } = await import('../../src/engines/places');
   const stamp = await import('./stamp-helpers');
   const passwords: Record<string, string> = { 'password.pdf': 'open-sesame', 'compress-password.pdf': 'open-sesame' };
   const names = readdirSync(join(__dirname, '../fixtures')).filter((name) => name.endsWith('.pdf'));
