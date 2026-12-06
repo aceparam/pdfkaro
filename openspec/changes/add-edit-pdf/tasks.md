@@ -46,7 +46,7 @@ Depends on `add-placement-contents` being merged. Do not start before it is.
 ## 7. Screenshots and checks
 
 - [x] 7.1 Take the screenshots in design.md "Tests" at 360px and 1280px into `.github/pr-screenshots/add-edit-pdf/`, including `edit-whiteout`, and check `/edit-pdf`, the "Edit and sign" hub, the home page and `/privacy` against "Banned patterns"; verify the files exist and the check finds nothing.
-- [ ] 7.2 Run `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:csp`, `npm run check:seo`, `npm run check:harness`, `npm run check:base`, `npm run e2e -- --trace off` and `npm run spec`; verify all pass and record the measured page weights in design.md.
+- [x] 7.2 Run `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:csp`, `npm run check:seo`, `npm run check:harness`, `npm run check:base`, `npm run e2e -- --trace off` and `npm run spec`; verify all pass and record the measured page weights in design.md.
 - [ ] 7.3 Add the hand checks of design.md to issue #7; verify the issue lists them.
 
 ## 8. Review
