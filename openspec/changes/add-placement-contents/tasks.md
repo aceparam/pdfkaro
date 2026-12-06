@@ -36,7 +36,7 @@ This is a shared piece with no published page, so it has no tool registry entry,
 - [x] 5.2 Write `tests/e2e/harness/placement-kinds.spec.ts` for every scenario of the tool-page delta at 360px and 1280px (including the add row's place, focus after adding, the note, the thin box with no short name, and no item restored after `pagehide`), the pointer and keyboard cases also in Firefox; verify it passes in the harness projects.
 - [x] 5.3 Add the no-upload case of the privacy delta (typed words as secrets, the report checked for lengths only) to the same spec; verify it passes.
 - [x] 5.4 Add the 100-item, 200-character typing case to `tests/e2e/harness/performance.spec.ts`; verify no own task over 100 ms at CPU ×4.
-- [ ] 5.5 Run the existing harness specs and every published e2e spec unchanged; verify they pass.
+- [x] 5.5 Run the existing harness specs and every published e2e spec unchanged; verify they pass.
 
 ## 6. Checks and screenshots
 
