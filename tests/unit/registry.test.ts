@@ -827,10 +827,59 @@ describe('Fill a form', () => {
 
   it('names filling in a form in the "Edit and sign" hub words, under 155 characters', () => {
     const hub = groups.find((each) => each.id === 'edit')!;
-    expect(hub.description).toBe('Add page numbers, a watermark or a signature to a PDF, or fill in a form, in your browser. The file stays on your device and is not uploaded.');
+    expect(hub.description).toContain('fill in a form');
     expect(hub.description.length).toBeLessThan(155);
-    expect(hub.sentence).toBe('Tools that add page numbers, a watermark or a signature to a PDF, or fill in its form.');
+    expect(hub.sentence).toContain('fill in its form');
     expect(hub.claimsDevice).toBe(true);
+  });
+});
+
+describe('Edit PDF', () => {
+  const tool = tools.find((each) => each.id === 'edit-pdf')!;
+  const placement = tool.widget!.options![0]! as PlacementOption;
+
+  it('is the fifth row of "Edit and sign", right after Fill a form, a browser tool of phase 2 taking one PDF', () => {
+    expect(tools.filter((each) => each.group === 'edit').map((each) => each.id)).toEqual(['add-page-numbers', 'watermark-pdf', 'sign-pdf', 'fill-pdf-form', 'edit-pdf']);
+    expect(tool).toMatchObject({ runsIn: 'browser', phase: 2, accepts: ['application/pdf'] });
+    expect(tool.widget).toMatchObject({ multiple: false, minFiles: 1, items: 'files', itemControls: false, outputs: 'one', outputSuffix: 'edited', resultPages: 'input' });
+    expect(tool.pages.map((page) => page.slug)).toEqual(['edit-pdf']);
+  });
+
+  it('has the words of its design, saying "rectangles" and never "boxes" in the summary, sentence, description and hub words', () => {
+    const page = tool.pages[0]!;
+    expect(page).toMatchObject({ name: 'Edit PDF', title: 'Edit a PDF in your browser - PDFkaro', heading: 'Edit a PDF' });
+    expect(page.sentence).toBe("Add text, rectangles, lines, highlights and whiteout on top of a PDF's pages. Your file stays on your device.");
+    const hub = groups.find((each) => each.id === 'edit')!;
+    for (const words of [page.summary, page.sentence, page.description, hub.description, hub.sentence]) {
+      expect(words).toContain('rectangles');
+      expect(words).not.toMatch(/\bbox(es)?\b/);
+    }
+    expect(hub.description).toBe('Add page numbers, a watermark, a signature, text or rectangles to a PDF, or fill in a form. The file stays on your device and is not uploaded.');
+    expect(hub.sentence).toBe('Tools that add page numbers, a watermark, a signature, text or rectangles to a PDF, or fill in its form.');
+    expect(page.description.length).toBeLessThan(155);
+    expect(page.title.length).toBeLessThan(60);
+  });
+
+  it('offers one placement of five kinds, Text first, the whiteout note on whiteout alone, and the rules of its design', () => {
+    expect(tool.widget!.options).toHaveLength(1);
+    expect(placement).toMatchObject({ kind: 'placement', key: 'places', contentsKey: 'items', kindLabel: 'What to add', label: 'What to add to the pages', addLabel: 'Add to this page', emptySentence: 'Add something to a page first.', itemName: 'item', itemsName: 'items', itemWithArticle: 'an item' });
+    expect(placement.hint.endsWith('Whiteout hides what is under it from view but does not remove it from the file.')).toBe(true);
+    expect(placement.kinds!.map((kind) => [kind.value, kind.option])).toEqual([['text', 'Text'], ['rectangle', 'Rectangle'], ['line', 'Line'], ['highlight', 'Highlight'], ['whiteout', 'Whiteout']]);
+    expect(placement.kinds!.filter((kind) => kind.note).map((kind) => [kind.value, kind.note])).toEqual([
+      ['whiteout', 'Whiteout only hides what is under it. The words stay in the file and can still be found or copied. Do not use it to hide private details.'],
+    ]);
+    expect(placement.kinds!.filter((kind) => kind.text).map((kind) => kind.value)).toEqual(['text']);
+    const rule = placementRule('edit-pdf', 'places')!;
+    expect(rule).toMatchObject({ maxItems: 100, minSide: 6, keepShape: false });
+    expect(rule.kinds!.text!.text).toEqual({ maxLength: 200, characters: 'standard-font' });
+  });
+
+  it('puts the whiteout note first among the result notes', () => {
+    const [first, second] = tool.widget!.resultNotes;
+    expect(first).toMatch(/^What is under a whiteout stays in the new file, and anyone who has the file can get it back/);
+    expect(first).toContain('Links, form fields with their values, and notes are not covered');
+    expect(first).toContain('Stored page thumbnails were removed from the pages with items.');
+    expect(second).toBe("The items are drawn on the pages. The PDF's own text is not changed.");
   });
 });
 
@@ -2513,8 +2562,8 @@ describe('placements (add-page-placement)', async () => {
     for (const tool of harnessTools) expect(problems(tool as unknown as Tool, optionPlacements), tool.id).toEqual([]);
     const known = [...tools.map((tool) => tool.id), ...harnessTools.map((tool) => tool.id)];
     for (const id of Object.keys(optionPlacements)) expect(known).toContain(id);
-    // No published tool has a placement.
-    expect(tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement'))).toEqual([]);
+    // Edit PDF is the one published tool with a placement (add-edit-pdf).
+    expect(tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement')).map((tool) => tool.id)).toEqual(['edit-pdf']);
   });
 
   it('pass for a sound entry, first or after a choice, with its own refused sentence', () => {
@@ -2618,8 +2667,10 @@ describe('placement kinds (add-placement-contents)', async () => {
     expect(problems(entry([plainPlacement]), table(plainRule))).toEqual([]);
     expect(harnessTools.map((tool) => tool.id)).toEqual(['harness-placement', 'harness-placement-shape', 'harness-placement-kinds']);
     for (const tool of harnessTools) expect(problems(tool as unknown as Tool, optionPlacements), tool.id).toEqual([]);
-    // No published tool has a placement, so none has kinds.
-    expect(tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement'))).toEqual([]);
+    // Edit PDF is the one published tool with a placement, and its kinds are sound (add-edit-pdf).
+    const published = tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement'));
+    expect(published.map((tool) => tool.id)).toEqual(['edit-pdf']);
+    for (const tool of published) expect(problems(tool, optionPlacements), tool.id).toEqual([]);
   });
 
   it('fail when a kind word is empty or not plain', () => {

@@ -828,6 +828,50 @@ On the last page, each file grows by under 1 KB over the plain copy written with
 
 The sizes for `multilingual.pdf` and `chinese-unembedded.pdf` are from a run on 23 Nov 2026.
 
+### Edit PDF (`src/engines/tools/edit-pdf.ts`, with `src/engines/stamp.ts` and `src/engines/places.ts`)
+
+Run by `tests/unit/edit-pdf.test.ts` (6 Dec 2026): one item of each kind (whiteout, highlight, rectangle, line, text) on page 1 and a text on the last page, each placed by shares of its page and at least 6 points a side. Every output passes `qpdf --check`, has no password and the input's page count; pages with items keep their own decoded content streams byte for byte between the added `q` and `Q`, and every other page's streams are unchanged. Sizes in bytes, in and out.
+
+| File | What the engine does |
+| --- | --- |
+| `chinese-unembedded.pdf` | Edited: 1,693 → 2,055 |
+| `compress-bomb-attachment.pdf` | Edited: 1,045,278 → 1,045,747 |
+| `compress-flate-bomb.pdf` | Edited: 103,018 → 103,863 (its picture never unpacked) |
+| `compress-jpeg-mismatch.pdf` | Edited: 15,014 → 15,915 |
+| `compress-kinds.pdf` | Edited: 41,034 → 41,007 |
+| `compress-lossless.pdf` | Edited: 16,884 → 17,757 |
+| `compress-packed.pdf` | Edited: 3,441 → 4,584 |
+| `compress-password.pdf` | Edited: 36,730 → 36,834, opened with its password, no password left |
+| `compress-scans.pdf` | Edited: 634,679 → 635,435 |
+| `compress-small-jpg.pdf` | Edited: 12,852 → 9,670 |
+| `compress-text.pdf` | Edited: 21,019 → 3,543 |
+| `extract-kinds.pdf` | Edited: 39,545 → 34,100 (pages of 32 by 8 points: items held to 6 points a side) |
+| `fill-kinds.pdf` | Edited: 25,105 → 16,815, fields and values kept |
+| `fill-xfa.pdf` | Edited: 1,676 → 2,213 |
+| `flatten-cannot-draw.pdf` | Edited: 4,389 → 2,044 |
+| `flatten-kinds.pdf` | Edited: 14,921 → 9,171 |
+| `form.pdf` | Edited: 3,189 → 3,521, fields and values kept |
+| `grey-only.pdf` | Edited: 3,603 → 3,665; page 2's stored thumbnail removed only when page 2 has an item |
+| `images.pdf` | Edited: 1,642 → 2,426 |
+| `mixed.pdf` | Edited: 2,257 → 2,839, every item upright where placed |
+| `multilingual.pdf` | Edited: 48,414 → 38,403, every page's text and streams kept |
+| `pages-500.pdf` | Edited: 198,025 → 102,690 |
+| `password.pdf` | Edited: 7,178 → 4,708, opened with its password, no password left |
+| `restricted.pdf` | Edited: 7,181 → 4,708, no restrictions left |
+| `rich.pdf` | Edited: 2,064 → 2,800, bookmarks, link and note.txt kept |
+| `scanned.pdf` | Edited: 6,191 → 7,119 |
+| `tagged.pdf` | Edited: 5,118 → 3,618, tags, destination, thread and fields kept; shapes marked as artifacts |
+| `text.pdf` | Edited: 6,057 → 4,672 |
+| `warning.pdf` | Edited: 6,057 → 4,672 (qpdf's warning does not stop it) |
+| `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` | Read as damaged before any job; a job on one is the engine's failure |
+| `compress-json-bomb.pdf` | Read as ready; the job stops with "The pages could not be read." (the drawing step's JSON cap) |
+
+| Crafted file (made in the test) | What the engine does |
+| --- | --- |
+| 200 pages inheriting one /Resources of 5,000 long font names, items on 100 pages | Stopped with `OutputLimit` before any layer is drawn |
+| 4,000 pages inheriting one `/XObject` dictionary of 6,000 long names (about 0.45 MB of JSON), items on 50, then 100 pages | Stopped with `OutputLimit` in about 5.5 s each, budgeted by the pages drawn on (`budget: 'chosen'`); with the budget of every page the 50-page job would pass the estimate |
+| Four pages whose inner page-tree counts lie (1 and 2 for 2 and 1) beside a page on the root, total right | PDF.js shows "three" as page 2; qpdf draws an item placed on page 2 on "two". Recorded, not fixed (design, Threats) |
+
 ### Protect with a password (`src/engines/tools/protect-pdf.ts`)
 
 Each file was protected in Node with the same qpdf the browser uses, with the new password `Qz7 pw#%@ Kv4` (`tests/unit/protect-pdf.test.ts`), and each result read back by qpdf and by PDF.js's legacy build. Every result passes `qpdf --check` with the password, reports 256-bit AES (R 6, V 5, AESv3 for strings, streams and files) with every permission allowed, and is refused by qpdf and PDF.js with no password, with the password less its last character and with one character more. Opened with the password, each page's size, turn and text through PDF.js, and the bookmarks, form fields with their values and attached files with their contents through qpdf's JSON, are exactly as in the file chosen. The password is in no result's bytes, and no result shows `/MediaBox` in plain text: page dictionaries go into encrypted object streams. Sizes in bytes, from a run on 22 Nov 2026; encryption is random, so each run differs by a few bytes.

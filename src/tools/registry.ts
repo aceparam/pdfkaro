@@ -544,8 +544,8 @@ export const groups: Group[] = [
     name: 'Edit and sign',
     slug: 'edit-and-sign',
     title: 'Edit and sign a PDF - PDFkaro',
-    description: 'Add page numbers, a watermark or a signature to a PDF, or fill in a form, in your browser. The file stays on your device and is not uploaded.',
-    sentence: 'Tools that add page numbers, a watermark or a signature to a PDF, or fill in its form.',
+    description: 'Add page numbers, a watermark, a signature, text or rectangles to a PDF, or fill in a form. The file stays on your device and is not uploaded.',
+    sentence: 'Tools that add page numbers, a watermark, a signature, text or rectangles to a PDF, or fill in its form.',
     claimsDevice: true,
   },
   {
@@ -1920,6 +1920,97 @@ export const tools: Tool[] = [
       resultNotes: [
         'The form still works: you can change these answers later in your PDF reader. Fields this tool did not fill are left as they were.',
         "If the form was also made with Adobe's XFA, that part was removed so every reader shows your answers. A digital signature in the file is no longer valid. The new file has no password and no restrictions, even if the file you chose had them.",
+      ],
+    },
+  },
+  {
+    // Edit PDF (add-edit-pdf): text, rectangles, lines, highlights and whiteout placed on the pages of one PDF and drawn
+    // above each page's own content by the shared drawing step. By the owner's decisions of 5 and 6 Dec 2026: built on
+    // drag-and-place; published before images ("Publish now, images later"); no colour choice; highlights drawn into
+    // the page; and a fixed sentence under every whiteout item ("Add the sentence"). The kinds' rules (the text's limit
+    // and letters, each kind's starting size) are in src/widget/option-values.ts. Every word here is a draft for the
+    // owner's review.
+    id: 'edit-pdf',
+    group: 'edit',
+    runsIn: 'browser',
+    phase: 2,
+    accepts: ['application/pdf'],
+    related: ['sign-pdf', 'fill-pdf-form', 'watermark-pdf', 'add-page-numbers-to-pdf', 'flatten-pdf', 'compress-pdf'],
+    pages: [
+      {
+        slug: 'edit-pdf',
+        name: 'Edit PDF',
+        summary: 'Add text, rectangles, lines, highlights or whiteout to a PDF.',
+        title: 'Edit a PDF in your browser - PDFkaro',
+        description: 'Add text, rectangles, lines, highlights and whiteout to the pages of a PDF. The file stays on your device and is not uploaded.',
+        heading: 'Edit a PDF',
+        sentence: "Add text, rectangles, lines, highlights and whiteout on top of a PDF's pages. Your file stays on your device.",
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Edit and download',
+      writingLabel: 'Writing the edited file',
+      doneHeading: 'Your edited file is ready',
+      failedHeading: 'The changes were not made.',
+      tooFewFiles: 'Choose a PDF file to edit.',
+      outputSuffix: 'edited',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or with fewer items.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      options: [
+        {
+          kind: 'placement',
+          key: 'places',
+          label: 'What to add to the pages',
+          hint: 'Choose what to add and press Add to this page. Drag it into place, or tap the page to move the chosen item there. With a keyboard, press Tab to reach an item and use the arrow keys, or type where it goes in millimetres. Whiteout hides what is under it from view but does not remove it from the file.',
+          itemName: 'item',
+          itemsName: 'items',
+          itemWithArticle: 'an item',
+          addLabel: 'Add to this page',
+          emptySentence: 'Add something to a page first.',
+          kindLabel: 'What to add',
+          contentsKey: 'items',
+          kinds: [
+            {
+              value: 'text',
+              name: 'text',
+              names: 'texts',
+              withArticle: 'a text',
+              option: 'Text',
+              text: {
+                label: 'Words',
+                // Ends with what the text rule takes, in the rule's own words (the registry test).
+                hint: "Up to 200 characters, on one line. The words fill the box's height unless they are too long for its width. To make them larger, make the box wider or use fewer words. Use letters from English and other Western European languages, numbers and common marks.",
+              },
+            },
+            { value: 'rectangle', name: 'rectangle', names: 'rectangles', withArticle: 'a rectangle', option: 'Rectangle' },
+            { value: 'line', name: 'line', names: 'lines', withArticle: 'a line', option: 'Line' },
+            { value: 'highlight', name: 'highlight', names: 'highlights', withArticle: 'a highlight', option: 'Highlight' },
+            {
+              value: 'whiteout',
+              name: 'whiteout',
+              names: 'whiteouts',
+              withArticle: 'a whiteout',
+              option: 'Whiteout',
+              note: 'Whiteout only hides what is under it. The words stay in the file and can still be found or copied. Do not use it to hide private details.',
+            },
+          ],
+        },
+      ],
+      // The whiteout note first, whatever was placed (owner, 6 Dec 2026). Page tools drop passwords and restrictions (13 Nov 2026).
+      resultNotes: [
+        'What is under a whiteout stays in the new file, and anyone who has the file can get it back: ordinary PDF readers can find, select and copy the covered text, and screen readers read it aloud. Links, form fields with their values, and notes are not covered, and still show and work. Stored page thumbnails were removed from the pages with items.',
+        "The items are drawn on the pages. The PDF's own text is not changed.",
+        'Text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature already in the file will no longer be valid.',
+        'The new file has no password and no restrictions, even if the file you chose had them.',
       ],
     },
   },

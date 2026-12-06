@@ -54,6 +54,8 @@ type Input = {
   paper?: 'letter';
   /** Fill a form: the centred, letter and several-line boxes typed in instead, so the job draws them (add-form-box-drawing). */
   boxes?: true;
+  /** Edit PDF: 100 items of every kind on five pages, each text with words; left out, one whiteout on page 1 (add-edit-pdf). */
+  items?: 'many';
   job: boolean;
   /**
    * How the job must end: `'done'` refuses the failed heading, so a failed job cannot pass as the same requests;
@@ -292,6 +294,14 @@ const inputs: Record<string, Input[]> = {
     { label: 'text.pdf, a JPG picture', files: ['text.pdf'], picture: 'pictures/details.jpg', sign: 'picture', job: true },
     { label: 'text.pdf, a PNG picture', files: ['text.pdf'], picture: 'pictures/small.png', sign: 'picture', job: true },
   ],
+  // Edit PDF fetches the placer's code and styles at every pick, and qpdf, pdf-lib and its engine in every job, whatever
+  // the kinds and how many items (add-edit-pdf, task 5.3): one whiteout, or 100 items of every kind on five pages.
+  '/edit-pdf': [
+    ...pdfPicks,
+    ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })),
+    failingJob,
+    { label: 'pages-500.pdf, 100 items of every kind on five pages', files: ['pages-500.pdf'], job: true, items: 'many', expect: 'done' },
+  ],
   '/protect-pdf': [...pdfPicks, ...pdfJobs],
   '/unlock-pdf': [
     ...pdfPicks,
@@ -367,6 +377,24 @@ async function getReady(page: Page, slug: string, input: Input): Promise<void> {
     await page.getByLabel('Type the new password again', { exact: true }).fill(newPassword);
   }
   if (slug === '/sign-pdf' && input.sign === 'type') await page.getByRole('textbox', { name: 'Your name' }).fill(typedName);
+  // Edit PDF: one whiteout on page 1, or 100 items of every kind, twenty a page on pages 1 to 5, each text with words.
+  if (slug === '/edit-pdf') {
+    const kinds = ['whiteout', 'highlight', 'rectangle', 'line', 'text'] as const;
+    const count = input.items === 'many' ? 100 : 1;
+    for (let n = 0; n < count; n += 1) {
+      if (n > 0 && n % 20 === 0) {
+        const pageField = page.getByRole('textbox', { name: 'Page' });
+        await pageField.fill(String(n / 20 + 1));
+        await pageField.press('Enter');
+        await expect(page.getByRole('img', { name: new RegExp(`^Page ${n / 20 + 1} of `) })).toBeVisible({ timeout: 30_000 });
+      }
+      const kind = count === 1 ? 'whiteout' : kinds[n % kinds.length]!;
+      await page.getByRole('combobox', { name: 'What to add' }).selectOption(kind);
+      await page.getByRole('button', { name: 'Add to this page' }).click();
+      await expect(page.locator('.pp-box')).toHaveCount((n % 20) + 1);
+      if (kind === 'text') await page.getByRole('textbox', { name: 'Words' }).fill(typedText);
+    }
+  }
   // Fill a form: the first check box ticked, else the first text field typed in, the same for every form.
   if (slug === '/fill-pdf-form' && input.boxes) {
     await page.getByLabel('centred', { exact: true }).fill(typedText);
@@ -595,6 +623,24 @@ test.describe('what the host sees of a file @desktop', () => {
         expect(problems).toEqual([]);
       });
     }
+
+    // Edit PDF also fetches the placer's code and styles at the pick (add-edit-pdf, task 5.3): the same files, PDF.js held back.
+    test('/edit-pdf: text.pdf and damaged-xref.pdf ask for the same files, each once, the placer among them', async ({ browser }) => {
+      test.setTimeout(180_000);
+      const problems: string[] = [];
+      const records: InputRecord[] = [];
+      for (const input of [
+        { label: 'text.pdf', files: ['text.pdf'], job: false },
+        { label: 'damaged-xref.pdf', files: ['damaged-xref.pdf'], job: false },
+      ] as Input[]) {
+        const { record, problems: noUpload } = await runInput(browser, log, '/edit-pdf', input, true);
+        records.push(record);
+        problems.push(...noUpload, ...recordProblems('/edit-pdf', record));
+      }
+      problems.push(...acrossInputs('/edit-pdf', records, 'the pick'));
+      expect(records[0]!.phases[0]!.got.some((line) => /\/PagePlacer\.[A-Za-z0-9_-]{8}\.css$/.test(line))).toBe(true);
+      expect(problems).toEqual([]);
+    });
 
     test('/merge-pdf: a pick of the wrong kind says "Getting ready" with Remove, then says why, with focus following', async ({ browser }) => {
       test.setTimeout(90_000);

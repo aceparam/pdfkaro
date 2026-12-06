@@ -405,11 +405,27 @@ export type PlacedContent = { kind: string; text?: string };
 export type PlacementTable = Readonly<Record<string, Readonly<Record<string, PlacementRule>>>>;
 
 /**
- * Each tool's placements, by tool id and key. No published tool has one. The harness tool's line is written here as a
+ * Each tool's placements, by tool id and key: Edit PDF's (add-edit-pdf, design decision 2). The harness tools' lines are written here as a
  * literal under the build flag, never imported from src/harness/, so a production build, where the flag is the
  * constant false, folds it away. Vitest defines the flag as true, so unit tests see the harness line.
  */
 export const optionPlacements: PlacementTable = {
+  // 100 items, 200 characters a text, a smallest side of 6 points (about 2 mm); each kind's own starting size.
+  'edit-pdf': {
+    places: {
+      maxItems: 100,
+      minSide: 6,
+      initial: { width: 144, height: 24 },
+      keepShape: false,
+      kinds: {
+        text: { text: { maxLength: 200, characters: 'standard-font' } },
+        rectangle: { initial: { width: 144, height: 72 } },
+        line: { initial: { width: 144, height: 12 } },
+        highlight: { initial: { width: 144, height: 16 } },
+        whiteout: {},
+      },
+    },
+  },
   // `typeof import.meta.env` first: Node (the end-to-end tests read the engines, and so this file, with no bundler) has
   // no import.meta.env, and reads no harness line. The bundler and Vitest replace the flag itself.
   ...(typeof import.meta.env !== 'undefined' && import.meta.env.PDFKARO_HARNESS

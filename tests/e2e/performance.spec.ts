@@ -567,3 +567,56 @@ for (const [path, kind] of [
     expect(own.filter((duration) => duration > 100)).toEqual([]);
   });
 }
+
+test('Edit PDF: with 100 items on a page, dragging a box for two seconds and typing 200 characters block a CPU slowed four times for no more than 100 ms (add-edit-pdf)', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
+  test.setTimeout(240_000);
+  await page.goto('/edit-pdf');
+  await page.waitForLoadState('networkidle');
+  await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+  await page.locator('input[type=file]').first().setInputFiles(join(here, '../fixtures/text.pdf'));
+  await expect(page.locator('.pp-picture')).toBeVisible({ timeout: 60000 });
+  const kind = page.getByRole('combobox', { name: 'What to add' });
+  const add = page.getByRole('button', { name: 'Add to this page' });
+  // 99 items of the four kinds that hold no words, then one text: 100 in all, the most.
+  const kinds = ['whiteout', 'highlight', 'rectangle', 'line'] as const;
+  for (let n = 1; n <= 99; n += 1) {
+    await kind.selectOption(kinds[n % kinds.length]!);
+    await add.click();
+    await expect(page.locator('.pp-box')).toHaveCount(n);
+  }
+  await kind.selectOption('text');
+  await add.click();
+  await expect(page.getByText('100 items on this page, 100 items in all.')).toBeVisible();
+  const words = page.getByRole('textbox', { name: 'Words' });
+  await expect(words).toBeFocused();
+  const box = page.locator('.pp-box').last();
+  await box.scrollIntoViewIfNeeded();
+  const area = (await box.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  await page.evaluate(() => {
+    const long: number[] = [];
+    (window as unknown as { longTasks: number[] }).longTasks = long;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) long.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+  });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  // About two seconds of pointer moves on the chosen text's box, back and forth, as a hand would make them.
+  const start = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  for (let i = 0; i < 120; i += 1) {
+    const phase = (i / 120) * Math.PI * 4;
+    await page.mouse.move(start.x + Math.sin(phase) * 60, start.y + Math.cos(phase) * 40);
+    await page.waitForTimeout(16);
+  }
+  await page.mouse.up();
+  await words.focus();
+  const typed = 'Paid in full, thanks. '.repeat(10).slice(0, 200);
+  await page.keyboard.type(typed);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  await expect(words).toHaveValue(typed);
+  const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks.filter((duration) => duration > 100));
+  expect(long).toEqual([]);
+});

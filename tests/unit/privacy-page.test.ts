@@ -162,6 +162,49 @@ describe('the Privacy page', () => {
     });
   });
 
+  describe('Edit PDF guard', () => {
+    const edit = registryTools.find((tool) => tool.id === 'edit-pdf');
+    const name = edit?.pages[0]?.name ?? 'Edit PDF';
+
+    it('names Edit PDF as the registry does, while it is published', () => {
+      expect(edit).toBeDefined();
+      expect(pageText).toContain(`${name} does not remove what a whiteout covers.`);
+    });
+
+    it('says what is under a whiteout stays, that anyone who has the file can get it back, what is not covered, and that stored thumbnails go, as the tool page and its result say', () => {
+      const text = section('What happens to your file').text;
+      const sentences = [
+        'What is under a whiteout stays in the new file, where anyone who has the file can get it back: ordinary PDF readers can find, select and copy the covered text, and screen readers read it aloud.',
+        'Links, form fields with their values, and notes are not covered, and still show and work.',
+        'Stored page thumbnails are removed from the pages with items.',
+      ];
+      for (const sentence of sentences) expect(text).toContain(sentence);
+      const toolText = readFileSync(new URL('../../src/content/tools/edit-pdf.md', import.meta.url), 'utf8');
+      for (const words of ['anyone who has the file can get it back', 'find, select and copy the covered text', 'Links, form fields with their values, and notes are not covered', 'Stored page thumbnails are removed'])
+        expect(toolText).toContain(words);
+      expect(edit!.widget!.resultNotes[0]).toContain('anyone who has the file can get it back');
+      expect(edit!.widget!.resultNotes[0]).toContain('Stored page thumbnails were removed');
+    });
+
+    it('widens the kept-open sentence to a tool that shows one page large, and names Start again among the preview address’s moments', () => {
+      const text = section('How long the page holds your file').text;
+      expect(text).toContain('In tools that show every page of one file, or one page large to place things on it, the workers keep the file open');
+      expect(text).toContain('In the other tools, the workers keep nothing open between one picture and the next.');
+      const preview = section('How long the page holds your file').paragraphs.find((paragraph) => paragraph.includes('temporary address'));
+      expect(preview).toBeDefined();
+      // Edit PDF lists its one file with no Remove button, so replacing it is the way it goes (add-edit-pdf, departure).
+      for (const moment of ['when you show another page of the file', 'when you choose another file in its place', 'when you press “Start again”', 'when you leave the page']) expect(preview).toContain(moment);
+    });
+
+    it('says where its places and words go, and when they are kept and forgotten', () => {
+      const text = section('Text, drawings and pictures').text;
+      expect(text).toContain(`${name} asks where to put each item and the words of each text.`);
+      for (const words of ['used only by the page and by the tool’s fresh worker that writes the new file', 'through Cancel, a failed job and “Go back to your file”', 'when you choose another file in its place, when you press “Start again”, when the file is read again, and when you leave the page'])
+        expect(text).toContain(words);
+      expect(section('In short').text).toContain('or where you place things on a page');
+    });
+  });
+
   describe('Grayscale PDF guard', () => {
     it('says that Grayscale PDF keeps the colours of the pages’ drawing and pictures in the new file, as the tool page and its result say', () => {
       const sentence = 'Grayscale PDF shows colours in grey but keeps the colours of the pages’ drawing and pictures in the new file, where a program can still read them.';
@@ -421,7 +464,8 @@ describe('the Privacy page', () => {
     it('names exactly the tools that take text, drawings or pictures', () => {
       // A form tool (add-fill-pdf-form) takes typed answers through its form words, not an option: named by id.
       const formTools = registryTools.filter((tool) => tool.widget?.formFields).map((tool) => tool.id);
-      const problem = namesProblem(section('Text, drawings and pictures').text, registryTools, ['text', 'drawing', 'picture'], formTools);
+      // A placement (add-edit-pdf) takes where things go and, with kinds, typed words: Edit PDF is named there too.
+      const problem = namesProblem(section('Text, drawings and pictures').text, registryTools, ['text', 'drawing', 'picture', 'placement'], formTools);
       if (problem) throw new Error(problem);
     });
 

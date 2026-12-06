@@ -7,7 +7,7 @@ import { PDFDocument, PDFName, PDFNumber, PDFOperator, rgb } from '@cantoo/pdf-l
 import { describe, expect, it } from 'vitest';
 import { plainCopy } from '../../src/engines/plain';
 import { pageBox, sizeLimit } from '../../src/engines/pages';
-import { OutputLimit, fromPdfLib, layerMatrix, pageEstimate, sharedText, stampPages, type NewObjects, type StampSteps } from '../../src/engines/stamp';
+import { OutputLimit, fromPdfLib, layerMatrix, leavableKeys, pageEstimate, sharedText, stampPages, type NewObjects, type StampSteps } from '../../src/engines/stamp';
 import { failureKind } from '../../src/workers/worker-core';
 import { fixture, jsonOf, makeQpdf, marks, open, qpdfOn, storedPlaces, streamText, tools } from './stamp-helpers';
 
@@ -605,4 +605,136 @@ describe('what every page shares', { timeout: 60_000 }, () => {
     }
     expect(prepared).toBe(0);
   }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// Keys removed from the pages drawn on (`leave`), and the budget of the pages drawn on (`budget: 'chosen'`), for Edit PDF
+// (add-edit-pdf, design decision 8).
+
+/** A page dictionary of a result, by page order, as qpdf's JSON gives it. */
+async function pageDicts(bytes: Uint8Array) {
+  const { pages, objects } = await jsonOf(bytes);
+  return { dicts: pages.map((page) => objects[`obj:${page.object}`]!.value as Record<string, unknown>), objects };
+}
+
+describe('keys removed from the pages drawn on', { timeout: 60_000 }, () => {
+  it('grey-only.pdf: /Thumb is gone from page 2 when it is drawn on, with its picture object, and kept when only page 1 is', async () => {
+    const input = fixture('grey-only.pdf');
+    const before = await pageDicts(input);
+    const thumb = before.dicts[1]!['/Thumb'] as string;
+    expect(typeof thumb).toBe('string');
+    expect(before.dicts[0]!['/Thumb']).toBeUndefined();
+
+    const drawnOn2 = await stamp(input, redMark, { only: (index) => index === 1, leave: ['/Thumb'] });
+    expect((await qpdfOn(drawnOn2, ['--check'])).code).toBe(0);
+    const after = await pageDicts(drawnOn2);
+    expect(after.dicts[1]!['/Thumb']).toBeUndefined();
+    // Nothing else points to the thumbnail, so qpdf writes its picture no more: no RGB picture of its size is left.
+    const thumbDict = before.objects[`obj:${thumb}`]!.stream!.dict;
+    const sameAsThumb = (objects: typeof before.objects) =>
+      Object.values(objects).filter((entry) => entry.stream && entry.stream.dict['/Width'] === thumbDict['/Width'] && entry.stream.dict['/Height'] === thumbDict['/Height'] && entry.stream.dict['/ColorSpace'] === '/DeviceRGB');
+    expect(sameAsThumb(before.objects).length).toBeGreaterThan(0);
+    expect(sameAsThumb(after.objects)).toHaveLength(0);
+    // Every other key of the page drawn on is as before but /Resources and /Contents.
+    const rest = (dict: Record<string, unknown>) => Object.keys(dict).filter((key) => !['/Resources', '/Contents', '/Thumb', '/Parent'].includes(key)).sort();
+    expect(rest(after.dicts[1]!)).toEqual(rest(before.dicts[1]!));
+
+    const drawnOn1 = await stamp(input, redMark, { only: (index) => index === 0, leave: ['/Thumb'] });
+    const kept = await pageDicts(drawnOn1);
+    expect(typeof kept.dicts[1]!['/Thumb']).toBe('string');
+    expect(sameAsThumb(kept.objects).length).toBeGreaterThan(0);
+  });
+
+  it('a thumbnail another page still points to is kept for that page', async () => {
+    const doc = await PDFDocument.create();
+    const thumb = doc.context.register(doc.context.stream(new Uint8Array(4 * 4 * 3).fill(200), { Type: 'XObject', Subtype: 'Image', Width: 4, Height: 4, ColorSpace: 'DeviceRGB', BitsPerComponent: 8 }));
+    for (let n = 0; n < 2; n++) doc.addPage([200, 200]).node.set(PDFName.of('Thumb'), thumb);
+    const output = await stamp(await doc.save({ useObjectStreams: false }), redMark, { only: (index) => index === 0, leave: ['/Thumb'] });
+    const { dicts, objects } = await pageDicts(output);
+    expect(dicts[0]!['/Thumb']).toBeUndefined();
+    const kept = dicts[1]!['/Thumb'] as string;
+    expect(objects[`obj:${kept}`]!.stream!.dict['/Width']).toBe(4);
+  });
+
+  it('left out, /Thumb is kept on every page drawn on, as Add page numbers, Watermark and Sign PDF draw', async () => {
+    const output = await stamp(fixture('grey-only.pdf'), redMark);
+    expect(typeof (await pageDicts(output)).dicts[1]!['/Thumb']).toBe('string');
+  });
+
+  for (const key of ['/Resources', '/Contents', '/Parent', '/Type', '/Annots', '/MediaBox', 'Thumb', '/Thumb ']) {
+    it(`refuses ${JSON.stringify(key)}, not on the allowed list, before anything is read, prepared or drawn`, async () => {
+      let prepared = 0;
+      let drawn = 0;
+      let made = 0;
+      const watched = { ...tools, qpdf: async () => (made++, tools.qpdf()) };
+      const copy: { plain?: Uint8Array; pages: number } = await plainCopy(tools, fixture('grey-only.pdf'), undefined);
+      const failed = await stampPages(watched, copy, {
+        prepare: async (doc, lib) => {
+          prepared++;
+          return doc.embedFont(lib.StandardFonts.Helvetica);
+        },
+        draw: () => drawn++,
+        leave: [key] as unknown as StampSteps['leave'],
+      }).catch((error: unknown) => error as Error);
+      expect(failed).toBeInstanceOf(Error);
+      expect((failed as Error).message).toBe('A page key that cannot be removed was named.');
+      expect(failureKind(failed)).toBe('engine');
+      expect([prepared, drawn, made]).toEqual([0, 0, 0]);
+      expect(leavableKeys).toEqual(['/Thumb']);
+    });
+  }
+});
+
+describe('the budget of the pages drawn on', { timeout: 300_000 }, () => {
+  // 4,000 tiny pages inheriting one /XObject dictionary of about 0.45 MB of JSON, copied inline once per page drawn on.
+  // The plain copy is about 0.8 MB, so the budget of every page is about 2 × 0.8 MB + 2 KB × 4,000 + 16 MiB ≈ 26.6 MB,
+  // and the budget of 50 pages about 18.5 MB: 50 copies (about 22.5 MB) pass the first and not the second, and 100
+  // copies (about 45 MB) pass neither. The plan's shape, about 120,000 pages and a dictionary of several MB, is not used:
+  // reading its pages takes hours, as readPages lists the shared dictionary once per page (design.md, departures).
+  let input: Uint8Array;
+  const pages = 4000;
+  const names = 6000;
+  /** Thrown from `draw` once the estimate has let the run through, so a budget that passes it is shown without writing the update. */
+  class Passed extends Error {}
+
+  async function crafted(): Promise<Uint8Array> {
+    if (input) return input;
+    const forms = Array.from({ length: names }, (_, n) => `/X${'x'.repeat(60)}${n} 5 0 R`).join(' ');
+    input = handMade(pages, { treeResources: '<< /XObject 4 0 R >>', extra: [`<< ${forms} >>`, '<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 0 >>\nstream\n\nendstream'] });
+    return input;
+  }
+
+  for (const count of [50, 100]) {
+    it(`items on ${count} pages with budget 'chosen': output-limit before any layer is drawn`, async () => {
+      const bytes = await crafted();
+      let drawn = 0;
+      // A draw stops the job at once, so a budget that lets the run through fails quickly, without writing the update.
+      const failed = await stamp(bytes, () => {
+        drawn++;
+        throw new Passed();
+      }, { only: (index) => index < count, budget: 'chosen' }).catch((error: unknown) => error);
+      expect(failed).toBeInstanceOf(OutputLimit);
+      expect(failureKind(failed)).toBe('output-limit');
+      expect(drawn).toBe(0);
+    });
+  }
+
+  it("the same 50 pages with budget 'all' (and left out): the estimate lets the run through to drawing", async () => {
+    const bytes = await crafted();
+    for (const budget of ['all', undefined] as const) {
+      const failed = await stamp(bytes, () => {
+        throw new Passed();
+      }, { only: (index) => index < 50, budget }).catch((error: unknown) => error);
+      expect(failed, String(budget)).toBeInstanceOf(Passed);
+    }
+  });
+
+  it("refuses a budget that is neither 'all' nor 'chosen' before anything is read", async () => {
+    let made = 0;
+    const watched = { ...tools, qpdf: async () => (made++, tools.qpdf()) };
+    const copy: { plain?: Uint8Array; pages: number } = await plainCopy(tools, fixture('text.pdf'), undefined);
+    const failed = await stampPages(watched, copy, { prepare: helvetica, draw: redMark, budget: 'some' as unknown as 'all' }).catch((error: unknown) => error as Error);
+    expect((failed as Error).message).toBe('A budget that is not known was named.');
+    expect(made).toBe(0);
+  });
 });
