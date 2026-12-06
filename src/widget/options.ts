@@ -320,8 +320,6 @@ export type OptionHold = {
   kind: HoldKind;
   sentence: string;
   field?: NewPasswordField;
-  /** A placement item whose words hold the button (add-placement-contents): its index in the order added. Said under the button only. */
-  item?: number;
 };
 
 /**
@@ -466,8 +464,8 @@ function itemWordsHold(tool: string, option: PlacementOption, choices: Choices, 
     const problem = textProblem(cleanText(typeof raw === 'string' ? raw : ''), rule);
     if (problem === null) continue;
     const page = places[index]!.page;
-    if (problem.kind === 'empty') return { key: option.key, kind: 'empty', sentence: `Type the words for ${heldItemName(kinds, contents, index, page, false)} first.`, item: index };
-    return { key: option.key, kind: 'item-words', sentence: `${heldItemName(kinds, contents, index, page)}: ${textSentence({ emptySentence: '' }, rule, problem)}`, item: index };
+    if (problem.kind === 'empty') return { key: option.key, kind: 'empty', sentence: `Type the words for ${heldItemName(kinds, contents, index, page, false)} first.`};
+    return { key: option.key, kind: 'item-words', sentence: `${heldItemName(kinds, contents, index, page)}: ${textSentence({ emptySentence: '' }, rule, problem)}` };
   }
   return null;
 }

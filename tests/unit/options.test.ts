@@ -1746,11 +1746,11 @@ describe('a placement with kinds among the options (add-placement-contents)', as
     const errors = { placementErrors: { places: 'Use a number from 0 to 160.0.' } };
     expect(hold([at(1), at(1)], [{ kind: 'box' }, { kind: 'label', text: '' }], errors)).toMatchObject({ kind: 'placement-field' });
     // A box holds nothing; the label with no words is named, with its page.
-    expect(hold([at(1), at(1)], [{ kind: 'box' }, { kind: 'label', text: '' }])).toEqual({ key: 'places', kind: 'empty', sentence: 'Type the words for label 1 on page 1 first.', item: 1 });
+    expect(hold([at(1), at(1)], [{ kind: 'box' }, { kind: 'label', text: '' }])).toEqual({ key: 'places', kind: 'empty', sentence: 'Type the words for label 1 on page 1 first.' });
     expect(hold([at(1), at(3)], [{ kind: 'box' }, { kind: 'label', text: '   ' }])).toMatchObject({ sentence: 'Type the words for label 1 on page 3 first.' });
     // The first in the order added, whatever its kind's number: label 2 empty after label 1 refused.
     const refused = hold([at(2), at(1)], [{ kind: 'label', text: 'Пейд' }, { kind: 'label', text: '' }]);
-    expect(refused).toEqual({ key: 'places', kind: 'item-words', sentence: 'Label 1 on page 2: Some characters cannot be used.', item: 0 });
+    expect(refused).toEqual({ key: 'places', kind: 'item-words', sentence: 'Label 1 on page 2: Some characters cannot be used.' });
     expect(holdsUnderButton(refused!)).toBe(true);
     expect(hold([at(1)], [{ kind: 'label', text: 'a'.repeat(21) }])).toMatchObject({ kind: 'item-words', sentence: 'Label 1 on page 1: This text has 21 characters. Use 20 or fewer.' });
     expect(hold([at(1)], [{ kind: 'label', text: 'é' }])).toBeNull();
