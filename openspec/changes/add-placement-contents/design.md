@@ -124,6 +124,7 @@ Measured base: `CLAUDE.md` entry 52 (`ToolWorkspace-*.js` 35,140 B, `PagePlacer-
 - **After a pick, every tool:** `ToolWorkspace-*.js` gains the contents in `placement-set`, sending, holding and the slot's `TextField` wiring (estimate +0.4 to +0.7 KB gzip); `option-values-*.js` is unchanged here, and stays so once Edit PDF imports the checks, since they now live in `places.ts` (the architect measured +22 B for Edit PDF's own rule line, against +357 B had they stayed; the new `check:worker` rule holds it); `TextField`'s `enter` setting is a few bytes.
 - **The placer (fetched by no published tool yet):** +0.8 to +1.2 KB JavaScript, about +0.1 KB CSS.
 - **WebAssembly:** unchanged.
+- **Measured before the build (task 0.1, the plan branch at 609505f, which holds `main`'s code; `npm run build`, gzip -9):** `ToolWorkspace-*.js` 35,140 B, `ToolWorkspace-*.css` 2,058 B, `PagePlacer-*.js` 6,211 B, `PagePlacer-*.css` 816 B, `option-values-*.js` 1,602 B, `tool.worker-*.js` 7,939 B, `rolldown-runtime-*.js` 117 B; `npm run weigh`: `/merge-pdf` 79.7 KB, `/sign-pdf` 81.0 KB, `/` 75.4 KB, most fetched after a pick 2,115.4 KB (53 files); `check:worker` and `check:harness` pass (58 built scripts reached or named). Every published island's props (33 islands) saved for task 6.3.
 
 ## Threats
 

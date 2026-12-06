@@ -1191,6 +1191,7 @@ describe('PagePlacer, a placement of a test entry (add-page-placement)', async (
     itemsName: 'boxes',
     addLabel: 'Add a box on this page',
     emptySentence: 'Add a box first.',
+    itemWithArticle: 'a box',
   };
   const rule = { maxItems: 3, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false };
   const points = { width: 595.276, height: 841.89 };

@@ -1380,6 +1380,18 @@ function optionProblems(
     for (const page of tool.pages) {
       if (page.preset && Object.hasOwn(page.preset, option.key)) problems.push(`${option.key}: the preset of ${page.slug} uses the key`);
     }
+    // A placement's contents key (add-placement-contents) is checked as an option key is: the job carries it beside them.
+    if (option.kind === 'placement' && option.contentsKey !== undefined) {
+      const contents = option.contentsKey;
+      if (!/^[a-z][a-zA-Z0-9]*$/.test(contents)) problems.push(`${contents}: the contents key is not a plain word`);
+      if (itemKeys.has(contents)) problems.push(`${contents}: the contents key is one the page's items send`);
+      if (workerKeys.has(contents)) problems.push(`${contents}: the contents key is one the worker sends`);
+      if (formKeys.has(contents)) problems.push(`${contents}: the contents key is one a form tool's job carries`);
+      if (keys.includes(contents)) problems.push(`${contents}: the contents key is used by another option`);
+      for (const page of tool.pages) {
+        if (page.preset && Object.hasOwn(page.preset, contents)) problems.push(`${contents}: the preset of ${page.slug} uses the contents key`);
+      }
+    }
   }
   // A preset never uses a form key either, whether or not the tool has options.
   for (const page of tool.pages) {
@@ -1436,14 +1448,68 @@ function placementProblems(toolId: string, option: PlacementOption, placements: 
     ['addLabel', option.addLabel, true],
     ['emptySentence', option.emptySentence, true],
     ['refusedSentence', option.refusedSentence, false],
+    ['itemWithArticle', option.itemWithArticle, true],
+    ['kindLabel', option.kindLabel, option.kinds !== undefined],
   ];
   for (const [name, said, needed] of words) {
     if ((needed || said !== undefined) && !plain(said)) problems.push(`${option.key}: the ${name} is empty or not plain`);
+  }
+  // Kinds (add-placement-contents): words in the registry, each kind's rule in its line, the same set in both.
+  if (option.kinds === undefined) {
+    if (option.contentsKey !== undefined) problems.push(`${option.key}: a placement with no kinds has a contents key`);
+    if (option.kindLabel !== undefined) problems.push(`${option.key}: a placement with no kinds has a kindLabel`);
+  } else {
+    if (option.contentsKey === undefined) problems.push(`${option.key}: a placement with kinds has no contents key`);
+    if (option.kinds.length === 0) problems.push(`${option.key}: kinds is empty`);
+    const values = option.kinds.map((kind) => kind.value);
+    if (new Set(values).size !== values.length) problems.push(`${option.key}: a kind value is listed twice`);
+    for (const kind of option.kinds) {
+      if (!/^[a-z]+$/.test(kind.value)) problems.push(`${option.key}: the kind value "${kind.value}" is not a lower-case word`);
+      const kindWords: [string, string | undefined, boolean][] = [
+        ['name', kind.name, true],
+        ['names', kind.names, true],
+        ['withArticle', kind.withArticle, true],
+        ['option', kind.option, true],
+        ['note', kind.note, false],
+      ];
+      for (const [name, said, needed] of kindWords) {
+        if ((needed || said !== undefined) && !plain(said)) problems.push(`${option.key}: the ${kind.value} kind's ${name} is empty or not plain`);
+      }
+      if (kind.text !== undefined) {
+        if (!plain(kind.text.label)) problems.push(`${option.key}: the ${kind.value} kind's text label is empty or not plain`);
+        if (!plain(kind.text.hint)) problems.push(`${option.key}: the ${kind.value} kind's text hint is empty or not plain`);
+      }
+    }
   }
   const rule = placementRule(toolId, option.key, placements);
   if (rule === undefined) {
     problems.push(`${option.key}: no line in optionPlacements`);
     return problems;
+  }
+  const ruleKinds = rule.kinds === undefined ? [] : Object.keys(rule.kinds);
+  const registryKinds = (option.kinds ?? []).map((kind) => kind.value);
+  if ((option.kinds === undefined) !== (rule.kinds === undefined) || ruleKinds.length !== registryKinds.length || !registryKinds.every((value) => rule.kinds !== undefined && Object.hasOwn(rule.kinds, value))) {
+    problems.push(`${option.key}: the kinds are not those of optionPlacements`);
+  }
+  for (const kind of option.kinds ?? []) {
+    const kindRule = rule.kinds !== undefined && Object.hasOwn(rule.kinds, kind.value) ? rule.kinds[kind.value] : undefined;
+    if (kindRule === undefined) continue;
+    if ((kind.text !== undefined) !== (kindRule.text !== undefined)) problems.push(`${option.key}: the ${kind.value} kind's text field and its rule's text do not match`);
+    const text = kindRule.text;
+    if (text !== undefined) {
+      if (!Number.isInteger(text.maxLength) || text.maxLength < 1 || text.maxLength > 1000) problems.push(`${option.key}: the ${kind.value} kind's most characters is not a whole number from 1 to 1,000`);
+      if (!Object.hasOwn(characterRules, text.characters)) problems.push(`${option.key}: the ${kind.value} kind's character rule is not known`);
+      else if (kind.text !== undefined && Object.hasOwn(ruleAdvice, text.characters) && !kind.text.hint.endsWith(ruleAdvice[text.characters])) {
+        problems.push(`${option.key}: the ${kind.value} kind's hint does not end with what its rule takes`);
+      }
+      for (const match of (kind.text?.hint ?? '').matchAll(/(\d[\d,]*)\s+characters?\b/g)) {
+        if (Number(match[1]!.replaceAll(',', '')) !== text.maxLength) problems.push(`${option.key}: the ${kind.value} kind's hint names ${match[1]} characters, not the most characters`);
+      }
+    }
+    const start = kindRule.initial;
+    if (start !== undefined && !(start.width >= rule.minSide && start.height >= rule.minSide && Number.isFinite(start.width) && Number.isFinite(start.height))) {
+      problems.push(`${option.key}: the ${kind.value} kind's starting size is smaller than the smallest side`);
+    }
   }
   if (!Number.isInteger(rule.maxItems) || rule.maxItems < 1 || rule.maxItems > 1000) problems.push(`${option.key}: the most items is not a whole number from 1 to 1,000`);
   if (!(rule.minSide >= 1 && rule.minSide <= 144)) problems.push(`${option.key}: the smallest side is not from 1 to 144 points`);
@@ -2427,6 +2493,7 @@ describe('placements (add-page-placement)', async () => {
     itemsName: 'boxes',
     addLabel: 'Add a box on this page',
     emptySentence: 'Add a box first.',
+    itemWithArticle: 'a box',
   };
   const way: ToolOption = { kind: 'choice', key: 'way', legend: 'How', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' };
   const watermark = tools.find((each) => each.id === 'watermark-pdf');
@@ -2495,5 +2562,128 @@ describe('placements (add-page-placement)', async () => {
     expect(problems(entry([placement, { ...placement }]))).toContain('an option key is used twice');
     expect(problems(entry([placement], { pages: watermark.pages.map((page) => ({ ...page, preset: { places: 'x' } })) }))).toContain(`places: the preset of ${watermark.pages[0]!.slug} uses the key`);
     expect(problems(entry([{ ...placement, key: 'order' }]), { 'test-place': { order: rule } })).toContain("order: the key is one the page's items send");
+  });
+});
+
+describe('placement kinds (add-placement-contents)', async () => {
+  const { harnessTools } = await import('../../src/harness/tools');
+  type Placements = typeof optionPlacements;
+  const kinds: PlacementOption['kinds'] = [
+    { value: 'box', name: 'box', names: 'boxes', withArticle: 'a box', option: 'Box', note: 'A box holds no words.' },
+    { value: 'label', name: 'label', names: 'labels', withArticle: 'a label', option: 'Label', text: { label: 'Words', hint: `Up to 20 characters. ${ruleAdvice['standard-font']}` } },
+  ];
+  const placement: PlacementOption = {
+    kind: 'placement',
+    key: 'places',
+    label: 'Where to put the items',
+    hint: 'Drag an item, or type where it goes.',
+    itemName: 'item',
+    itemsName: 'items',
+    itemWithArticle: 'an item',
+    addLabel: 'Add it on this page',
+    emptySentence: 'Add an item first.',
+    kinds,
+    contentsKey: 'items',
+    kindLabel: 'What to add',
+  };
+  const plainPlacement: PlacementOption = {
+    kind: 'placement',
+    key: 'places',
+    label: 'Where to put the box',
+    hint: 'Drag a box.',
+    itemName: 'box',
+    itemsName: 'boxes',
+    itemWithArticle: 'a box',
+    addLabel: 'Add a box on this page',
+    emptySentence: 'Add a box first.',
+  };
+  const way: ToolOption = { kind: 'choice', key: 'way', legend: 'How', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' };
+  const watermark = tools.find((each) => each.id === 'watermark-pdf');
+  if (watermark === undefined || watermark.widget === undefined) throw new Error('watermark-pdf has no widget');
+  const base = watermark.widget;
+  const entry = (options: ToolOption[], change: Partial<Tool> = {}): Tool => ({ ...watermark, id: 'test-place', ...change, widget: { ...base, options } }) as Tool;
+  const kindRules: PlacementRule['kinds'] = { box: { initial: { width: 72, height: 72 } }, label: { text: { maxLength: 20, characters: 'standard-font' } } };
+  const rule: PlacementRule = { maxItems: 3, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false, kinds: kindRules };
+  const plainRule: PlacementRule = { maxItems: 3, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false };
+  const table = (each: PlacementRule = rule): Placements => ({ 'test-place': { places: each } });
+  const problems = (tool: Tool, placements: Placements = table()) =>
+    optionProblems(tool, tool.widget?.options?.some((option) => option.key === 'way') ? { ...optionValues, 'test-place': { way: ['a', 'b'] } } : optionValues, optionTexts, optionDrawings, optionPictures, optionPasswords, placements);
+  const withKind = (index: number, change: Record<string, unknown>) => ({ ...placement, kinds: kinds.map((kind, at) => (at === index ? { ...kind, ...change } : kind)) });
+
+  it('are sound for a sound entry and for the three harness tools, the third checked by importing it', () => {
+    expect(problems(entry([placement]))).toEqual([]);
+    expect(problems(entry([way, placement]))).toEqual([]);
+    expect(problems(entry([plainPlacement]), table(plainRule))).toEqual([]);
+    expect(harnessTools.map((tool) => tool.id)).toEqual(['harness-placement', 'harness-placement-shape', 'harness-placement-kinds']);
+    for (const tool of harnessTools) expect(problems(tool as unknown as Tool, optionPlacements), tool.id).toEqual([]);
+    // No published tool has a placement, so none has kinds.
+    expect(tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement'))).toEqual([]);
+  });
+
+  it('fail when a kind word is empty or not plain', () => {
+    for (const name of ['name', 'names', 'withArticle', 'option', 'note'] as const) {
+      expect(problems(entry([withKind(0, { [name]: ' ' })]))).toContain(`places: the box kind's ${name} is empty or not plain`);
+      expect(problems(entry([withKind(0, { [name]: 'Yes!' })]))).toContain(`places: the box kind's ${name} is empty or not plain`);
+    }
+    expect(problems(entry([withKind(1, { text: { label: '', hint: kinds[1]!.text!.hint } })]))).toContain("places: the label kind's text label is empty or not plain");
+    expect(problems(entry([withKind(1, { text: { label: 'Words', hint: 'Go!' } })]))).toContain("places: the label kind's text hint is empty or not plain");
+    // A note is optional: left out, nothing is wrong.
+    expect(problems(entry([withKind(0, { note: undefined })]))).toEqual([]);
+  });
+
+  it('fail when the item name with its article, or the drop-down label, is missing or not plain', () => {
+    expect(problems(entry([{ ...placement, itemWithArticle: '' }]))).toContain('places: the itemWithArticle is empty or not plain');
+    expect(problems(entry([{ ...plainPlacement, itemWithArticle: 'a box!' }]), table(plainRule))).toContain('places: the itemWithArticle is empty or not plain');
+    expect(problems(entry([{ ...placement, kindLabel: undefined }]))).toContain('places: the kindLabel is empty or not plain');
+    expect(problems(entry([{ ...placement, kindLabel: 'Pick!' }]))).toContain('places: the kindLabel is empty or not plain');
+  });
+
+  it('fail when kind values are not unique lower-case words, or there are none', () => {
+    expect(problems(entry([withKind(1, { value: 'box' })]))).toContain('places: a kind value is listed twice');
+    for (const value of ['Box', 'two words', '', 'box1', 'é']) expect(problems(entry([withKind(0, { value })]), table({ ...rule, kinds: { [value]: {}, label: kindRules!.label! } }))).toContain(`places: the kind value "${value}" is not a lower-case word`);
+    expect(problems(entry([{ ...placement, kinds: [] }]), table({ ...rule, kinds: {} }))).toContain('places: kinds is empty');
+  });
+
+  it('fail when the registry and the module line name different kinds', () => {
+    expect(problems(entry([placement]), table({ ...rule, kinds: { box: {} } }))).toContain('places: the kinds are not those of optionPlacements');
+    expect(problems(entry([placement]), table({ ...rule, kinds: { ...kindRules, extra: {} } }))).toContain('places: the kinds are not those of optionPlacements');
+    expect(problems(entry([placement]), table(plainRule))).toContain('places: the kinds are not those of optionPlacements');
+    // Only own keys count.
+    expect(problems(entry([withKind(0, { value: 'tostring' })]), table({ ...rule, kinds: { label: kindRules!.label! } }))).toContain('places: the kinds are not those of optionPlacements');
+  });
+
+  it('fail when a kind holds a text field exactly when its rule does not hold a text rule, or the text rule is out of bounds', () => {
+    expect(problems(entry([withKind(0, { text: { label: 'Words', hint: `Up to 20 characters. ${ruleAdvice['standard-font']}` } })]))).toContain("places: the box kind's text field and its rule's text do not match");
+    expect(problems(entry([withKind(1, { text: undefined })]))).toContain("places: the label kind's text field and its rule's text do not match");
+    for (const maxLength of [0, 1001, 2.5, Number.NaN]) {
+      expect(problems(entry([placement]), table({ ...rule, kinds: { ...kindRules, label: { text: { maxLength, characters: 'standard-font' } } } }))).toContain("places: the label kind's most characters is not a whole number from 1 to 1,000");
+    }
+    expect(problems(entry([withKind(1, { text: { label: 'Words', hint: `Up to 1,000 characters. ${ruleAdvice['standard-font']}` } })]), table({ ...rule, kinds: { ...kindRules, label: { text: { maxLength: 1000, characters: 'standard-font' } } } }))).toEqual([]);
+    expect(problems(entry([placement]), table({ ...rule, kinds: { ...kindRules, label: { text: { maxLength: 20, characters: 'emoji' as 'standard-font' } } } }))).toContain("places: the label kind's character rule is not known");
+    expect(problems(entry([withKind(1, { text: { label: 'Words', hint: 'Up to 20 characters.' } })]))).toContain("places: the label kind's hint does not end with what its rule takes");
+    expect(problems(entry([withKind(1, { text: { label: 'Words', hint: `Up to 30 characters. ${ruleAdvice['standard-font']}` } })]))).toContain("places: the label kind's hint names 30 characters, not the most characters");
+  });
+
+  it("fail when a kind's own starting size is smaller than the smallest side", () => {
+    expect(problems(entry([placement]), table({ ...rule, kinds: { ...kindRules, box: { initial: { width: 11, height: 72 } } } }))).toContain("places: the box kind's starting size is smaller than the smallest side");
+    expect(problems(entry([placement]), table({ ...rule, kinds: { ...kindRules, box: { initial: { width: 72, height: Number.NaN } } } }))).toContain("places: the box kind's starting size is smaller than the smallest side");
+    expect(problems(entry([placement]), table({ ...rule, kinds: { ...kindRules, box: { initial: { width: 12, height: 12 } } } }))).toEqual([]);
+  });
+
+  it('fail when the contents key is missing, not a plain word, or one another part of the job uses', () => {
+    expect(problems(entry([{ ...placement, contentsKey: undefined }]))).toContain('places: a placement with kinds has no contents key');
+    expect(problems(entry([{ ...placement, contentsKey: 'two words' }]))).toContain('two words: the contents key is not a plain word');
+    expect(problems(entry([{ ...placement, contentsKey: 'passwords' }]))).toContain('passwords: the contents key is one the worker sends');
+    for (const key of ['cuts', 'pages', 'turns', 'order']) expect(problems(entry([{ ...placement, contentsKey: key }])), key).toContain(`${key}: the contents key is one the page's items send`);
+    for (const key of ['answers', 'fieldCount', 'formKey']) expect(problems(entry([{ ...placement, contentsKey: key }])), key).toContain(`${key}: the contents key is one a form tool's job carries`);
+    expect(problems(entry([way, { ...placement, contentsKey: 'way' }]))).toContain('way: the contents key is used by another option');
+    expect(problems(entry([{ ...placement, contentsKey: 'places' }]))).toContain('places: the contents key is used by another option');
+    expect(problems(entry([placement], { pages: watermark.pages.map((page) => ({ ...page, preset: { items: 'x' } })) }))).toContain(`items: the preset of ${watermark.pages[0]!.slug} uses the contents key`);
+  });
+
+  it('fail when a placement with no kinds gives a contents key, a drop-down label, or its module line gives kinds', () => {
+    expect(problems(entry([{ ...plainPlacement, contentsKey: 'items' }]), table(plainRule))).toContain('places: a placement with no kinds has a contents key');
+    expect(problems(entry([{ ...plainPlacement, kindLabel: 'What to add' }]), table(plainRule))).toContain('places: a placement with no kinds has a kindLabel');
+    expect(problems(entry([plainPlacement]), table(rule))).toContain('places: the kinds are not those of optionPlacements');
   });
 });

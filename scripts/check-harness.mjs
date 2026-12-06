@@ -31,6 +31,10 @@ const tells = [
   'Test words.',
   'The test engine takes one file.',
   'Test placement',
+  // The third harness tool's slug and words (add-placement-contents), named even where the lines above already catch them.
+  'harness-placement-kinds',
+  'Where to put the test items',
+  'A box holds no words.',
 ];
 const files = walk(dist);
 const problems = [];

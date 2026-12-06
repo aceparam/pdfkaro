@@ -248,7 +248,7 @@ describe('the shared words (drafts for the owner)', () => {
 
 describe("the placer's own copies of shared rules", async () => {
   const { layerSide, entersValue } = await import('../../src/widget/placement');
-  const { layerHundredths } = await import('../../src/widget/option-values');
+  const { layerHundredths } = await import('../../src/engines/places');
   const { pressesButton } = await import('../../src/widget/keys');
   it('count a layer side exactly as the engine does', () => {
     for (const side of [1, 0.1 + 0.2, 595.276, 612, 841.89, 1e8, 72.0000001, 99.995, 100.004999]) expect(layerSide(side), String(side)).toBe(layerHundredths(side));
@@ -276,8 +276,8 @@ describe('the third copy, and a page too small for a box (stage 2, C5 and C6)', 
     expect(placement.pageTakesBoxes({ width: 1199, height: 84189 }, rule)).toBe(false);
     expect(placement.pageTakesBoxes({ width: 84189, height: 1000 }, rule)).toBe(false);
     expect(placement.pageTakesBoxes({ width: 1200, height: 1200 }, rule)).toBe(true);
-    expect(placement.tooSmallSentence({ itemName: 'box', itemsName: 'boxes' }, 3)).toBe('This page is too small to place a box on. Choose another page.');
-    expect(placement.tooSmallSentence({ itemName: 'box', itemsName: 'boxes' }, 1)).toBe('This page is too small to place a box on. Choose another file.');
+    expect(placement.tooSmallSentence({ itemWithArticle: 'a box' }, 3)).toBe('This page is too small to place a box on. Choose another page.');
+    expect(placement.tooSmallSentence({ itemWithArticle: 'a box' }, 1)).toBe('This page is too small to place a box on. Choose another file.');
   });
 });
 
@@ -287,5 +287,89 @@ describe('the handle target on a frame of a fractional size (stage 2: the stage 
     const target = handleTarget({ x: 10_000, y: 10_000 }, frame);
     expect(target.left + 44).toBeLessThanOrEqual(frame.width);
     expect(target.top + 44).toBeLessThanOrEqual(frame.height);
+  });
+});
+
+describe('items of several kinds (add-placement-contents)', async () => {
+  const placement = await import('../../src/widget/placement');
+  const { heldItemName } = await import('../../src/widget/options');
+  const kinds = [
+    { value: 'box', name: 'box', names: 'boxes', withArticle: 'a box', option: 'Box' },
+    { value: 'label', name: 'label', names: 'labels', withArticle: 'a label', option: 'Label', text: { label: 'Words', hint: 'H' } },
+    { value: 'image', name: 'image', names: 'images', withArticle: 'an image', option: 'Image' },
+  ];
+  const option = { itemName: 'item', itemsName: 'items', itemWithArticle: 'an item', kinds };
+  const plain = { itemName: 'box', itemsName: 'boxes', itemWithArticle: 'a box' };
+  const place: Place = { page: 3, left: hundredthsOf(20), top: hundredthsOf(240), width: hundredthsOf(50), height: hundredthsOf(15) };
+
+  it('numbers each item within its kind, in the order added, again after a removal', () => {
+    const contents = [{ kind: 'box' }, { kind: 'label' }, { kind: 'box' }, { kind: 'label' }];
+    expect(contents.map((_, index) => placement.itemNumber(contents, index))).toEqual([1, 1, 2, 2]);
+    const left = contents.filter((_, index) => index !== 0);
+    expect(left.map((_, index) => placement.itemNumber(left, index))).toEqual([1, 1, 2]);
+  });
+
+  it('names each item by its kind and number in every sentence, and by the item name with no kinds, as before', () => {
+    const contents = [{ kind: 'box' }, { kind: 'label', text: 'x' }, { kind: 'label', text: 'y' }];
+    expect(placement.boxName(option, 2, place, contents)).toBe('Label 2 on page 3, 20 mm from the left, 240 mm from the top, 50 mm wide, 15 mm tall');
+    expect(placement.legendFor(option, 2, 3, contents)).toBe('Label 2 on page 3');
+    expect(placement.removeLabel(option, 2, contents)).toBe('Remove label 2');
+    expect(placement.removedSentence(option, 0, contents)).toBe('Box 1 removed.');
+    expect(placement.shortName(option, 2, contents)).toBe('Label 2');
+    // The count line keeps the placement's own words.
+    expect(placement.countLine(option, 2, 2)).toBe('2 items on this page, 2 items in all.');
+    // No kinds: exactly as before.
+    expect(placement.boxName(plain, 2, place)).toBe(boxName(plain, 2, place));
+    expect(placement.boxName(plain, 2, place)).toMatch(/^Box 3 on page 3/);
+    expect(placement.legendFor(plain, 1, 3)).toBe('Box 2 on page 3');
+    expect(placement.removeLabel(plain, 1)).toBe('Remove box 2');
+    expect(placement.removedSentence(plain, 1)).toBe('Box 2 removed.');
+    expect(placement.shortName(plain, 1)).toBe('Box 2');
+  });
+
+  it("says the too-small sentence with the chosen kind's own article, else the placement's", () => {
+    expect(placement.tooSmallSentence(option, 3, kinds[2])).toBe('This page is too small to place an image on. Choose another page.');
+    expect(placement.tooSmallSentence(option, 1, kinds[0])).toBe('This page is too small to place a box on. Choose another file.');
+    expect(placement.tooSmallSentence(option, 3)).toBe('This page is too small to place an item on. Choose another page.');
+  });
+
+  it("starts a new item at its kind's own size, else the placement's", () => {
+    const rule: PlacementRule = { maxItems: 5, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false, kinds: { box: { initial: { width: 72, height: 72 } }, label: {} } };
+    const layer = { width: 59527, height: 84189 };
+    expect(placement.added(1, layer, rule, undefined, 'box')).toMatchObject({ width: 7200, height: 7200 });
+    expect(placement.added(1, layer, rule, undefined, 'label')).toMatchObject({ width: 14400, height: 4800 });
+    expect(placement.added(1, layer, rule)).toMatchObject({ width: 14400, height: 4800 });
+    // An unknown kind, or an inherited key, starts at the placement's size.
+    expect(placement.added(1, layer, rule, undefined, 'toString')).toMatchObject({ width: 14400, height: 4800 });
+  });
+
+  it('shows the short name only inside a box wider and taller than the label', () => {
+    const label = { width: 40, height: 18 };
+    expect(placement.nameFits({ width: 41, height: 19 }, label)).toBe(true);
+    expect(placement.nameFits({ width: 40, height: 19 }, label)).toBe(false);
+    expect(placement.nameFits({ width: 41, height: 18 }, label)).toBe(false);
+    expect(placement.nameFits({ width: 300, height: 7 }, label)).toBe(false);
+    expect(placement.nameFits({ width: 41, height: 19 }, { width: 0, height: 0 })).toBe(false);
+  });
+
+  it("agrees with the workspace's own copy of the item name over a seeded set", () => {
+    let seed = 12345;
+    const next = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    for (let round = 0; round < 300; round += 1) {
+      let contents = Array.from({ length: 1 + Math.floor(next() * 12) }, () => ({ kind: kinds[Math.floor(next() * kinds.length)]!.value }));
+      // Some removals, in any order.
+      for (let cut = Math.floor(next() * 4); cut > 0 && contents.length > 1; cut -= 1) {
+        const at = Math.floor(next() * contents.length);
+        contents = contents.filter((_, index) => index !== at);
+      }
+      for (let index = 0; index < contents.length; index += 1) {
+        const page = 1 + Math.floor(next() * 2000);
+        expect(heldItemName(kinds, contents, index, page)).toBe(placement.legendFor(option, index, page, contents));
+        expect(heldItemName(kinds, contents, index, page)).toBe(`${placement.shortName(option, index, contents)} on page ${placement.groupedNumber(page)}`);
+      }
+    }
   });
 });

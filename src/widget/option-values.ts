@@ -370,8 +370,9 @@ export class PasswordRefused extends Error {
 // number and a box on that page as shown (after its crop box, user unit and turn, by the rule `pageBox` in
 // src/engines/pages.ts uses and PDF.js's viewport follows), upright, measured from its top-left corner, in whole
 // hundredths of a point. The page (src/components/PagePlacer) makes it, the widget holds and sends it, and the tool's
-// engine checks it here, through `acceptedPlacements`, before it reads the file, then fits each item to its page with
-// `fitPlace` (src/engines/places.ts, design departure 1). Each tool's most items, smallest side, starting size and whether a box keeps its
+// engine checks it, through `acceptedPlacements` in src/engines/places.ts (add-placement-contents: the checks live
+// there, so the file every tool fetches after a pick does not carry them), before it reads the file, then fits each item
+// to its page with `fitPlace` (src/engines/places.ts, design departure 1). Each tool's most items, smallest side, starting size and whether a box keeps its
 // shape are written once too, by tool id and key; the registry holds only a placement's words.
 
 /** A whole number of hundredths of a point. */
@@ -380,8 +381,26 @@ export type Hundredths = number;
 /** One placed item: its page (from 1) and its box on that page as shown, upright, from the top-left corner. */
 export type Place = { page: number; left: Hundredths; top: Hundredths; width: Hundredths; height: Hundredths };
 
-/** What one placement takes: the most items (1 to 1,000), the smallest side and the starting size in points, and whether the handle keeps a box's shape. */
-export type PlacementRule = { maxItems: number; minSide: number; initial: { width: number; height: number }; keepShape: boolean };
+/**
+ * One kind of item's rule (add-placement-contents): whether it holds a text, under the existing text rules, and its own
+ * starting size in points. Its words are in the registry (`PlacementKind`), under the same value.
+ */
+export type PlacementKindRule = { text?: TextRule; initial?: { width: number; height: number } };
+
+/**
+ * What one placement takes: the most items (1 to 1,000), the smallest side and the starting size in points, whether the
+ * handle keeps a box's shape and, for a placement with kinds, each kind's rule by its value.
+ */
+export type PlacementRule = {
+  maxItems: number;
+  minSide: number;
+  initial: { width: number; height: number };
+  keepShape: boolean;
+  kinds?: Readonly<Record<string, PlacementKindRule>>;
+};
+
+/** What one placed item holds, beside its place (item i of the contents for place i): its kind and, when its kind holds words, its text. */
+export type PlacedContent = { kind: string; text?: string };
 
 export type PlacementTable = Readonly<Record<string, Readonly<Record<string, PlacementRule>>>>;
 
@@ -397,6 +416,15 @@ export const optionPlacements: PlacementTable = {
     ? {
         'harness-placement': { places: { maxItems: 5, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false } },
         'harness-placement-shape': { places: { maxItems: 5, minSide: 12, initial: { width: 144, height: 48 }, keepShape: true } },
+        'harness-placement-kinds': {
+          places: {
+            maxItems: 5,
+            minSide: 12,
+            initial: { width: 144, height: 48 },
+            keepShape: false,
+            kinds: { box: { initial: { width: 72, height: 72 } }, label: { text: { maxLength: 20, characters: 'standard-font' } } },
+          },
+        },
       }
     : {}),
 };
@@ -409,56 +437,6 @@ export function placementRule(tool: string, key: string, table: PlacementTable =
   return byKey[key];
 }
 
-/** The largest page number an item may name, and the largest value of any other part: the 10^8-point side of pages.ts, in hundredths. */
-export const placeLimits = { page: 1_000_000, value: 10_000_000_000 } as const;
-
-/** The layer's side in whole hundredths, as both the page and the engine count it: rounded down, past float noise. */
-export function layerHundredths(side: number): Hundredths {
-  return Math.floor(side * 100 + 1e-6);
-}
-
-const placeKeys = ['page', 'left', 'top', 'width', 'height'] as const;
-
-/**
- * For an engine: the list when `value` is one under the tool's own rule for `key`; else `undefined`, and the engine
- * throws `PlacementRefused` before it reads the file. A plain array (its prototype Array's own), of 1 to `maxItems`
- * items, read before any item; each item read by index (a hole is refused), a plain object whose own keys are exactly
- * the five, checked before any number; then each value a safe whole number from 0, the page from 1 to 1,000,000, every
- * other value at most 10^10, each side at least the rule's smallest, and left plus width, top plus height at most 10^10.
- */
-export function acceptedPlacements(tool: string, key: string, value: unknown, table: PlacementTable = optionPlacements): readonly Place[] | undefined {
-  const rule = placementRule(tool, key, table);
-  if (rule === undefined || !Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) return undefined;
-  const list: unknown[] = value;
-  if (list.length < 1 || list.length > rule.maxItems) return undefined;
-  const items: Record<string, unknown>[] = [];
-  for (let index = 0; index < list.length; index += 1) {
-    if (!Object.hasOwn(list, index)) return undefined;
-    const item: unknown = list[index];
-    if (typeof item !== 'object' || item === null || Object.getPrototypeOf(item) !== Object.prototype) return undefined;
-    const keys = Object.keys(item);
-    if (keys.length !== placeKeys.length || !placeKeys.every((each) => Object.hasOwn(item, each))) return undefined;
-    items.push(item as Record<string, unknown>);
-  }
-  const least = Math.ceil(rule.minSide * 100);
-  const places: Place[] = [];
-  for (const item of items) {
-    const numbers: number[] = [];
-    for (const each of placeKeys) {
-      const v: unknown = item[each];
-      if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) return undefined;
-      numbers.push(v);
-    }
-    const [page, left, top, width, height] = numbers as [number, number, number, number, number];
-    if (page < 1 || page > placeLimits.page) return undefined;
-    if (left > placeLimits.value || top > placeLimits.value || width > placeLimits.value || height > placeLimits.value) return undefined;
-    if (width < least || height < least) return undefined;
-    if (left + width > placeLimits.value || top + height > placeLimits.value) return undefined;
-    places.push({ page, left, top, width, height });
-  }
-  return places;
-}
-
 /**
  * The id of the sentence of a placement's typed field that holds a value that does not fit, which the main button points
  * at too, from the placement's own id. Written once here, beside the placement rules the workspace already reads; the
@@ -466,11 +444,3 @@ export function acceptedPlacements(tool: string, key: string, value: unknown, ta
  * departure 3).
  */
 export const placementErrorId = (id: string) => `${id}-field-error`;
-
-/** Thrown by an engine that refuses its placement. Known to the worker by its name. Its message is fixed text, never a value sent or a page size. */
-export class PlacementRefused extends Error {
-  override name = 'PlacementRefused';
-  constructor() {
-    super('The placement was refused.');
-  }
-}

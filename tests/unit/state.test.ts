@@ -621,3 +621,65 @@ describe('a placement in the state (add-page-placement)', () => {
     expect(replaced.choices).toEqual({ way: 'b', drawing: [[1, 2, 3, 4]] });
   });
 });
+
+describe('a placement with contents in the state (add-placement-contents)', () => {
+  const places = [
+    { page: 1, left: 100, top: 200, width: 5000, height: 1500 },
+    { page: 2, left: 100, top: 200, width: 5000, height: 1500 },
+  ];
+  const contents = [{ kind: 'box' }, { kind: 'label', text: 'Paid' }];
+  const listed = (pages = 3): State =>
+    [
+      { type: 'added', files: [{ id: 'a', name: 'a.pdf', size: 10 }] },
+      { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages } },
+    ].reduce((now, action) => reducer(now, action as Action), initialState);
+  const placed = () => reducer(listed(), { type: 'placement-set', key: 'places', places, contents: { key: 'items', items: contents } });
+
+  it('sets the places and their contents in one action, only while listing', () => {
+    expect(placed().choices).toEqual({ places, items: contents });
+    expect(reducer(initialState, { type: 'placement-set', key: 'places', places, contents: { key: 'items', items: contents } }).choices).toEqual({});
+    // Typing changes the contents alone, the places given again as they are.
+    const typed = reducer(placed(), { type: 'placement-set', key: 'places', places, contents: { key: 'items', items: [contents[0]!, { kind: 'label', text: 'Paid in full' }] } });
+    expect(typed.choices).toEqual({ places, items: [{ kind: 'box' }, { kind: 'label', text: 'Paid in full' }] });
+    // Without contents, as before: the places alone.
+    expect(reducer(listed(), { type: 'placement-set', key: 'places', places }).choices).toEqual({ places });
+  });
+
+  it('refuses lists out of step, or contents that are not a list of plain objects, by its light check', () => {
+    const refuse = (items: unknown, key: unknown = 'items') => reducer(listed(), { type: 'placement-set', key: 'places', places, contents: { key, items } as never }).choices;
+    expect(refuse([contents[0]])).toEqual({});
+    expect(refuse([...contents, { kind: 'box' }])).toEqual({});
+    expect(refuse('x')).toEqual({});
+    expect(refuse([['box'], { kind: 'box' }])).toEqual({});
+    expect(refuse([null, { kind: 'box' }])).toEqual({});
+    expect(refuse(contents, 5)).toEqual({});
+    // The contents key is never the places' own.
+    expect(refuse(contents, 'places')).toEqual({});
+  });
+
+  it('keeps both keys through a job, Cancel, a failure and "Go back to your file"', () => {
+    let state = reducer(placed(), { type: 'started' });
+    expect(state.choices).toEqual({ places, items: contents });
+    state = reducer(state, { type: 'back-to-files' });
+    expect(state.choices).toEqual({ places, items: contents });
+    state = reducer(reducer(state, { type: 'started' }), { type: 'failed', failure: 'placement-refused' });
+    expect(reducer(state, { type: 'back-to-files' }).choices).toEqual({ places, items: contents });
+    state = reducer(reducer(placed(), { type: 'started' }), { type: 'finished', result: { name: 'a.txt', size: 3 } });
+    expect(reducer(state, { type: 'back-to-files' }).choices).toEqual({ places, items: contents });
+  });
+
+  it('clears both keys on "Start again", leaving the page, removing or replacing the file, and a new reading', () => {
+    // "Start again", and pagehide, which calls clear('all') and so resets.
+    expect(reducer(placed(), { type: 'reset' }).choices).toEqual({});
+    expect(reducer(placed(), { type: 'removed', id: 'a' }).choices).toEqual({});
+    const replaced = reducer(reducer(placed(), { type: 'added', files: [{ id: 'b', name: 'b.pdf', size: 10 }] }), { type: 'removed', id: 'a' });
+    expect(replaced.choices).toEqual({});
+    expect(reducer(placed(), { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } }).choices).toEqual({});
+  });
+
+  it('clears any non-empty list of objects under an unrelated key with them: contents are cleared by their shape, not their key (design Risks)', () => {
+    const other = reducer(placed(), { type: 'placement-set', key: 'unrelated', places: [{ page: 1, left: 0, top: 0, width: 1200, height: 1200 }] });
+    expect(Object.keys(other.choices).sort()).toEqual(['items', 'places', 'unrelated']);
+    expect(reducer(other, { type: 'removed', id: 'a' }).choices).toEqual({});
+  });
+});

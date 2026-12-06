@@ -8,7 +8,7 @@ import type { Answer } from './form-answers';
 import { prepareForm, type AnswerLengths, type Answers, type PreparedForm } from './form-fields';
 import { fieldBatch, isOneOf, turnedAwayReasons } from './form-limits';
 import { number, progressFraction } from './format';
-import type { Drawing, Place } from './option-values';
+import type { Drawing, Place, PlacedContent } from './option-values';
 import { toggledMarks } from './toggles';
 import { turnedAll, turnedPage, type Turns } from './turns';
 
@@ -160,7 +160,7 @@ export type State = {
    * and "Go back to your file", but not through "Choose another file", a new reading of the file, removing it, "Start
    * again" or leaving the page: they name that file's pages.
    */
-  choices: Readonly<Record<string, string | Drawing | readonly Place[]>>;
+  choices: Readonly<Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[]>>;
   /**
    * Each picture option's chosen picture, by key: its name, size, pixels and status, never its bytes,
    * which useToolRun holds beside the files. Kept and cleared as `choices` are. Never written to storage or the address.
@@ -217,8 +217,12 @@ export type Action =
   | { type: 'all-turned'; by: 1 | -1 }
   | { type: 'option-set'; key: string; value: string }
   | { type: 'drawing-set'; key: string; drawing: Drawing }
-  /** A placement's items, set once per finished move, add or remove (add-page-placement). */
-  | { type: 'placement-set'; key: string; places: readonly Place[] }
+  /**
+   * A placement's items, set once per finished move, add or remove (add-page-placement); with kinds, their contents
+   * under the placement's contents key in the same action, so the two lists are never seen out of step, and again for
+   * each change of an item's words (add-placement-contents).
+   */
+  | { type: 'placement-set'; key: string; places: readonly Place[]; contents?: { key: string; items: readonly PlacedContent[] } }
   /** A picture was picked for an option: `reading` while the worker reads it, or `refused` when the page turned it away for its type. */
   | { type: 'picture-chosen'; key: string; name: string; size: number; status: 'reading' | 'refused' }
   | { type: 'picture-read'; key: string; outcome: PictureOutcome }
@@ -443,7 +447,11 @@ export function reducer(state: State, action: Action): State {
     case 'placement-set': {
       // A light check that it is a list of plain items: the placer keeps to the tool's rule, and the engine checks it fully.
       if (state.step !== 'listing' || typeof action.key !== 'string' || !looksLikePlaces(action.places)) return state;
-      return { ...state, choices: { ...state.choices, [action.key]: action.places } };
+      const contents = action.contents;
+      if (contents === undefined) return { ...state, choices: { ...state.choices, [action.key]: action.places } };
+      // The same light check for the contents, and as many as the places, under a key of their own.
+      if (typeof contents.key !== 'string' || contents.key === action.key || !looksLikePlaces(contents.items) || contents.items.length !== action.places.length) return state;
+      return { ...state, choices: { ...state.choices, [action.key]: action.places, [contents.key]: contents.items } };
     }
     case 'picture-chosen': {
       if (state.step !== 'listing' || typeof action.key !== 'string' || (action.status !== 'reading' && action.status !== 'refused')) return state;
@@ -501,12 +509,19 @@ function tooLargeOf(outcome: Extract<InspectOutcome, { kind: 'too-large' }>): To
   return { reason: 'work' };
 }
 
-/** Whether a value is a list of objects: the shape of a placement's items, not yet checked against a rule. An empty list is one. */
+/**
+ * Whether a value is a list of objects: the shape of a placement's items, and of their contents (add-placement-contents),
+ * not yet checked against a rule. An empty list is one.
+ */
 function looksLikePlaces(value: unknown): value is readonly Place[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'object' && item !== null && !Array.isArray(item));
 }
 
-/** The choices without any placement's items (a list of objects), the same object when there are none. */
+/**
+ * The choices without any placement's items or their contents (each a list of objects), the same object when there are
+ * none. Cleared by their shape, not by a declared key (add-placement-contents, design Risks): a later option holding a
+ * list of objects goes with them, until clearing by declared keys is decided.
+ */
 function withoutPlaces(choices: State['choices']): State['choices'] {
   const keys = Object.keys(choices).filter((key) => {
     const value = choices[key];
@@ -514,7 +529,7 @@ function withoutPlaces(choices: State['choices']): State['choices'] {
   });
   // An empty list could be a placement or an empty drawing; either way nothing is lost by keeping it.
   if (keys.length === 0) return choices;
-  const kept: Record<string, string | Drawing | readonly Place[]> = { ...choices };
+  const kept: Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[]> = { ...choices };
   for (const key of keys) delete kept[key];
   return kept;
 }

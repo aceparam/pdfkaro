@@ -61,7 +61,7 @@ function harnessPages() {
     name: 'pdfkaro-harness-pages',
     hooks: {
       'astro:config:setup': ({ injectRoute }) => {
-        for (const pattern of ['/harness-placement', '/harness-placement-shape']) injectRoute({ pattern, entrypoint: './src/harness/page.astro', prerender: true });
+        for (const pattern of ['/harness-placement', '/harness-placement-shape', '/harness-placement-kinds']) injectRoute({ pattern, entrypoint: './src/harness/page.astro', prerender: true });
       },
       'astro:build:done': () => {
         const problems = reportProblems(harnessReport);
