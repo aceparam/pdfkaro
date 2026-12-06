@@ -20,3 +20,8 @@ An engine sent a placement with kinds SHALL take its contents only when they are
 
 - **WHEN** an engine with a placement that declares no kinds is sent contents
 - **THEN** it ignores them and reads the places alone, as before
+
+#### Scenario: The checks are not in the file every tool fetches
+
+- **WHEN** the site is built and checked
+- **THEN** the placement and contents checks and their fixed refusal are in no file that every tool fetches after a pick, and the check of the built site fails if they are

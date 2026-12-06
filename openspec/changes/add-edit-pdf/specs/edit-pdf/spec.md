@@ -8,7 +8,7 @@ What the Edit PDF tool at `/edit-pdf` does: it adds text, rectangles, lines, hig
 
 ### Requirement: The page
 
-The tool SHALL be served at `/edit-pdf` with the title tag "Edit a PDF in your browser - PDFkaro", the heading "Edit a PDF" and the sentence "Add text, boxes, lines, highlights and whiteout on top of a PDF's pages. Your file stays on your device." Its meta description SHALL say the file stays on the device and is not uploaded. It SHALL be listed fifth under "Edit and sign". (SPEC.md: Tool catalogue; Scope notes, Edit PDF; Tool page anatomy, 1 and 2; SEO, Every tool page)
+The tool SHALL be served at `/edit-pdf` with the title tag "Edit a PDF in your browser - PDFkaro", the heading "Edit a PDF" and the sentence "Add text, rectangles, lines, highlights and whiteout on top of a PDF's pages. Your file stays on your device." Its meta description SHALL say the file stays on the device and is not uploaded. It SHALL be listed fifth under "Edit and sign". (SPEC.md: Tool catalogue; Scope notes, Edit PDF; Tool page anatomy, 1 and 2; SEO, Every tool page)
 
 #### Scenario: The page is opened
 
@@ -18,7 +18,7 @@ The tool SHALL be served at `/edit-pdf` with the title tag "Edit a PDF in your b
 #### Scenario: The home page and the hub list it
 
 - **WHEN** the home page and the "Edit and sign" hub page are built
-- **THEN** "Edit PDF" is the fifth link under "Edit and sign", after "Fill a form", and the hub's words name adding text and shapes
+- **THEN** "Edit PDF" is the fifth link under "Edit and sign", after "Fill a form", its summary and the hub's words say "rectangles", not "boxes", and the hub's words name adding text
 
 ### Requirement: Choosing one file
 
@@ -71,6 +71,16 @@ While the engine loads, the file's row SHALL show "Getting ready". Once read, th
 
 - **WHEN** the visitor adds a whiteout and a text on page 1, a highlight on page 3 and a line on page 3
 - **THEN** each is named within its kind ("Whiteout 1", "Text 1", "Highlight 1", "Line 1"), the count line on page 3 says "2 items on this page, 4 items in all", and each page shows only its own items
+
+#### Scenario: A whiteout's sentence
+
+- **WHEN** the visitor adds a whiteout, or later chooses one again by pressing it, by focus, after a page change or after "Go back to your file"
+- **THEN** "Whiteout only hides what is under it. The words stay in the file and can still be found or copied. Do not use it to hide private details." is shown as visible text under the item's legend, its box's description names it so a screen reader reads it with the box, nothing pops up, and no other kind shows it
+
+#### Scenario: The text field's hint
+
+- **WHEN** a text item is chosen
+- **THEN** its "Words" field's hint says the words fill the box's height unless they are too long for its width, and to make them larger, make the box wider or use fewer words
 
 #### Scenario: The most items
 
@@ -126,6 +136,11 @@ On each page with items, the engine SHALL draw them once, upright as the page is
 - **WHEN** items are placed on page 2 of a three-page file
 - **THEN** pages 1 and 3 are exactly as in a plain copy of the file
 
+#### Scenario: Stored page thumbnails
+
+- **WHEN** `grey-only.pdf`, whose page 2 has a stored thumbnail, has an item on page 2, and in a second job only on page 1
+- **THEN** page 2's stored thumbnail is gone after the first job and kept, as in the plain copy, after the second
+
 #### Scenario: Content that leaves its own drawing state
 
 - **WHEN** a page's content sets a low opacity, a scaling `cm` and a fill colour and does not restore them
@@ -138,7 +153,7 @@ On each page with items, the engine SHALL draw them once, upright as the page is
 
 ### Requirement: Whiteout covers but does not remove
 
-The page SHALL say, before the job, in the result and below the tool, that a whiteout hides what is under it from view but does not remove it, and that links, form fields and notes are not covered by it. The engine SHALL not remove or change the page's own content under any item. (SPEC.md: What we are building, rule 4; Scope notes, Edit PDF and Redact)
+The page SHALL say, before the job, with every whiteout item, first in the result and below the tool, in plain words, that what is under a whiteout stays in the file and can be found, copied and read aloud, and that links, form fields and notes are not covered. The engine SHALL not remove or change the page's own content under any item. (SPEC.md: What we are building, rule 4; Scope notes, Edit PDF and Redact)
 
 #### Scenario: The words before the job
 
@@ -155,9 +170,14 @@ The page SHALL say, before the job, in the result and below the tool, that a whi
 - **WHEN** a whiteout covers the link on `rich.pdf`
 - **THEN** the link annotation is kept unchanged, above the page's drawing, and the result notes say a whiteout does not cover links, form fields or notes
 
+#### Scenario: The first result note
+
+- **WHEN** a job finishes, whatever kinds were placed
+- **THEN** the first result note says, in plain words, that what is under a whiteout stays in the new file and anyone who has it can get it back, that ordinary PDF readers can find, select and copy the covered text and screen readers read it, that links, form fields with their values and notes are not covered and still show and work, and that stored page thumbnails were removed from the pages with items
+
 ### Requirement: Nothing else changes
 
-The new file SHALL keep every page and everything on it: text, links, form fields and values, notes, bookmarks, attached files, the document's details and tags. A page's own content SHALL stay in its content, unchanged. The file SHALL have no password and no restrictions. (SPEC.md: Definition of done, "Leaves alone what it was not asked to change"; CLAUDE.md: owner, 13 Nov 2026)
+The new file SHALL keep every page and everything on it: text, links, form fields and values, notes, bookmarks, attached files, the document's details and tags; only a stored thumbnail is removed, from pages with items. A page's own content SHALL stay in its content, unchanged. The file SHALL have no password and no restrictions. (SPEC.md: Definition of done, "Leaves alone what it was not asked to change"; CLAUDE.md: owner, 13 Nov 2026)
 
 #### Scenario: A file with everything
 
@@ -183,6 +203,16 @@ The new file SHALL keep every page and everything on it: text, links, form field
 
 Before reading the file the engine SHALL accept the places and contents only as the shared checks allow, and once it has read the file SHALL refuse any item on a page past the file's last or larger than its page, with the placement's fixed refusal and no value sent in any error. (SPEC.md: Rules for the code, 2; Privacy, limits and security)
 
+#### Scenario: A crafted file of many pages sharing one large dictionary
+
+- **WHEN** a crafted file of about 120,000 tiny pages that share one `/XObject` dictionary of several MB has items on 10 pages, then on 100 pages
+- **THEN** each job stops with the new-file-too-large failure before qpdf reads the update, and the browser does not run out of memory
+
+#### Scenario: A page tree whose counts lie
+
+- **WHEN** a crafted file whose inner page-tree counts disagree with its page lists, but whose total is right, has an item placed on a page as previewed
+- **THEN** the test records which page the preview showed and which page the item was drawn on, and the outcome is named in the design's Threats
+
 #### Scenario: A crafted job message
 
 - **WHEN** the engine is sent 101 items, an item with a sixth key, contents one entry short, a text of 201 characters, a text with a refused character, or an item on page 4 of a three-page file
@@ -190,7 +220,7 @@ Before reading the file the engine SHALL accept the places and contents only as 
 
 ### Requirement: What the page says about the new file
 
-The result SHALL say that the items are drawn on the pages and the PDF's own text is not changed; that a whiteout hides but does not remove what is under it, and does not cover links, form fields or notes; that text, links, form fields, bookmarks and attached files are kept; that earlier saved versions are not, so a digital signature in the file will no longer be valid; and that the new file has no password and no restrictions. (SPEC.md: What we are building, rule 4; Scope notes)
+The result SHALL say first what a whiteout does not do (as above); then that the items are drawn on the pages and the PDF's own text is not changed; that text, links, form fields, bookmarks and attached files are kept; that earlier saved versions are not, so a digital signature in the file will no longer be valid; and that the new file has no password and no restrictions. (SPEC.md: What we are building, rule 4; Scope notes)
 
 #### Scenario: The result notes
 
@@ -213,12 +243,17 @@ While the job runs the page SHALL show progress in real units with a Cancel butt
 
 ### Requirement: The result
 
-When the job is done the page SHALL show the result's name, size and page count, a Download button and "Start again". The name SHALL be the input's name with `-edited` before `.pdf`. Nothing SHALL download until Download is pressed. "Start again" SHALL forget every item. (SPEC.md: Tool page anatomy, 6; Details that apply everywhere)
+When the job is done the page SHALL show the result's name, size and page count, a Download button, "Go back to your file" and "Start again". The name SHALL be the input's name with `-edited` before `.pdf`. Nothing SHALL download until Download is pressed. "Go back to your file" SHALL keep every item and its words; "Start again" SHALL forget every item. (SPEC.md: Tool page anatomy, 6; Details that apply everywhere)
 
 #### Scenario: A job finishes
 
 - **WHEN** the 3 pages of `letter.pdf` are edited
 - **THEN** the result reads `letter-edited.pdf` with "3 pages" and its size, focus moves to the result heading, and nothing has downloaded
+
+#### Scenario: Going back from the result
+
+- **WHEN** the visitor presses "Go back to your file" on the result
+- **THEN** the file is listed with every item where it was and every text's words kept, a protected file asks for its password again first, and the main button works without placing anything again
 
 #### Scenario: Start again
 
@@ -307,7 +342,7 @@ From the pick until the result is downloaded, no request SHALL carry file conten
 #### Scenario: The no-upload test
 
 - **WHEN** the end-to-end test picks a protected file named `qz7letter.pdf`, types its password, places one item of each kind, types "Jq5word Vx2edit" in the text, runs the job and downloads the result, while watching every request from the page and its workers
-- **THEN** after the pick only an exact list of the site's own files is requested, including the engine, pdf-lib's file and the placer's code and styles, and no other tool's engine; no request has a body, a query or another origin; none carries `qz7letter`, the password, `Jq5word` or `Vx2edit`; and storage, the title, the address and the console hold none of them
+- **THEN** after the pick only an exact list of the site's own files is requested, including the engine, pdf-lib's file and the placer's code and styles, and no other tool's engine; no request has a body, a query or another origin; none carries `qz7letter`, the password, `Jq5word` or `Vx2edit` (places are numbers, which cannot be searched for as secrets, so the no-body and no-query rules are what keep them in); and storage, the title, the address and the console hold none of them
 
 #### Scenario: No hidden text reaches a request
 
@@ -340,4 +375,9 @@ The text below the tool SHALL be 250 to 500 words in `src/content/`, marked as a
 #### Scenario: The Privacy paragraph
 
 - **WHEN** the Privacy draft is built
-- **THEN** it says, marked as a draft: Edit PDF asks where to put each item and the words of each text; these are used only by the page and the job's fresh tool worker, kept through Cancel, a failed job and "Go back to your file", and forgotten on "Choose another file", "Start again", removing or replacing the file, the file being read again, and leaving the page; the larger picture of a page is drawn by the workers from the copy they keep open and shown through a temporary in-browser address forgotten when the page changes, the file goes or the page is left; tools that show one page large to place things on keep the file open as tools that show every page do; and a whiteout does not remove what it covers, which some programs can still find, copy or read aloud
+- **THEN** it says, marked as a draft: Edit PDF asks where to put each item and the words of each text; these are used only by the page and the job's fresh tool worker, kept through Cancel, a failed job and "Go back to your file", and forgotten on "Choose another file", "Start again", removing or replacing the file, the file being read again, and leaving the page; the larger picture of a page is drawn by the workers from the copy they keep open and shown through a temporary in-browser address forgotten when the page changes, the file goes, "Start again" is pressed or the page is left; tools that show one page large to place things on keep the file open as tools that show every page do; what is under a whiteout stays in the new file and anyone who has the file can get it back; ordinary PDF readers can find, select and copy the covered text and screen readers read it; links, form fields with their values, and notes are not covered; and stored page thumbnails are removed from pages with items; and a unit test fails if the "anyone who has the file" sentence or the links, fields and notes sentence is missing
+
+#### Scenario: The preview address is forgotten at each moment named
+
+- **WHEN** a preview is shown, and then the visitor presses Next page, removes the file, replaces it, presses "Start again" without choosing a new file, or the page is hidden, each in its own run with the policy bypassed for the test
+- **THEN** the old preview's address no longer loads after each

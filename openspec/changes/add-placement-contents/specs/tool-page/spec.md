@@ -4,17 +4,27 @@
 
 ### Requirement: Kinds of item in a placement
 
-A placement that declares kinds SHALL offer a labelled drop-down of them before its add button, the first kind chosen, and the add button SHALL add an item of the chosen kind. Each item SHALL be named by its kind and its number among items of that kind, in its box's name, its legend, its remove button, the status sentences and as short visible text inside its box. A placement with no kinds SHALL work as before. (SPEC.md: Scope notes, Edit PDF; Tool page anatomy, 4)
+A placement that declares kinds SHALL offer a labelled drop-down of them before its add button, the first kind chosen, with the add row before the chosen item's group, and the add button SHALL add an item of the chosen kind. Each item SHALL be named by its kind and its number within that kind, in its box's name, legend, remove button and status sentences, and inside its box when it fits. A placement with no kinds SHALL work as before. (SPEC.md: Scope notes, Edit PDF; Tool page anatomy, 4)
 
 #### Scenario: The kinds are offered
 
 - **WHEN** a file has been read in a test entry whose placement declares the kinds "box" and "label"
 - **THEN** after the line saying nothing is placed yet come the drop-down "What to add" with "Box" chosen, then the add button, focus moves to the drop-down, and the main button waits with the tool's sentence
 
+#### Scenario: The add row comes before the chosen item's fields
+
+- **WHEN** a label is chosen at 360px in a placement with kinds
+- **THEN** the order under the preview is the count line, "What to add" and the add button, then the label's group with its legend, its text field, its four place fields and its remove button, so the add button is reached without scrolling past the label's fields
+
 #### Scenario: Adding an item of a chosen kind
 
 - **WHEN** the visitor chooses "Label" and presses the add button, then does it again
-- **THEN** two boxes are added as `add-page-placement` adds them, named "Label 1 on page 1, …" and "Label 2 on page 1, …", each showing "Label 1" or "Label 2" inside its top-left corner, the drop-down still shows "Label", and the remove button reads "Remove label 2"
+- **THEN** two boxes are added as `add-page-placement` adds them, named "Label 1 on page 1, …" and "Label 2 on page 1, …", each showing "Label 1" or "Label 2" inside its top-left corner, focus moves each time to the new label's text field, the drop-down still shows "Label", and the remove button reads "Remove label 2"
+
+#### Scenario: Adding an item of a kind with no words
+
+- **WHEN** the visitor chooses "Box" and presses the add button
+- **THEN** focus moves to the new box, as a placement with no kinds does
 
 #### Scenario: Numbers within each kind
 
@@ -44,11 +54,21 @@ A placement that declares kinds SHALL offer a labelled drop-down of them before 
 #### Scenario: How the short name looks
 
 - **WHEN** boxes are shown at 360px, at 1280px, in dark mode or with text at 200%
-- **THEN** each box's short name is drawn in the boxes' two fixed colours so it shows on a white or a black page, is cut off at the box's edge when the box is narrower than it, and nothing overflows sideways
+- **THEN** each box's short name is drawn in the boxes' two fixed colours so it shows on a white or a black page, is not shown at all on a box whose drawn width or height is smaller than the label, and nothing overflows sideways
+
+#### Scenario: A kind's note
+
+- **WHEN** an item of a kind with a note is chosen, by pressing it, by focus, by adding it, after a page change or after "Go back to your file"
+- **THEN** the note is shown under the item's legend as visible text, before its other fields, its box's description names it so a screen reader reads it with the box, it is not said by the status region, and an item of a kind with no note shows none
 
 ### Requirement: Words an item holds
 
 When the chosen item's kind holds words, its text field SHALL be shown in the item's group, under its legend and before its place fields, labelled by the kind's words, with its hint and any sentence about what is wrong between the label and the field. Enter in it SHALL take the value and never start the job. Removing an item SHALL remove its words. (SPEC.md: Scope notes, Edit PDF; Tool page anatomy, 4)
+
+#### Scenario: The field takes no suggestions
+
+- **WHEN** an item's text field is drawn
+- **THEN** it has `autocomplete="off"`, `spellcheck="false"` and `enterkeyhint="done"`, and no name or form
 
 #### Scenario: Typing an item's words
 
@@ -75,6 +95,11 @@ When the chosen item's kind holds words, its text field SHALL be shown in the it
 - **WHEN** the visitor types words in an item, starts the job and presses Cancel, or the job fails, or the visitor presses "Go back to your file"; and later presses "Choose another file", "Start again", or removes the file
 - **THEN** after Cancel, a failure or "Go back to your file" every item holds its words; after "Choose another file", "Start again" or removing the file no item and no words are kept
 
+#### Scenario: Leaving the page
+
+- **WHEN** the page is hidden (`pagehide`) with items and words placed, and shown again from the back-forward cache
+- **THEN** no item and no word is shown, and the main button waits as for a fresh pick
+
 #### Scenario: Typing never blocks the page
 
 - **WHEN** the visitor types 200 characters into an item's field on a phone whose processor is slowed four times, with 100 items placed
@@ -82,17 +107,22 @@ When the chosen item's kind holds words, its text field SHALL be shown in the it
 
 ### Requirement: The main button waits for an item's words
 
-While an item whose kind holds words has none, or holds words its rule refuses, the main button SHALL wait with a sentence naming the first such item in the order added, tied to the button and read with it. (SPEC.md: Tool page anatomy, 5; Definition of done)
+While an item whose kind holds words has none, or holds words its rule refuses, the main button SHALL wait with a sentence naming the first such item in the order added and its page, tied to the button and read with it. (SPEC.md: Tool page anatomy, 5; Definition of done)
 
 #### Scenario: An item with no words
 
 - **WHEN** the visitor adds a box and then a label and types nothing in the label
-- **THEN** the main button waits with "Type the words for label 1 first." under it and read with it
+- **THEN** the main button waits with "Type the words for label 1 on page 1 first." under it and read with it
 
 #### Scenario: An item with refused words
 
 - **WHEN** label 1 holds characters its rule refuses
-- **THEN** the main button waits with "Label 1: Some characters cannot be used." under it, and once the words are fixed or label 1 is removed the main button works
+- **THEN** the main button waits with "Label 1 on page 1: Some characters cannot be used." under it, and once the words are fixed or label 1 is removed the main button works
+
+#### Scenario: The item is on another page
+
+- **WHEN** label 1, with no words, is on page 3 and page 1 is shown
+- **THEN** the sentence reads "Type the words for label 1 on page 3 first."
 
 ### Requirement: Item contents the engine refuses
 
