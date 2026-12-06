@@ -1185,7 +1185,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
                       onChange={(places, contents) => run.setPlacement(option.key, places, contents && option.contentsKey ? { key: option.contentsKey, items: contents } : undefined)}
                       onChoose={option.kinds ? forgetItemWords : undefined}
                       itemFields={option.kinds ? (index, focus) => itemWordsSlot(option, index, focus) : undefined}
-                      keepsShape={option.picturesKey ? placedContents(option, state.choices).map((each) => itemPictureOf(option, each, state.itemPictures)?.shaped === true) : undefined}
+                      keepsShape={option.picturesKey ? placedContents(option, state.choices).map((each) => { const entry = itemPictureOf(option, each, state.itemPictures); return entry?.shaped && entry.shown ? entry.shown.width / entry.shown.height : undefined; }) : undefined}
                       onAskPreview={run.askPreview}
                       onHold={placementHolds.get(option.key) ?? noHold}
                       onAnnounce={setAnnouncement}

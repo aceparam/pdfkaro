@@ -126,10 +126,10 @@ type Props = {
   /** Put on the first control (the kind drop-down with kinds, else the add button), so focus can move to it once the file is read. */
   focusRef?: RefObject<HTMLElement | null>;
   /**
-   * Beside the places (add-placement-pictures): whether each item's box keeps its picture's shape, so its handle and
-   * typed sizes keep it and its group says so. Left out, none does.
+   * Beside the places (add-placement-pictures): for each item whose box keeps its picture's shape, the picture's width
+   * over its height, so its handle and typed sizes keep it and its group says so; undefined for any other. Left out, none does.
    */
-  keepsShape?: readonly boolean[];
+  keepsShape?: readonly (number | undefined)[];
 };
 
 /** One shared empty list of contents. */
@@ -157,7 +157,7 @@ type Drag = { pointer: number; index: number; mode: 'move' | 'resize'; start: Pl
 export function PagePlacer({ option, id, rule, pages, places, contents = noContents, preview, onChange, onChoose, itemFields, onAskPreview, onHold, onAnnounce, errorId, focusRef, keepsShape }: Props) {
   const keepId = `${id}-keep-shape`;
   /** The rule for item `index`: keeping its shape while its box keeps its picture's. */
-  const ruleOf = (index: number) => itemRule(rule, keepsShape?.[index] === true);
+  const ruleOf = (index: number) => itemRule(rule, keepsShape?.[index]);
   const labelId = `${id}-label`;
   const hintId = `${id}-hint`;
   const pageId = `${id}-page`;

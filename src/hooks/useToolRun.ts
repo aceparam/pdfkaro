@@ -689,7 +689,13 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       dispatch({ type: 'item-picture-chosen', key, contentsKey, index: now, token, kind: picked.kind, name: file.name, size: file.size, status: accepted ? 'reading' : 'refused' });
       // Only once the state holds the token is a copy kept and read, so no copy is ever held for a pick it refused.
       for (let waits = 0; waits < 20 && !Object.hasOwn(stateRef.current.itemPictures, token); waits += 1) await browserPace.pause();
-      if (!Object.hasOwn(stateRef.current.itemPictures, token)) return;
+      if (!Object.hasOwn(stateRef.current.itemPictures, token)) {
+        // Not seen yet: refused by the reducer, or a slow phone has not shown the state. Should it arrive later, its entry
+        // is answered as damaged, so it never stays "Getting ready" holding the button and the drawings; refused, this
+        // changes nothing (an answer for an unknown token is ignored).
+        dispatch({ type: 'item-picture-read', token, outcome: { kind: 'damaged' }, minSide: 1 });
+        return;
+      }
       // A copy with no name: no Blob the worker gets carries the file's name.
       const copy = accepted ? file.slice(0, file.size, file.type) : undefined;
       if (copy) pictures.current.set(token, copy);

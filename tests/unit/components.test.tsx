@@ -1328,7 +1328,7 @@ describe('PagePlacer with a picture kind (add-placement-pictures)', async () => 
   const preview = { page: 1, status: 'drawn' as const, url: 'blob:x', points: { width: 595.276, height: 841.89 } };
   const photo = { page: 1, left: 1000, top: 1000, width: 14400, height: 10800 };
   const slots: number[] = [];
-  const draw = (contents: { kind: string; picture?: string }[], keepsShape?: boolean[]) =>
+  const draw = (contents: { kind: string; picture?: string }[], keepsShape?: (number | undefined)[]) =>
     renderToStaticMarkup(
       <PagePlacer
         option={option}
@@ -1357,7 +1357,7 @@ describe('PagePlacer with a picture kind (add-placement-pictures)', async () => 
     expect(free).toMatch(/<legend>Photo 1 on page 1<\/legend><div data-slot="0">slot<\/div><span class="pp-field">/);
     expect(free).not.toContain('keep the picture');
     expect(slots).toEqual([0]);
-    const kept = draw([{ kind: 'photo', picture: 'item-1' }], [true]);
+    const kept = draw([{ kind: 'photo', picture: 'item-1' }], [4 / 3]);
     expect(kept).toMatch(/<div data-slot="0">slot<\/div><p id="r1-places-keep-shape" class="pp-note pp-keep">Width and height keep the picture&#x27;s shape\.<\/p><span class="pp-field"><label for="r1-places-left">/);
     expect(kept).toMatch(/id="r1-places-width"[^>]*aria-describedby="r1-places-keep-shape"/);
     expect(kept).toMatch(/id="r1-places-height"[^>]*aria-describedby="r1-places-keep-shape"/);

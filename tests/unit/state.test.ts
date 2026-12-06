@@ -839,3 +839,22 @@ describe('a shaped box set again from an older place (add-placement-pictures, st
     expect(set({ page: 1, left: 1000, top: 3800, width: 9601, height: 7201 }).itemPictures['item-1']?.shaped).toBe(true);
   });
 });
+
+describe("a pick the page could not see taken in time (add-placement-pictures, stage 2 round 2)", () => {
+  const base = [
+    { type: 'added', files: [{ id: 'a', name: 'a.pdf', size: 10 }] },
+    { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } },
+    { type: 'placement-set', key: 'places', places: [{ page: 1, left: 0, top: 0, width: 14400, height: 14400 }], contents: { key: 'items', items: [{ kind: 'photo' }] } },
+  ] as Action[];
+  const chosen = (index: number): Action => ({ type: 'item-picture-chosen', key: 'places', contentsKey: 'items', index, token: 'item-1', kind: 'photo', name: 'wide.jpg', size: 1, status: 'reading' });
+  const damaged: Action = { type: 'item-picture-read', token: 'item-1', outcome: { kind: 'damaged' }, minSide: 1 };
+
+  it('is answered as damaged when the reducer took it, so it never stays being read', () => {
+    expect([...base, chosen(0), damaged].reduce(reducer, initialState).itemPictures['item-1']?.status).toBe('damaged');
+  });
+
+  it('changes nothing when the reducer refused it', () => {
+    const refused = [...base, chosen(5)].reduce(reducer, initialState);
+    expect(reducer(refused, damaged)).toBe(refused);
+  });
+});

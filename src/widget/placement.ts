@@ -121,15 +121,27 @@ export function resized(start: Place, dx: number, dy: number, scale: number, lay
   const high = Math.min((layer.width - start.left) / start.width, (layer.height - start.top) / start.height);
   if (high < low) return start;
   const s = clamp(Math.min(askedW / start.width, askedH / start.height), low, high);
-  return { ...start, width: Math.round(start.width * s), height: Math.round(start.height * s) };
+  const width = Math.round(start.width * s);
+  // With a picture's shape, the height follows the picture, held inside the page and above the smallest side.
+  const ratio = (rule as ItemRule).ratio;
+  const height = ratio ? clamp(Math.round(width / ratio), least, layer.height - start.top) : Math.round(start.height * s);
+  return { ...start, width, height };
 }
 
 /**
- * The rule for one item (add-placement-pictures, design decision 5): the placement's rule, keeping the box's shape when
- * the item's box took its picture's shape (`keepsShape`), so its handle and typed sizes keep that shape; else as given.
+ * A placement's rule for one item, with the picture's shape it keeps (add-placement-pictures): `ratio` is the picture's
+ * width over its height as shown, so the second side is worked out from the picture, never from the box's rounded sides,
+ * and repeated resizes do not drift from its shape.
  */
-export function itemRule(rule: PlacementRule, keepsShape: boolean): PlacementRule {
-  return keepsShape && !rule.keepShape ? { ...rule, keepShape: true } : rule;
+export type ItemRule = PlacementRule & { ratio?: number };
+
+/**
+ * The rule for one item (add-placement-pictures, design decision 5): the placement's rule, keeping the picture's shape
+ * when the item's box took it (`ratio`, its width over its height), so its handle and typed sizes keep that shape; else
+ * as given.
+ */
+export function itemRule(rule: PlacementRule, ratio: number | undefined): ItemRule {
+  return ratio !== undefined && ratio > 0 && Number.isFinite(ratio) ? { ...rule, keepShape: true, ratio } : rule;
 }
 
 /** Shown in the chosen item's group while its box keeps its picture's shape, and read with its width and height fields. */
@@ -250,8 +262,8 @@ export function fieldRange(field: Field, place: Place, layer: Layer, rule: Place
   if (field === 'left') return { from: 0, to: layer.width - place.width };
   if (field === 'top') return { from: 0, to: layer.height - place.height };
   if (!rule.keepShape) return field === 'width' ? { from: least, to: layer.width - place.left } : { from: least, to: layer.height - place.top };
-  // Keeping the shape, a side's range is also bounded through the other side.
-  const ratio = place.width / place.height;
+  // Keeping the shape, a side's range is also bounded through the other side: the picture's shape when the item keeps one.
+  const ratio = (rule as ItemRule).ratio ?? place.width / place.height;
   const maxW = Math.min(layer.width - place.left, (layer.height - place.top) * ratio);
   const minW = Math.max(least, least * ratio);
   if (field === 'width') return { from: Math.ceil(minW), to: Math.floor(maxW) };
@@ -284,8 +296,9 @@ export function typedValue(field: Field, text: string, place: Place, layer: Laye
   const range = fieldRange(field, place, layer, rule);
   const value = hundredthsOf(mm);
   if (value < range.from || value > range.to) return { refused: fieldRefused(range.from, range.to) };
-  if (rule.keepShape && field === 'width') return { place: { ...place, width: value, height: Math.round((value * place.height) / place.width) } };
-  if (rule.keepShape && field === 'height') return { place: { ...place, height: value, width: Math.round((value * place.width) / place.height) } };
+  const ratio = (rule as ItemRule).ratio ?? place.width / place.height;
+  if (rule.keepShape && field === 'width') return { place: { ...place, width: value, height: Math.round(value / ratio) } };
+  if (rule.keepShape && field === 'height') return { place: { ...place, height: value, width: Math.round(value * ratio) } };
   return { place: { ...place, [field]: value } };
 }
 

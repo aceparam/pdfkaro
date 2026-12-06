@@ -242,7 +242,13 @@ Final build (`SITE_ORIGIN=http://localhost:4391`, gzip -9): `ToolWorkspace-*.js`
 
 ### Measured after the stage 2 fixes
 
-`ToolWorkspace-*.js` **38,754 B, +2,531 B** over 36,223 B: the stage 2 fixes (the announcement effect, the reshape-drift rule, the pick's ticket and wait, the linear pruning) added 317 B to the 2,214 B the owner accepted as "about 2.2 KB"; owner question for the pull request. `PagePlacer-*.js` 7,328 B (+216 B), `ItemPictureSlot-*.js` 1,842 B, its stylesheet 281 B, `tool.worker-*.js` 8,216 B (+259 B); `option-values-*.js`, `picture-*.js`, `images-to-pdf-*.js`, `FilePicker-*.js`, `sign-pdf-*.js` and `edit-pdf-*.js` as at task 6.3; before a pick unchanged (`/merge-pdf` 79.7 KB, `/sign-pdf` 81.0 KB, `/edit-pdf` 80.9 KB, `/` 75.5 KB); most fetched after a pick 2,124.7 KB. Screenshots retaken: only the two showing the keep-shape sentence changed.
+`ToolWorkspace-*.js` **38,754 B, +2,531 B** over 36,223 B: the stage 2 fixes (the announcement effect, the reshape-drift rule, the pick's ticket and wait, the linear pruning) added 317 B to the 2,214 B the owner accepted as "about 2.2 KB"; asked again, the owner accepted 2.5 KB (6 Dec 2026). `PagePlacer-*.js` 7,328 B (+216 B), `ItemPictureSlot-*.js` 1,842 B, its stylesheet 281 B, `tool.worker-*.js` 8,216 B (+259 B); `option-values-*.js`, `picture-*.js`, `images-to-pdf-*.js`, `FilePicker-*.js`, `sign-pdf-*.js` and `edit-pdf-*.js` as at task 6.3; before a pick unchanged (`/merge-pdf` 79.7 KB, `/sign-pdf` 81.0 KB, `/edit-pdf` 80.9 KB, `/` 75.5 KB); most fetched after a pick 2,124.7 KB. Screenshots retaken: only the two showing the keep-shape sentence changed.
+
+### Stage 2, round 2
+
+- **The picture's ratio, not the box's:** a shaped item's rule carries its picture's width over height (`itemRule(rule, ratio)`; the placer's `keepsShape` holds each item's ratio), and `resized`, `typedValue` and `fieldRange` work the second side out from it, so repeated resizes cannot drift from the shape. Before, the second side came from the box's own rounded sides: on a 144 by 96 box with a 1,500 by 1,000 picture, typing a width of 6.4 mm then 200 mm gave 56,693 by 37,785 hundredths against 37,795, and the reducer cleared `shaped` (failing first in `placement.test.ts`, every width from 4.3 to 7.9 mm then 200 mm, and the handle shrunk near the smallest side then dragged large). **The reducer's check is kept**, as written, for the one case it is for: a place set from a drag begun before a reshape landed, should the placer's rebase ever miss it; with the second side from the ratio, an ordinary resize stays within its tolerance (half a hundredth of rounding against `width + height` of the picture's pixels).
+- **A pick the page cannot see taken in time:** if, after twenty pauses, the state does not yet show a pick's token, the page dispatches the damaged answer for it. Dispatches apply in order, so if the reducer took the pick (a slow phone) its entry becomes damaged at once and never stays "Getting ready" holding the button, the thumbnails and the preview; if it refused it, the answer changes nothing. The hook has no Node test (the repo has no DOM test library); the reducer sequence is tested in `state.test.ts`.
+- **Sizes:** `ToolWorkspace-*.js` 38,787 B (+33 B over 38,754, +2,564 B over 36,223 B); `PagePlacer-*.js` 7,367 B (+39 B).
 
 ### Hand checks for issue #7 (task 7.1, for the main session to post)
 
@@ -285,7 +291,7 @@ Each new rule failed on a stand-in and passed once it was removed: `import './pi
 - 5 and 6 Dec 2026: Edit PDF with all five kinds, published before images, images after a shared per-item picture piece.
 - 6 Dec 2026: "Take picture's shape" (decision 5) and "Work budget, refuse" (decision 3).
 - 6 Dec 2026: "Keep 512 MB / 2 GB" (decision 3's numbers, asked at task 2.3 with the measured table).
-- 6 Dec 2026: "Accept 2.2 KB" (the workspace chunk's growth after a pick, asked at the task 6.3 stop with the measured figure).
+- 6 Dec 2026: "Accept 2.2 KB" (the workspace chunk's growth after a pick, asked at the task 6.3 stop with the measured figure), then 2.5 KB after the stage 2 fixes.
 
 ## Privacy draft facts for `add-edit-pdf-images`
 
