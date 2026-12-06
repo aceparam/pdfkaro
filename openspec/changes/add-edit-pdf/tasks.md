@@ -51,7 +51,7 @@ Depends on `add-placement-contents` being merged. Do not start before it is.
 
 ## 8. Review
 
-- [ ] 8.1 Run the review panel, stage 2 (the `review-panel` skill), fix every must-fix finding behind a failing-first test, and put the verdicts, the owner questions (4, 5, 6 and 8 to 15) and the "Left for later" items (the preview-page check against a crafted page tree; budgeting every `only` user by its chosen pages; next steps after the result) in the pull request description; verify every reviewer approves.
+- [x] 8.1 Run the review panel, stage 2 (the `review-panel` skill), fix every must-fix finding behind a failing-first test, and put the verdicts, the owner questions (4, 5, 6 and 8 to 15) and the "Left for later" items (the preview-page check against a crafted page tree; budgeting every `only` user by its chosen pages; next steps after the result) in the pull request description; verify every reviewer approves.
 
 ## Workflow follow-up
 
