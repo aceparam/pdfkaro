@@ -18,6 +18,8 @@ const loadedLaterList = [
   { name: 'FilePicker', type: 'css', why: "a copy of the picker's styles, which the workspace chunk links; the page already has them" },
   { name: 'PagePlacer', type: 'js', why: 'the page placer (add-page-placement), fetched once at the first pick on a tool whose options hold a placement, whatever the file holds' },
   { name: 'PagePlacer', type: 'css', why: "the page placer's own stylesheet, linked by the workspace with the placer's code at the first pick on a tool with a placement, whatever the file" },
+  { name: 'ItemPictureSlot', type: 'js', why: "a placed item's picture field (add-placement-pictures), fetched once at the first pick, with the placer, on a tool whose placement has a kind that holds a picture, whatever the file holds; no published tool has one yet" },
+  { name: 'ItemPictureSlot', type: 'css', why: "the item picture field's own stylesheet, linked with its code at the first pick on such a tool, whatever the file" },
   { name: 'tool.worker', type: 'js', why: 'the one tool worker, started after a pick' },
   { name: 'plain', type: 'js', why: 'the plain copy, outline and write steps (keepPages, writePages, writeTurned) the page engines share; the bundler gives them a file of their own' },
   { name: 'inspect', type: 'js', why: 'reads one PDF before a job; shared by the engines, so the bundler gives it a file of its own' },

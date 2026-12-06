@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deflateSync } from 'node:zlib';
+import { constants as zlibConstants, deflateRawSync, deflateSync } from 'node:zlib';
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString, StandardFonts, cmyk, degrees, drawObject, popGraphicsState, pushGraphicsState, concatTransformationMatrix } from '@cantoo/pdf-lib';
 
 const require = createRequire(import.meta.url);
@@ -671,6 +671,33 @@ savePicture('small.png', plainPng(300, 200));
   savePicture('text-bomb.png', Buffer.concat([pngSignature, ihdr(1, 1, 8, 2), pngChunk('zTXt', Buffer.concat([ascii('Comment\0\0'), bomb])), pngChunk('IDAT', onePixel), pngChunk('IEND', Buffer.alloc(0))]));
   savePicture('data-bomb.png', Buffer.concat([pngSignature, ihdr(1, 1, 8, 2), pngChunk('IDAT', bomb), pngChunk('IEND', Buffer.alloc(0))]));
 }
+// Two pictures for placed items' pictures (add-placement-pictures), in item-pictures/ beside pictures/, so the tests
+// that read every picture in pictures/ under the picture option's rules are unchanged (design.md, as built, departure 1).
+mkdirSync(join(out, 'item-pictures'), { recursive: true });
+const saveItemPicture = (name, bytes) => save(join('item-pictures', name), bytes);
+// A crafted PNG for the item pictures' work budget: a header claiming 65,535 by 65,535 pixels
+// of 16-bit RGBA, about 34 GB unpacked, over about 10 MB of packed zeros. The packed data is one fully flushed deflate
+// segment of 1 MiB of zeros repeated, then a final empty block and the zlib check, so it is a valid stream of about
+// 10 GB of zeros: read as a picture option's, its data is inflated until the stream ends, which takes many seconds; read
+// as an item's, its work is counted from its header and it is refused before anything is inflated.
+{
+  const zeros = 1024 * 1024;
+  const segmentOfZeros = deflateRawSync(Buffer.alloc(zeros), { level: 9, finishFlush: zlibConstants.Z_FULL_FLUSH });
+  const repeats = Math.ceil((10 * 1024 * 1024) / segmentOfZeros.length);
+  const unpacked = repeats * zeros;
+  // Adler-32 of `unpacked` zeros: a stays 1, b is the count.
+  const check = be32(((unpacked % 65521) << 16) | 1);
+  const stream = Buffer.concat([Buffer.from([0x78, 0xda]), ...Array.from({ length: repeats }, () => segmentOfZeros), Buffer.from([0x03, 0x00]), check]);
+  saveItemPicture('bomb.png', Buffer.concat([pngSignature, ihdr(65_535, 65_535, 16, 6), pngChunk('IDAT', stream), pngChunk('IEND', Buffer.alloc(0))]));
+}
+// A picture 2,000 by 10 pixels: too narrow for an item's box to take its shape (add-placement-pictures).
+saveItemPicture(
+  'narrow.png',
+  canvasPng(2000, 10, (context, width, height) => {
+    context.fillStyle = '#808080';
+    context.fillRect(0, 0, width, height);
+  }),
+);
 // A JPG header that claims 16,000 by 16,000 pixels: never decoded for a thumbnail.
 savePicture(
   'huge.jpg',

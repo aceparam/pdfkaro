@@ -1320,6 +1320,55 @@ describe('PagePlacer, a placement of a test entry (add-page-placement)', async (
   });
 });
 
+describe('PagePlacer with a picture kind (add-placement-pictures)', async () => {
+  const { PagePlacer } = await import('../../src/components/PagePlacer/PagePlacer');
+  const { harnessTools } = await import('../../src/harness/tools');
+  const option = harnessTools[3]!.widget!.options![0] as import('../../src/tools/registry').PlacementOption;
+  const rule = { maxItems: 100, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false, kinds: { box: {}, photo: { picture: { types: ['image/jpeg' as const, 'image/png' as const], noticeBytes: 8 << 20, noticePixels: 16_000_000 } } } };
+  const preview = { page: 1, status: 'drawn' as const, url: 'blob:x', points: { width: 595.276, height: 841.89 } };
+  const photo = { page: 1, left: 1000, top: 1000, width: 14400, height: 10800 };
+  const slots: number[] = [];
+  const draw = (contents: { kind: string; picture?: string }[], keepsShape?: (number | undefined)[]) =>
+    renderToStaticMarkup(
+      <PagePlacer
+        option={option}
+        id="r1-places"
+        rule={rule}
+        pages={3}
+        places={contents.map(() => photo)}
+        contents={contents}
+        preview={preview}
+        onChange={noop}
+        itemFields={(index) => {
+          slots.push(index);
+          return <div data-slot={index}>slot</div>;
+        }}
+        onAskPreview={noop}
+        onHold={noop}
+        onAnnounce={noop}
+        errorId="e"
+        keepsShape={keepsShape}
+      />,
+    );
+
+  it('draws the slot for a photo after its legend, and the keep-shape sentence tied to width and height only while it keeps its shape', () => {
+    slots.length = 0;
+    const free = draw([{ kind: 'photo', picture: 'item-1' }]);
+    expect(free).toMatch(/<legend>Photo 1 on page 1<\/legend><div data-slot="0">slot<\/div><span class="pp-field">/);
+    expect(free).not.toContain('keep the picture');
+    expect(slots).toEqual([0]);
+    const kept = draw([{ kind: 'photo', picture: 'item-1' }], [4 / 3]);
+    expect(kept).toMatch(/<div data-slot="0">slot<\/div><p id="r1-places-keep-shape" class="pp-note pp-keep">Width and height keep the picture&#x27;s shape\.<\/p><span class="pp-field"><label for="r1-places-left">/);
+    expect(kept).toMatch(/id="r1-places-width"[^>]*aria-describedby="r1-places-keep-shape"/);
+    expect(kept).toMatch(/id="r1-places-height"[^>]*aria-describedby="r1-places-keep-shape"/);
+    expect(kept).not.toMatch(/id="r1-places-left"[^>]*aria-describedby/);
+    // A box draws no slot.
+    slots.length = 0;
+    draw([{ kind: 'box' }]);
+    expect(slots).toEqual([]);
+  });
+});
+
 describe('PagePlacer with kinds (add-placement-contents)', async () => {
   const { PagePlacer } = await import('../../src/components/PagePlacer/PagePlacer');
   const { placementErrorId } = await import('../../src/widget/option-values');
@@ -1424,5 +1473,72 @@ describe('TextField taking its value on Enter (add-placement-contents)', () => {
   it('is unchanged for every published text field: "go", and Enter does what the main button does', () => {
     const html = renderToStaticMarkup(<TextField option={option} id="r9-words" raw="" onType={noop} onEnter={noop} />);
     expect(html).toMatch(/enterKeyHint="go"|enterkeyhint="go"/);
+  });
+});
+
+describe('ItemPictureSlot, a placed item\'s picture (add-placement-pictures)', async () => {
+  const slot = await import('../../src/components/ItemPictureSlot/ItemPictureSlot');
+  const { ItemPictureSlot } = slot;
+  const format = await import('../../src/widget/format');
+  const options = await import('../../src/widget/options');
+  const words = { label: 'Picture', pickLabel: 'Choose a picture', againLabel: 'Choose another picture', hint: 'A JPG or PNG picture.', acceptsName: 'a JPG or PNG picture' };
+  const option = { kind: 'picture' as const, key: 'picture', emptySentence: 'Choose one first.', ...words };
+  const types = ['image/jpeg', 'image/png'] as const;
+  const rule = { noticeBytes: 8 << 20, noticePixels: 16_000_000 };
+  const withoutClasses = (html: string) => html.replace(/ class="[^"]*"/g, '');
+  type Entry = import('../../src/components/ItemPictureSlot/ItemPictureSlot').SlotEntry;
+  const draw = (entry: Entry | undefined) =>
+    renderToStaticMarkup(<ItemPictureSlot words={words} id="r1-places-picture-1" types={types} item={{ entry, name: 'photo 1 on page 1', rule }} Picker={FilePicker} focus={false} onPick={noop} />);
+  const states: [Entry | undefined, { picked: boolean; chosen: string | null; error: string | null }][] = [
+    [undefined, { picked: false, chosen: null, error: null }],
+    [{ name: 'wide.jpg', size: 51_140, status: 'reading' }, { picked: true, chosen: 'wide.jpg, Getting ready.', error: null }],
+    [{ name: 'wide.jpg', size: 51_140, status: 'ready', pixels: 3_000_000 }, { picked: true, chosen: 'wide.jpg, 50 KB.', error: null }],
+    [{ name: 'broken.png', size: 10, status: 'damaged' }, { picked: true, chosen: null, error: 'broken.png is damaged and cannot be read. Choose another picture.' }],
+    [{ name: 'notes.txt', size: 10, status: 'refused' }, { picked: false, chosen: null, error: 'notes.txt is not a JPG or PNG picture, so it was not used. No picture is chosen.' }],
+  ];
+
+  it("has PictureField's markup for the same words, in every state, with its own classes and PictureField's lines", () => {
+    for (const [entry, expected] of states) {
+      const html = draw(entry);
+      const field = renderToStaticMarkup(<PictureField option={option} id="r1-places-picture-1" types={types} {...expected} onPick={noop} />);
+      expect(withoutClasses(html), JSON.stringify(entry)).toBe(withoutClasses(field));
+      expect(html).toMatch(/^<div class="ips-picture"><p id="r1-places-picture-1-label" class="ips-label">Picture<\/p>/);
+      // The same line as options.ts's for a picture option.
+      if (entry && (entry.status === 'ready' || entry.status === 'reading')) expect(slot.itemPictureLine(entry)).toBe(options.pictureLine({ name: entry.name, size: entry.size, status: entry.status }));
+    }
+  });
+
+  it("gives the status sentence for each answer, with the item's name, and none while it is read", () => {
+    expect(slot.itemPictureSaid('Photo 2 on page 3', 'a JPG or PNG picture', { name: 'wide.jpg', size: 51_140, status: 'ready', pixels: 3_000_000, shaped: true })).toBe(
+      "Photo 2 on page 3: wide.jpg, 50 KB. Its box now has the picture's shape. Width and height keep the picture's shape.",
+    );
+    expect(slot.itemPictureSaid('Photo 1 on page 1', 'a JPG or PNG picture', { name: 'narrow.png', size: 213, status: 'ready', pixels: 20_000 })).toBe('Photo 1 on page 1: narrow.png, 213 bytes.');
+    expect(slot.itemPictureSaid('Photo 1 on page 1', 'a JPG or PNG picture', { name: 'broken.png', size: 10, status: 'damaged' })).toBe('Photo 1 on page 1: broken.png is damaged and cannot be read. Choose another picture.');
+    expect(slot.itemPictureSaid('Photo 1 on page 1', 'a JPG or PNG picture', { name: 'wide.jpg', size: 1, status: 'reading' })).toBeNull();
+  });
+
+  it('shows the notice for a very large picture after the hint, and never an image or address', () => {
+    const html = draw({ name: 'huge.jpg', size: 2000, status: 'ready', pixels: 256_000_000 });
+    expect(html).toMatch(/<p id="r1-places-picture-1-hint" class="ips-note">A JPG or PNG picture\.<\/p><div class="ips-notice"><p class="ips-heading">huge\.jpg is 2 KB, with 256 million pixels\.<\/p><p>A picture this large makes the new file larger, and a phone may run out of memory\. Save a smaller copy\. You can still go ahead\.<\/p><\/div><\/div>$/);
+    expect(html).not.toMatch(/<img|<canvas|blob:/);
+  });
+
+  it('keeps its own copies of the size and number rules in step with format.ts and options.ts', () => {
+    for (const bytes of [0, 1023, 1024, 51_140, 1024 ** 2 - 1, 24.6 * 1024 ** 2, 34_358_756_359]) expect(slot.sizeWords(bytes)).toBe(format.formatSize(bytes));
+    for (const pixels of [1, 999_999, 1_000_000, 16_550_000, 256_000_000, 4_294_836_225]) {
+      const expected = options.pictureNotice({ largeAdvice: 'x' }, { name: 'p', size: 1e9, status: 'ready', pixels }, { noticeBytes: 1, noticePixels: 1 })!.heading;
+      expect(`p is ${format.formatSize(1e9)}, with ${slot.pixelsWords(pixels)} pixels.`).toBe(expected);
+    }
+  });
+
+  it('keeps its styles in its own stylesheet, every class with the ips- prefix, and imports nothing from the workspace', () => {
+    const css = readFileSync(new URL('../../src/components/ItemPictureSlot/ItemPictureSlot.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const classes = [...css.matchAll(/\.([A-Za-z][\w-]*)/g)].map((match) => match[1]);
+    expect(classes.length).toBeGreaterThan(5);
+    for (const name of classes) expect(name).toMatch(/^ips-/);
+    const source = readFileSync(new URL('../../src/components/ItemPictureSlot/ItemPictureSlot.tsx', import.meta.url), 'utf8');
+    expect(source).not.toMatch(/module\.css/);
+    const imports = [...source.matchAll(/^import\s+(?!type\b).*?from\s+'([^']+)'/gm)].map((match) => match[1]);
+    expect(imports).toEqual(['react', './ItemPictureSlot.css?url']);
   });
 });

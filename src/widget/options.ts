@@ -39,10 +39,11 @@ import {
   type TextRule,
   type TextTable,
 } from './option-values';
-import type { PictureEntry, State } from './state';
+import type { HeldContent } from './held-content';
+import type { ItemPictureEntry, PictureEntry, State } from './state';
 
 /** What each option holds, by option key: a choice's value, a text as typed, or a drawing's lines. `{}` is every option at its start. */
-export type Choices = Readonly<Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[]>>;
+export type Choices = Readonly<Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[] | readonly HeldContent[]>>;
 
 /** Which of a new password's two fields: the password, or the same password again. */
 export type NewPasswordField = 'first' | 'again';
@@ -68,6 +69,13 @@ export type Held = {
   placements?: PlacementTable;
   /** A placement's refused typed value, by key: the sentence of the field that holds it (add-page-placement, decision 4). */
   placementErrors?: Readonly<Record<string, string>>;
+  /** The placed items' pictures, by token (the state's; add-placement-pictures). */
+  itemPictures?: Readonly<Record<string, ItemPictureEntry>>;
+  /**
+   * The sentence for an item picture's problem, from the lazy picture field's module, which holds those words; while it
+   * has not arrived (when no picture can have been picked), a problem holds with the placement's empty sentence.
+   */
+  itemPictureSentence?: (acceptsName: string, entry: ItemPictureEntry) => string | null;
 };
 
 /** What a new password's fields hold, as typed; both '' when nothing is. Only own keys count. */
@@ -102,17 +110,17 @@ export function placedItems(option: Pick<PlacementOption, 'key'>, choices: Choic
 }
 
 /** One shared empty list of contents. */
-const noContents: readonly PlacedContent[] = Object.freeze([]);
+const noContents: readonly HeldContent[] = Object.freeze([]);
 
 /**
  * A placement's contents (add-placement-contents): the list under its contents key, else none. Only a list of plain
  * objects is taken; the engine checks it fully.
  */
-export function placedContents(option: Pick<PlacementOption, 'contentsKey'>, choices: Choices): readonly PlacedContent[] {
+export function placedContents(option: Pick<PlacementOption, 'contentsKey'>, choices: Choices): readonly HeldContent[] {
   const key = option.contentsKey;
   if (key === undefined || !Object.hasOwn(choices, key)) return noContents;
   const held = choices[key];
-  return Array.isArray(held) && held.every((item) => typeof item === 'object' && item !== null && !Array.isArray(item)) ? (held as readonly PlacedContent[]) : noContents;
+  return Array.isArray(held) && held.every((item) => typeof item === 'object' && item !== null && !Array.isArray(item)) ? (held as readonly HeldContent[]) : noContents;
 }
 
 /**
@@ -309,7 +317,7 @@ export function passwordSentence(option: Pick<NewPasswordOption, 'emptySentence'
  * problem by its status (`refused`, `damaged`, `unsupported`); a new password's (`PasswordHoldKind`). `empty`,
  * `reading`, `again-empty`, `again-partial` and `edge-space-quiet` are said under the main button.
  */
-export type HoldKind = TextProblem['kind'] | 'reading' | 'refused' | 'damaged' | 'unsupported' | PasswordHoldKind | 'placement-field' | 'item-words';
+export type HoldKind = TextProblem['kind'] | 'reading' | 'refused' | 'damaged' | 'unsupported' | PasswordHoldKind | 'placement-field' | 'item-words' | 'item-picture';
 
 /**
  * A text, a drawing, a picture or a new password holding the main button back: its key, what is wrong, and the
@@ -328,7 +336,7 @@ export type OptionHold = {
  * not by its field.
  */
 export function holdsUnderButton(hold: Pick<OptionHold, 'kind'>): boolean {
-  return hold.kind === 'empty' || hold.kind === 'reading' || hold.kind === 'again-empty' || hold.kind === 'again-partial' || hold.kind === 'edge-space-quiet' || hold.kind === 'item-words';
+  return hold.kind === 'empty' || hold.kind === 'reading' || hold.kind === 'again-empty' || hold.kind === 'again-partial' || hold.kind === 'edge-space-quiet' || hold.kind === 'item-words' || hold.kind === 'item-picture';
 }
 
 /** The ids the main button's `aria-describedby` may name for a hold: the paragraph under it, and each field's sentence by key. */
@@ -413,7 +421,7 @@ export function optionsHold(tool: string, options: readonly ToolOption[] | undef
       // A typed value that does not fit: held with that field's sentence, so the place sent is always the place shown.
       const error = held.placementErrors && Object.hasOwn(held.placementErrors, option.key) ? held.placementErrors[option.key] : undefined;
       if (typeof error === 'string' && error !== '') return { key: option.key, kind: 'placement-field', sentence: error };
-      const words = itemWordsHold(tool, option, choices, held);
+      const words = itemHold(tool, option, choices, held);
       if (words) return words;
       continue;
     }
@@ -447,7 +455,7 @@ export function optionsHold(tool: string, options: readonly ToolOption[] | undef
  * empty sentence, so nothing unchecked is sent. Sentences are fixed words around the kind's name, number and page; they
  * never quote the words.
  */
-function itemWordsHold(tool: string, option: PlacementOption, choices: Choices, held: Held): OptionHold | null {
+function itemHold(tool: string, option: PlacementOption, choices: Choices, held: Held): OptionHold | null {
   const kinds = option.kinds;
   if (kinds === undefined) return null;
   const rules = placementRule(tool, option.key, held.placements)?.kinds;
@@ -458,12 +466,23 @@ function itemWordsHold(tool: string, option: PlacementOption, choices: Choices, 
   for (let index = 0; index < contents.length; index += 1) {
     const kind = contents[index]!.kind;
     if (typeof kind !== 'string' || !Object.hasOwn(rules, kind)) return outOfStep;
+    const page = places[index]!.page;
+    // A kind that holds a picture (add-placement-pictures, design decision 8): held until its picture is read and ready.
+    if (rules[kind]?.picture !== undefined) {
+      const entry = itemPictureOf(option, contents[index]!, held.itemPictures);
+      const name = heldItemName(kinds, contents, index, page, false);
+      if (entry === undefined) return { key: option.key, kind: 'empty', sentence: `Choose a picture for ${name} first.` };
+      if (entry.status === 'reading') return { key: option.key, kind: 'reading', sentence: `The picture for ${name} is still being read.` };
+      if (entry.status === 'ready') continue;
+      const words = kinds.find((each) => each.value === kind)?.picture;
+      const said = held.itemPictureSentence?.(words?.acceptsName ?? '', entry);
+      return { key: option.key, kind: 'item-picture', sentence: said ? `${heldItemName(kinds, contents, index, page)}: ${said}` : option.emptySentence };
+    }
     const rule = rules[kind]?.text;
     if (rule === undefined) continue;
     const raw = contents[index]!.text;
     const problem = textProblem(cleanText(typeof raw === 'string' ? raw : ''), rule);
     if (problem === null) continue;
-    const page = places[index]!.page;
     if (problem.kind === 'empty') return { key: option.key, kind: 'empty', sentence: `Type the words for ${heldItemName(kinds, contents, index, page, false)} first.`};
     return { key: option.key, kind: 'item-words', sentence: `${heldItemName(kinds, contents, index, page)}: ${textSentence({ emptySentence: '' }, rule, problem)}` };
   }
@@ -568,14 +587,15 @@ export const pictureRereads = 2;
  * holding the picture. "Go back to your file" reads it again after a failure (`picturesToReread`). A file replaced
  * by a newer pick is not held, so it is never read again, and the newer pick counts its own tries from 0.
  */
-export function rereadPicture(entry: PictureEntry | undefined, stillHeld: boolean, tries: number, listing: boolean): 'read-again' | 'damaged' | 'nothing' {
+export function rereadPicture(entry: { readonly status: string } | undefined, stillHeld: boolean, tries: number, listing: boolean): 'read-again' | 'damaged' | 'nothing' {
   if (!listing || !stillHeld || entry?.status !== 'reading') return 'nothing';
   return tries < pictureRereads ? 'read-again' : 'damaged';
 }
 
-/** The keys of the pictures still being read, which "Go back to your file" reads again. */
-export function picturesToReread(state: Pick<State, 'pictures'>): string[] {
-  return Object.keys(state.pictures).filter((key) => state.pictures[key]?.status === 'reading');
+/** The keys of the pictures still being read, and the tokens of placed items' pictures still being read, which "Go back to your file" reads again. */
+export function picturesToReread(state: Pick<State, 'pictures'> & Partial<Pick<State, 'itemPictures'>>): string[] {
+  const items = state.itemPictures ?? {};
+  return [...Object.keys(state.pictures).filter((key) => state.pictures[key]?.status === 'reading'), ...Object.keys(items).filter((token) => items[token]?.status === 'reading')];
 }
 
 /**
@@ -634,4 +654,49 @@ export function enterAction(ready: boolean, sentences: readonly (string | null |
   if (ready) return { kind: 'start' };
   const sentence = sentences.find((each): each is string => typeof each === 'string' && each !== '');
   return sentence === undefined ? { kind: 'nothing' } : { kind: 'say', sentence };
+}
+
+// ---------------------------------------------------------------------------
+// Placed items' pictures (add-placement-pictures). Their bytes never reach the state: useToolRun holds a nameless copy of
+// each by a page-local token, which the item's content on the page names and which is never sent.
+
+/** An item picture's token: `item-` and a number. */
+const itemToken = /^item-\d+$/;
+
+/** The entry of an item's picture, when its content names a well-formed token whose entry is of the same placement and kind. */
+export function itemPictureOf(option: Pick<PlacementOption, 'key'>, content: HeldContent | undefined, pictures: Readonly<Record<string, ItemPictureEntry>> | undefined): ItemPictureEntry | undefined {
+  const token = content?.picture;
+  if (typeof token !== 'string' || !itemToken.test(token) || pictures === undefined || !Object.hasOwn(pictures, token)) return undefined;
+  const entry = pictures[token];
+  return entry !== undefined && entry.key === option.key && entry.kind === content?.kind ? entry : undefined;
+}
+
+/**
+ * What a job sends for a placement's item pictures: for the shown placement with a pictures key, one entry per item, the
+ * held copy for an item whose kind holds a picture and whose token names a ready entry of this placement and kind, `null`
+ * for any other item. `undefined` when no shown placement has one; `null` when an item that holds a picture has none
+ * ready, so nothing is sent.
+ */
+export function itemPicturesToSend<T>(
+  options: readonly ToolOption[] | undefined,
+  choices: Choices,
+  pictures: Readonly<Record<string, ItemPictureEntry>>,
+  held: ReadonlyMap<string, T>,
+): { key: string; files: (T | null)[] } | null | undefined {
+  for (const option of shownOptions(options, choices)) {
+    if (option.kind !== 'placement' || option.picturesKey === undefined || !option.kinds) continue;
+    const files: (T | null)[] = [];
+    for (const content of placedContents(option, choices) as readonly HeldContent[]) {
+      if (!option.kinds.find((kind) => kind.value === content.kind)?.picture) {
+        files.push(null);
+        continue;
+      }
+      const entry = itemPictureOf(option, content, pictures);
+      const file = entry?.status === 'ready' ? held.get(content.picture!) : undefined;
+      if (file === undefined) return null;
+      files.push(file);
+    }
+    return files.length > 0 ? { key: option.picturesKey, files } : undefined;
+  }
+  return undefined;
 }

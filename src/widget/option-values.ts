@@ -385,7 +385,12 @@ export type Place = { page: number; left: Hundredths; top: Hundredths; width: Hu
  * One kind of item's rule (add-placement-contents): whether it holds a text, under the existing text rules, and its own
  * starting size in points. Its words are in the registry (`PlacementKind`), under the same value.
  */
-export type PlacementKindRule = { text?: TextRule; initial?: { width: number; height: number } };
+export type PlacementKindRule = {
+  text?: TextRule;
+  /** A kind that holds a picture (add-placement-pictures): its types and notice sizes, as a picture option's. Never beside `text`. */
+  picture?: PictureRule;
+  initial?: { width: number; height: number };
+};
 
 /**
  * What one placement takes: the most items (1 to 1,000), the smallest side and the starting size in points, whether the
@@ -400,7 +405,12 @@ export type PlacementRule = {
 };
 
 /** What one placed item holds, beside its place (item i of the contents for place i): its kind and, when its kind holds words, its text. */
-export type PlacedContent = { kind: string; text?: string };
+export type PlacedContent = {
+  kind: string;
+  text?: string;
+  /** Never sent: the page's token for an item's picture lives on its own content type (src/widget/held-content.ts), so passing one through is a type error. */
+  picture?: never;
+};
 
 export type PlacementTable = Readonly<Record<string, Readonly<Record<string, PlacementRule>>>>;
 
@@ -440,6 +450,19 @@ export const optionPlacements: PlacementTable = {
             initial: { width: 144, height: 48 },
             keepShape: false,
             kinds: { box: { initial: { width: 72, height: 72 } }, label: { text: { maxLength: 20, characters: 'standard-font' } } },
+          },
+        },
+        // A plain kind and a kind that holds a picture (add-placement-pictures, design decision 10).
+        'harness-placement-pictures': {
+          places: {
+            maxItems: 100,
+            minSide: 12,
+            initial: { width: 144, height: 48 },
+            keepShape: false,
+            kinds: {
+              box: {},
+              photo: { picture: { types: ['image/jpeg', 'image/png'], noticeBytes: 8 * 1024 * 1024, noticePixels: 16_000_000 }, initial: { width: 144, height: 144 } },
+            },
           },
         },
       }

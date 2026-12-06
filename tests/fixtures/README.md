@@ -127,6 +127,17 @@ b.save('scan-g4.tif', 'TIFF', compression='group4')
 
 **Missing:** a file with a JBIG2 image, as no JBIG2 encoder runs on the build machine. PDF.js's JBIG2 decoder is in the same fixed helper data as the JPEG 2000 one, which `images.pdf` tests.
 
+## The item pictures, in `item-pictures/`
+
+For pictures held by placed items (add-placement-pictures), read under a work budget counted from each PNG's header (`src/engines/item-pictures.ts`). `make.mjs` makes both, in a folder of their own so the tests that read every picture in `pictures/` under the picture option's rules are unchanged.
+
+| File | What it is |
+| --- | --- |
+| `bomb.png` | A header claiming 65,535 by 65,535 pixels of 16-bit RGBA (about 34 GB unpacked) over about 10 MB of packed zeros: one fully flushed deflate segment of 1 MiB of zeros repeated, then a final empty block and the zlib check, so a valid stream of about 10 GB of zeros. Read as a picture option's (`pictureOutcome`), its data is inflated until the stream ends (23.7 s in Node on the build machine, then ready); read as an item's (`itemPictureOutcome`), over the budget from its header in under 50 ms with nothing inflated |
+| `narrow.png` | 2,000 by 10 pixels of grey (8-bit RGBA from `@napi-rs/canvas`): too narrow for an item's box to take its shape above a 12-point smallest side |
+
+**Not committed:** `empty-blocks.png`, a 100 by 100 grey PNG header over about 50 MB of empty stored deflate blocks before its real rows, which `tests/unit/item-pictures.test.ts` writes to the system's temporary folder. Read as a picture option's it inflates all 50 MB for nothing (547 ms, then ready); read as an item's it is damaged from its chunk headers, its packed data longer than any encoder would write for its size.
+
 ## The WebP, TIFF and HEIC pictures, in `webp-tiff/`
 
 For WebP and TIFF to PDF. `make-webp-tiff.py` makes them (Pillow 12.3 with libwebp 1.6 and libtiff 4.7, pillow-heif 1.9, ImageMagick 6.9); its header says how to run it. Most are drawn from one 64 by 48 picture: white, with red, green, blue and black corners. Pictures whose structure is crafted on purpose (loops, overlaps, bombs, detail tags with `SECRET-` markers, reduced-size copies and sub-pictures, a 64 KiB-plus `JPEGTables`, BigTIFF, old JPEG, LZMA, pages that pass the 2 GiB budget) are built byte by byte in the unit tests (`tests/unit/tiff-helpers.ts`, `webp-helpers.ts`).
@@ -1377,3 +1388,13 @@ No stream of any fixture is left as "not decoded" or "too large", and none is do
 | `compress-json-bomb.pdf` | Its JSON of dictionaries passes `readDictionaries`' 64 MB cap, so no stream is read (an engine skips or fails there before the reader) | | | | | | |
 | `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` | The plain copy's own failure, "qpdf could not read the file." | | | | | | |
 | `password.pdf`, `compress-password.pdf` without the password | The plain copy's own failure, "A password did not open the file." | | | | | | |
+
+### The item-picture harness engine (`src/harness/engine.ts`, `harness-placement-pictures`)
+
+Run by `tests/unit/harness-engine.test.ts` (add-placement-pictures, task 6.1). The test engine lists each item; for a photo it adds its picture's type and size as shown, never its name or bytes.
+
+| Files | Outcome |
+| --- | --- |
+| Every PDF here, with a box and a photo holding `pictures/wide.jpg` | Its report, the photo listed as `picture jpeg 2000 1500` (`password.pdf` and `compress-password.pdf` with `open-sesame`), except `damaged-cut.pdf`, `damaged-xref.pdf`, `not-a-pdf.pdf` and `compress-json-bomb.pdf`, which fail as the engine's reading of the file (the item pictures are checked first and pass) |
+| `mixed.pdf` with a photo holding each picture in `pictures/` | Ready pictures listed with their size as shown (`turn-1.jpg` to `turn-8.jpg` and `turn-6.png` 160 by 100, `huge.jpg` and `huge.png` 16,000 by 16,000, `text-bomb.png` 1 by 1); `arithmetic.jpg`, `broken.jpg`, `broken.png`, `data-bomb.png`, `zero-size.png`, `p3.icc` and `scan-g4.tif` refused with `PictureRefused` before the file is read |
+| `mixed.pdf` with a photo holding `item-pictures/bomb.png` or `narrow.png` | `bomb.png` refused with `PictureRefused` from its header, nothing inflated; `narrow.png` listed as `picture png 2000 10` |

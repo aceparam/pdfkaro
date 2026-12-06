@@ -8,7 +8,10 @@ import type { Answer } from './form-answers';
 import { prepareForm, type AnswerLengths, type Answers, type PreparedForm } from './form-fields';
 import { fieldBatch, isOneOf, turnedAwayReasons } from './form-limits';
 import { number, progressFraction } from './format';
+import type { HeldContent } from './held-content';
+import { pictureJobWorkLimit } from './item-limits';
 import type { Drawing, Place, PlacedContent } from './option-values';
+import { pictureBox } from './picture-box';
 import { toggledMarks } from './toggles';
 import { turnedAll, turnedPage, type Turns } from './turns';
 
@@ -89,6 +92,26 @@ export type PictureStatus = 'reading' | 'ready' | 'damaged' | 'unsupported' | 'r
 export type PictureEntry = { name: string; size: number; pixels?: number; status: PictureStatus };
 
 /**
+ * A picture chosen for a placed item (add-placement-pictures, design decision 2), by its page-local token: its
+ * placement's key and contents key, its item's kind, what the screen shows, and once read its unpacking work, size as
+ * shown and the placement's smallest side (kept when it is refused for the job's budget, so it can become ready later);
+ * `shaped` once its box took the picture's shape. Never its bytes.
+ */
+export type ItemPictureEntry = {
+  key: string;
+  contentsKey: string;
+  kind: string;
+  name: string;
+  size: number;
+  status: PictureStatus | 'over-budget' | 'over-job-budget';
+  pixels?: number;
+  work?: number;
+  shown?: { width: number; height: number };
+  minSide?: number;
+  shaped?: true;
+};
+
+/**
  * The finished result. `parts` is set when it is a zip holding that many files;
  * `was` is the input's size, for a tool that shows it beside the new size.
  * `{ none: true }` is a job that ended with no new file, because the file could
@@ -160,12 +183,17 @@ export type State = {
    * and "Go back to your file", but not through "Choose another file", a new reading of the file, removing it, "Start
    * again" or leaving the page: they name that file's pages.
    */
-  choices: Readonly<Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[]>>;
+  choices: Readonly<Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[] | readonly HeldContent[]>>;
   /**
    * Each picture option's chosen picture, by key: its name, size, pixels and status, never its bytes,
    * which useToolRun holds beside the files. Kept and cleared as `choices` are. Never written to storage or the address.
    */
   pictures: Readonly<Record<string, PictureEntry>>;
+  /**
+   * Each placed item's picture, by its token (add-placement-pictures): kept and cleared exactly with the items whose
+   * contents name the tokens, never its bytes. Never written to storage or the address.
+   */
+  itemPictures: Readonly<Record<string, ItemPictureEntry>>;
   /**
    * The listed file's form (add-form-fields), worked out once by `prepareForm` when a ready reading with fields arrives;
    * null for every other tool and before the reading. Replaced by a new reading of the file, and cleared by any other
@@ -222,7 +250,14 @@ export type Action =
    * under the placement's contents key in the same action, so the two lists are never seen out of step, and again for
    * each change of an item's words (add-placement-contents).
    */
-  | { type: 'placement-set'; key: string; places: readonly Place[]; contents?: { key: string; items: readonly PlacedContent[] } }
+  | { type: 'placement-set'; key: string; places: readonly Place[]; contents?: { key: string; items: readonly HeldContent[] } }
+  /**
+   * A picture was picked for item `index` of a placement (add-placement-pictures): its token is written into the item's
+   * content and its entry made, `reading` while the worker reads it or `refused` when the page turned it away for its type.
+   */
+  | { type: 'item-picture-chosen'; key: string; contentsKey: string; index: number; token: string; kind: string; name: string; size: number; status: 'reading' | 'refused' }
+  /** An item picture's read answered; `minSide` is its placement's smallest side, in points. */
+  | { type: 'item-picture-read'; token: string; outcome: PictureOutcome; minSide: number }
   /** A picture was picked for an option: `reading` while the worker reads it, or `refused` when the page turned it away for its type. */
   | { type: 'picture-chosen'; key: string; name: string; size: number; status: 'reading' | 'refused' }
   | { type: 'picture-read'; key: string; outcome: PictureOutcome }
@@ -250,6 +285,7 @@ export const initialState: State = {
   turns: null,
   choices: {},
   pictures: {},
+  itemPictures: {},
   form: null,
   answers: {},
   answerLengths: {},
@@ -288,14 +324,14 @@ function withBudget(files: FileEntry[]): FileEntry[] {
   });
 }
 
-export function reducer(state: State, action: Action): State {
+function step(state: State, action: Action): State {
   switch (action.type) {
     case 'added': {
       if (action.files.length === 0) return state;
       const added = action.files.map((file): FileEntry => ({ ...file, status: 'reading' }));
       // A new file starts its page marks, order and turns afresh, but keeps what the options show and the pictures chosen,
       // all but a placement's items, which name the pages of the file it replaces.
-      return { ...initialState, step: 'listing', files: [...state.files, ...added], refused: [], refusedHeic: [], choices: withoutPlaces(state.choices), pictures: state.pictures };
+      return { ...initialState, step: 'listing', files: [...state.files, ...added], refused: [], refusedHeic: [], choices: withoutPlaces(state.choices), pictures: state.pictures, itemPictures: state.itemPictures };
     }
     case 'refused':
       return { ...state, refused: action.names, refusedHeic: action.names.map((_, index) => action.heic?.[index] === true) };
@@ -451,7 +487,33 @@ export function reducer(state: State, action: Action): State {
       if (contents === undefined) return { ...state, choices: { ...state.choices, [action.key]: action.places } };
       // The same light check for the contents, and as many as the places, under a key of their own.
       if (typeof contents.key !== 'string' || contents.key === action.key || !looksLikePlaces(contents.items) || contents.items.length !== action.places.length) return state;
-      return { ...state, choices: { ...state.choices, [action.key]: action.places, [contents.key]: contents.items } };
+      const items = trustedTokens(state.choices[contents.key], contents.items);
+      return { ...state, choices: { ...state.choices, [action.key]: action.places, [contents.key]: items }, itemPictures: unshaped(state.itemPictures, action.places, items) };
+    }
+    case 'item-picture-chosen': {
+      const held = heldContents(state.choices[action.contentsKey]);
+      const content = held[action.index];
+      if (state.step !== 'listing' || !tokenPattern.test(action.token) || Object.hasOwn(state.itemPictures, action.token) || content === undefined || content.kind !== action.kind || content.text !== undefined) return state;
+      if (action.status !== 'reading' && action.status !== 'refused') return state;
+      const items = held.map((each, at) => (at === action.index ? { ...each, picture: action.token } : each));
+      const entry: ItemPictureEntry = { key: action.key, contentsKey: action.contentsKey, kind: action.kind, name: action.name, size: action.size, status: action.status };
+      return { ...state, choices: { ...state.choices, [action.contentsKey]: items }, itemPictures: { ...state.itemPictures, [action.token]: entry } };
+    }
+    case 'item-picture-read': {
+      // Only an entry still being read takes an answer, so a late answer never replaces a newer pick's.
+      const entry = Object.hasOwn(state.itemPictures, action.token) ? state.itemPictures[action.token] : undefined;
+      if (state.step !== 'listing' || entry === undefined || entry.status !== 'reading') return state;
+      const outcome = action.outcome;
+      const base = { key: entry.key, contentsKey: entry.contentsKey, kind: entry.kind, name: entry.name, size: entry.size };
+      const read: ItemPictureEntry =
+        outcome.kind === 'ready' && outcome.width !== undefined && outcome.height !== undefined && outcome.work !== undefined
+          ? { ...base, status: 'over-job-budget', pixels: outcome.pixels, work: outcome.work, shown: { width: outcome.width, height: outcome.height }, minSide: action.minSide }
+          : outcome.kind === 'over-budget'
+            ? { ...base, status: 'over-budget', work: outcome.work }
+            : // A ready answer without its size and work cannot be shaped or counted: damaged, so nothing uncounted is sent.
+              { ...base, status: outcome.kind === 'unsupported' ? 'unsupported' : 'damaged' };
+      // Judged against the job's budget, and shaped if it fits, by the recount the reducer runs after every action.
+      return { ...state, itemPictures: { ...state.itemPictures, [action.token]: read } };
     }
     case 'picture-chosen': {
       if (state.step !== 'listing' || typeof action.key !== 'string' || (action.status !== 'reading' && action.status !== 'refused')) return state;
@@ -464,7 +526,10 @@ export function reducer(state: State, action: Action): State {
       const entry = state.pictures[action.key];
       if (entry === undefined || entry.status !== 'reading') return state;
       const read: PictureEntry =
-        action.outcome.kind === 'ready' ? { ...entry, status: 'ready', pixels: action.outcome.pixels } : { name: entry.name, size: entry.size, status: action.outcome.kind };
+        action.outcome.kind === 'ready'
+          ? { ...entry, status: 'ready', pixels: action.outcome.pixels }
+          : // Only an item picture is read under a work budget: an over-budget answer for an option picture is damaged.
+            { name: entry.name, size: entry.size, status: action.outcome.kind === 'over-budget' ? 'damaged' : action.outcome.kind };
       return { ...state, pictures: { ...state.pictures, [action.key]: read } };
     }
     case 'answer-set': {
@@ -498,6 +563,117 @@ export function reducer(state: State, action: Action): State {
   }
 }
 
+/**
+ * The reducer: each action's step, then the placed items' pictures kept only while an item names their token, and judged
+ * against the job's budget (add-placement-pictures, design decisions 2, 3 and 5).
+ */
+export function reducer(state: State, action: Action): State {
+  const next = step(state, action);
+  if (next === state || (Object.keys(next.itemPictures).length === 0 && next.itemPictures === state.itemPictures)) return next;
+  return budgeted(prunedItemPictures(next));
+}
+
+/**
+ * The item pictures with `shaped` cleared from any whose box no longer has its picture's shape, within the rounding of
+ * whole hundredths (a place set from a drag begun before the reshape, say), so a box is never held to a shape it does not
+ * have. The same object when none changes.
+ */
+function unshaped(pictures: State['itemPictures'], places: readonly Place[], items: readonly HeldContent[]): State['itemPictures'] {
+  let out = pictures;
+  items.forEach((item, index) => {
+    const token = item.picture;
+    const entry = token !== undefined && Object.hasOwn(pictures, token) ? pictures[token] : undefined;
+    const place = places[index];
+    if (!entry?.shaped || !entry.shown || !place) return;
+    const { width, height } = entry.shown;
+    if (Math.abs(place.width * height - place.height * width) <= width + height) return;
+    const rest: ItemPictureEntry = { ...entry };
+    delete rest.shaped;
+    out = { ...out, [token!]: rest };
+  });
+  return out;
+}
+
+/** An item picture's token: `item-` and a number, never an option key or a file name. */
+const tokenPattern = /^item-\d+$/;
+
+/** A placement's contents as the page holds them, or none. */
+function heldContents(value: unknown): readonly HeldContent[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'object' && item !== null && !Array.isArray(item)) ? (value as readonly HeldContent[]) : [];
+}
+
+/**
+ * The contents the placer sent, each token kept only where the content now held already named it, for the same kind,
+ * and each at most once, at the first place holding it; any other is dropped (security 20 and C).
+ */
+function trustedTokens(now: unknown, items: readonly HeldContent[]): readonly HeldContent[] {
+  const known = new Map<string, string>();
+  for (const each of heldContents(now)) if (typeof each.picture === 'string') known.set(each.picture, each.kind);
+  if (known.size === 0 && !items.some((each) => 'picture' in each)) return items;
+  const kept = new Set<string>();
+  return items.map((each) => {
+    if (!('picture' in each)) return each;
+    const { picture, ...rest } = each;
+    if (typeof picture !== 'string' || known.get(picture) !== each.kind || kept.has(picture)) return rest;
+    kept.add(picture);
+    return each;
+  });
+}
+
+/** The item pictures whose token an item of their own placement's contents still names; the same object when all are. */
+export function prunedItemPictures(state: State): State {
+  const tokens = Object.keys(state.itemPictures);
+  // The tokens each contents key names, gathered once: linear in the items and the pictures, never their product.
+  const named = new Map<string, Set<string>>();
+  const namedBy = (contentsKey: string) => {
+    let set = named.get(contentsKey);
+    if (!set) {
+      set = new Set();
+      for (const each of heldContents(state.choices[contentsKey])) if (typeof each.picture === 'string') set.add(each.picture);
+      named.set(contentsKey, set);
+    }
+    return set;
+  };
+  const kept = tokens.filter((token) => namedBy(state.itemPictures[token]!.contentsKey).has(token));
+  if (kept.length === tokens.length) return state;
+  return { ...state, itemPictures: Object.fromEntries(kept.map((token) => [token, state.itemPictures[token]!])) };
+}
+
+/**
+ * The job's budget, worked out again (design decision 3): the ready pictures of each placement keep their place; those
+ * read but past the budget (`over-job-budget`, a fresh read among them) are tried in pick order, each ready while the
+ * placement's sum stays within `pictureJobWorkLimit`. So a ready picture is never refused, and a refused one becomes ready
+ * once the others leave it room. A picture made ready takes its box's shape, unless a side would fall below the smallest.
+ */
+function budgeted(state: State): State {
+  const tokens = Object.keys(state.itemPictures).sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)));
+  if (!tokens.some((token) => state.itemPictures[token]!.status === 'over-job-budget')) return state;
+  const sums = new Map<string, number>();
+  for (const token of tokens) {
+    const entry = state.itemPictures[token]!;
+    if (entry.status === 'ready') sums.set(entry.key, (sums.get(entry.key) ?? 0) + (entry.work ?? 0));
+  }
+  let pictures = state.itemPictures;
+  let choices = state.choices;
+  for (const token of tokens) {
+    const entry = pictures[token]!;
+    const sum = (sums.get(entry.key) ?? 0) + (entry.work ?? 0);
+    if (entry.status !== 'over-job-budget' || sum > pictureJobWorkLimit) continue;
+    sums.set(entry.key, sum);
+    let made: ItemPictureEntry = { ...entry, status: 'ready' };
+    const places = choices[entry.key];
+    const index = heldContents(choices[entry.contentsKey]).findIndex((each) => each.picture === token);
+    const place = Array.isArray(places) ? (places[index] as Place | undefined) : undefined;
+    const shaped = place && entry.shown && entry.minSide !== undefined ? pictureBox(place, entry.shown, entry.minSide) : null;
+    if (shaped && Array.isArray(places)) {
+      choices = { ...choices, [entry.key]: (places as readonly Place[]).map((each, at) => (at === index ? shaped : each)) };
+      made = { ...made, shaped: true };
+    }
+    pictures = { ...pictures, [token]: made };
+  }
+  return pictures === state.itemPictures ? state : { ...state, itemPictures: pictures, choices };
+}
+
 /** A too-large outcome as the state keeps it: its reason and numbers only. */
 function tooLargeOf(outcome: Extract<InspectOutcome, { kind: 'too-large' }>): TooLarge {
   if (outcome.reason === 'page') {
@@ -529,7 +705,7 @@ function withoutPlaces(choices: State['choices']): State['choices'] {
   });
   // An empty list could be a placement or an empty drawing; either way nothing is lost by keeping it.
   if (keys.length === 0) return choices;
-  const kept: Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[]> = { ...choices };
+  const kept: Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[] | readonly HeldContent[]> = { ...choices };
   for (const key of keys) delete kept[key];
   return kept;
 }

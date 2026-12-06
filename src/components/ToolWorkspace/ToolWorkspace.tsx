@@ -22,6 +22,8 @@ import {
   pictureLine,
   placedContents,
   placedItems,
+  heldItemName,
+  itemPictureOf,
   pictureNotice,
   picturePicked,
   pictureSentence,
@@ -34,7 +36,8 @@ import {
   type NewPasswordField as PasswordFieldName,
   type OptionHold,
 } from '../../widget/options';
-import { cleanText, drawingRule, pictureRule, placementErrorId, placementRule, textProblem, type Drawing, type PlacedContent, type TextRule } from '../../widget/option-values';
+import { cleanText, drawingRule, pictureRule, placementErrorId, placementRule, textProblem, type Drawing, type TextRule } from '../../widget/option-values';
+import type { HeldContent } from '../../widget/held-content';
 import { orderSummary } from '../../widget/order';
 import { allAnnouncement, turnAnnouncement, turnCaption, turnChunk, turnedAll, turnedPage, turnOf, turnRules, turnsVersion, type Turns } from '../../widget/turns';
 import { toggledMarks, toggleRules } from '../../widget/toggles';
@@ -101,6 +104,13 @@ function linkStylesheet(href: string): Promise<void> {
 }
 const noHold = () => {};
 type Placer = typeof import('../PagePlacer/PagePlacer').PagePlacer;
+/** A placed item's picture field (add-placement-pictures): its own chunk and stylesheet, fetched with the placer's by a tool whose placement has a kind that holds a picture. */
+const slotLoad = loadOnce(async () => {
+  const module = await import('../ItemPictureSlot/ItemPictureSlot');
+  await linkStylesheet(module.slotStylesheet);
+  return module;
+});
+type SlotModule = typeof import('../ItemPictureSlot/ItemPictureSlot');
 
 /** The id of a placed item's words field, from the placement's own id and the item's index (add-placement-contents). */
 const itemWordsId = (placementId: string, index: number) => `${placementId}-words-${index}`;
@@ -372,24 +382,22 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const showOptions = options.length > 0 && optionsShown(state);
   // The placer's chunk, started at mount (the first pick) for a tool with a placement, before the file is read.
   const hasPlacement = options.some((option) => option.kind === 'placement');
+  const hasPictureKind = options.some((option) => option.kind === 'placement' && option.picturesKey !== undefined);
   const [Placer, setPlacer] = useState<Placer | null>(null);
+  const [slotModule, setSlotModule] = useState<SlotModule | null>(null);
   const [placerFailed, setPlacerFailed] = useState(false);
   const runFailLoad = run.failLoad;
   useEffect(() => {
     if (!hasPlacement) return;
     let live = true;
-    placerLoad.start().then(
-      (module) => {
-        if (live) setPlacer(() => module.PagePlacer);
-      },
-      () => {
-        if (live) setPlacerFailed(true);
-      },
-    );
+    const failed = () => live && setPlacerFailed(true);
+    placerLoad.start().then((module) => live && setPlacer(() => module.PagePlacer), failed);
+    // The picture field's code too, at the same pick, whatever the file holds; it failing is the placer's failure.
+    if (hasPictureKind) slotLoad.start().then((module) => live && setSlotModule(module), failed);
     return () => {
       live = false;
     };
-  }, [hasPlacement]);
+  }, [hasPlacement, hasPictureKind]);
   // The placer's code could not be fetched: every time the page is back on its file (the pick, "Go back to your file",
   // another file), it shows the engine-load failure again, whatever the file holds, never a placement left on "Getting
   // ready" (stage 2, C3). The code is never asked for again (load-once).
@@ -423,6 +431,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const itemWordsSaid = useRef<Record<string, string>>({});
   // The placer reports each change of its chosen item (an add, a removal, another item, the placer gone on "Start
   // again"): the remembered sentence is forgotten, so it is said again next time (stage 2, code 3).
+  // Each placed item's picture's answer is said once, by its token and status, whichever item is chosen (add-placement-pictures).
+  const itemPictureSaid = useRef(new Set<string>());
   const forgetItemWords = useCallback(() => {
     itemWordsSaid.current = {};
   }, []);
@@ -493,8 +503,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // What the rules read besides the choices: the pictures chosen, the new passwords as typed, and which are being typed.
   // Its own dependencies are those the hold depends on, so the memo below follows the same values as before.
   const heldNow = useCallback(
-    (changes: Partial<Held> = {}): Held => ({ pictures: state.pictures, newPasswords: run.newPasswords, typing, placementErrors, ...changes }),
-    [state.pictures, run.newPasswords, typing, placementErrors],
+    (changes: Partial<Held> = {}): Held => ({ pictures: state.pictures, newPasswords: run.newPasswords, typing, placementErrors, itemPictures: state.itemPictures, itemPictureSentence: slotModule?.itemPictureSentence, ...changes }),
+    [state.pictures, run.newPasswords, typing, placementErrors, state.itemPictures, slotModule],
   );
 
   // A shown text that holds the main button back: empty, too long, or with characters its rule does not take.
@@ -755,7 +765,37 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     placement: (key: string) => placementErrorId(fieldId(key)),
   };
   const fieldHoldId = fieldHold ? holdErrorId(fieldHold, options, holdIds) : null;
-  const describedBy = [tiedSentence ? whyNotId : null, form && !formHasFields ? noFieldsId : null, fieldHoldId, ...huge.map(hugeId), ...pictureNotices.map(({ key }) => pictureNoticeId(key))]
+  // Each placed item as the picture field and its notices read it (add-placement-pictures): its picture's entry, name and rule.
+  const pictureItems = (option: PlacementOption) => {
+    const contents = placedContents(option, state.choices);
+    const places = placedItems(option, state.choices);
+    const rules = placementRule(toolId, option.key)?.kinds;
+    return contents.map((content, index) => {
+      const kind = option.kinds?.find((each) => each.value === content.kind);
+      return { entry: itemPictureOf(option, content, state.itemPictures), name: heldItemName(option.kinds ?? [], contents, index, places[index]?.page ?? 1, false), rule: rules?.[content.kind]?.picture, largeAdvice: kind?.picture?.largeAdvice };
+    });
+  };
+  // Each item picture's answer said once by the status region, with the item's name, whichever item is chosen.
+  useEffect(() => {
+    const option = options.find((each): each is PlacementOption => each.kind === 'placement' && each.picturesKey !== undefined);
+    if (!option || !slotModule) return;
+    const contents = placedContents(option, state.choices);
+    const places = placedItems(option, state.choices);
+    contents.forEach((content, index) => {
+      const entry = itemPictureOf(option, content, state.itemPictures);
+      const key = `${content.picture}:${entry?.status}`;
+      const words = option.kinds?.find((kind) => kind.value === content.kind)?.picture;
+      const said = entry && words && !itemPictureSaid.current.has(key) ? slotModule.itemPictureSaid(heldItemName(option.kinds ?? [], contents, index, places[index]?.page ?? 1), words.acceptsName, entry) : null;
+      if (said === null) return;
+      itemPictureSaid.current.add(key);
+      setAnnouncement(said);
+    });
+  }, [options, slotModule, state.choices, state.itemPictures, setAnnouncement]);
+  // One notice above the main button for placed items' very large pictures (design decision 9), in the field's module.
+  const pictureOption = showOptions ? drawnOptions.find((option): option is PlacementOption => option.kind === 'placement' && option.picturesKey !== undefined) : undefined;
+  const itemsNotice = pictureOption && slotModule ? slotModule.itemPicturesNotice(pictureItems(pictureOption)) : null;
+  const itemsNoticeId = `${toolId}-item-pictures`;
+  const describedBy = [tiedSentence ? whyNotId : null, form && !formHasFields ? noFieldsId : null, fieldHoldId, ...huge.map(hugeId), ...pictureNotices.map(({ key }) => pictureNoticeId(key)), itemsNotice ? itemsNoticeId : null]
     .filter(Boolean)
     .join(' ');
   // A placed item's words field (add-placement-contents), drawn in the placer's slot for the chosen item when its kind
@@ -764,6 +804,16 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     const places = placedItems(option, state.choices);
     const contents = placedContents(option, state.choices);
     const content = contents[index];
+    // An item whose kind holds a picture (add-placement-pictures): the lazy picture field, its words and sentences from here.
+    const picture = option.kinds?.find((kind) => kind.value === content?.kind)?.picture;
+    if (picture && content) {
+      if (!slotModule) return <p>Getting ready</p>;
+      const item = pictureItems(option)[index]!;
+      return (
+        <slotModule.ItemPictureSlot key={index} words={picture} id={`${fieldId(option.key)}-picture-${index}`} types={item.rule?.types ?? []} item={item}
+          Picker={FilePicker} focus={focus} onPick={(file) => void run.pickItemPicture(option.key, index, file)} />
+      );
+    }
     const words = option.kinds?.find((kind) => kind.value === content?.kind)?.text;
     const rules = placementRule(toolId, option.key)?.kinds;
     const rule = content && rules && Object.hasOwn(rules, content.kind) ? rules[content.kind]?.text : undefined;
@@ -772,7 +822,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     const id = itemWordsId(fieldId(option.key), index);
     const raw = typeof content.text === 'string' ? content.text : '';
     const type = (value: string) => {
-      const items: PlacedContent[] = contents.map((each, at) => (at === index ? { kind: each.kind, text: value } : each));
+      const items: HeldContent[] = contents.map((each, at) => (at === index ? { kind: each.kind, text: value } : each));
       run.setPlacement(option.key, places, { key: contentsKey, items });
       // Its sentence is said once when it first appears or changes kind, never for each character, nothing when it goes.
       const problem = rule ? textProblem(cleanText(value), rule) : null;
@@ -1135,6 +1185,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
                       onChange={(places, contents) => run.setPlacement(option.key, places, contents && option.contentsKey ? { key: option.contentsKey, items: contents } : undefined)}
                       onChoose={option.kinds ? forgetItemWords : undefined}
                       itemFields={option.kinds ? (index, focus) => itemWordsSlot(option, index, focus) : undefined}
+                      keepsShape={option.picturesKey ? placedContents(option, state.choices).map((each) => { const entry = itemPictureOf(option, each, state.itemPictures); return entry?.shaped && entry.shown ? entry.shown.width / entry.shown.height : undefined; }) : undefined}
                       onAskPreview={run.askPreview}
                       onHold={placementHolds.get(option.key) ?? noHold}
                       onAnnounce={setAnnouncement}
@@ -1181,6 +1232,14 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
               </Notice>
             </div>
           ))}
+
+          {itemsNotice ? (
+            <div id={itemsNoticeId}>
+              <Notice heading={itemsNotice.heading}>
+                <p>{itemsNotice.advice}</p>
+              </Notice>
+            </div>
+          ) : null}
 
           {askingPassword && problem ? (
             <PasswordField

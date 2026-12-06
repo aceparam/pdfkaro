@@ -7,7 +7,7 @@
 import type { Progress } from '../engines/types';
 import { finishedAs, type FailureKind } from '../widget/state';
 import { ToolError, type RunResult } from '../workers/client';
-import type { ZipNaming } from '../workers/messages';
+import type { ItemPictures, ZipNaming } from '../workers/messages';
 
 /** What a job ended with: one output (a file or a zip of `parts` files), no new file, a failure, or Cancel. */
 export type JobOutcome =
@@ -18,7 +18,9 @@ export type JobOutcome =
 
 export type Job = {
   /** The page's client, or a made-up one in a test. */
-  client: { run(files: Blob[], passwords: (string | undefined)[], options: Record<string, unknown>, onProgress: (progress: Progress) => void, zip?: ZipNaming, pictures?: Record<string, Blob>): Promise<RunResult> };
+  client: {
+    run(files: Blob[], passwords: (string | undefined)[], options: Record<string, unknown>, onProgress: (progress: Progress) => void, zip?: ZipNaming, pictures?: Record<string, Blob>, itemPictures?: ItemPictures): Promise<RunResult>;
+  };
   inputs: Blob[];
   /** Each input's own password, in order. */
   passwords: (string | undefined)[];
@@ -26,6 +28,8 @@ export type Job = {
   options: Record<string, unknown>;
   zip?: ZipNaming;
   pictures?: Record<string, Blob>;
+  /** The placed items' pictures (add-placement-pictures), sent by reference beside the files. */
+  itemPictures?: ItemPictures;
   /** Whether the tool has words for a job that gives no new file (`noSmaller`). */
   hasNoSmallerWords: boolean;
   onProgress(progress: Progress): void;
@@ -46,7 +50,7 @@ export type Job = {
  */
 export async function runJob(job: Job): Promise<JobOutcome> {
   try {
-    const { outputs, parts } = await job.client.run(job.inputs, job.passwords, job.options, job.onProgress, job.zip, job.pictures);
+    const { outputs, parts } = await job.client.run(job.inputs, job.passwords, job.options, job.onProgress, job.zip, job.pictures, job.itemPictures);
     const output = outputs[0];
     // No file is "no smaller", for a tool with words for it; for any other tool, the engine's failure.
     const shown = finishedAs(output !== undefined, job.hasNoSmallerWords);
@@ -68,6 +72,15 @@ export async function runJob(job: Job): Promise<JobOutcome> {
     }
     return { kind: 'failed', failure: 'engine' };
   }
+}
+
+/**
+ * The tokens of placed items' pictures the page still holds a copy of though no item names them any more (add-placement-
+ * pictures, design decision 2): their item was removed, a new picture was chosen for it, or the file was replaced,
+ * removed or read again. useToolRun forgets each, and ends a read still running for one. A plain function, tested in Node.
+ */
+export function forgetItemFiles(held: Iterable<string>, itemPictures: Readonly<Record<string, unknown>>): string[] {
+  return [...held].filter((token) => /^item-\d+$/.test(token) && !Object.hasOwn(itemPictures, token));
 }
 
 /**
