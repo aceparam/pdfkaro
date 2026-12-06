@@ -210,8 +210,11 @@ Shared, in `options.ts` (holds and the big notice) and in the slot's own module 
 - A picture placed over text does not remove the text under it (as whiteout).
 - The request exception (decision 11).
 - The work budget: a picture that would take too much work to unpack is turned away when chosen.
+- Starting a job tells GitHub that every chosen picture was within the work budgets (the per-picture and per-job budgets hold the main button); nothing of the pictures' contents, names or sizes. Beside the WebP and TIFF to PDF paragraph, or folded into the site-wide sentence of WebP and TIFF question 11 (privacy, stage 1 round 2).
 
 ## What `add-edit-pdf-images` will then do
+
+It must not go live until the owner has answered question 8 (the request exception) or the waiting "Uniform requests" question (2), and its Privacy draft must say so (program manager, stage 1 round 2).
 
 Add an "Image" kind to Edit PDF's placement with picture words (draft) and a rule, `picturesKey`, `inspectPicture` built on `item-pictures.ts`, and `fflate` in its read and job sets; that makes `/edit-pdf` fetch fflate, the picture code and the slot after every pick, which it must name with the uniform-request tests. Its engine calls `acceptedItemPictures` after `acceptedContents`, and draws each picture inside its box with Sign PDF's steps (`jpegForPdf`, `pngForPdf`, `orientedMatrix`), kept compressed, the same picture bytes written once (`sharedBytes`; the worker already reads a repeated Blob once), under the drawing step's size budget (`picture-too-large`, naming the item). It updates the page text, the hub words, the Privacy draft (the facts above) and the `check:worker` rule that `edit-pdf-*.js` imports no `picture-*.js`.
 
