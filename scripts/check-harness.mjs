@@ -35,6 +35,10 @@ const tells = [
   'harness-placement-kinds',
   'Where to put the test items',
   'A box holds no words.',
+  // The fourth harness tool's slug and words (add-placement-pictures).
+  'harness-placement-pictures',
+  'Where to put the test photos',
+  'Test placement of photos',
 ];
 const files = walk(dist);
 const problems = [];

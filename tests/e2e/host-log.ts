@@ -84,9 +84,9 @@ async function fileFor(root: string, decoded: string): Promise<string | null> {
   return null;
 }
 
-/** Starts the server on a free port of 127.0.0.1. */
-export async function startHostLog(): Promise<HostLog> {
-  const root = await realpath(distRoot);
+/** Starts the server on a free port of 127.0.0.1, for dist/ or another build folder (dist-harness/, add-placement-pictures). */
+export async function startHostLog(folder: string = distRoot): Promise<HostLog> {
+  const root = await realpath(folder);
   const requests: Logged[] = [];
   let open = 0;
   let slow = false;

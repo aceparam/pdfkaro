@@ -5,7 +5,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { EngineModule } from '../../src/engines/types';
-import { tools, type Tool } from '../../src/tools/registry';
+import { tools, type Tool, type ToolOption } from '../../src/tools/registry';
 
 const engineIds = readdirSync(join(__dirname, '../../src/engines/tools'))
   .filter((name) => name.endsWith('.ts'))
@@ -17,6 +17,24 @@ function missingPictureReaders(list: readonly Pick<Tool, 'id' | 'widget'>[], eng
     .filter((tool) => (tool.widget?.options ?? []).some((option) => option.kind === 'picture'))
     .filter((tool) => typeof engines[tool.id]?.inspectPicture !== 'function')
     .map((tool) => tool.id);
+}
+
+/**
+ * What is wrong with the engine of each tool among `list` whose placement has a kind that holds a picture
+ * (add-placement-pictures): it must read pictures (`inspectPicture`) and load fflate both to read and in its job, so the
+ * files fetched never depend on the pictures chosen.
+ */
+function pictureKindEngineProblems(list: readonly Pick<Tool, 'id' | 'widget'>[], engines: Readonly<Record<string, Partial<EngineModule> | undefined>>): string[] {
+  const problems: string[] = [];
+  for (const tool of list) {
+    const holds = (tool.widget?.options ?? []).some((option) => option.kind === 'placement' && (option.kinds ?? []).some((kind) => kind.picture !== undefined));
+    if (!holds) continue;
+    const engine = engines[tool.id];
+    if (typeof engine?.inspectPicture !== 'function') problems.push(`${tool.id}: no picture reader`);
+    if (!engine?.loads?.read.includes('fflate')) problems.push(`${tool.id}: fflate is not in its read set`);
+    if (!engine?.loads?.job.includes('fflate')) problems.push(`${tool.id}: fflate is not in its job set`);
+  }
+  return problems;
 }
 
 /** The tools among `list` whose form words and engine disagree: words without `'form-fields'` declared, or the reverse. */
@@ -71,6 +89,32 @@ describe('engines and the registry', () => {
     expect(missingPictureReaders([entry], {})).toEqual(['test-picture']);
     expect(missingPictureReaders([entry], { 'test-picture': { run, inspectPicture: async () => ({ kind: 'damaged' }) } })).toEqual([]);
     expect(missingPictureReaders([merge], {})).toEqual([]);
+  });
+
+  it('gives every tool and harness tool with a picture kind an engine that reads pictures and loads fflate to read and in its job', async () => {
+    const engines: Record<string, Partial<EngineModule>> = {};
+    for (const tool of tools.filter((each) => each.runsIn === 'browser')) engines[tool.id] = (await import(`../../src/engines/tools/${tool.id}.ts`)) as Partial<EngineModule>;
+    expect(pictureKindEngineProblems(tools, engines)).toEqual([]);
+    const { harnessTools } = await import('../../src/harness/tools');
+    const { harnessEngines } = await import('../../src/harness/engine');
+    expect(pictureKindEngineProblems(harnessTools as unknown as Tool[], harnessEngines)).toEqual([]);
+    // The fourth harness tool is the one checked.
+    expect(harnessTools.filter((tool) => ((tool.widget?.options ?? []) as readonly ToolOption[]).some((option) => option.kind === 'placement' && option.kinds?.some((kind) => kind.picture !== undefined))).map((tool) => tool.id)).toEqual(['harness-placement-pictures']);
+  });
+
+  it('finds a picture kind whose engine has no picture reader, or no fflate to read or in its job', async () => {
+    const { harnessTools } = await import('../../src/harness/tools');
+    const tool = harnessTools.find((each) => each.id === 'harness-placement-pictures') as unknown as Tool;
+    const run: EngineModule['run'] = async () => [];
+    const inspectPicture: EngineModule['inspectPicture'] = async () => ({ kind: 'damaged' });
+    const id = tool.id;
+    expect(pictureKindEngineProblems([tool], { [id]: { run, inspectPicture, loads: { read: ['qpdf', 'fflate'], job: ['qpdf', 'fflate'] } } })).toEqual([]);
+    expect(pictureKindEngineProblems([tool], { [id]: { run, loads: { read: ['qpdf', 'fflate'], job: ['qpdf', 'fflate'] } } })).toEqual([`${id}: no picture reader`]);
+    expect(pictureKindEngineProblems([tool], { [id]: { run, inspectPicture, loads: { read: ['qpdf'], job: ['qpdf', 'fflate'] } } })).toEqual([`${id}: fflate is not in its read set`]);
+    expect(pictureKindEngineProblems([tool], { [id]: { run, inspectPicture, loads: { read: ['qpdf', 'fflate'], job: ['qpdf'] } } })).toEqual([`${id}: fflate is not in its job set`]);
+    expect(pictureKindEngineProblems([tool], {})).toHaveLength(3);
+    // A tool with no picture kind is never asked.
+    expect(pictureKindEngineProblems(tools, {})).toEqual([]);
   });
 
   it('gives form words to a tool exactly when its engine declares form fields', async () => {

@@ -56,7 +56,7 @@ export function want(queue: ThumbnailQueue, id: string): ThumbnailQueue {
  */
 export function next(
   queue: ThumbnailQueue,
-  state: Pick<State, 'step' | 'files'> & Partial<Pick<State, 'pictures'>>,
+  state: Pick<State, 'step' | 'files'> & Partial<Pick<State, 'pictures' | 'itemPictures'>>,
   items: readonly { id: string; fileId: string }[],
 ): string | undefined {
   if (queue.drawing !== null || !free(state)) return undefined;
@@ -73,10 +73,11 @@ export function started(queue: ThumbnailQueue, id: string): ThumbnailQueue {
 }
 
 /** Whether nothing stands in the way of a drawing: the list is shown and no file or picture is being read. */
-function free(state: Pick<State, 'step' | 'files'> & Partial<Pick<State, 'pictures'>>): boolean {
+function free(state: Pick<State, 'step' | 'files'> & Partial<Pick<State, 'pictures' | 'itemPictures'>>): boolean {
   if (state.step !== 'listing') return false;
   if (state.files.some((file) => file.status === 'reading' || file.checking)) return false;
-  return !Object.values(state.pictures ?? {}).some((picture) => picture.status === 'reading');
+  // A placed item's picture being read holds drawings back too (add-placement-pictures).
+  return !Object.values(state.pictures ?? {}).some((picture) => picture.status === 'reading') && !Object.values(state.itemPictures ?? {}).some((picture) => picture.status === 'reading');
 }
 
 /** A preview is asked for: it replaces any waiting one. A page whose preview failed for its file is never asked again. */
@@ -90,7 +91,7 @@ export function wantPreview(queue: ThumbnailQueue, ask: PreviewAsk): ThumbnailQu
  * (a running preview's slot stays taken until it answers or its worker ends, even when its answer will be dropped),
  * its file has been read, and no file or picture is being read.
  */
-export function nextPreview(queue: ThumbnailQueue, state: Pick<State, 'step' | 'files'> & Partial<Pick<State, 'pictures'>>): PreviewAsk | undefined {
+export function nextPreview(queue: ThumbnailQueue, state: Pick<State, 'step' | 'files'> & Partial<Pick<State, 'pictures' | 'itemPictures'>>): PreviewAsk | undefined {
   const ask = queue.previewWanted;
   if (ask === null || queue.drawing !== null || !free(state)) return undefined;
   if (!state.files.some((file) => file.id === ask.fileId && file.status === 'ready')) return undefined;

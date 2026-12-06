@@ -26,6 +26,7 @@ import {
   type TextRule,
 } from '../../src/widget/option-values';
 import { passwordAdvice, ruleAdvice } from '../../src/widget/options';
+import { maxPlacedItems } from '../../src/widget/item-limits';
 import { toggleRules } from '../../src/widget/toggles';
 import { turnRules } from '../../src/widget/turns';
 import { allPages, hubPages, pageWords, relatedItems } from '../../src/tools/queries';
@@ -1445,6 +1446,20 @@ function optionProblems(
         if (page.preset && Object.hasOwn(page.preset, contents)) problems.push(`${contents}: the preset of ${page.slug} uses the contents key`);
       }
     }
+    // A placement's pictures key (add-placement-pictures) is checked as an option key is: the job carries it beside them.
+    if (option.kind === 'placement' && option.picturesKey !== undefined) {
+      const pictures = option.picturesKey;
+      if (!/^[a-z][a-zA-Z0-9]*$/.test(pictures)) problems.push(`${pictures}: the pictures key is not a plain word`);
+      if (itemKeys.has(pictures)) problems.push(`${pictures}: the pictures key is one the page's items send`);
+      if (workerKeys.has(pictures)) problems.push(`${pictures}: the pictures key is one the worker sends`);
+      if (formKeys.has(pictures)) problems.push(`${pictures}: the pictures key is one a form tool's job carries`);
+      if (keys.includes(pictures)) problems.push(`${pictures}: the pictures key is used by another option`);
+      if (pictures === option.contentsKey) problems.push(`${pictures}: the pictures key is the contents key`);
+      if (options.some((each) => each !== option && each.kind === 'placement' && (each.contentsKey === pictures || each.picturesKey === pictures))) problems.push(`${pictures}: the pictures key is used by another placement`);
+      for (const page of tool.pages) {
+        if (page.preset && Object.hasOwn(page.preset, pictures)) problems.push(`${pictures}: the preset of ${page.slug} uses the pictures key`);
+      }
+    }
   }
   // A preset never uses a form key either, whether or not the tool has options.
   for (const page of tool.pages) {
@@ -1532,8 +1547,27 @@ function placementProblems(toolId: string, option: PlacementOption, placements: 
         if (!plain(kind.text.label)) problems.push(`${option.key}: the ${kind.value} kind's text label is empty or not plain`);
         if (!plain(kind.text.hint)) problems.push(`${option.key}: the ${kind.value} kind's text hint is empty or not plain`);
       }
+      // A kind that holds a picture (add-placement-pictures): its words plain, and never beside words of its own.
+      if (kind.picture !== undefined) {
+        if (kind.text !== undefined) problems.push(`${option.key}: the ${kind.value} kind holds both words and a picture`);
+        const pictureWords: [string, string | undefined, boolean][] = [
+          ['label', kind.picture.label, true],
+          ['pick label', kind.picture.pickLabel, true],
+          ['again label', kind.picture.againLabel, true],
+          ['hint', kind.picture.hint, true],
+          ['accepts name', kind.picture.acceptsName, true],
+          ['large advice', kind.picture.largeAdvice, false],
+        ];
+        for (const [name, said, needed] of pictureWords) {
+          if ((needed || said !== undefined) && !plain(said)) problems.push(`${option.key}: the ${kind.value} kind's picture ${name} is empty or not plain`);
+        }
+      }
     }
   }
+  // The pictures key is given exactly when a kind holds a picture.
+  const pictureKind = (option.kinds ?? []).some((kind) => kind.picture !== undefined);
+  if (pictureKind && option.picturesKey === undefined) problems.push(`${option.key}: a placement with a picture kind has no pictures key`);
+  if (!pictureKind && option.picturesKey !== undefined) problems.push(`${option.key}: a placement with no picture kind has a pictures key`);
   const rule = placementRule(toolId, option.key, placements);
   if (rule === undefined) {
     problems.push(`${option.key}: no line in optionPlacements`);
@@ -1559,12 +1593,17 @@ function placementProblems(toolId: string, option: PlacementOption, placements: 
         if (Number(match[1]!.replaceAll(',', '')) !== text.maxLength) problems.push(`${option.key}: the ${kind.value} kind's hint names ${match[1]} characters, not the most characters`);
       }
     }
+    if (kindRule.text !== undefined && kindRule.picture !== undefined) problems.push(`${option.key}: the ${kind.value} kind's rule holds both a text and a picture`);
+    if ((kind.picture !== undefined) !== (kindRule.picture !== undefined)) problems.push(`${option.key}: the ${kind.value} kind's picture field and its rule's picture do not match`);
+    if (kindRule.picture !== undefined) {
+      for (const problem of pictureRuleProblems(kindRule.picture, kind.picture?.hint ?? '')) problems.push(`${option.key}: the ${kind.value} kind's ${problem}`);
+    }
     const start = kindRule.initial;
     if (start !== undefined && !(start.width >= rule.minSide && start.height >= rule.minSide && Number.isFinite(start.width) && Number.isFinite(start.height))) {
       problems.push(`${option.key}: the ${kind.value} kind's starting size is smaller than the smallest side`);
     }
   }
-  if (!Number.isInteger(rule.maxItems) || rule.maxItems < 1 || rule.maxItems > 1000) problems.push(`${option.key}: the most items is not a whole number from 1 to 1,000`);
+  if (!Number.isInteger(rule.maxItems) || rule.maxItems < 1 || rule.maxItems > maxPlacedItems) problems.push(`${option.key}: the most items is not a whole number from 1 to 1,000`);
   if (!(rule.minSide >= 1 && rule.minSide <= 144)) problems.push(`${option.key}: the smallest side is not from 1 to 144 points`);
   if (!(rule.initial.width >= rule.minSide && rule.initial.height >= rule.minSide && Number.isFinite(rule.initial.width) && Number.isFinite(rule.initial.height))) {
     problems.push(`${option.key}: the starting size is smaller than the smallest side`);
@@ -1643,18 +1682,28 @@ function pictureProblems(toolId: string, option: PictureOption, pictures: Pictur
     problems.push(`${option.key}: no line in optionPictures`);
     return problems;
   }
+  for (const problem of pictureRuleProblems(rule, option.hint)) problems.push(`${option.key}: ${problem}`);
+  return problems;
+}
+
+/**
+ * What is wrong with a picture rule, and a hint naming its notice size: shared by a picture option and a placement kind
+ * that holds a picture (add-placement-pictures), each sentence without its key.
+ */
+function pictureRuleProblems(rule: PictureRule, hint: string): string[] {
+  const problems: string[] = [];
   const types: readonly string[] = rule.types;
   if (types.length < 1 || types.length > 2 || new Set(types).size !== types.length || !types.every((type) => pictureTypes.has(type))) {
-    problems.push(`${option.key}: the types are not JPG, PNG or both, once each`);
+    problems.push('the types are not JPG, PNG or both, once each');
   }
   const megabytes = rule.noticeBytes / megabyte;
-  if (!Number.isInteger(megabytes) || megabytes < 1 || megabytes > 50) problems.push(`${option.key}: the notice size is not a whole number of MB from 1 to 50`);
+  if (!Number.isInteger(megabytes) || megabytes < 1 || megabytes > 50) problems.push('the notice size is not a whole number of MB from 1 to 50');
   const millions = rule.noticePixels / 1_000_000;
-  if (!Number.isInteger(millions) || millions < 1 || millions > 100) problems.push(`${option.key}: the notice pixels are not a whole number of millions from 1 to 100`);
+  if (!Number.isInteger(millions) || millions < 1 || millions > 100) problems.push('the notice pixels are not a whole number of millions from 1 to 100');
   // "One over 8 MB": a hint that names a size in MB names the notice size, so the two cannot drift apart.
-  for (const match of option.hint.matchAll(/(\d[\d,.]*)\s*MB\b/g)) {
+  for (const match of hint.matchAll(/(\d[\d,.]*)\s*MB\b/g)) {
     const named = match[1] ?? '';
-    if (Number(named.replaceAll(',', '')) !== megabytes) problems.push(`${option.key}: the hint names ${named} MB, not the notice size`);
+    if (Number(named.replaceAll(',', '')) !== megabytes) problems.push(`the hint names ${named} MB, not the notice size`);
   }
   return problems;
 }
@@ -2667,7 +2716,7 @@ describe('placement kinds (add-placement-contents)', async () => {
     expect(problems(entry([placement]))).toEqual([]);
     expect(problems(entry([way, placement]))).toEqual([]);
     expect(problems(entry([plainPlacement]), table(plainRule))).toEqual([]);
-    expect(harnessTools.map((tool) => tool.id)).toEqual(['harness-placement', 'harness-placement-shape', 'harness-placement-kinds']);
+    expect(harnessTools.map((tool) => tool.id)).toEqual(['harness-placement', 'harness-placement-shape', 'harness-placement-kinds', 'harness-placement-pictures']);
     for (const tool of harnessTools) expect(problems(tool as unknown as Tool, optionPlacements), tool.id).toEqual([]);
     // Edit PDF is the one published tool with a placement, and its kinds are sound (add-edit-pdf).
     const published = tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement'));
@@ -2745,5 +2794,133 @@ describe('placement kinds (add-placement-contents)', async () => {
     expect(problems(entry([{ ...plainPlacement, contentsKey: 'items' }]), table(plainRule))).toContain('places: a placement with no kinds has a contents key');
     expect(problems(entry([{ ...plainPlacement, kindLabel: 'What to add' }]), table(plainRule))).toContain('places: a placement with no kinds has a kindLabel');
     expect(problems(entry([plainPlacement]), table(rule))).toContain('places: the kinds are not those of optionPlacements');
+  });
+});
+
+describe('placement pictures (add-placement-pictures)', async () => {
+  const { harnessTools } = await import('../../src/harness/tools');
+  type Placements = typeof optionPlacements;
+  const photoWords = {
+    label: 'Picture',
+    pickLabel: 'Choose a picture',
+    againLabel: 'Choose another picture',
+    hint: 'A JPG or PNG picture. One over 8 MB or 16 million pixels still works but makes the file large.',
+    acceptsName: 'a JPG or PNG picture',
+  };
+  const kinds: PlacementOption['kinds'] = [
+    { value: 'box', name: 'box', names: 'boxes', withArticle: 'a box', option: 'Box' },
+    { value: 'photo', name: 'photo', names: 'photos', withArticle: 'a photo', option: 'Photo', picture: photoWords },
+  ];
+  const placement: PlacementOption = {
+    kind: 'placement',
+    key: 'places',
+    label: 'Where to put the photos',
+    hint: 'Drag an item, or type where it goes.',
+    itemName: 'item',
+    itemsName: 'items',
+    itemWithArticle: 'an item',
+    addLabel: 'Add it on this page',
+    emptySentence: 'Add an item first.',
+    kinds,
+    contentsKey: 'items',
+    kindLabel: 'What to add',
+    picturesKey: 'pictures',
+  };
+  const way: ToolOption = { kind: 'choice', key: 'way', legend: 'How', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' };
+  const watermark = tools.find((each) => each.id === 'watermark-pdf');
+  if (watermark === undefined || watermark.widget === undefined) throw new Error('watermark-pdf has no widget');
+  const base = watermark.widget;
+  const entry = (options: ToolOption[], change: Partial<Tool> = {}): Tool => ({ ...watermark, id: 'test-place', ...change, widget: { ...base, options } }) as Tool;
+  const photoRule: PictureRule = { types: ['image/jpeg', 'image/png'], noticeBytes: 8 * megabyte, noticePixels: 16_000_000 };
+  const kindRules: PlacementRule['kinds'] = { box: {}, photo: { picture: photoRule, initial: { width: 144, height: 144 } } };
+  const rule: PlacementRule = { maxItems: 100, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false, kinds: kindRules };
+  const table = (each: PlacementRule = rule): Placements => ({ 'test-place': { places: each } });
+  const withPhoto = (change: Record<string, unknown>) => table({ ...rule, kinds: { ...kindRules, photo: { ...kindRules!.photo!, ...change } } });
+  const problems = (tool: Tool, placements: Placements = table()) =>
+    optionProblems(tool, tool.widget?.options?.some((option) => option.key === 'way') ? { ...optionValues, 'test-place': { way: ['a', 'b'] } } : optionValues, optionTexts, optionDrawings, optionPictures, optionPasswords, placements);
+  const withKind = (change: Record<string, unknown>) => ({ ...placement, kinds: kinds.map((kind, at) => (at === 1 ? { ...kind, ...change } : kind)) });
+
+  it('are sound for a sound entry and for the fourth harness tool, checked by importing it, and for no published tool', () => {
+    expect(problems(entry([placement]))).toEqual([]);
+    expect(problems(entry([way, placement]))).toEqual([]);
+    const fourth = harnessTools.find((tool) => tool.id === 'harness-placement-pictures');
+    expect(fourth).toBeDefined();
+    for (const tool of harnessTools) expect(problems(tool as unknown as Tool, optionPlacements), tool.id).toEqual([]);
+    // No published tool has a kind that holds a picture yet (add-edit-pdf-images adds Edit PDF's).
+    const withPictures = tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement' && option.kinds?.some((kind) => kind.picture !== undefined)));
+    expect(withPictures).toEqual([]);
+    for (const tool of tools) {
+      for (const option of tool.widget?.options ?? []) if (option.kind === 'placement') expect(option.picturesKey, tool.id).toBeUndefined();
+    }
+  });
+
+  it('fail when a kind holds both words and a picture, in the registry or in its rule', () => {
+    const text = { label: 'Words', hint: `Up to 20 characters. ${ruleAdvice['standard-font']}` };
+    expect(problems(entry([withKind({ text })]), withPhoto({ text: { maxLength: 20, characters: 'standard-font' } }))).toContain('places: the photo kind holds both words and a picture');
+    expect(problems(entry([withKind({ text })]), withPhoto({ text: { maxLength: 20, characters: 'standard-font' } }))).toContain("places: the photo kind's rule holds both a text and a picture");
+  });
+
+  it('fail when a kind holds picture words exactly when its rule holds no picture rule', () => {
+    expect(problems(entry([withKind({ picture: undefined })]))).toContain("places: the photo kind's picture field and its rule's picture do not match");
+    expect(problems(entry([placement]), withPhoto({ picture: undefined }))).toContain("places: the photo kind's picture field and its rule's picture do not match");
+  });
+
+  it('fail when a picture word is empty or not plain', () => {
+    const named: [keyof typeof photoWords | 'largeAdvice', string][] = [
+      ['label', 'label'],
+      ['pickLabel', 'pick label'],
+      ['againLabel', 'again label'],
+      ['hint', 'hint'],
+      ['acceptsName', 'accepts name'],
+      ['largeAdvice', 'large advice'],
+    ];
+    for (const [key, name] of named) {
+      expect(problems(entry([withKind({ picture: { ...photoWords, [key]: ' ' } })])), key).toContain(`places: the photo kind's picture ${name} is empty or not plain`);
+      expect(problems(entry([withKind({ picture: { ...photoWords, [key]: 'Go!' } })])), key).toContain(`places: the photo kind's picture ${name} is empty or not plain`);
+    }
+    expect(problems(entry([withKind({ picture: { ...photoWords, largeAdvice: 'Save a smaller copy.' } })]))).toEqual([]);
+  });
+
+  it('fail when the types or notice sizes are out of bounds, or the hint names another size', () => {
+    for (const types of [[], ['image/jpeg', 'image/jpeg'], ['image/webp'], ['image/jpeg', 'image/png', 'image/gif']]) {
+      expect(problems(entry([placement]), withPhoto({ picture: { ...photoRule, types } })), types.join()).toContain("places: the photo kind's the types are not JPG, PNG or both, once each");
+    }
+    for (const noticeBytes of [0, 51 * megabyte, 1.5 * megabyte]) {
+      expect(problems(entry([placement]), withPhoto({ picture: { ...photoRule, noticeBytes } }))).toContain("places: the photo kind's the notice size is not a whole number of MB from 1 to 50");
+    }
+    for (const noticePixels of [0, 101_000_000, 1_500_000]) {
+      expect(problems(entry([placement]), withPhoto({ picture: { ...photoRule, noticePixels } }))).toContain("places: the photo kind's the notice pixels are not a whole number of millions from 1 to 100");
+    }
+    expect(problems(entry([withKind({ picture: { ...photoWords, hint: 'A JPG or PNG picture. One over 9 MB still works.' } })]))).toContain("places: the photo kind's the hint names 9 MB, not the notice size");
+    expect(problems(entry([placement]), withPhoto({ picture: { ...photoRule, types: ['image/png'] } }))).toEqual([]);
+  });
+
+  it('fail when the most items passes the shared item cap', () => {
+    expect(maxPlacedItems).toBe(1000);
+    expect(problems(entry([placement]), table({ ...rule, maxItems: maxPlacedItems + 1 }))).toContain('places: the most items is not a whole number from 1 to 1,000');
+    expect(problems(entry([placement]), table({ ...rule, maxItems: maxPlacedItems }))).toEqual([]);
+  });
+
+  it('fail when the pictures key is missing with a picture kind, or given with none', () => {
+    expect(problems(entry([{ ...placement, picturesKey: undefined }]))).toContain('places: a placement with a picture kind has no pictures key');
+    const noPicture: PlacementOption = { ...placement, kinds: [kinds[0]!] };
+    expect(problems(entry([noPicture]), table({ ...rule, kinds: { box: {} } }))).toContain('places: a placement with no picture kind has a pictures key');
+    expect(problems(entry([{ ...noPicture, picturesKey: undefined }]), table({ ...rule, kinds: { box: {} } }))).toEqual([]);
+  });
+
+  it('fail when the pictures key is not a plain word, or one another part of the job uses', () => {
+    expect(problems(entry([{ ...placement, picturesKey: 'two words' }]))).toContain('two words: the pictures key is not a plain word');
+    expect(problems(entry([{ ...placement, picturesKey: 'passwords' }]))).toContain('passwords: the pictures key is one the worker sends');
+    for (const key of ['cuts', 'pages', 'turns', 'order']) expect(problems(entry([{ ...placement, picturesKey: key }])), key).toContain(`${key}: the pictures key is one the page's items send`);
+    for (const key of ['answers', 'fieldCount', 'formKey']) expect(problems(entry([{ ...placement, picturesKey: key }])), key).toContain(`${key}: the pictures key is one a form tool's job carries`);
+    expect(problems(entry([{ ...placement, picturesKey: 'places' }]))).toContain('places: the pictures key is used by another option');
+    expect(problems(entry([{ ...placement, picturesKey: 'items' }]))).toContain('items: the pictures key is the contents key');
+    expect(problems(entry([way, { ...placement, picturesKey: 'way' }]))).toContain('way: the pictures key is used by another option');
+    expect(problems(entry([placement], { pages: watermark.pages.map((page) => ({ ...page, preset: { pictures: 'x' } })) }))).toContain(`pictures: the preset of ${watermark.pages[0]!.slug} uses the pictures key`);
+    const second = { ...placement, key: 'more', contentsKey: 'moreItems', picturesKey: 'morePictures' };
+    const both = { 'test-place': { places: rule, more: rule } };
+    expect(problems(entry([placement, second]), both)).toEqual([]);
+    expect(problems(entry([placement, { ...second, picturesKey: 'pictures' }]), both)).toContain('pictures: the pictures key is used by another placement');
+    expect(problems(entry([placement, { ...second, contentsKey: 'pictures' }]), both)).toContain('pictures: the pictures key is used by another placement');
   });
 });

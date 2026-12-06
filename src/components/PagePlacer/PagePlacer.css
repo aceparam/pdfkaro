@@ -239,3 +239,9 @@
   color: var(--muted);
   cursor: default;
 }
+
+/* The keep-shape sentence (add-placement-pictures): a gap below it, so it reads as the group's sentence about width and
+   height, not as the caption of the left-edge field under it. */
+.pp-keep {
+  margin-bottom: 0.75rem;
+}

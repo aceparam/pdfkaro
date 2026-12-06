@@ -14,7 +14,7 @@ import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types'
 import type { FailureKind } from '../widget/state';
 import { browserPace, runInSlices, type Pace } from '../widget/listing';
 import { maxFields } from '../widget/form-limits';
-import { fieldMessages, formReadySteps, isFormOutcome, isFromWorker, settleHoldMs, type PagePoints, type ThumbnailBox, type ToWorker, type ZipNaming } from './messages';
+import { fieldMessages, formReadySteps, isFormOutcome, isFromWorker, settleHoldMs, type PagePoints, type ThumbnailBox, type ToWorker, type ZipNaming, type ItemPictures } from './messages';
 
 /** What a job gives back: its files, or one zip holding `parts` files. */
 export type RunResult = { outputs: Uint8Array[]; parts?: number };
@@ -206,9 +206,9 @@ export class ToolClient {
     return this.send<InspectOutcome>({ type: 'inspect', requestId: 0, toolId: this.toolId, file, password });
   }
 
-  /** Reads a picture chosen for the tool's picture option `key`, before the job. */
-  inspectPicture(file: Blob, key: string): Promise<PictureOutcome> {
-    return this.send<PictureOutcome>({ type: 'inspect-picture', requestId: 0, toolId: this.toolId, key, file });
+  /** Reads a picture chosen for the tool's picture option `key`, or, with `kind`, for a placed item of that kind in the placement `key`. */
+  inspectPicture(file: Blob, key: string, kind?: string): Promise<PictureOutcome> {
+    return this.send<PictureOutcome>({ type: 'inspect-picture', requestId: 0, toolId: this.toolId, key, file, ...(kind === undefined ? {} : { kind }) });
   }
 
   /**
@@ -321,8 +321,13 @@ export class ToolClient {
     onProgress: (progress: Progress) => void,
     zip?: ZipNaming,
     pictures?: Record<string, Blob>,
+    itemPictures?: ItemPictures,
   ): Promise<RunResult> {
-    const withPictures = pictures !== undefined && Object.keys(pictures).length > 0 ? { pictures } : {};
+    const withPictures = {
+      ...(pictures !== undefined && Object.keys(pictures).length > 0 ? { pictures } : {}),
+      // The placed items' pictures, by reference: the page never reads them (add-placement-pictures).
+      ...(itemPictures !== undefined ? { itemPictures } : {}),
+    };
     try {
       return await this.send<RunResult>(
         { type: 'run', requestId: 0, toolId: this.toolId, files, passwords, options, ...(zip ? { zip } : {}), ...withPictures },

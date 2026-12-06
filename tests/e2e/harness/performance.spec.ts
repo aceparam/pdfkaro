@@ -89,3 +89,38 @@ test('typing 200 characters into a label with 100 items placed blocks a CPU slow
   const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks.filter((duration) => duration > 100));
   expect(long).toEqual([]);
 });
+
+test('choosing a picture for each of 100 photo items blocks a CPU slowed four times for no more than 100 ms (add-placement-pictures)', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CPU throttling is a Chromium feature');
+  test.setTimeout(600_000);
+  await page.goto('/harness-placement-pictures');
+  await page.waitForLoadState('networkidle');
+  await page.locator('input[type=file]').first().setInputFiles(join(here, '../../fixtures/text.pdf'));
+  await expect(page.locator('.pp-picture')).toBeVisible({ timeout: 60000 });
+  const add = page.getByRole('button', { name: 'Add it on this page' });
+  await page.getByRole('combobox', { name: 'What to add' }).selectOption('photo');
+  for (let n = 1; n <= 100; n += 1) {
+    await add.click();
+    await expect(page.locator('.pp-box')).toHaveCount(n);
+  }
+  await expect(page.getByText('100 items on this page, 100 items in all.')).toBeVisible();
+  const cdp = await page.context().newCDPSession(page);
+  await page.evaluate(() => {
+    const long: number[] = [];
+    (window as unknown as { longTasks: number[] }).longTasks = long;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) long.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+  });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const pictureFile = join(here, '../../fixtures/pictures/small.png');
+  for (let n = 0; n < 100; n += 1) {
+    await page.locator('.pp-box').nth(n).focus();
+    await page.getByLabel(/^Choose (a|another) picture$/).setInputFiles(pictureFile);
+    await expect(page.locator('.ips-chosen')).toHaveText(/^small\.png, \d+ KB\.$/, { timeout: 60000 });
+  }
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  await expect(page.getByRole('button', { name: 'List the boxes and download' })).not.toHaveAttribute('aria-disabled', 'true');
+  const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks.filter((duration) => duration > 100));
+  expect(long).toEqual([]);
+});

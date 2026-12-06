@@ -31,6 +31,7 @@ import {
   type TextRule,
 } from '../../src/widget/option-values';
 import {
+  itemPicturesToSend,
   chosenPicture,
   chosenValue,
   drawnLines,
@@ -1785,5 +1786,99 @@ describe('a placement with kinds among the options (add-placement-contents)', as
     expect(heldItemName(kinds, items, 0, 3)).toBe('Label 1 on page 3');
     expect(heldItemName(kinds, items, 1, 1_000)).toBe('Box 1 on page 1,000');
     expect(heldItemName(kinds, items, 2, 1)).toBe('Label 2 on page 1');
+  });
+});
+
+describe('pictures for placed items (add-placement-pictures)', async () => {
+  const { harnessTools } = await import('../../src/harness/tools');
+  const options = harnessTools.find((tool) => tool.id === 'harness-placement-pictures')!.widget?.options as unknown as ToolOption[];
+  const tool = 'harness-placement-pictures';
+  const box = { page: 1, left: 0, top: 0, width: 1200, height: 1200 };
+  const choices = (items: object[], pages: number[] = items.map(() => 1)) => ({ places: pages.map((page) => ({ ...box, page })), items }) as unknown as Choices;
+  type Entry = import('../../src/widget/state').ItemPictureEntry;
+  type Choices = import('../../src/widget/options').Choices;
+  const entry = (status: Entry['status'], more: Partial<Entry> = {}): Entry => ({ key: 'places', contentsKey: 'items', kind: 'photo', name: 'wide.jpg', size: 51_140, status, ...more });
+  const ready = (more: Partial<Entry> = {}) => entry('ready', { pixels: 3_000_000, work: 0, shown: { width: 2000, height: 1500 }, ...more });
+  const { itemPictureSentence, itemPicturesAdvice, itemPicturesNotice } = await import('../../src/components/ItemPictureSlot/ItemPictureSlot');
+  const hold = (items: object[], itemPictures: Record<string, Entry>, pages?: number[], sentences = true) => optionsHold(tool, options, choices(items, pages), { itemPictures, ...(sentences ? { itemPictureSentence } : {}) });
+
+  it('holds the main button for each photo in the order added: no picture, still read, or a problem, after any word problem', () => {
+    expect(hold([{ kind: 'box' }, { kind: 'photo' }], {})).toEqual({ key: 'places', kind: 'empty', sentence: 'Choose a picture for photo 1 on page 1 first.' });
+    expect(hold([{ kind: 'photo', picture: 'item-1' }], { 'item-1': entry('reading') })).toEqual({ key: 'places', kind: 'reading', sentence: 'The picture for photo 1 on page 1 is still being read.' });
+    expect(hold([{ kind: 'photo', picture: 'item-1' }], { 'item-1': entry('damaged', { name: 'broken.png' }) }, [3])).toEqual({
+      key: 'places',
+      kind: 'item-picture',
+      sentence: 'Photo 1 on page 3: broken.png is damaged and cannot be read. Choose another picture.',
+    });
+    expect(hold([{ kind: 'photo', picture: 'item-1' }, { kind: 'photo' }], { 'item-1': ready() })).toMatchObject({ sentence: 'Choose a picture for photo 2 on page 1 first.' });
+    expect(hold([{ kind: 'box' }, { kind: 'photo', picture: 'item-1' }], { 'item-1': ready() })).toBeNull();
+    // A token naming another placement or kind, or no entry, is no picture.
+    expect(hold([{ kind: 'photo', picture: 'item-1' }], { 'item-1': ready({ kind: 'box' }) })).toMatchObject({ kind: 'empty' });
+    expect(hold([{ kind: 'photo', picture: 'item-1' }], { 'item-1': ready({ key: 'other' }) })).toMatchObject({ kind: 'empty' });
+    expect(hold([{ kind: 'photo', picture: 'item-9' }], {})).toMatchObject({ kind: 'empty' });
+    expect(hold([{ kind: 'photo', picture: 'photo.jpg' }], { 'photo.jpg': ready() })).toMatchObject({ kind: 'empty' });
+    // Said under the main button, as item words' problems are.
+    expect(holdsUnderButton({ kind: 'item-picture' })).toBe(true);
+    // Before the field's module (and its words) has arrived, a problem holds with the placement's empty sentence.
+    expect(hold([{ kind: 'photo', picture: 'item-1' }], { 'item-1': entry('damaged') }, undefined, false)).toEqual({ key: 'places', kind: 'item-picture', sentence: 'Add an item first.' });
+  });
+
+  it('says each problem naming the file, the budgets included', () => {
+    const say = (status: Entry['status'], more: Partial<Entry> = {}) => itemPictureSentence('a JPG or PNG picture', entry(status, { name: 'x.png', ...more }));
+    expect(say('refused', { name: 'notes.txt' })).toBe('notes.txt is not a JPG or PNG picture, so it was not used. No picture is chosen.');
+    expect(say('damaged', { name: 'broken.png' })).toBe('broken.png is damaged and cannot be read. Choose another picture.');
+    expect(say('unsupported', { name: 'arithmetic.jpg' })).toBe('arithmetic.jpg is saved in a way this tool cannot read. Open it in a photo app, save a copy, and choose the copy.');
+    expect(say('over-budget', { name: 'bomb.png', work: 34_358_756_359 })).toBe("bomb.png would take too much work to unpack (32.0 GB, more than this tool's 512 MB for one picture). Save a smaller copy and choose it.");
+    expect(say('over-job-budget', { name: 'big.png' })).toBe("big.png cannot be used with the other pictures. Together they would take more than this tool's 2 GB to unpack. Choose a smaller picture, or remove another picture.");
+    expect(say('ready')).toBeNull();
+    expect(say('reading')).toBeNull();
+  });
+
+  it('sends one held copy per photo in item order, null for boxes, and never a token in the contents', () => {
+    const held = new Map([['item-1', 'A'], ['item-2', 'B']]);
+    const items = [{ kind: 'box' }, { kind: 'photo', picture: 'item-2' }, { kind: 'photo', picture: 'item-1' }];
+    expect(itemPicturesToSend(options, choices(items), { 'item-1': ready(), 'item-2': ready() }, held)).toEqual({ key: 'pictures', files: [null, 'B', 'A'] });
+    // An unready, unheld or untrusted picture sends nothing at all.
+    expect(itemPicturesToSend(options, choices(items), { 'item-1': ready(), 'item-2': entry('reading') }, held)).toBeNull();
+    expect(itemPicturesToSend(options, choices(items), { 'item-1': ready(), 'item-2': ready() }, new Map([['item-1', 'A']]))).toBeNull();
+    expect(itemPicturesToSend(options, choices([{ kind: 'photo', picture: 'item-1' }]), { 'item-1': ready({ kind: 'box' }) }, held)).toBeNull();
+    // No items, or no placement with a pictures key: nothing.
+    expect(itemPicturesToSend(options, choices([]), {}, held)).toBeUndefined();
+    expect(itemPicturesToSend([], {}, {}, held)).toBeUndefined();
+    const sent = optionsToSend(options, choices(items));
+    expect(sent.items).toEqual([{ kind: 'box' }, { kind: 'photo' }, { kind: 'photo' }]);
+    expect(JSON.stringify(sent)).not.toContain('item-');
+  });
+
+  it('gives one notice above the main button for one very large picture, several, or pictures that add up past 100 MB', () => {
+    const mb = 1024 * 1024;
+    const rule8 = { noticeBytes: 8 * mb, noticePixels: 16_000_000 };
+    const item = (entry: Entry | undefined, name: string, rule = rule8) => ({ entry, name, rule });
+    expect(itemPicturesNotice([item(ready(), 'photo 1 on page 1')])).toBeNull();
+    expect(itemPicturesNotice([item(ready({ name: 'huge.jpg', size: 2000, pixels: 256_000_000 }), 'photo 1 on page 1')])).toEqual({
+      heading: 'huge.jpg is 2 KB, with 256 million pixels.',
+      advice: 'A picture this large makes the new file larger, and a phone may run out of memory. Save a smaller copy. You can still go ahead.',
+    });
+    expect(
+      itemPicturesNotice([item(ready({ name: 'a.jpg', size: 10 * mb }), 'photo 1 on page 1'), item(ready({ name: 'b.jpg', size: 9 * mb }), 'photo 2 on page 1'), item(undefined, 'box 1 on page 2', undefined as never), item(ready({ name: 'photo.jpg', size: 24.6 * mb, pixels: 24_000_000 }), 'photo 3 on page 2')]),
+    ).toEqual({
+      heading: '3 pictures are very large. The largest, photo.jpg for photo 3 on page 2, is 24.6 MB, with 24 million pixels.',
+      advice: 'Pictures this large make the new file larger, and a phone may run out of memory. Save smaller copies. You can still go ahead.',
+    });
+    // Two pictures adding up past 100 MB, each under a 60 MB notice size: the total alone.
+    const rule60 = { noticeBytes: 60 * mb, noticePixels: 16_000_000 };
+    expect(itemPicturesNotice([item(ready({ size: 55 * mb }), 'photo 1 on page 1', rule60), item(ready({ size: 55 * mb }), 'photo 2 on page 1', rule60)])).toEqual({ heading: 'The pictures add up to 110.0 MB.', advice: itemPicturesAdvice });
+    // With an 8 MB notice size both are over it, and the total is said too.
+    expect(itemPicturesNotice([item(ready({ size: 55 * mb }), 'photo 1 on page 1'), item(ready({ size: 55 * mb }), 'photo 2 on page 1')])?.heading).toBe('2 pictures are very large. The largest, wide.jpg for photo 1 on page 1, is 55.0 MB, with 3 million pixels. The pictures add up to 110.0 MB.');
+    // One over and a total over 100 MB names the item.
+    expect(itemPicturesNotice([item(ready({ size: 55 * mb }), 'photo 1 on page 1', rule60), item(ready({ size: 61 * mb, name: 'big.jpg' }), 'photo 2 on page 1', rule60)])?.heading).toBe('big.jpg for photo 2 on page 1 is 61.0 MB, with 3 million pixels. The pictures add up to 116.0 MB.');
+    // Only ready pictures count.
+    expect(itemPicturesNotice([item(entry('reading', { size: 200 * mb }), 'photo 1 on page 1')])).toBeNull();
+  });
+
+  it('reads again the item pictures still being read, beside the option pictures', () => {
+    expect(picturesToReread({ pictures: { picture: { name: 'a', size: 1, status: 'reading' } }, itemPictures: { 'item-1': entry('reading'), 'item-2': ready() } })).toEqual(['picture', 'item-1']);
+    expect(rereadPicture(entry('reading'), true, 0, true)).toBe('read-again');
+    expect(rereadPicture(entry('reading'), true, 2, true)).toBe('damaged');
   });
 });

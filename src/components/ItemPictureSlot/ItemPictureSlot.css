@@ -1,0 +1,47 @@
+/* A placed item's picture's own stylesheet (add-placement-pictures): a file of its own, linked by the workspace when the
+   slot's code arrives at the first pick on a tool whose placement has a kind that holds a picture, so no page links it
+   before a pick. Not a CSS Module, which Astro would link on every tool and hub page; its class names carry their own
+   `ips-` prefix. The rules copy PictureField's, on purpose: each component owns its CSS. */
+.ips-picture {
+  margin-top: 1rem;
+  margin-bottom: 0.75rem;
+}
+/* As the field labels: bold, the body size, the same gap below. */
+.ips-label {
+  margin: 0 0 0.375rem;
+  font-weight: 700;
+}
+/* The line naming the chosen picture. A long file name wraps rather than pushing the page sideways. */
+.ips-chosen {
+  margin: 0 0 0.375rem;
+  overflow-wrap: anywhere;
+}
+/* What is wrong, between the label and the button: bold in the text colour. A long file name in it wraps. */
+.ips-error {
+  margin: 0 0 0.375rem;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* The hint under the button, muted. */
+.ips-note {
+  margin: 0.375rem 0 0;
+  color: var(--muted);
+}
+/* A very large picture's notice: a border in the text colour, as the shared notice has. */
+.ips-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--text);
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+.ips-notice p {
+  margin: 0;
+}
+.ips-heading {
+  font-weight: 700;
+}

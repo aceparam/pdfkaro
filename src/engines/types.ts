@@ -115,7 +115,16 @@ export type Inspector = (file: Uint8Array, password: string | undefined, tools: 
  * What reading a picture chosen for an option tells the page (`pictureOutcome` in picture.ts): ready, with
  * its pixels as stored (width × height), damaged, or saved in a way the tool cannot read. Nothing else.
  */
-export type PictureOutcome = { kind: 'ready'; pixels: number } | { kind: 'damaged' } | { kind: 'unsupported' };
+export type PictureOutcome =
+  /**
+   * `width`, `height` (as shown, after the camera turn) and `work` (unpacking work in bytes) are given by an item picture's
+   * read only (add-placement-pictures), so the picture option's answers stay as they are.
+   */
+  | { kind: 'ready'; pixels: number; width?: number; height?: number; work?: number }
+  | { kind: 'damaged' }
+  | { kind: 'unsupported' }
+  /** An item picture whose unpacking work, counted from its header, passes the per-picture budget; nothing was unpacked. */
+  | { kind: 'over-budget'; work: number };
 
 /**
  * A library the worker can load for an engine, by name. Each covers one or more keys of `tools`
@@ -148,7 +157,11 @@ export type EngineModule = {
    * `pictureOutcome` with the tool's rule. Every tool with a picture option exports it (the registry test);
    * the worker answers `damaged` for a tool without one, so nothing unread is ever called ready.
    */
-  inspectPicture?: (key: string, bytes: Uint8Array, tools: EngineTools) => Promise<PictureOutcome>;
+  /**
+   * `kind`, for a picture chosen for a placed item (add-placement-pictures): the item's kind, whose rule it is read under
+   * (`kindPictureRule` and `itemPictureOutcome` in src/engines/item-pictures.ts); left out for a picture option.
+   */
+  inspectPicture?: (key: string, bytes: Uint8Array, tools: EngineTools, kind?: string) => Promise<PictureOutcome>;
   /**
    * The reading outcomes this engine may give beyond the shared ones. The worker refuses an undeclared one as the
    * engine's failure, so it never needs the registry; the registry test requires the matching words (`tooLarge`,

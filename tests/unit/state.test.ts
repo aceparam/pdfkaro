@@ -683,3 +683,178 @@ describe('a placement with contents in the state (add-placement-contents)', () =
     expect(reducer(other, { type: 'removed', id: 'a' }).choices).toEqual({});
   });
 });
+
+describe('pictures for placed items in the state (add-placement-pictures)', () => {
+  const box = { page: 1, left: 1000, top: 2000, width: 14400, height: 4800 };
+  const photo = { page: 1, left: 1000, top: 2000, width: 14400, height: 14400 };
+  const photo2 = { page: 2, left: 0, top: 0, width: 14400, height: 14400 };
+  const listed = (): State =>
+    [
+      { type: 'added', files: [{ id: 'a', name: 'a.pdf', size: 10 }] },
+      { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } },
+    ].reduce((now, action) => reducer(now, action as Action), initialState);
+  const set = (places: object[], items: object[]): Action => ({ type: 'placement-set', key: 'places', places: places as never, contents: { key: 'items', items: items as never } });
+  const placed = () => reducer(listed(), set([box, photo, photo2], [{ kind: 'box' }, { kind: 'photo' }, { kind: 'photo' }]));
+  const chosen = (index: number, token: string, name = 'wide.jpg', status: 'reading' | 'refused' = 'reading', kind = 'photo'): Action => ({ type: 'item-picture-chosen', key: 'places', contentsKey: 'items', index, token, kind, name, size: 51_140, status });
+  const read = (token: string, outcome: object = { kind: 'ready', pixels: 3_000_000, width: 2000, height: 1500, work: 0 }): Action => ({ type: 'item-picture-read', token, outcome: outcome as never, minSide: 12 });
+  const items = (state: State) => state.choices.items as unknown as { kind: string; picture?: string }[];
+  const places = (state: State) => state.choices.places as unknown as { width: number; height: number; left: number; top: number }[];
+  const play2 = (state: State, ...actions: Action[]) => actions.reduce(reducer, state);
+
+  it('writes the token into the item and makes its entry, only while listing, for an item of that kind with no words', () => {
+    const state = reducer(placed(), chosen(1, 'item-1'));
+    expect(items(state)[1]).toEqual({ kind: 'photo', picture: 'item-1' });
+    expect(state.itemPictures['item-1']).toEqual({ key: 'places', contentsKey: 'items', kind: 'photo', name: 'wide.jpg', size: 51_140, status: 'reading' });
+    expect(reducer(reducer(placed(), { type: 'started' }), chosen(1, 'item-1')).itemPictures).toEqual({});
+    expect(reducer(placed(), chosen(0, 'item-1')).itemPictures).toEqual({});
+    expect(reducer(placed(), chosen(5, 'item-1')).itemPictures).toEqual({});
+    expect(reducer(placed(), chosen(1, 'photo.jpg')).itemPictures).toEqual({});
+    expect(reducer(placed(), chosen(1, 'item-x')).itemPictures).toEqual({});
+    // A token already used is never used again.
+    expect(reducer(state, chosen(2, 'item-1')).itemPictures['item-1']?.name).toBe('wide.jpg');
+    expect(items(reducer(state, chosen(2, 'item-1')))[2]).toEqual({ kind: 'photo' });
+  });
+
+  it('takes a read only for an entry still being read, and shapes the box to the picture', () => {
+    let state = play2(placed(), chosen(1, 'item-1'), read('item-1'));
+    expect(state.itemPictures['item-1']).toMatchObject({ status: 'ready', pixels: 3_000_000, work: 0, shown: { width: 2000, height: 1500 }, minSide: 12, shaped: true });
+    expect(places(state)[1]).toEqual({ page: 1, left: 1000, top: 3800, width: 14400, height: 10800 });
+    // A later read changes nothing.
+    state = reducer(state, read('item-1', { kind: 'damaged' }));
+    expect(state.itemPictures['item-1']?.status).toBe('ready');
+    // A read before listing, or for a token never chosen, changes nothing.
+    expect(reducer(placed(), read('item-9')).itemPictures).toEqual({});
+    expect(play2(placed(), chosen(1, 'item-1'), { type: 'started' }, read('item-1')).itemPictures['item-1']?.status).toBe('reading');
+  });
+
+  it('leaves the box as it was for a picture too narrow, with no shaped mark', () => {
+    const state = play2(placed(), chosen(1, 'item-1', 'narrow.png'), read('item-1', { kind: 'ready', pixels: 20_000, width: 2000, height: 10, work: 81_024 }));
+    expect(state.itemPictures['item-1']).toMatchObject({ status: 'ready' });
+    expect(state.itemPictures['item-1']?.shaped).toBeUndefined();
+    expect(places(state)[1]).toEqual(photo);
+  });
+
+  it('records each problem, and a ready answer with no size or work as damaged', () => {
+    expect(play2(placed(), chosen(1, 'item-1'), read('item-1', { kind: 'damaged' })).itemPictures['item-1']?.status).toBe('damaged');
+    expect(play2(placed(), chosen(1, 'item-1'), read('item-1', { kind: 'unsupported' })).itemPictures['item-1']?.status).toBe('unsupported');
+    expect(play2(placed(), chosen(1, 'item-1', 'bomb.png'), read('item-1', { kind: 'over-budget', work: 34_358_756_359 })).itemPictures['item-1']).toMatchObject({ status: 'over-budget', work: 34_358_756_359 });
+    expect(play2(placed(), chosen(1, 'item-1'), read('item-1', { kind: 'ready', pixels: 6 })).itemPictures['item-1']?.status).toBe('damaged');
+    // A wrong pick keeps its token, with no held copy, and replaces the ready picture before it.
+    const refused = play2(placed(), chosen(1, 'item-1'), read('item-1'), chosen(1, 'item-2', 'notes.txt', 'refused'));
+    expect(refused.itemPictures).toEqual({ 'item-2': expect.objectContaining({ name: 'notes.txt', status: 'refused' }) });
+    expect(items(refused)[1]).toEqual({ kind: 'photo', picture: 'item-2' });
+  });
+
+  it("refuses the last pick past the job's budget, keeping its work, and never an earlier one", () => {
+    const big = (work: number) => ({ kind: 'ready', pixels: 6, width: 3, height: 2, work });
+    const gb = 1024 ** 3;
+    let state = play2(placed(), chosen(1, 'item-1'), read('item-1', big(1.8 * gb)), chosen(2, 'item-2'), read('item-2', big(0.4 * gb)));
+    expect(state.itemPictures['item-1']?.status).toBe('ready');
+    expect(state.itemPictures['item-2']).toMatchObject({ status: 'over-job-budget', work: 0.4 * gb, shown: { width: 3, height: 2 }, minSide: 12 });
+    expect(places(state)[2]).toEqual(photo2);
+    // Removing the other item sets the refused one back to ready, and shapes it then.
+    state = reducer(state, set([box, photo2], [{ kind: 'box' }, { kind: 'photo', picture: 'item-2' }]));
+    expect(state.itemPictures['item-1']).toBeUndefined();
+    expect(state.itemPictures['item-2']).toMatchObject({ status: 'ready', shaped: true });
+    expect(places(state)[1]).toEqual({ page: 2, left: 0, top: 2400, width: 14400, height: 9600 });
+    // Replacing the earlier picture with a smaller one does the same.
+    let again = play2(placed(), chosen(1, 'item-1'), read('item-1', big(1.8 * gb)), chosen(2, 'item-2'), read('item-2', big(0.4 * gb)));
+    again = play2(again, chosen(1, 'item-3'), read('item-3', big(0.1 * gb)));
+    expect(again.itemPictures['item-2']?.status).toBe('ready');
+    expect(again.itemPictures['item-3']?.status).toBe('ready');
+    // A ready picture is never made refused: an earlier refused one does not take its room.
+    const three = play2(listed(), set([photo, photo, photo], [{ kind: 'photo' }, { kind: 'photo' }, { kind: 'photo' }]), chosen(0, 'item-1'), read('item-1', big(1.5 * gb)), chosen(1, 'item-2'), read('item-2', big(1 * gb)), chosen(2, 'item-3'), read('item-3', big(0.4 * gb)));
+    expect([three.itemPictures['item-1']?.status, three.itemPictures['item-2']?.status, three.itemPictures['item-3']?.status]).toEqual(['ready', 'over-job-budget', 'ready']);
+    const removedFirst = reducer(three, set([photo, photo], [{ kind: 'photo', picture: 'item-2' }, { kind: 'photo', picture: 'item-3' }]));
+    expect([removedFirst.itemPictures['item-2']?.status, removedFirst.itemPictures['item-3']?.status]).toEqual(['ready', 'ready']);
+  });
+
+  it('keeps a token on placement-set only where the content held it, for the same kind, and at most once', () => {
+    const state = reducer(placed(), chosen(1, 'item-1'));
+    // Kept as it moves with its item when an earlier item is removed.
+    const moved = reducer(state, set([photo, photo2], [{ kind: 'photo', picture: 'item-1' }, { kind: 'photo' }]));
+    expect(items(moved)).toEqual([{ kind: 'photo', picture: 'item-1' }, { kind: 'photo' }]);
+    expect(moved.itemPictures['item-1']).toBeDefined();
+    // A forged token, a known token copied to a later place, and a token moved to another kind are dropped.
+    const forged = reducer(state, set([box, photo, photo2], [{ kind: 'box' }, { kind: 'photo', picture: 'item-1' }, { kind: 'photo', picture: 'item-7' }]));
+    expect(items(forged)[2]).toEqual({ kind: 'photo' });
+    const copied = reducer(state, set([box, photo, photo2], [{ kind: 'box' }, { kind: 'photo', picture: 'item-1' }, { kind: 'photo', picture: 'item-1' }]));
+    expect(items(copied).map((each) => each.picture)).toEqual([undefined, 'item-1', undefined]);
+    const otherKind = reducer(state, set([box, photo, photo2], [{ kind: 'box', picture: 'item-1' }, { kind: 'photo' }, { kind: 'photo' }]));
+    expect(items(otherKind)[0]).toEqual({ kind: 'box' });
+    expect(otherKind.itemPictures).toEqual({});
+  });
+
+  it('prunes an entry after every action that leaves no item naming it', () => {
+    const state = play2(placed(), chosen(1, 'item-1'), chosen(2, 'item-2'));
+    // Removing its item.
+    expect(Object.keys(reducer(state, set([box, photo2], [{ kind: 'box' }, { kind: 'photo', picture: 'item-2' }])).itemPictures)).toEqual(['item-2']);
+    // A new pick for the item forgets the old picture.
+    expect(Object.keys(reducer(state, chosen(1, 'item-3')).itemPictures).sort()).toEqual(['item-2', 'item-3']);
+  });
+
+  it('keeps item pictures through a job, Cancel, a failure, the result and "Go back to your file", and when the password is asked again', () => {
+    const ready = play2(placed(), chosen(1, 'item-1'), read('item-1'));
+    let state = play2(ready, { type: 'started' }, { type: 'back-to-files' });
+    expect(state.itemPictures).toEqual(ready.itemPictures);
+    state = play2(state, { type: 'started' }, { type: 'failed', failure: 'picture-refused' }, { type: 'back-to-files' });
+    expect(state.itemPictures).toEqual(ready.itemPictures);
+    state = play2(state, { type: 'started' }, { type: 'finished', result: { name: 'a.txt', size: 3 } }, { type: 'back-to-files' });
+    expect(state.itemPictures).toEqual(ready.itemPictures);
+    state = play2(state, { type: 'password-again', ids: ['a'] }, { type: 'reading-again', id: 'a' }, { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } });
+    expect(state.itemPictures).toEqual(ready.itemPictures);
+    expect(items(state)[1]).toEqual({ kind: 'photo', picture: 'item-1' });
+  });
+
+  it('clears item pictures on "Start again" and leaving the page, removing or replacing the file, and a new reading', () => {
+    const ready = play2(placed(), chosen(1, 'item-1'), read('item-1'));
+    expect(reducer(ready, { type: 'reset' }).itemPictures).toEqual({});
+    expect(reducer(ready, { type: 'removed', id: 'a' }).itemPictures).toEqual({});
+    expect(play2(ready, { type: 'added', files: [{ id: 'b', name: 'b.pdf', size: 10 }] }, { type: 'removed', id: 'a' }).itemPictures).toEqual({});
+    expect(reducer(ready, { type: 'added', files: [{ id: 'b', name: 'b.pdf', size: 10 }] }).itemPictures).toEqual({});
+    expect(reducer(ready, { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } }).itemPictures).toEqual({});
+  });
+});
+
+describe('a shaped box set again from an older place (add-placement-pictures, stage 2)', () => {
+  const photo = { page: 1, left: 1000, top: 2000, width: 14400, height: 14400 };
+  const start = [
+    { type: 'added', files: [{ id: 'a', name: 'a.pdf', size: 10 }] },
+    { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } },
+    { type: 'placement-set', key: 'places', places: [photo], contents: { key: 'items', items: [{ kind: 'photo' }] } },
+    { type: 'item-picture-chosen', key: 'places', contentsKey: 'items', index: 0, token: 'item-1', kind: 'photo', name: 'wide.jpg', size: 1, status: 'reading' },
+    { type: 'item-picture-read', token: 'item-1', outcome: { kind: 'ready', pixels: 3_000_000, width: 2000, height: 1500, work: 0 }, minSide: 12 },
+  ] as Action[];
+  const shaped = start.reduce(reducer, initialState);
+  const set = (place: object) => reducer(shaped, { type: 'placement-set', key: 'places', places: [place as never], contents: { key: 'items', items: [{ kind: 'photo', picture: 'item-1' }] } });
+
+  it("clears `shaped` when a place set later no longer has the picture's shape, such as from a drag begun before the reshape", () => {
+    expect(shaped.itemPictures['item-1']?.shaped).toBe(true);
+    // The pre-reshape square, moved by a drag that began before the read answered.
+    expect(set({ ...photo, left: 3000 }).itemPictures['item-1']?.shaped).toBeUndefined();
+  });
+
+  it('keeps `shaped` for a move, and for a size kept to the shape within whole-hundredth rounding', () => {
+    expect(set({ page: 1, left: 5000, top: 3800, width: 14400, height: 10800 }).itemPictures['item-1']?.shaped).toBe(true);
+    expect(set({ page: 1, left: 1000, top: 3800, width: 9601, height: 7201 }).itemPictures['item-1']?.shaped).toBe(true);
+  });
+});
+
+describe("a pick the page could not see taken in time (add-placement-pictures, stage 2 round 2)", () => {
+  const base = [
+    { type: 'added', files: [{ id: 'a', name: 'a.pdf', size: 10 }] },
+    { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } },
+    { type: 'placement-set', key: 'places', places: [{ page: 1, left: 0, top: 0, width: 14400, height: 14400 }], contents: { key: 'items', items: [{ kind: 'photo' }] } },
+  ] as Action[];
+  const chosen = (index: number): Action => ({ type: 'item-picture-chosen', key: 'places', contentsKey: 'items', index, token: 'item-1', kind: 'photo', name: 'wide.jpg', size: 1, status: 'reading' });
+  const damaged: Action = { type: 'item-picture-read', token: 'item-1', outcome: { kind: 'damaged' }, minSide: 1 };
+
+  it('is answered as damaged when the reducer took it, so it never stays being read', () => {
+    expect([...base, chosen(0), damaged].reduce(reducer, initialState).itemPictures['item-1']?.status).toBe('damaged');
+  });
+
+  it('changes nothing when the reducer refused it', () => {
+    const refused = [...base, chosen(5)].reduce(reducer, initialState);
+    expect(reducer(refused, damaged)).toBe(refused);
+  });
+});

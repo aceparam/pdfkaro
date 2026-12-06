@@ -373,3 +373,60 @@ describe('items of several kinds (add-placement-contents)', async () => {
     }
   });
 });
+
+describe("a box keeping its picture's shape (add-placement-pictures)", async () => {
+  const { itemRule, keepShapeSentence } = await import('../../src/widget/placement');
+  const layer = { width: 59_527, height: 84_189 };
+  const place: Place = { page: 1, left: 1000, top: 3800, width: 14400, height: 10800 };
+
+  it('keeps the shape only while the item keeps its picture\'s shape', () => {
+    expect(itemRule(rule, undefined)).toBe(rule);
+    expect(itemRule(rule, 4 / 3)).toEqual({ ...rule, keepShape: true, ratio: 4 / 3 });
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) expect(itemRule(rule, bad)).toBe(rule);
+    const kept = { ...rule, keepShape: true };
+    expect(itemRule(kept, undefined)).toBe(kept);
+    expect(keepShapeSentence).toBe("Width and height keep the picture's shape.");
+  });
+
+  it('changes both sides together with the handle and typed sizes when kept, one at a time when not', () => {
+    const shaped = resized(place, 100, 0, 1, layer, itemRule(rule, 4 / 3));
+    expect(shaped.width / shaped.height).toBeCloseTo(4 / 3, 2);
+    const free = resized(place, 100, 0, 1, layer, itemRule(rule, undefined));
+    expect(free.height).toBe(10800);
+    const typed = typedValue('width', '25.4', place, layer, itemRule(rule, 4 / 3));
+    expect('place' in typed && typed.place).toMatchObject({ width: 7200, height: 5400 });
+    const typedFree = typedValue('width', '25.4', place, layer, itemRule(rule, undefined));
+    expect('place' in typedFree && typedFree.place).toMatchObject({ width: 7200, height: 10800 });
+  });
+});
+
+describe("a shaped box resized small then large keeps its picture's shape (add-placement-pictures, stage 2 round 2)", async () => {
+  const { itemRule } = await import('../../src/widget/placement');
+  const { pictureBox } = await import('../../src/widget/picture-box');
+  const layer = { width: 59_527, height: 84_189 };
+  const shown = { width: 1500, height: 1000 };
+  // The tolerance the reducer allows before it clears `shaped` (state.ts `unshaped`).
+  const keeps = (place: Place) => Math.abs(place.width * shown.height - place.height * shown.width) <= shown.width + shown.height;
+  const start = pictureBox({ page: 1, left: 1000, top: 1000, width: 14400, height: 9600 }, shown, 12)!;
+  const rule12 = { ...rule, minSide: 12 };
+  const shaped = itemRule(rule12, shown.width / shown.height);
+
+  it('by typing: every width from 4.3 to 7.9 mm, then 200 mm', () => {
+    for (let tenth = 43; tenth <= 79; tenth += 1) {
+      const small = typedValue('width', (tenth / 10).toFixed(1), start, layer, shaped);
+      if (!('place' in small)) continue;
+      const large = typedValue('width', '200', small.place, layer, shaped);
+      expect('place' in large, `${tenth / 10} mm`).toBe(true);
+      if ('place' in large) expect(keeps(large.place), `${tenth / 10} mm then 200 mm: ${large.place.width}×${large.place.height}`).toBe(true);
+    }
+  });
+
+  it('by the handle: shrunk to near the smallest side, then dragged large', () => {
+    for (const dx of [-120, -125, -128, -130, -133]) {
+      const small = resized(start, dx, dx, 1, layer, shaped);
+      const large = resized(small, 500, 500, 1, layer, shaped);
+      expect(keeps(small), `${dx}: ${small.width}×${small.height}`).toBe(true);
+      expect(keeps(large), `${dx} then 500: ${large.width}×${large.height}`).toBe(true);
+    }
+  });
+});

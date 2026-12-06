@@ -43,6 +43,19 @@ describe('the thumbnail queue', () => {
     expect(next(queue, { ...state, pictures: {} }, items)).toBe('a');
   });
 
+  it("draws no thumbnail or preview while a placed item's picture is being read (add-placement-pictures)", async () => {
+    const { nextPreview, wantPreview } = await import('../../src/widget/thumbnails');
+    const queue = want(emptyQueue, 'a');
+    const state = listing(file('a'));
+    const items = gridItems({ ...state, order: null }, 'files');
+    const entry = (status: 'reading' | 'ready' | 'over-budget' | 'damaged') => ({ 'item-1': { key: 'places', contentsKey: 'items', kind: 'photo', name: 'wide.jpg', size: 1, status } });
+    expect(next(queue, { ...state, itemPictures: entry('reading') }, items)).toBeUndefined();
+    for (const status of ['ready', 'over-budget', 'damaged'] as const) expect(next(queue, { ...state, itemPictures: entry(status) }, items)).toBe('a');
+    const asked = wantPreview(emptyQueue, { fileId: 'a', page: 1, box: { width: 100, height: 100 }, token: 1 });
+    expect(nextPreview(asked, { ...state, itemPictures: entry('reading') })).toBeUndefined();
+    expect(nextPreview(asked, { ...state, itemPictures: entry('over-budget') })).toBeDefined();
+  });
+
   it('draws nothing outside the list of files', () => {
     const queue = want(emptyQueue, 'a');
     for (const step of ['empty', 'working', 'done', 'failed'] as const) {

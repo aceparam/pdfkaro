@@ -226,6 +226,24 @@ export type PlacementKind = {
    * the status region.
    */
   note?: string;
+  /**
+   * Present exactly when the kind's rule holds a picture rule (add-placement-pictures): the chosen item's picture field's
+   * words. Never beside `text`: a kind holds words or a picture.
+   */
+  picture?: {
+    /** Above the button, naming the field: "Picture". */
+    label: string;
+    /** The button before a pick: "Choose a picture". */
+    pickLabel: string;
+    /** The button once a picture is chosen: "Choose another picture". */
+    againLabel: string;
+    /** Under the button, read with it: what it takes and the notice sizes. A size in MB it names is the notice size. */
+    hint: string;
+    /** What a picture of the wrong type is not: "a JPG or PNG picture". */
+    acceptsName: string;
+    /** The notice's advice for one picture over the kind's notice sizes. Left out, the shared words. */
+    largeAdvice?: string;
+  };
 };
 
 /**
@@ -266,6 +284,11 @@ export type PlacementOption = {
   contentsKey?: string;
   /** With kinds, and only then: the drop-down's label, "What to add". */
   kindLabel?: string;
+  /**
+   * With a kind that holds a picture, and only then (add-placement-pictures): the key the items' pictures are sent under
+   * ("pictures"), checked as an option key is.
+   */
+  picturesKey?: string;
 };
 
 /**
