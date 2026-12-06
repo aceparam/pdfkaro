@@ -191,6 +191,12 @@
 .pp-fields .field {
   margin: 0 0 0.75rem;
 }
+/* With kinds, the count line before the drop-down and a kind's note in the chosen item's group stand apart from the
+   label after them, as the place fields do (stage 2, UX 2). */
+.pp-count,
+.pp-kindNote {
+  margin-bottom: 0.75rem;
+}
 /* The kind drop-down: a native select in the site's field look, as wide as the place fields. */
 .pp-kind {
   width: 100%;

@@ -1466,6 +1466,10 @@ describe("an engine's check of a placement", async () => {
     }
     const proto = JSON.parse('{"page":1,"left":0,"top":0,"width":1200,"height":1200,"__proto__":{}}');
     expect(accept([proto])).toBeUndefined();
+    // Exactly the five even when one is hidden: a non-enumerable page beside a fifth other key is refused (stage 2, code 2).
+    const hidden = { left: 1000, top: 2000, width: 5000, height: 1500, zzz: 1 } as Record<string, unknown>;
+    Object.defineProperty(hidden, 'page', { value: 1, enumerable: false });
+    expect(accept([hidden])).toBeUndefined();
     // Keys are checked before numbers: a getter on a sixth key is never reached, and a number getter on a bad item never runs.
     const withGetter = { ...good } as Record<string, unknown>;
     Object.defineProperty(withGetter, 'sixth', { enumerable: true, get: () => { throw new Error('read'); } });
@@ -1593,6 +1597,13 @@ describe("an engine's check of a placement's contents (add-placement-contents)",
     ]) {
       expect(accept([{ kind: 'box' }, entry]), JSON.stringify(entry)).toBeUndefined();
     }
+    // Exactly its keys even when one is hidden: a non-enumerable kind beside one other key is refused (stage 2, code 2).
+    const hidden = { zzz: 1 } as Record<string, unknown>;
+    Object.defineProperty(hidden, 'kind', { value: 'box', enumerable: false });
+    expect(accept([{ kind: 'box' }, hidden])).toBeUndefined();
+    const hiddenText = { kind: 'label', zzz: 1 } as Record<string, unknown>;
+    Object.defineProperty(hiddenText, 'text', { value: 'Paid', enumerable: false });
+    expect(accept([{ kind: 'box' }, hiddenText])).toBeUndefined();
     // Keys before values: a getter on an extra key is never read.
     const extra = { kind: 'box' } as Record<string, unknown>;
     Object.defineProperty(extra, 'third', { enumerable: true, get: () => { throw new Error('read'); } });

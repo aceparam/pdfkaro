@@ -39,7 +39,8 @@ export function acceptedPlacements(tool: string, key: string, value: unknown, ta
     const item: unknown = list[index];
     if (typeof item !== 'object' || item === null || Object.getPrototypeOf(item) !== Object.prototype) return undefined;
     const keys = Object.keys(item);
-    if (keys.length !== placeKeys.length || !placeKeys.every((each) => Object.hasOwn(item, each))) return undefined;
+    // Exactly the five, as enumerable own keys: a hidden one beside a fifth other key is refused.
+    if (keys.length !== placeKeys.length || !keys.every((each) => (placeKeys as readonly string[]).includes(each))) return undefined;
     items.push(item as Record<string, unknown>);
   }
   const least = Math.ceil(rule.minSide * 100);
@@ -83,7 +84,8 @@ export function acceptedContents(tool: string, key: string, value: unknown, coun
     const entry: unknown = list[index];
     if (typeof entry !== 'object' || entry === null || Object.getPrototypeOf(entry) !== Object.prototype) return undefined;
     const keys = Object.keys(entry);
-    if (!Object.hasOwn(entry, 'kind') || keys.length > 2 || (keys.length === 2 && !Object.hasOwn(entry, 'text'))) return undefined;
+    // Exactly `kind`, or `kind` and `text`, as enumerable own keys: a hidden one beside another key is refused.
+    if (keys.length > 2 || !keys.includes('kind') || !keys.every((each) => each === 'kind' || each === 'text')) return undefined;
     entries.push(entry as Record<string, unknown>);
   }
   const contents: PlacedContent[] = [];
@@ -91,7 +93,7 @@ export function acceptedContents(tool: string, key: string, value: unknown, coun
     const kind: unknown = entry.kind;
     if (typeof kind !== 'string' || !Object.hasOwn(kinds, kind)) return undefined;
     const textRule = kinds[kind]?.text;
-    const hasText = Object.hasOwn(entry, 'text');
+    const hasText = Object.keys(entry).includes('text');
     if (textRule === undefined) {
       if (hasText) return undefined;
       contents.push({ kind });

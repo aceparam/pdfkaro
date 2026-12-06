@@ -320,7 +320,7 @@ export type OptionHold = {
   kind: HoldKind;
   sentence: string;
   field?: NewPasswordField;
-  /** A placement item whose words hold the button (add-placement-contents): its index in the order added. */
+  /** A placement item whose words hold the button (add-placement-contents): its index in the order added. Said under the button only. */
   item?: number;
 };
 

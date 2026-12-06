@@ -70,6 +70,8 @@ const styles = {
   name: 'pp-name',
   measure: 'pp-measure',
   kind: 'pp-kind',
+  count: 'pp-count',
+  kindNote: 'pp-kindNote',
 } as const;
 
 /** What the page shows of the chosen page's preview: still drawn, drawn, not drawn (with its size), or its size unread. */
@@ -586,7 +588,7 @@ export function PagePlacer({ option, id, rule, pages, places, contents = noConte
       <fieldset className={styles.fields}>
         <legend>{legendFor(option, chosen, page, contents)}</legend>
         {chosenKind?.note ? (
-          <p id={kindNoteId} className={styles.note}>
+          <p id={kindNoteId} className={`${styles.note} ${styles.kindNote}`}>
             {chosenKind.note}
           </p>
         ) : null}
@@ -745,7 +747,7 @@ export function PagePlacer({ option, id, rule, pages, places, contents = noConte
           ) : null}
         </div>
       </div>
-      <p className={styles.note}>{countLine(option, onPage.length, places.length)}</p>
+      <p className={kinds ? `${styles.note} ${styles.count}` : styles.note}>{countLine(option, onPage.length, places.length)}</p>
       {kinds ? (
         <>
           {/* With kinds, the add row comes before the chosen item's group, so a second item is added without scrolling past the first one's fields. */}

@@ -203,13 +203,6 @@ export type NewPasswordOption = {
 };
 
 /**
- * Items placed on the pages of the tool's one PDF, each a box on one page (add-page-placement). It is the job's input:
- * it starts empty, and the main button waits until an item is placed. Its limits are written once, in
- * src/widget/option-values.ts (`optionPlacements`); the registry holds only its words. It works by keyboard and screen
- * reader alone, so it may be a tool's first option. The shared words every placement says (the page row, the typed
- * fields, the box names, the remove button) are written once in src/widget/placement.ts.
- */
-/**
  * One kind of item a placement offers (add-placement-contents): words only. Whether it holds words, their limit and
  * character rule, and its own starting size are written once in src/widget/option-values.ts, inside the placement's
  * line in `optionPlacements` (`PlacementKindRule`), by `value`.
@@ -235,6 +228,13 @@ export type PlacementKind = {
   note?: string;
 };
 
+/**
+ * Items placed on the pages of the tool's one PDF, each a box on one page (add-page-placement). It is the job's input:
+ * it starts empty, and the main button waits until an item is placed. Its limits are written once, in
+ * src/widget/option-values.ts (`optionPlacements`); the registry holds only its words. It works by keyboard and screen
+ * reader alone, so it may be a tool's first option. The shared words every placement says (the page row, the typed
+ * fields, the box names, the remove button) are written once in src/widget/placement.ts.
+ */
 export type PlacementOption = {
   kind: 'placement';
   /** The key the engine receives: `places`. No page preset of the tool uses it. */

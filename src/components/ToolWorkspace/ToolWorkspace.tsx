@@ -100,7 +100,6 @@ function linkStylesheet(href: string): Promise<void> {
   });
 }
 const noHold = () => {};
-const noChoose = () => {};
 type Placer = typeof import('../PagePlacer/PagePlacer').PagePlacer;
 
 /** The id of a placed item's words field, from the placement's own id and the item's index (add-placement-contents). */
@@ -419,20 +418,14 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     }
     return holds;
   }, [options]);
-  // The chosen item of each placement, by key, as the placer reports it (add-placement-contents): view state only, used to
-  // fill the words slot and to point a sentence about an item's words at its field.
-  const [chosenItems, setChosenItems] = useState<Readonly<Record<string, number | null>>>({});
-  const placementChoosers = useMemo(() => {
-    const choosers = new Map<string, (index: number | null) => void>();
-    for (const option of options) {
-      if (option.kind !== 'placement' || option.kinds === undefined) continue;
-      const key = option.key;
-      choosers.set(key, (index: number | null) => setChosenItems((now) => (now[key] === index ? now : { ...now, [key]: index })));
-    }
-    return choosers;
-  }, [options]);
-  // A placed item's words sentence said once, when it first appears or changes kind, by item and kind.
+  // A placed item's words sentence said once, when it first appears or changes kind, by item, kind and how many items
+  // there are (add-placement-contents), so after a removal another item with the same problem is said again.
   const itemWordsSaid = useRef<Record<string, string>>({});
+  // The placer reports each change of its chosen item (an add, a removal, another item, the placer gone on "Start
+  // again"): the remembered sentence is forgotten, so it is said again next time (stage 2, code 3).
+  const forgetItemWords = useCallback(() => {
+    itemWordsSaid.current = {};
+  }, []);
   // The placer's first control: where focus goes once the file is read when the placement is the first option.
   const placerFocusRef = useRef<HTMLElement | null>(null);
   const focusPending = useRef(false);
@@ -762,10 +755,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     placement: (key: string) => placementErrorId(fieldId(key)),
   };
   const fieldHoldId = fieldHold ? holdErrorId(fieldHold, options, holdIds) : null;
-  // An item's refused words: said under the main button, and by the item's field when that item is the one shown.
-  const itemWordsHoldId =
-    showOptions && hold && hold.kind === 'item-words' && hold.item !== undefined && chosenItems[hold.key] === hold.item ? errorId(itemWordsId(fieldId(hold.key), hold.item)) : null;
-  const describedBy = [tiedSentence ? whyNotId : null, form && !formHasFields ? noFieldsId : null, fieldHoldId, itemWordsHoldId, ...huge.map(hugeId), ...pictureNotices.map(({ key }) => pictureNoticeId(key))]
+  const describedBy = [tiedSentence ? whyNotId : null, form && !formHasFields ? noFieldsId : null, fieldHoldId, ...huge.map(hugeId), ...pictureNotices.map(({ key }) => pictureNoticeId(key))]
     .filter(Boolean)
     .join(' ');
   // A placed item's words field (add-placement-contents), drawn in the placer's slot for the chosen item when its kind
@@ -786,7 +776,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
       run.setPlacement(option.key, places, { key: contentsKey, items });
       // Its sentence is said once when it first appears or changes kind, never for each character, nothing when it goes.
       const problem = rule ? textProblem(cleanText(value), rule) : null;
-      const said = problem && problem.kind !== 'empty' ? `${index}:${problem.kind}` : '';
+      const said = problem && problem.kind !== 'empty' ? `${contents.length}:${index}:${problem.kind}` : '';
       if (said !== '' && itemWordsSaid.current[option.key] !== said) setAnnouncement(itemWordsError(value, rule) ?? '');
       itemWordsSaid.current[option.key] = said;
     };
@@ -1142,7 +1132,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
                       contents={option.kinds ? placedContents(option, state.choices) : undefined}
                       preview={run.preview}
                       onChange={(places, contents) => run.setPlacement(option.key, places, contents && option.contentsKey ? { key: option.contentsKey, items: contents } : undefined)}
-                      onChoose={placementChoosers.get(option.key) ?? noChoose}
+                      onChoose={option.kinds ? forgetItemWords : undefined}
                       itemFields={option.kinds ? (index, focus) => itemWordsSlot(option, index, focus) : undefined}
                       onAskPreview={run.askPreview}
                       onHold={placementHolds.get(option.key) ?? noHold}

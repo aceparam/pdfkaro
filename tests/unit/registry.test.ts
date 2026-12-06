@@ -1388,6 +1388,8 @@ function optionProblems(
       if (workerKeys.has(contents)) problems.push(`${contents}: the contents key is one the worker sends`);
       if (formKeys.has(contents)) problems.push(`${contents}: the contents key is one a form tool's job carries`);
       if (keys.includes(contents)) problems.push(`${contents}: the contents key is used by another option`);
+      const shared = options.filter((each) => each.kind === 'placement' && each.contentsKey === contents).length;
+      if (shared > 1 && options.find((each) => each.kind === 'placement' && each.contentsKey === contents) === option) problems.push(`${contents}: the contents key is used by another placement`);
       for (const page of tool.pages) {
         if (page.preset && Object.hasOwn(page.preset, contents)) problems.push(`${contents}: the preset of ${page.slug} uses the contents key`);
       }
@@ -2679,6 +2681,11 @@ describe('placement kinds (add-placement-contents)', async () => {
     expect(problems(entry([way, { ...placement, contentsKey: 'way' }]))).toContain('way: the contents key is used by another option');
     expect(problems(entry([{ ...placement, contentsKey: 'places' }]))).toContain('places: the contents key is used by another option');
     expect(problems(entry([placement], { pages: watermark.pages.map((page) => ({ ...page, preset: { items: 'x' } })) }))).toContain(`items: the preset of ${watermark.pages[0]!.slug} uses the contents key`);
+    // Two placements in one tool never share a contents key (stage 2, code 4).
+    const second = { ...placement, key: 'more' };
+    const both = { 'test-place': { places: rule, more: rule } };
+    expect(problems(entry([placement, second]), both)).toContain('items: the contents key is used by another placement');
+    expect(problems(entry([placement, { ...second, contentsKey: 'moreItems' }]), both)).toEqual([]);
   });
 
   it('fail when a placement with no kinds gives a contents key, a drop-down label, or its module line gives kinds', () => {

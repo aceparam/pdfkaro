@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
-import { expectNothingStored, headersRead, violations, watch } from '../no-upload';
+import { expectNothingStored, headersRead, traces, violations, watch } from '../no-upload';
 import { built, filesOf, sharedFiles, staticClosure } from '../tool-files';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -216,6 +216,11 @@ test.describe('kinds of item on the harness page', () => {
     await expect(words(page)).toHaveAccessibleDescription(/^Some characters cannot be used\./);
     await expect(whyNot(page)).toHaveText('Label 1 on page 1: Some characters cannot be used.');
     await expect(mainButton(page)).toHaveAccessibleDescription(/Label 1 on page 1: Some characters cannot be used\./);
+    // Said once, under the button, not again by the field's own sentence (stage 2, UX 1).
+    const described = await mainButton(page).evaluate((button) => button.getAttribute('aria-describedby') ?? '');
+    expect(described.split(' ').filter((id) => id.includes('-words-'))).toEqual([]);
+    const read = await page.evaluate((ids) => ids.split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' '), described);
+    expect(read.match(/Some characters cannot be used\./g) ?? []).toHaveLength(1);
     await expect(words(page)).toHaveValue('Пейд');
     await words(page).fill('a'.repeat(25));
     await expect(whyNot(page)).toHaveText('Label 1 on page 1: This text has 25 characters. Use 20 or fewer.');
@@ -236,6 +241,20 @@ test.describe('kinds of item on the harness page', () => {
     await expect(page.getByRole('img', { name: 'Page 3 of 3' })).toBeVisible({ timeout: 30000 });
     await page.getByRole('button', { name: 'Remove label 2' }).click();
     await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('a refused-words sentence is said again for another item with the same problem after a removal (stage 2, code 3)', async ({ page }) => {
+    await pickAndRead(page);
+    await add(page, 'label');
+    await words(page).fill('a'.repeat(25));
+    await expect(status(page)).toHaveText('This text has 25 characters. Use 20 or fewer.');
+    await add(page, 'label');
+    await boxes(page).first().focus();
+    await page.getByRole('button', { name: 'Remove label 1' }).click();
+    await expect(status(page)).toHaveText('Label 1 removed.');
+    await boxes(page).first().focus();
+    await words(page).fill('b'.repeat(25));
+    await expect(status(page)).toHaveText('This text has 25 characters. Use 20 or fewer.');
   });
 
   test('removing a label takes its words with it', async ({ page }) => {
@@ -393,6 +412,8 @@ test.describe('item words never leave the page', () => {
   test('a box and a label with typed words, the job and its report: only listed files, nothing holding a secret, nothing stored, the console clean, the report holding lengths only @desktop', async ({ page, context, baseURL }) => {
     const said: string[] = [];
     page.on('console', (message) => said.push(message.text()));
+    // The workers' own consoles too: the page's console event may not carry them.
+    page.on('worker', (worker) => worker.on('console', (message) => said.push(message.text())));
     await page.goto(`/${slug}`);
     await page.waitForLoadState('networkidle');
     await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
@@ -410,7 +431,9 @@ test.describe('item words never leave the page', () => {
     expect(violations(seen, new URL(baseURL!).origin, secrets, harnessFiles())).toEqual([]);
     expect(page.url()).toBe(address);
     await expectNothingStored(page, context);
+    const { title } = await traces(page, context);
     for (const word of ['Jq5label', 'Vx2word']) {
+      expect(title).not.toContain(word);
       expect(said.join('\n')).not.toContain(word);
       expect(text).not.toContain(word);
     }
