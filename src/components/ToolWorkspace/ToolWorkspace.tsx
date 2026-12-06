@@ -912,8 +912,9 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         heading={words.doneHeading}
         file={{ name: state.result.name, detail: resultDetail(state.result), href: result.url }}
         notes={words.resultNotes}
-        // A form tool's way back to its answers, kept after the result (Fill a form, stage 2 UX); the same control as after a failure.
-        onBack={formWords ? run.backToFiles : undefined}
+        // A form tool's way back to its answers, kept after the result (Fill a form, stage 2 UX), and a placement tool's
+        // back to its items and their words (Edit PDF, add-edit-pdf decision 9); the same control as after a failure.
+        onBack={formWords || hasPlacement ? run.backToFiles : undefined}
         onStartAgain={startAgain}
         headingRef={resultRef}
       />

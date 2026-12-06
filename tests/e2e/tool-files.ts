@@ -1,13 +1,15 @@
 // Each tool's exact list of the site's files that may load after a pick, built from the build itself: the files
 // every tool page fetches after a pick, the tool's engine and everything its file statically imports, and the
 // files of each library the engine declares (`loads` in src/engines/types.ts), its thumbnail code included
-// (`drawSet` in src/workers/libraries.ts). One source for the no-upload test of every tool, and for what each
+// (`drawSet` in src/workers/libraries.ts), and for a tool with a placement the page placer's code and styles, which the
+// workspace loads at every pick (add-page-placement, add-edit-pdf). One source for the no-upload test of every tool, and for what each
 // phase of uniform-requests.spec.ts expects.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { EngineModule, LibraryName } from '../../src/engines/types';
+import { tools } from '../../src/tools/registry';
 import { drawSet, inOrder } from '../../src/workers/libraries';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -37,6 +39,11 @@ export const libraryFiles: Record<LibraryName, RegExp> = {
 
 /** The files every tool page fetches after a pick: the workspace, a copy of the picker's styles, and the worker. */
 export const sharedFiles = new RegExp(`^(ToolWorkspace\\.${hash}\\.js|FilePicker\\.${hash}\\.css|tool\\.worker-${hash}\\.js)$`);
+
+/** The page placer's code and styles, fetched at every pick by a tool with a placement. */
+export const placerFiles = new RegExp(`^PagePlacer\\.${hash}\\.(js|css)$`);
+/** The tools with a placement, by id, read from the registry. */
+const placementTools = new Set(tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement')).map((tool) => tool.id));
 
 /** The built files of a build folder (dist/ by default). */
 export const built = (root?: string) => readdirSync(assetsOf(root));
@@ -95,6 +102,9 @@ export function toolFiles(toolId: string): ToolFiles {
   for (const name of files.filter((each) => sharedFiles.test(each))) pick.add(name);
   for (const each of staticClosure(chunk, files)) pick.add(each);
   for (const each of filesOf([...engine.loads.read, ...drawSet(engine)], files)) pick.add(each);
+  // The placer's two files alone: what its code imports (React, the JSX runtime and the bundler's runtime, held to that by
+  // check:worker) came with the page, before the pick.
+  if (placementTools.has(toolId)) for (const name of files.filter((each) => placerFiles.test(each))) pick.add(name);
   const job = [...filesOf(engine.loads.job, files)].filter((name) => !pick.has(name));
   return {
     all: [...pick, ...job].map(address).sort(),

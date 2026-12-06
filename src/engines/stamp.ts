@@ -10,13 +10,16 @@
 // changed, so marked content tied to tags, /StructParents and streams shared
 // by many pages stay as they were, and the q … Q around it means nothing it
 // leaves behind can move the drawing. Per page, only /Resources and /Contents
-// change: no stored turn, box or user unit is rewritten.
+// change, and, when a tool asks, /Thumb is removed (`leave`, Edit PDF): no stored
+// turn, box or user unit is rewritten.
 //
 // The whole update goes to qpdf as one JSON file, written in pieces as the
 // layers are drawn in pdf-lib documents of at most 2,000 pages (pdf-lib slows
 // as a document grows). The update and the new file are each held to a size
 // budget that only a broken or crafted file reaches; past it the job stops
-// with `OutputLimit`, which the page explains in its own sentence.
+// with `OutputLimit`, which the page explains in its own sentence. The budget
+// counts every page of the file, or only the pages drawn on when a tool asks
+// (`budget: 'chosen'`, Edit PDF).
 //
 // pdf-lib is imported for its types only: its values come from
 // `tools.pdflib()`, so this file stays small and holds none of pdf-lib's code.
@@ -241,6 +244,14 @@ export function freeName(xobjects: Dict): string {
 }
 
 /**
+ * The page keys a tool may ask to have removed from each page it draws on (`leave`), and only these: a stored thumbnail,
+ * which would show the page as it was before the drawing (Edit PDF, add-edit-pdf design decision 8). A later key joins
+ * the list in the change that needs it. Checked again when the step is called, so a key outside it never reaches a page.
+ */
+export const leavableKeys = ['/Thumb'] as const;
+export type LeavableKey = (typeof leavableKeys)[number];
+
+/**
  * What a tool gives the drawing step. `prepare` runs once for each pdf-lib document of up to
  * 2,000 layer pages, with pdf-lib itself, and gives what every page of the run draws with: Add page
  * numbers embeds Helvetica, Watermark Helvetica Bold, Sign PDF the signature's form.
@@ -262,6 +273,17 @@ export type StampSteps<Run = unknown> = {
    * the pages alone pass it, with a plain `OutputLimit`. Either way before anything is drawn.
    */
   sharedBytes?: number;
+  /**
+   * Page keys removed from each page drawn on, in the same update, from `leavableKeys` only; any other is refused before
+   * anything is read. Pages not drawn on keep every key. Left out, nothing is removed.
+   */
+  leave?: readonly LeavableKey[];
+  /**
+   * What the size budget counts: every page of the file (`'all'`, the default), or only the pages drawn on (`'chosen'`),
+   * for a tool that draws on a few pages of a long file whose pages share large resources, each copied inline once per
+   * page drawn on (Edit PDF).
+   */
+  budget?: 'all' | 'chosen';
   /** After each layer page is drawn: how many chosen pages are done, of how many chosen. */
   onPage?(done: number, total: number): void;
   /** qpdf's write progress, in percent. */
@@ -287,13 +309,17 @@ export function sharedText(bytes: number): number {
  */
 export async function stampPages<Run>(tools: EngineTools, source: PlainSource, steps: StampSteps<Run>): Promise<Uint8Array> {
   if (!source.plain) throw new Error('No file was given to draw on.');
+  // Both settings are checked before anything is read, so a key outside the list never reaches a page.
+  const leave: readonly string[] = steps.leave ?? [];
+  if (!leave.every((key) => (leavableKeys as readonly string[]).includes(key))) throw new Error('A page key that cannot be removed was named.');
+  if (steps.budget !== undefined && steps.budget !== 'all' && steps.budget !== 'chosen') throw new Error('A budget that is not known was named.');
   const plainBytes = source.plain.byteLength;
   const read = await readPages(tools, source.plain);
   const total = read.pages.length;
   const chosen = steps.only ? read.pages.flatMap((page, index) => (steps.only!(index, total) ? [{ page, index }] : [])) : read.pages.map((page, index) => ({ page, index }));
   // Refused before anything is written, so a tool's mistake can never hand back the plain copy as if it were drawn on.
   if (chosen.length === 0) throw new Error('No page was chosen to draw on.');
-  const limit = sizeLimit(plainBytes, total);
+  const limit = sizeLimit(plainBytes, steps.budget === 'chosen' ? chosen.length : total);
   const shared = Math.max(0, steps.sharedBytes ?? 0);
   // The update carries shared streams as base64, a third larger than the file will hold them, once.
   const updateLimit = shared > 0 ? limit + sharedText(shared) - shared : limit;
@@ -370,6 +396,7 @@ export async function stampPages<Run>(tools: EngineTools, source: PlainSource, s
         parts.push(entryText(drawId, { stream: { dict: {}, data: base64(encoder.encode(text)) } }));
       }
       const dict: Dict = { ...page.dict, '/Resources': { ...(page.resources ?? {}), '/XObject': xobjects }, '/Contents': [saveId, ...page.contents, restoreId, drawId] };
+      for (const key of leave) delete dict[key];
       parts.push(entryText(page.id, { value: dict }));
     });
     for (const [id, entry] of objects.entries) parts.push(entryText(id, entry));

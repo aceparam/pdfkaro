@@ -60,12 +60,12 @@ While the engine loads, the file's row SHALL show "Getting ready". Once read, th
 #### Scenario: A text with no words
 
 - **WHEN** the visitor adds a whiteout and a text and types nothing
-- **THEN** the main button waits with "Type the words for text 1 first." under it
+- **THEN** the main button waits with "Type the words for text 1 on page 1 first." under it
 
 #### Scenario: Letters the standard font cannot draw
 
 - **WHEN** the visitor types "Привет" in a text's field
-- **THEN** the field says "Some characters cannot be used." with the hint naming which letters it takes, and the main button waits with "Text 1: Some characters cannot be used."
+- **THEN** the field says "Some characters cannot be used." with the hint naming which letters it takes, and the main button waits with "Text 1 on page 1: Some characters cannot be used."
 
 #### Scenario: Several kinds on several pages
 
@@ -163,7 +163,7 @@ Before the job, the hint SHALL say a whiteout does not remove what is under it, 
 #### Scenario: The question below the tool
 
 - **WHEN** the built `/edit-pdf` page is fetched, before any file is chosen
-- **THEN** the questions below the tool include "Does whiteout remove the text under it?", whose answer says what is under a whiteout stays in the file and anyone who has the file can get it back, that ordinary PDF readers can find, select and copy the covered text and screen readers read it, that links, form fields with their values, and notes are not covered and still show and work, and that stored page thumbnails are removed from pages with items
+- **THEN** the questions below the tool include "Does whiteout remove the text under it?", whose answer says what is under a whiteout stays in the file and anyone who has the file can get it back, that ordinary PDF readers can find, select and copy the covered text and screen readers read it, that links, form fields with their values, and notes are not covered and still show and work, and the answer to "What does not stay the same?" says stored page thumbnails are removed from pages with items
 
 #### Scenario: Text under a whiteout
 
@@ -178,7 +178,7 @@ Before the job, the hint SHALL say a whiteout does not remove what is under it, 
 #### Scenario: The first result note
 
 - **WHEN** a job finishes, whatever kinds were placed
-- **THEN** the first result note says, in plain words, that what is under a whiteout stays in the new file and anyone who has it can get it back, that ordinary PDF readers can find, select and copy the covered text and screen readers read it, that links, form fields with their values and notes are not covered and still show and work, and that stored page thumbnails were removed from the pages with items
+- **THEN** the first result note says, in plain words, that what is under a whiteout stays in the new file and anyone who has it can get it back, that ordinary PDF readers can find, select and copy the covered text and screen readers read it, and that links, form fields with their values and notes are not covered and still show and work; the third note says stored page thumbnails were removed from the pages with items
 
 ### Requirement: Nothing else changes
 
@@ -210,8 +210,8 @@ Before reading the file the engine SHALL accept the places and contents only as 
 
 #### Scenario: A crafted file of many pages sharing one large dictionary
 
-- **WHEN** a crafted file of about 120,000 tiny pages that share one `/XObject` dictionary of several MB has items on 10 pages, then on 100 pages
-- **THEN** each job stops with the new-file-too-large failure before qpdf reads the update, and the browser does not run out of memory
+- **WHEN** a crafted file of 4,000 tiny pages that share one `/XObject` dictionary of 6,000 long names has items on 50 pages, then on 100 pages
+- **THEN** each job stops with the new-file-too-large failure before any layer is drawn, budgeted by the pages drawn on (the 50-page job would pass the budget of every page); reading a file of very many pages that share one dictionary stays slow before the budget is checked, a known gap shared by every page tool
 
 #### Scenario: A page tree whose counts lie
 
@@ -225,7 +225,7 @@ Before reading the file the engine SHALL accept the places and contents only as 
 
 ### Requirement: What the page says about the new file
 
-The result SHALL say first what a whiteout does not do (as above); then that the items are drawn on the pages and the PDF's own text is not changed; that text, links, form fields, bookmarks and attached files are kept; that earlier saved versions are not, so a digital signature in the file will no longer be valid; and that the new file has no password and no restrictions. (SPEC.md: What we are building, rule 4; Scope notes)
+The result SHALL say first what a whiteout does not do (as above); then that the items are drawn on the pages and the PDF's own text is not changed; that text, links, form fields, bookmarks and attached files are kept; that earlier saved versions are not, so a digital signature in the file will no longer be valid, and stored page thumbnails were removed from the pages with items; and that the new file has no password and no restrictions. (SPEC.md: What we are building, rule 4; Scope notes)
 
 #### Scenario: The result notes
 
@@ -380,9 +380,9 @@ The text below the tool SHALL be 250 to 500 words in `src/content/`, marked as a
 #### Scenario: The Privacy paragraph
 
 - **WHEN** the Privacy draft is built
-- **THEN** it says, marked as a draft: Edit PDF asks where to put each item and the words of each text; these are used only by the page and the job's fresh tool worker, kept through Cancel, a failed job and "Go back to your file", and forgotten on "Choose another file", "Start again", removing or replacing the file, the file being read again, and leaving the page; the larger picture of a page is drawn by the workers from the copy they keep open and shown through a temporary in-browser address forgotten when the page changes, the file goes, "Start again" is pressed or the page is left; tools that show one page large to place things on keep the file open as tools that show every page do; what is under a whiteout stays in the new file and anyone who has the file can get it back; ordinary PDF readers can find, select and copy the covered text and screen readers read it; links, form fields with their values, and notes are not covered; and stored page thumbnails are removed from pages with items; and a unit test fails if the "anyone who has the file" sentence, the links, fields and notes sentence, the stored-thumbnails sentence, or "Start again" among the preview address's moments is missing
+- **THEN** it says, marked as a draft: Edit PDF asks where to put each item and the words of each text; these are used only by the page and the job's fresh tool worker, kept through Cancel, a failed job and "Go back to your file", kept after the new file is made so "Go back to your file" shows them, and kept when a protected file's password is typed again there; otherwise forgotten on "Choose another file" (choosing another file in its place), "Start again", the file being read again, and leaving the page; the larger picture of a page is drawn by the workers from the copy they keep open and shown through a temporary in-browser address, kept through a job, forgotten when the page shown changes, another file is chosen in its place, "Start again" is pressed or the page is left; tools that show one page large to place things on keep the file open as tools that show every page do; what is under a whiteout stays in the new file and anyone who has the file can get it back; ordinary PDF readers can find, select and copy the covered text and screen readers read it; links, form fields with their values, and notes are not covered; and stored page thumbnails are removed from pages with items; and a unit test fails if the "anyone who has the file" sentence, the links, fields and notes sentence, the stored-thumbnails sentence, or "Start again" among the preview address's moments is missing
 
 #### Scenario: The preview address is forgotten at each moment named
 
-- **WHEN** a preview is shown, and then the visitor presses Next page, removes the file, replaces it, presses "Start again" without choosing a new file, or the page is hidden, each in its own run with the policy bypassed for the test
+- **WHEN** a preview is shown, and then the visitor presses Next page, replaces the file (chooses another file in its place), presses "Start again" without choosing a new file, or the page is hidden, each in its own run with the policy bypassed for the test (the page lists its one file with no Remove button; removing a file is covered by the harness's placement test)
 - **THEN** the old preview's address no longer loads after each

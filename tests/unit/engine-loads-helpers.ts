@@ -87,6 +87,8 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'add-page-numbers': () => ({ position: 'bottom-centre' }),
   'watermark-pdf': () => ({ text: 'DRAFT' }),
   'sign-pdf': () => ({ source: 'type', name: 'Ann Lee', page: 'last', position: 'bottom-right' }),
+  // One whiteout and one text 7 points square on page 1, inside the smallest page of the set (32 by 8 points).
+  'edit-pdf': () => ({ places: [{ page: 1, left: 100, top: 100, width: 700, height: 700 }, { page: 1, left: 100, top: 100, width: 700, height: 700 }], items: [{ kind: 'whiteout' }, { kind: 'text', text: 'Edited' }] }),
   'protect-pdf': () => ({ newPassword: 'a new one' }),
   'unlock-pdf': () => ({}),
   'images-to-pdf': () => ({}),

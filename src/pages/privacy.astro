@@ -17,7 +17,7 @@ import { draftSentence, footerPage, siteName } from '../site';
 
   <h2>In short</h2>
   <ul>
-    <li>Every tool on this site does its work inside your browser, on your device. Your files are not uploaded, and neither is any password, text, form answer, drawing or picture you give a tool.</li>
+    <li>Every tool on this site does its work inside your browser, on your device. Your files are not uploaded, and neither is any password, text, form answer, drawing or picture you give a tool, or where you place things on a page.</li>
     <li>There are no accounts. The site sets no cookies and writes nothing to your browser’s storage.</li>
     <li>There are no adverts, and no analytics or tracking scripts.</li>
   </ul>
@@ -46,6 +46,11 @@ import { draftSentence, footerPage, siteName } from '../site';
   {/* Draft words for the owner (add-crop-pdf): tied to its design, section 9, and to tests/unit/crop-pdf.test.ts. */}
   <p>
     Crop PDF does not remove what it cuts off. It stays in the new file, where anyone who has the file can get it back, and some programs can still find, copy or read aloud the text in it.
+  </p>
+  {/* Draft words for the owner (add-edit-pdf, design decisions 5, 6 and 8): tied to tests/unit/edit-pdf.test.ts (the covered words read back, the link kept, /Thumb removed). */}
+  <p>
+    Edit PDF does not remove what a whiteout covers. What is under a whiteout stays in the new file, where anyone who has the file can get it back: ordinary PDF readers can find, select and copy the
+    covered text, and screen readers read it aloud. Links, form fields with their values, and notes are not covered, and still show and work. Stored page thumbnails are removed from the pages with items.
   </p>
   {/* Draft words for the owner (add-grayscale-pdf): tied to its design, section 10, and to tests/unit/grayscale-pdf.test.ts (pictures' data and colour values unchanged). */}
   <p>Grayscale PDF shows colours in grey but keeps the colours of the pages’ drawing and pictures in the new file, where a program can still read them.</p>
@@ -96,8 +101,14 @@ import { draftSentence, footerPage, siteName } from '../site';
     open another page in the same tab. Switching to another tab keeps it.
   </p>
   <p>
-    In tools that show every page of one file, the workers keep the file open, with its password if it has one, to draw the pictures of its pages. They close it when you remove or replace the file,
+    In tools that show every page of one file, or one page large to place things on it, the workers keep the file open, with its password if it has one, to draw the pictures of its pages. They close it when you remove or replace the file,
     before each job, and when the workers are closed. In the other tools, the workers keep nothing open between one picture and the next.
+  </p>
+  {/* Draft words for the owner (add-edit-pdf, design decision 6, carried forward from add-page-placement): each moment checked in tests/e2e/edit-pdf.spec.ts ("the preview's address stops loading"), in its own context with the policy bypassed. */}
+  <p>
+    Edit PDF shows one page large, to place things on it. The workers draw that picture from the copy they keep open, and the page shows it through a temporary address inside your browser. The page
+    keeps that address while a job runs and after the new file is made, so the page shows again when you go back to your file, also while a password is asked for again. It forgets the address when
+    you show another page of the file, when you choose another file in its place, when you press “Start again” and when you leave the page.
   </p>
   <p>The new file is held in the same way until you start another job, press “Start again” or leave the page.</p>
   <p>
@@ -133,6 +144,13 @@ import { draftSentence, footerPage, siteName } from '../site';
   <p>
     Watermark asks for the text to draw. Sign PDF asks for your name, a drawing of your signature or a picture of it. What you give goes to the tool’s worker with the job, as your file does, and is drawn into
     the new file. In Sign PDF, only the way you chose goes with the job.
+  </p>
+  {/* Draft words for the owner (add-edit-pdf, design decision 6; add-page-placement decision 7, add-placement-contents decision 3): tied to src/widget/state.ts and tests/unit/state.test.ts, and tests/e2e/edit-pdf.spec.ts (nothing sent, kept and forgotten). */}
+  <p>
+    Edit PDF asks where to put each item and the words of each text. They are used only by the page and by the tool’s fresh worker that writes the new file, which gets them with the job. The page
+    keeps them through Cancel, a failed job and “Go back to your file”, and after the new file is made, so “Go back to your file” shows them again. It forgets them when you choose another file in its
+    place, when you press “Start again”, when the file is read again, and when you leave the page, with one exception: after the new file is made, if you go back to a file that has a password and
+    type its password again, they are kept.
   </p>
   <p>A drawing goes as a list of points. The page does not turn it into a picture. A picture you choose is read by the tool’s worker, like your file.</p>
   <p>

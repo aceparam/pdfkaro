@@ -30,6 +30,7 @@ import { run as unlock } from '../../src/engines/tools/unlock-pdf';
 import { run as repair } from '../../src/engines/tools/repair-pdf';
 import { damagedCopy } from './repair-helpers';
 import { run as watermark } from '../../src/engines/tools/watermark-pdf';
+import { run as editPdf } from '../../src/engines/tools/edit-pdf';
 import { canonical } from './grayscale-helpers';
 import { jsonOf, makeQpdf, pageStreams, texts } from './stamp-helpers';
 import { box, fixture, tools as drawingTools } from './thumbnail-helpers';
@@ -218,6 +219,23 @@ describe('the tools no other loop covers keep the text and content of every page
     expect(streamsAfter.flat().join('\n')).not.toEqual(streamsBefore.flat().join('\n'));
   });
 
+  it('Edit PDF, a text and a whiteout on every page: each page reads as before with the text added, and holds its own streams byte for byte between the added ones (add-edit-pdf)', async () => {
+    const pages = [1, 2, 3, 4, 5];
+    const places = pages.flatMap((page) => [
+      { page, left: 2000, top: 2000, width: 10000, height: 2000 },
+      { page, left: 2000, top: 5000, width: 10000, height: 2000 },
+    ]);
+    const items = pages.flatMap(() => [{ kind: 'whiteout' }, { kind: 'text', text: 'Added' }]);
+    const [output] = await runOn(editPdf, [multilingual], { places, items, passwords: [undefined] });
+    const [textBefore, textAfter] = [await pageTexts(multilingual), await pageTexts(output!)];
+    textAfter.forEach((text, index) => {
+      expect(text, `page ${index + 1}`).toContain(textBefore[index]!);
+      expect(text, `page ${index + 1}`).toContain('Added');
+    });
+    const [streamsBefore, streamsAfter] = [await pageStreams(multilingual), await pageStreams(output!)];
+    streamsAfter.forEach((streams, index) => expect(streams.slice(1, -2), `page ${index + 1}`).toEqual(streamsBefore[index]));
+  });
+
   it('the comparison fails on an output that lost a page\'s text, or one changed byte of a content stream', async () => {
     const { PDFDocument, PDFName } = await import('@cantoo/pdf-lib');
     const lost = await PDFDocument.load(multilingual.slice(), { updateMetadata: false });
@@ -246,7 +264,8 @@ describe('chinese-unembedded.pdf keeps its text through the tools', { timeout: 1
     await one('Add page numbers', runOn(numberPages, [unembedded], { position: 'bottom-centre', passwords: [undefined] }));
     await one('Watermark', runOn(watermark, [unembedded], { text: 'DRAFT', passwords: [undefined] }));
     await one('Sign PDF', runOn(sign, [unembedded], { source: 'type', name: 'Ann Lee', page: 'last', position: 'bottom-right', passwords: [undefined] }));
-    // Delete pages refuses to delete the only page, so it has no result here. Protect's, Add page numbers', Watermark's and
+    await one('Edit PDF', runOn(editPdf, [unembedded], { places: [{ page: 1, left: 2000, top: 2000, width: 10000, height: 2000 }], items: [{ kind: 'whiteout' }], passwords: [undefined] }));
+    // Delete pages refuses to delete the only page, so it has no result here. Protect's, Add page numbers', Watermark's, Edit PDF's and
     // Sign PDF's own loops over every fixture already compare this file's content streams, so only the font reference
     // is checked here for them: a check for one file inside those loops would be a special case in a generic loop.
     const streamsCompared = new Set(['Merge PDF', 'Split PDF', 'Extract pages', 'Reorder pages', 'Rotate PDF']);

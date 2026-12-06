@@ -18,8 +18,10 @@ The shared drawing step SHALL let a tool remove page keys from each page it draw
 
 #### Scenario: Budget by the pages drawn on
 
-- **WHEN** a tool that draws on 10 pages of a crafted file of about 120,000 pages, all sharing one `/XObject` dictionary of several MB, asks for the budget of the pages it draws on
-- **THEN** the job stops with the output-limit failure before qpdf reads the update, where the budget of every page would have let it through
+- **WHEN** a tool draws on 50 pages of a crafted file of 4,000 pages that all share one `/XObject` dictionary of 6,000 long names, and asks for the budget of the pages it draws on
+- **THEN** the job stops with the output-limit failure before any layer is drawn, where the budget of every page would have let it through to drawing; and on 100 pages it stops under either budget
+
+Reading a file of very many pages that share one large dictionary is slow before any budget is checked, because the page reading lists the shared `/XObject` dictionary once per page; this known gap is shared by every page tool and is left for a later change.
 
 #### Scenario: Tools that use neither setting
 
