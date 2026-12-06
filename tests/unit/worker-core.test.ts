@@ -1175,3 +1175,104 @@ describe('a form engine and the worker\'s outcome check (add-form-fields)', () =
     expect(JSON.stringify(posted)).not.toContain('Ann');
   });
 });
+
+describe('pictures for placed items, in the worker (add-placement-pictures)', () => {
+  /** A Blob of a given size whose bytes are read only when asked, counting reads; or one whose read fails. */
+  const fake = (size: number, log: { reads: number }, fail?: () => Error) =>
+    new (class extends Blob {
+      override get size() {
+        return size;
+      }
+      override async arrayBuffer(): Promise<ArrayBuffer> {
+        log.reads += 1;
+        if (fail) throw fail();
+        return new Uint8Array([1, 2, 3]).buffer;
+      }
+    })();
+
+  it("passes the item's kind to the engine's picture reader, and none for a picture option", async () => {
+    const seen: (string | undefined)[] = [];
+    const { handle } = setup({
+      ...joiner,
+      inspectPicture: async (_key, _bytes, _tools, kind) => {
+        seen.push(kind);
+        return { kind: 'ready', pixels: 6, width: 2, height: 3, work: 10 };
+      },
+    });
+    await handle({ type: 'inspect-picture', requestId: 3, toolId: 'test-picture', key: 'places', file: blob('P'), kind: 'photo' });
+    await handle({ type: 'inspect-picture', requestId: 4, toolId: 'test-picture', key: 'picture', file: blob('P') });
+    expect(seen).toEqual(['photo', undefined]);
+  });
+
+  it('hands the engine the item pictures under their key, item i at i, null kept, beside the contents, with the passwords last, each distinct Blob read once', async () => {
+    let given: Record<string, unknown> = {};
+    const log = { reads: 0 };
+    const shared = fake(3, log);
+    const own = fake(3, log);
+    const { handle, posted } = setup({
+      run: async (_files, options) => {
+        given = options;
+        return [new Uint8Array([1])];
+      },
+    });
+    await handle({ type: 'run', requestId: 5, toolId: 'test-picture', files: [blob('a')], passwords: ['pw'], options: { places: [], items: [], pictures: 'not this', passwords: 'not this' }, itemPictures: { key: 'pictures', files: [null, shared, own, shared] } });
+    expect(posted.at(-1)?.message.type).toBe('done');
+    expect(Object.keys(given)).toEqual(['places', 'items', 'pictures', 'passwords']);
+    const list = given.pictures as (Uint8Array | null)[];
+    expect(list).toHaveLength(4);
+    expect(list[0]).toBeNull();
+    expect(list[1]).toBeInstanceOf(Uint8Array);
+    expect(list[1]).toBe(list[3]);
+    expect(list[2]).not.toBe(list[1]);
+    expect(log.reads).toBe(2);
+    expect(given.passwords).toEqual(['pw']);
+  });
+
+  it('stops with the out-of-memory failure, reading none, when the distinct pictures pass 4 GiB', async () => {
+    const log = { reads: 0 };
+    const big = fake(2 * 1024 ** 3 + 1, log);
+    const other = fake(2 * 1024 ** 3, log);
+    let ran = false;
+    const { handle, posted } = setup({ run: async () => ((ran = true), [new Uint8Array([1])]) });
+    await handle({ type: 'run', requestId: 6, toolId: 'test-picture', files: [blob('a')], passwords: [undefined], options: {}, itemPictures: { key: 'pictures', files: [big, other] } });
+    expect(posted.map(({ message }) => message)).toEqual([{ type: 'failed', requestId: 6, kind: 'memory' }]);
+    expect(log.reads).toBe(0);
+    expect(ran).toBe(false);
+    // The same Blob at two places counts once: 2 × 2 GiB of one Blob is within the limit.
+    const once = fake(2 * 1024 ** 3, { reads: 0 });
+    const second = setup({ run: async () => [new Uint8Array([1])] });
+    await second.handle({ type: 'run', requestId: 7, toolId: 'test-picture', files: [blob('a')], passwords: [undefined], options: {}, itemPictures: { key: 'pictures', files: [once, once] } });
+    expect(second.posted.at(-1)?.message.type).toBe('done');
+  });
+
+  it('gives the out-of-memory failure when reading a picture fails for lack of memory, a RangeError included', async () => {
+    for (const failure of [() => new RangeError('Array buffer allocation failed'), () => new Error('Out of memory')]) {
+      const { handle, posted } = setup({ run: async () => [new Uint8Array([1])] });
+      await handle({ type: 'run', requestId: 8, toolId: 'test-picture', files: [blob('a')], passwords: [undefined], options: {}, itemPictures: { key: 'pictures', files: [fake(10, { reads: 0 }, failure)] } });
+      expect(posted.map(({ message }) => message)).toEqual([{ type: 'failed', requestId: 8, kind: 'memory' }]);
+    }
+    // 100 entries of 20 MB, 2 GB in all, under the hold limit, whose reads fail for lack of memory.
+    const log = { reads: 0 };
+    const files = Array.from({ length: 100 }, () => fake(20 * 1024 * 1024, log, () => new RangeError('Array buffer allocation failed')));
+    const { handle, posted } = setup({ run: async () => [new Uint8Array([1])] });
+    await handle({ type: 'run', requestId: 9, toolId: 'test-picture', files: [blob('a')], passwords: [undefined], options: {}, itemPictures: { key: 'pictures', files } });
+    expect(posted.map(({ message }) => message)).toEqual([{ type: 'failed', requestId: 9, kind: 'memory' }]);
+    expect(log.reads).toBe(1);
+  });
+
+  it('ignores a run with 1,001 item pictures, or one whose entry is not a Blob, and names no picture in a failure', async () => {
+    const { handle, posted } = setup(joiner);
+    await handle({ type: 'run', requestId: 10, toolId: 'test-picture', files: [blob('a')], passwords: [undefined], options: {}, itemPictures: { key: 'pictures', files: Array.from({ length: 1001 }, () => null) } });
+    await handle({ type: 'run', requestId: 11, toolId: 'test-picture', files: [blob('a')], passwords: [undefined], options: {}, itemPictures: { key: 'pictures', files: ['bytes'] } });
+    expect(posted).toEqual([]);
+    const { PictureRefused } = await import('../../src/widget/option-values');
+    const refused = setup({
+      run: async () => {
+        throw new PictureRefused();
+      },
+    });
+    await refused.handle({ type: 'run', requestId: 12, toolId: 'test-picture', files: [blob('a')], passwords: [undefined], options: {}, itemPictures: { key: 'pictures', files: [new File(['x'], 'secret-item-photo.jpg')] } });
+    expect(refused.posted.map(({ message }) => message)).toEqual([{ type: 'failed', requestId: 12, kind: 'picture-refused' }]);
+    expect(JSON.stringify(refused.posted)).not.toContain('secret-item-photo');
+  });
+});

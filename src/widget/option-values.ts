@@ -405,7 +405,12 @@ export type PlacementRule = {
 };
 
 /** What one placed item holds, beside its place (item i of the contents for place i): its kind and, when its kind holds words, its text. */
-export type PlacedContent = { kind: string; text?: string };
+export type PlacedContent = {
+  kind: string;
+  text?: string;
+  /** Never sent: the page's token for an item's picture lives on its own content type (src/widget/held-content.ts), so passing one through is a type error. */
+  picture?: never;
+};
 
 export type PlacementTable = Readonly<Record<string, Readonly<Record<string, PlacementRule>>>>;
 

@@ -11,7 +11,12 @@ import { placeToLayer } from '../../src/engines/places';
 import { stampPages } from '../../src/engines/stamp';
 import { hundredthsOf } from '../../src/widget/placement';
 import * as bombs from './pdfjs-bombs';
-import { fixture, tools } from './stamp-helpers';
+import { readFileSync } from 'node:fs';
+import * as fflate from 'fflate';
+import { pictureWork } from '../../src/engines/item-pictures';
+import { fflateTool, fixture, tools as baseTools } from './stamp-helpers';
+
+const tools = { ...baseTools, fflate: fflateTool };
 
 const engine = harnessEngines['harness-placement']!;
 const noProgress = () => {};
@@ -19,9 +24,12 @@ const run = (file: Uint8Array, places: unknown) => engine.run([file], { places, 
 const report = async (file: Uint8Array, places: unknown) => new TextDecoder().decode((await run(file, places))[0]!);
 
 describe('the harness test engine', { timeout: 120_000 }, () => {
-  it('has one engine per harness tool, loading qpdf only', () => {
+  it('has one engine per harness tool, loading qpdf only, and fflate too for the tool whose items hold pictures', () => {
     expect(Object.keys(harnessEngines).sort()).toEqual(harnessTools.map((tool) => tool.id).sort());
-    for (const each of Object.values(harnessEngines)) expect(each.loads).toEqual({ read: ['qpdf'], job: ['qpdf'] });
+    for (const [id, each] of Object.entries(harnessEngines)) {
+      expect(each.loads, id).toEqual(id === 'harness-placement-pictures' ? { read: ['qpdf', 'fflate'], job: ['qpdf', 'fflate'] } : { read: ['qpdf'], job: ['qpdf'] });
+      expect(typeof each.inspectPicture, id).toBe(id === 'harness-placement-pictures' ? 'function' : 'undefined');
+    }
   });
 
   it("lists each item as it read and fitted it, in the layer's points from the bottom-left", async () => {
@@ -135,5 +143,72 @@ describe('the same box on every kind of page', { timeout: 120_000 }, () => {
     } finally {
       await task.destroy();
     }
+  });
+});
+
+describe('the harness test engine with item pictures (add-placement-pictures)', { timeout: 120_000 }, () => {
+  const picturesEngine = harnessEngines['harness-placement-pictures']!;
+  const pictureFile = (name: string) => new Uint8Array(readFileSync(new URL(`../fixtures/${name === 'bomb.png' || name === 'narrow.png' ? 'item-pictures' : 'pictures'}/${name}`, import.meta.url)));
+  const places = [
+    { page: 1, left: 2835, top: 2835, width: 7200, height: 7200 },
+    { page: 1, left: 2835, top: 12000, width: 14400, height: 10800 },
+    { page: 2, left: 2835, top: 12000, width: 9000, height: 14400 },
+  ];
+  const items = [{ kind: 'box' }, { kind: 'photo' }, { kind: 'photo' }];
+  const runPictures = (file: Uint8Array, pictures: unknown, sentItems: unknown = items) => picturesEngine.run([file], { places, items: sentItems, pictures, passwords: [undefined] }, noProgress, tools);
+  const notAPdf = new TextEncoder().encode('not a pdf at all');
+
+  it("reports each photo's picture type and shown size, never its name or bytes", async () => {
+    // A JPG comment and a PNG text chunk carrying markers, so the report is checked to hold neither.
+    const jpg = pictureFile('turn-6.jpg');
+    const markedJpg = new Uint8Array([...jpg.subarray(0, 2), 0xff, 0xfe, 0x00, 0x12, ...new TextEncoder().encode('MARK-JPG-BYTES-1'), ...jpg.subarray(2)]);
+    const png = pictureFile('small.png');
+    const text = new TextDecoder().decode((await runPictures(fixture('text.pdf'), [null, markedJpg, png]))[0]!);
+    const lines = text.trim().split('\n');
+    expect(lines[0]).toMatch(/kind box$/);
+    expect(lines[1]).toMatch(/kind photo picture jpeg 160 100$/);
+    expect(lines[2]).toMatch(/kind photo picture png 300 200$/);
+    expect(text).not.toContain('MARK-JPG-BYTES');
+    expect(text).not.toMatch(/turn-6|small\.png|\.jpg/);
+  });
+
+  it('refuses item pictures that do not match before it reads the file', async () => {
+    const wide = pictureFile('wide.jpg');
+    // eslint-disable-next-line no-sparse-arrays -- a hole on purpose
+    const holed = [null, , wide];
+    for (const crafted of [undefined, 'x', [null, wide], [null, wide, wide, null], holed, [wide, wide, wide], [null, null, wide], [null, 'wide.jpg', wide], [null, wide, pictureFile('broken.png')], [null, wide, pictureFile('bomb.png')], Object.assign([null, wide, wide], { extra: 1 })]) {
+      await expect(runPictures(notAPdf, crafted)).rejects.toMatchObject({ name: 'PictureRefused', message: 'The picture was refused.' });
+    }
+    // A large picture within the budget is taken.
+    const text = new TextDecoder().decode((await runPictures(fixture('text.pdf'), [null, pictureFile('huge.jpg'), wide]))[0]!);
+    expect(text).toMatch(/picture jpeg 16000 16000/);
+  });
+
+  it("refuses a job's pictures past the job budget before any inflate and before it reads the file", async () => {
+    const be32 = (v: number) => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+    const chunk = (type: string, data: number[] | Uint8Array) => [...be32(data.length), ...[...type].map((c) => c.charCodeAt(0)), ...data, 0, 0, 0, 0];
+    const big = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk('IHDR', [...be32(25_000), ...be32(20_000), 8, 0, 0, 0, 0]), ...chunk('IDAT', fflate.zlibSync(new Uint8Array(1))), ...chunk('IEND', [])]);
+    expect(pictureWork(big)! * 5).toBeGreaterThan(2 * 1024 ** 3);
+    const fivePlaces = Array.from({ length: 5 }, () => places[0]!);
+    let made = 0;
+    class Inflate extends fflate.Inflate {
+      constructor(...args: ConstructorParameters<typeof fflate.Inflate>) {
+        super(...args);
+        made += 1;
+      }
+    }
+    const counted = { ...tools, fflate: async () => ({ Inflate, Deflate: fflate.Deflate }) };
+    await expect(
+      picturesEngine.run([notAPdf], { places: fivePlaces, items: Array.from({ length: 5 }, () => ({ kind: 'photo' })), pictures: [big, big, big, big, big], passwords: [undefined] }, noProgress, counted),
+    ).rejects.toMatchObject({ name: 'PictureRefused' });
+    expect(made).toBe(0);
+  });
+
+  it('reads an item picture under its kind, and calls one for no kind, a kind with no picture or an unknown kind damaged', async () => {
+    const read = picturesEngine.inspectPicture!;
+    expect(await read('places', pictureFile('wide.jpg'), tools, 'photo')).toMatchObject({ kind: 'ready', pixels: 3_000_000, width: 2000, height: 1500, work: 0 });
+    expect(await read('places', pictureFile('bomb.png'), tools, 'photo')).toMatchObject({ kind: 'over-budget' });
+    for (const kind of [undefined, 'box', 'label', 'toString']) expect(await read('places', pictureFile('wide.jpg'), tools, kind), String(kind)).toEqual({ kind: 'damaged' });
+    expect(await read('other', pictureFile('wide.jpg'), tools, 'photo')).toEqual({ kind: 'damaged' });
   });
 });

@@ -373,3 +373,28 @@ describe('items of several kinds (add-placement-contents)', async () => {
     }
   });
 });
+
+describe("a box keeping its picture's shape (add-placement-pictures)", async () => {
+  const { itemRule, keepShapeSentence } = await import('../../src/widget/placement');
+  const layer = { width: 59_527, height: 84_189 };
+  const place: Place = { page: 1, left: 1000, top: 3800, width: 14400, height: 10800 };
+
+  it('keeps the shape only while the item keeps its picture\'s shape', () => {
+    expect(itemRule(rule, false)).toBe(rule);
+    expect(itemRule(rule, true)).toEqual({ ...rule, keepShape: true });
+    const kept = { ...rule, keepShape: true };
+    expect(itemRule(kept, false)).toBe(kept);
+    expect(keepShapeSentence).toBe("Width and height keep the picture's shape.");
+  });
+
+  it('changes both sides together with the handle and typed sizes when kept, one at a time when not', () => {
+    const shaped = resized(place, 100, 0, 1, layer, itemRule(rule, true));
+    expect(shaped.width / shaped.height).toBeCloseTo(4 / 3, 2);
+    const free = resized(place, 100, 0, 1, layer, itemRule(rule, false));
+    expect(free.height).toBe(10800);
+    const typed = typedValue('width', '25.4', place, layer, itemRule(rule, true));
+    expect('place' in typed && typed.place).toMatchObject({ width: 7200, height: 5400 });
+    const typedFree = typedValue('width', '25.4', place, layer, itemRule(rule, false));
+    expect('place' in typedFree && typedFree.place).toMatchObject({ width: 7200, height: 10800 });
+  });
+});

@@ -567,3 +567,78 @@ describe('the placement-refused failure (add-page-placement)', () => {
     expect(failureKind(Object.assign(new Error('x'), { name: 'PlacementRefused' }))).toBe('placement-refused');
   });
 });
+
+describe('pictures for placed items (add-placement-pictures)', () => {
+  const file = new Blob(['%PDF-']);
+  const picture = new Blob(['PIC']);
+  const run = (itemPictures: unknown) => ({ type: 'run', requestId: 2, toolId: 'harness-placement-pictures', files: [file], passwords: [undefined], options: {}, itemPictures });
+
+  it("accepts a read with the item's kind as a plain word, and a run with item pictures in item order, a Blob repeated", () => {
+    expect(isToWorker({ type: 'inspect-picture', requestId: 1, toolId: 'test-picture', key: 'places', file: picture, kind: 'photo' })).toBe(true);
+    expect(isToWorker(run({ key: 'pictures', files: [null, picture, picture] }))).toBe(true);
+    expect(isToWorker(run({ key: 'pictures', files: [picture] }))).toBe(true);
+    expect(isToWorker(run({ key: 'pictures', files: Array.from({ length: 1000 }, () => null) }))).toBe(true);
+    expect(isToWorker(run(undefined))).toBe(true);
+  });
+
+  it('ignores a read whose kind is not a plain word', () => {
+    for (const kind of ['', 'the photo', '__proto__', 7, null, 'a'.repeat(65)]) {
+      expect(isToWorker({ type: 'inspect-picture', requestId: 1, toolId: 'test-picture', key: 'places', file: picture, kind }), String(kind)).toBe(false);
+    }
+  });
+
+  it('ignores item pictures of the wrong shape: not a plain object, extra or missing keys, a bad key, files not a plain array, empty or past 1,000, a hole, an extra key or a non-Blob entry', () => {
+    // eslint-disable-next-line no-sparse-arrays -- a hole on purpose
+    const holed = [picture, , picture];
+    const subclass = new (class extends Array<unknown> {})();
+    subclass.push(picture);
+    const crafted: unknown[] = [
+      null,
+      'pictures',
+      [picture],
+      Object.create(null, { key: { value: 'pictures', enumerable: true }, files: { value: [picture], enumerable: true } }),
+      { key: 'pictures' },
+      { files: [picture] },
+      { key: 'pictures', files: [picture], extra: 1 },
+      { key: '__proto__', files: [picture] },
+      { key: 'the pictures', files: [picture] },
+      { key: 'pictures', files: { 0: picture, length: 1 } },
+      { key: 'pictures', files: subclass },
+      { key: 'pictures', files: [] },
+      { key: 'pictures', files: Array.from({ length: 1001 }, () => null) },
+      { key: 'pictures', files: holed },
+      { key: 'pictures', files: Object.assign([picture], { extra: picture }) },
+      { key: 'pictures', files: [picture, 'bytes'] },
+      { key: 'pictures', files: [new Uint8Array(3)] },
+      { key: 'pictures', files: [undefined] },
+    ];
+    for (const value of crafted) expect(isToWorker(run(value)), JSON.stringify(value)).toBe(false);
+  });
+
+  it("accepts an item picture's outcome with its shown size and work, or over the budget, and refuses unsafe or mismatched numbers", () => {
+    const ok = (outcome: unknown) => isFromWorker({ type: 'picture-inspected', requestId: 1, outcome });
+    expect(ok({ kind: 'ready', pixels: 3_000_000, width: 2000, height: 1500, work: 0 })).toBe(true);
+    expect(ok({ kind: 'ready', pixels: 16_000, width: 160, height: 100, work: 65_000 })).toBe(true);
+    expect(ok({ kind: 'ready', pixels: 6, work: 10 })).toBe(true);
+    expect(ok({ kind: 'over-budget', work: 512 * 1024 * 1024 + 1 })).toBe(true);
+    for (const outcome of [
+      { kind: 'ready', pixels: 6, width: 2 },
+      { kind: 'ready', pixels: 6, height: 3 },
+      { kind: 'ready', pixels: 6, width: 2, height: 4 },
+      { kind: 'ready', pixels: 6, width: 0, height: 6 },
+      { kind: 'ready', pixels: 6, width: 2.5, height: 2.4 },
+      { kind: 'ready', pixels: 2 ** 53, width: 2 ** 27, height: 2 ** 26 },
+      { kind: 'ready', pixels: 6, width: 2, height: 3, work: -1 },
+      { kind: 'ready', pixels: 6, width: 2, height: 3, work: 2 ** 53 },
+      { kind: 'ready', pixels: 6, width: 2, height: 3, work: Number.NaN },
+      { kind: 'ready', pixels: 6, width: 2, height: 3, name: 'photo.jpg' },
+      { kind: 'over-budget', work: 1024 },
+      { kind: 'over-budget', work: 512 * 1024 * 1024 },
+      { kind: 'over-budget' },
+      { kind: 'over-budget', work: 2 ** 60 },
+      { kind: 'over-budget', work: 600_000_000, name: 'bomb.png' },
+    ]) {
+      expect(ok(outcome), JSON.stringify(outcome)).toBe(false);
+    }
+  });
+});

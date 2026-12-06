@@ -577,3 +577,38 @@ describe('a form tool (add-form-fields)', () => {
     client.end();
   });
 });
+
+describe('pictures for placed items (add-placement-pictures)', () => {
+  const picture = new File(['\x89PNG'], 'photo.png');
+
+  it("is read with the placement's key and the item's kind", async () => {
+    const { client, workers } = setup();
+    const asked = client.inspectPicture(picture, 'places', 'photo');
+    const sent = workers[0]?.sent[0];
+    expect(sent).toMatchObject({ type: 'inspect-picture', key: 'places', kind: 'photo' });
+    expect(sent?.type === 'inspect-picture' && sent.file).toBe(picture);
+    workers[0]?.reply({ type: 'picture-inspected', requestId: sent?.requestId, outcome: { kind: 'over-budget', work: 600_000_000 } });
+    await expect(asked).resolves.toEqual({ kind: 'over-budget', work: 600_000_000 });
+    // A picture option's read carries no kind.
+    const again = setup();
+    void again.client.inspectPicture(picture, 'picture');
+    expect(again.workers[0]?.sent[0] && 'kind' in again.workers[0].sent[0]).toBe(false);
+    again.client.end();
+  });
+
+  it('goes with a run by reference, and a run with none carries no item pictures', async () => {
+    const { client, workers } = setup();
+    const itemPictures = { key: 'pictures', files: [null, picture] };
+    const job = client.run([file], [undefined], {}, () => {}, undefined, undefined, itemPictures);
+    const sent = workers[0]?.sent[0];
+    expect(sent?.type === 'run' && sent.itemPictures).toBe(itemPictures);
+    expect(sent?.type === 'run' && sent.itemPictures?.files[1]).toBe(picture);
+    client.end();
+    await expect(job).rejects.toMatchObject({ kind: 'cancelled' });
+    const plain = setup();
+    const none = plain.client.run([file], [undefined], {}, () => {});
+    expect(plain.workers[0]?.sent[0] && 'itemPictures' in plain.workers[0].sent[0]).toBe(false);
+    plain.client.end();
+    await expect(none).rejects.toMatchObject({ kind: 'cancelled' });
+  });
+});

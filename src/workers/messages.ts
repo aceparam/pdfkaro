@@ -19,12 +19,16 @@ import {
   maxLabel,
   turnedAwayReasons,
 } from '../widget/form-limits';
+import { maxPlacedItems, pictureWorkLimit } from '../widget/item-limits';
 import type { FailureKind } from '../widget/state';
 
 export type ToWorker =
   | { type: 'inspect'; requestId: number; toolId: string; file: Blob; password?: string }
-  /** Reads a picture chosen for the tool's picture option `key`, before the job. */
-  | { type: 'inspect-picture'; requestId: number; toolId: string; key: string; file: Blob }
+  /**
+   * Reads a picture chosen for the tool's picture option `key`, before the job; or, with `kind`, one chosen for a placed
+   * item of that kind in the placement `key` (add-placement-pictures).
+   */
+  | { type: 'inspect-picture'; requestId: number; toolId: string; key: string; file: Blob; kind?: string }
   | {
       type: 'run';
       requestId: number;
@@ -36,6 +40,11 @@ export type ToWorker =
       pictures?: Record<string, Blob>;
       /** For a tool that can give several files: how to name them inside the one zip. */
       zip?: ZipNaming;
+      /**
+       * The placed items' pictures (add-placement-pictures): the placement's pictures key, and one entry per item in
+       * order, the held copy for an item whose kind holds a picture, `null` for any other. A Blob may repeat.
+       */
+      itemPictures?: ItemPictures;
     }
   | { type: 'thumbnail'; requestId: number; toolId: string; file: Blob; password?: string; page: number; box: ThumbnailBox; documentKey: string }
   /**
@@ -136,6 +145,9 @@ const isZipNaming = (value: unknown) =>
   idPattern.test(value.partSuffix) &&
   (value.extension === undefined || value.extension === 'picture' || (zipExtensions as readonly unknown[]).includes(value.extension));
 
+/** A run's item pictures: the placement's pictures key, and each item's held copy or null, in item order. */
+export type ItemPictures = { key: string; files: (Blob | null)[] };
+
 /** The most pictures one run may carry. */
 export const maxPictures = 4;
 
@@ -151,6 +163,28 @@ function isPictures(value: unknown): boolean {
   return keys.length <= maxPictures && keys.every((key) => isKey(key) && isBlob(value[key]));
 }
 
+/**
+ * A run's item pictures (add-placement-pictures, design decision 7): left out, or a plain object whose own keys are
+ * exactly `key` and `files`; `key` a plain word; `files` a plain array of 1 to `maxPlacedItems` entries with no hole and
+ * no extra key, each read by index a Blob or null.
+ */
+function isItemPictures(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isRecord(value) || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) return false;
+  const keys = Object.keys(value);
+  if (keys.length !== 2 || !Object.hasOwn(value, 'key') || !Object.hasOwn(value, 'files') || !isKey(value.key)) return false;
+  const files = value.files;
+  if (!Array.isArray(files) || Object.getPrototypeOf(files) !== Array.prototype) return false;
+  const length = files.length;
+  if (length < 1 || length > maxPlacedItems || Object.keys(files).length !== length) return false;
+  for (let index = 0; index < length; index += 1) {
+    if (!Object.hasOwn(files, index)) return false;
+    const entry: unknown = files[index];
+    if (entry !== null && !isBlob(entry)) return false;
+  }
+  return true;
+}
+
 /** True when a message the worker received has the shape of a `ToWorker` message. Anything else is ignored. */
 export function isToWorker(value: unknown): value is ToWorker {
   if (!isRecord(value) || typeof value.requestId !== 'number' || typeof value.toolId !== 'string') return false;
@@ -159,7 +193,7 @@ export function isToWorker(value: unknown): value is ToWorker {
   // Nothing but the type, the request id and the tool: never a file or a password.
   if (value.type === 'prepare' || value.type === 'drop-thumbnail') return hasOnly(value, ['type', 'requestId', 'toolId']);
   if (value.type === 'inspect') return isBlob(value.file) && isOptionalString(value.password);
-  if (value.type === 'inspect-picture') return isKey(value.key) && isBlob(value.file);
+  if (value.type === 'inspect-picture') return isKey(value.key) && isBlob(value.file) && (value.kind === undefined || isKey(value.kind));
   if (value.type === 'run') {
     return (
       Array.isArray(value.files) &&
@@ -169,6 +203,7 @@ export function isToWorker(value: unknown): value is ToWorker {
       value.passwords.every(isOptionalString) &&
       isRecord(value.options) &&
       isPictures(value.pictures) &&
+      isItemPictures(value.itemPictures) &&
       (value.zip === undefined || isZipNaming(value.zip))
     );
   }
@@ -380,10 +415,25 @@ export function isInspectOutcome(value: unknown, form: 'full' | 'shape' = 'full'
   }
 }
 
-/** A picture's outcome, of a known kind, with whole pixels above 0 when ready. */
+/**
+ * A picture's outcome, of a known kind, with whole pixels above 0 when ready. An item picture's read (add-placement-pictures)
+ * may add `width` and `height` as shown, both or neither, safe whole numbers from 1 whose product is `pixels`, and `work`,
+ * a safe whole number from 0; or be `over-budget` with `work` a safe whole number past the per-picture budget.
+ */
 function isPictureOutcome(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  if (value.kind === 'ready') return isWhole(value.pixels, 1);
+  const safe = (n: unknown, least: number) => Number.isSafeInteger(n) && (n as number) >= least;
+  if (value.kind === 'ready') {
+    if (!isWhole(value.pixels, 1) || !hasOnly(value, ['kind', 'pixels', 'width', 'height', 'work'])) return false;
+    if ((value.width === undefined) !== (value.height === undefined)) return false;
+    if (value.width !== undefined) {
+      if (!safe(value.width, 1) || !safe(value.height, 1)) return false;
+      const product = (value.width as number) * (value.height as number);
+      if (!Number.isSafeInteger(product) || product !== value.pixels) return false;
+    }
+    return value.work === undefined || safe(value.work, 0);
+  }
+  if (value.kind === 'over-budget') return hasOnly(value, ['kind', 'work']) && safe(value.work, 0) && (value.work as number) > pictureWorkLimit;
   return value.kind === 'damaged' || value.kind === 'unsupported';
 }
 

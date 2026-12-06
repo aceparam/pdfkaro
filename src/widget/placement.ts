@@ -124,6 +124,17 @@ export function resized(start: Place, dx: number, dy: number, scale: number, lay
   return { ...start, width: Math.round(start.width * s), height: Math.round(start.height * s) };
 }
 
+/**
+ * The rule for one item (add-placement-pictures, design decision 5): the placement's rule, keeping the box's shape when
+ * the item's box took its picture's shape (`keepsShape`), so its handle and typed sizes keep that shape; else as given.
+ */
+export function itemRule(rule: PlacementRule, keepsShape: boolean): PlacementRule {
+  return keepsShape && !rule.keepShape ? { ...rule, keepShape: true } : rule;
+}
+
+/** Shown in the chosen item's group while its box keeps its picture's shape, and read with its width and height fields. */
+export const keepShapeSentence = "Width and height keep the picture's shape.";
+
 /** The place moved so its middle is at a tap, given in CSS pixels from the page's top-left corner, held inside. */
 export function tappedAt(place: Place, x: number, y: number, scale: number, layer: Layer): Place {
   return {

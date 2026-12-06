@@ -6,4 +6,4 @@
 import type { PlacedContent } from './option-values';
 
 /** One item's content as the page holds it: `picture` is the page's token for its picture (`item-<n>`), never sent. */
-export type HeldContent = PlacedContent & { picture?: string };
+export type HeldContent = Omit<PlacedContent, 'picture'> & { picture?: string };

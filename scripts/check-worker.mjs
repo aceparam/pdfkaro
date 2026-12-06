@@ -691,7 +691,51 @@ for (const path of sources(resolve('src', 'components', 'PagePlacer')).concat([r
   }
 }
 
+// Placed items' pictures (add-placement-pictures, task 2.5). The placement checks (places.ts) never import the picture
+// reader or the item-picture checks, so Edit PDF's engine fetches no picture code until it draws pictures; the item-picture
+// checks (item-pictures.ts) import only types from option-values.ts, so they never put that module in a chunk graph it
+// was not in; Edit PDF's engine imports no picture-*.js; and the picture reader's file and the two published engines that
+// read pictures hold none of the item-picture code (its over-budget answer).
+for (const specifier of importsOf(join(enginesDir, 'places.ts'))) {
+  if (!specifier.startsWith('.')) continue;
+  const target = targetOf(join(enginesDir, 'places.ts'), specifier);
+  if (target === join(enginesDir, 'picture') || target === join(enginesDir, 'item-pictures')) problems.push(`src/engines/places.ts imports ${specifier}; the placement checks must not bring the picture code.`);
+}
+{
+  const itemPicturesSource = readFileSync(join(enginesDir, 'item-pictures.ts'), 'utf8');
+  const valueImports = [...itemPicturesSource.matchAll(/^import\s+(?!type\b)[^;]*?from\s*['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+  if (valueImports.length === 0) problems.push('No value import was found in src/engines/item-pictures.ts, so the rule on its option-values import found nothing to check.');
+  for (const specifier of valueImports) if (/option-values/.test(specifier)) problems.push(`src/engines/item-pictures.ts imports a value from ${specifier}; it may import only types from option-values.ts.`);
+}
+for (const name of editFiles) {
+  const imported = [...readFileSync(join(assets, name), 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'`]\.\/([^"'`]+)["'`]/g)].map((match) => match[1]);
+  if (imported.some((target) => /^picture-[A-Za-z0-9_-]{8}\.js$/.test(target))) problems.push(`${name}, Edit PDF's engine, imports the picture reader's file.`);
+}
+for (const name of files.filter((each) => /^(picture|sign-pdf|images-to-pdf)-[A-Za-z0-9_-]{8}\.js$/.test(each))) {
+  if (readFileSync(join(assets, name), 'utf8').includes('over-budget')) problems.push(`${name} holds the item-picture checks (item-pictures.ts).`);
+}
+
+// The placed item's picture field (add-placement-pictures, task 2.5): its own chunk, imported late by the workspace, never
+// by the worker, importing only React, the JSX runtime, the runtime chunk and the file picker's chunk; and its own words
+// (the work-budget sentences) never in the workspace's chunk, which every tool fetches after a pick.
+const slotFiles = files.filter((name) => /^ItemPictureSlot\.[A-Za-z0-9_-]{8}\.js$/.test(name));
+if (slotFiles.length !== 1) problems.push(`Expected the item picture field as one file of its own in ${assets}, found ${slotFiles.length}.`);
+for (const name of slotFiles) {
+  const text = readFileSync(join(assets, name), 'utf8');
+  if (worker.includes(name)) problems.push(`The tool worker names ${name}, the item picture field.`);
+  for (const target of [...text.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'`]\.\/([^"'`]+)["'`]/g)].map((match) => match[1])) {
+    if (!/^(react|jsx-runtime|rolldown-runtime|FilePicker)\.[A-Za-z0-9_-]{8}\.js$/.test(target)) problems.push(`The item picture field (${name}) imports ${target}, which is not React, the JSX runtime, the runtime chunk or the file picker.`);
+  }
+  if (!text.includes('would take too much work to unpack')) problems.push(`The item picture field (${name}) does not hold its own words.`);
+}
+for (const name of workspaceFiles) {
+  const text = readFileSync(join(assets, name), 'utf8');
+  for (const sentence of ['would take too much work to unpack', 'pictures are very large', "Its box now has the picture's shape"]) {
+    if (text.includes(sentence)) problems.push(`${name}, the workspace's chunk, holds the item picture field's own words ("${sentence}").`);
+  }
+}
+
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js${guardedNote}; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; decode.ts never imports content.ts and brings only the zlib steps, in decode-[hash].js of its own, which Flatten PDF reaches without the tokenizer; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts; Edit PDF's engine its own file, importing the drawing step's file, holding the placement checks and no other engine; the page placer its own file, importing only React and the JSX runtime and nothing from the engines; no placement check in option-values-[hash].js and none of the placer's sentences in the workspace's chunk.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js${guardedNote}; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; decode.ts never imports content.ts and brings only the zlib steps, in decode-[hash].js of its own, which Flatten PDF reaches without the tokenizer; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts; Edit PDF's engine its own file, importing the drawing step's file, holding the placement checks and no other engine; the page placer its own file, importing only React and the JSX runtime and nothing from the engines; no placement check in option-values-[hash].js and none of the placer's sentences in the workspace's chunk; places.ts brings no picture code, item-pictures.ts only option-values' types, Edit PDF's engine no picture file, and the picture tools' files none of the item-picture checks; the item picture field its own file, importing only React, the JSX runtime and the file picker, with its words out of the workspace's chunk.`,
 );

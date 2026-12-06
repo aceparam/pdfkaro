@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import type { PlacementOption } from '../../tools/registry';
-import type { Place, PlacedContent, PlacementRule } from '../../widget/option-values';
+import type { HeldContent } from '../../widget/held-content';
+import type { Place, PlacementRule } from '../../widget/option-values';
 import {
   added,
   boxName,
@@ -12,6 +13,8 @@ import {
   handleSide,
   handleTarget,
   isTap,
+  itemRule,
+  keepShapeSentence,
   layerOf,
   legendFor,
   mmOf,
@@ -100,9 +103,9 @@ type Props = {
    * What each item holds, item i for place i (add-placement-contents), for a placement with kinds; left out, none. The
    * placer keeps it in step with the places on add and remove, and never reads or changes an item's words.
    */
-  contents?: readonly PlacedContent[];
+  contents?: readonly HeldContent[];
   /** Told once per finished move, size change, add or remove: the places and, with kinds, the contents in step with them. */
-  onChange(places: readonly Place[], contents?: readonly PlacedContent[]): void;
+  onChange(places: readonly Place[], contents?: readonly HeldContent[]): void;
   /** Told whenever the chosen item changes (a press, focus, add, remove, a page change): its index, or null for none shown. */
   onChoose?(index: number | null): void;
   /**
@@ -121,10 +124,15 @@ type Props = {
   errorId: string;
   /** Put on the first control (the kind drop-down with kinds, else the add button), so focus can move to it once the file is read. */
   focusRef?: RefObject<HTMLElement | null>;
+  /**
+   * Beside the places (add-placement-pictures): whether each item's box keeps its picture's shape, so its handle and
+   * typed sizes keep it and its group says so. Left out, none does.
+   */
+  keepsShape?: readonly boolean[];
 };
 
 /** One shared empty list of contents. */
-const noContents: readonly PlacedContent[] = Object.freeze([]);
+const noContents: readonly HeldContent[] = Object.freeze([]);
 /** The short name's inset inside its box, on each side, in CSS pixels (PagePlacer.css's `.pp-name` left and top). */
 const nameInset = 2;
 
@@ -145,7 +153,10 @@ type Drag = { pointer: number; index: number; mode: 'move' | 'resize'; start: Pl
  * page row chooses the page on a file of any length; nothing lists every page. Rules are plain functions in
  * src/widget/placement.ts; this holds wiring only. It never reads the picture back and writes nothing to storage.
  */
-export function PagePlacer({ option, id, rule, pages, places, contents = noContents, preview, onChange, onChoose, itemFields, onAskPreview, onHold, onAnnounce, errorId, focusRef }: Props) {
+export function PagePlacer({ option, id, rule, pages, places, contents = noContents, preview, onChange, onChoose, itemFields, onAskPreview, onHold, onAnnounce, errorId, focusRef, keepsShape }: Props) {
+  const keepId = `${id}-keep-shape`;
+  /** The rule for item `index`: keeping its shape while its box keeps its picture's. */
+  const ruleOf = (index: number) => itemRule(rule, keepsShape?.[index] === true);
   const labelId = `${id}-label`;
   const hintId = `${id}-hint`;
   const pageId = `${id}-page`;
@@ -384,7 +395,7 @@ export function PagePlacer({ option, id, rule, pages, places, contents = noConte
     if (!drag || drag.pointer !== event.pointerId || !layer) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
-    drag.now = drag.mode === 'move' ? dragged(drag.start, dx, dy, scale, layer) : resized(drag.start, dx, dy, scale, layer, rule);
+    drag.now = drag.mode === 'move' ? dragged(drag.start, dx, dy, scale, layer) : resized(drag.start, dx, dy, scale, layer, ruleOf(drag.index));
     drag.moved = drag.moved || Math.hypot(dx, dy) >= 1;
     // One paint per animation frame, however many pointer events arrive.
     if (drag.frame === 0) {
@@ -476,7 +487,7 @@ export function PagePlacer({ option, id, rule, pages, places, contents = noConte
   // ---- Typing.
   const takeField = (field: Field) => {
     if (chosen === null || !chosenPlace || !layer) return;
-    const result = typedValue(field, texts[field], chosenPlace, layer, rule);
+    const result = typedValue(field, texts[field], chosenPlace, layer, ruleOf(chosen));
     if ('refused' in result) {
       setFieldError({ field, sentence: result.refused });
       onHold(result.refused);
@@ -506,8 +517,8 @@ export function PagePlacer({ option, id, rule, pages, places, contents = noConte
     clearFieldError();
     const index = places.length;
     choose(index);
-    if (addKind?.text) {
-      // An item that holds words: focus goes to its words field, drawn by the workspace in the slot.
+    if (addKind?.text || addKind?.picture) {
+      // An item that holds words or a picture: focus goes to its field, drawn by the workspace in the slot.
       setWordsFocus(index);
     } else {
       pendingFocus.current = index;
@@ -592,7 +603,12 @@ export function PagePlacer({ option, id, rule, pages, places, contents = noConte
             {chosenKind.note}
           </p>
         ) : null}
-        {chosenKind?.text && itemFields ? itemFields(chosen, wordsFocus === chosen) : null}
+        {(chosenKind?.text || chosenKind?.picture) && itemFields ? itemFields(chosen, wordsFocus === chosen) : null}
+        {keepsShape?.[chosen] ? (
+          <p id={keepId} className={styles.note}>
+            {keepShapeSentence}
+          </p>
+        ) : null}
         {fields.map((field) => (
           <span key={field} className={styles.field}>
             <label htmlFor={`${id}-${field}`}>{fieldLabels[field]}</label>
@@ -612,7 +628,7 @@ export function PagePlacer({ option, id, rule, pages, places, contents = noConte
               spellCheck={false}
               value={texts[field]}
               aria-invalid={fieldError?.field === field ? true : undefined}
-              aria-describedby={fieldError?.field === field ? fieldErrorId : undefined}
+              aria-describedby={[keepsShape?.[chosen] && (field === 'width' || field === 'height') ? keepId : '', fieldError?.field === field ? fieldErrorId : ''].filter(Boolean).join(' ') || undefined}
               onChange={(event) => setText(field, event.currentTarget.value)}
               onBlur={() => takeField(field)}
               onKeyDown={(event) => {

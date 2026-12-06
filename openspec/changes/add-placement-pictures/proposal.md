@@ -46,6 +46,7 @@ Pictures are read only in the tool worker, as Sign PDF's picture is; the page re
 - **Edit PDF: drag-and-place first, all five kinds (5 Dec 2026).**
 - **Edit PDF: published before images (6 Dec 2026, "Publish now, images later"):** a shared per-item picture piece, then `add-edit-pdf-images`.
 - **Item pictures take the picture's shape and have a work budget (6 Dec 2026, "Take picture's shape", "Work budget, refuse").**
+- **The work budget's numbers (6 Dec 2026, "Keep 512 MB / 2 GB"):** asked at task 2.3 with the measured figures (16-bit 48-megapixel exports at 54.5% and 72.7% of the per-picture budget, still ready), the owner kept 512 MiB of unpacked data for one picture and 2 GiB for a job.
 - **Very large signature pictures get a notice, not a refusal (21 Nov 2026):** applied to each item's picture, with the work budget as the one exception for crafted pictures.
 - **WebP and TIFF to PDF limits (30 Nov 2026):** the model for counting work before decoding and refusing when first read.
 - **Requests must not depend on the file (22 Nov 2026):** applied to the pictures.
@@ -62,7 +63,6 @@ Pictures are read only in the tool worker, as Sign PDF's picture is; the page re
 4. **No picture shown on the page:** each item's picture is named by its file name and size, never drawn in its box, as Sign PDF's picture is. Default: keep it so.
 5. **A notice when item pictures together pass 100 MB,** never a refusal for size. Default yes.
 6. **Pictures kept after the result,** so "Go back to your file" keeps each item with its picture, as it keeps the items and their words (entry 56). Default yes.
-7. **The work budget's numbers:** 512 MiB of unpacked picture data for one picture (32 times a large phone screenshot; a 48-megapixel photo saved as a 16-bit PNG with transparency still fits) and 2 GiB for a job (as WebP and TIFF to PDF). Default: these numbers, unless the measurement in task 2.3 finds a real picture over half the per-picture budget.
 8. **The one request exception** (a fresh read set fetched when a picture or its item is replaced or removed while the picture is still read). Accept and say so in Edit PDF's Privacy draft? Default yes.
 9. **The 4 GiB stop:** item pictures adding up to more than 4 GiB stop the job with the out-of-memory sentence before any is read (a browser cannot hold them). Default yes.
 

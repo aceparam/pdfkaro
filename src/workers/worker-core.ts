@@ -4,6 +4,7 @@
 import type { EngineModule, EngineTools, InspectOutcome, LibraryName } from '../engines/types';
 import type { FailureKind } from '../widget/state';
 import { partName, pictureExtension } from '../widget/format';
+import { itemPicturesHoldLimit } from '../widget/item-limits';
 import { outOfMemory } from '../widget/memory';
 import { fitsInOneZip, TooBigForZip } from '../widget/zip-limits';
 import { drawSet, inOrder, libraryOf } from './libraries';
@@ -49,10 +50,13 @@ export type WorkerDeps = {
 
 
 class EngineLoadError extends Error {}
+/** The job's item pictures cannot be held: past the hold limit, or the browser ran out of memory reading them. */
+class OutOfMemory extends Error {}
 
 /** Sorts a thrown error into the kinds the page can explain. No message or stack leaves the worker. */
 export function failureKind(error: unknown): FailureKind {
   if (error instanceof EngineLoadError) return 'engine-load';
+  if (error instanceof OutOfMemory) return 'memory';
   // An engine's files would not fit in one zip. Known by name, so engines need not import worker code.
   if (error instanceof Error && error.name === 'TooBigForZip') {
     return (error as Error & { reason?: unknown }).reason === 'files' ? 'too-many-files' : 'zip-too-large';
@@ -439,7 +443,11 @@ export function createHandler(deps: WorkerDeps) {
       if (data.type === 'inspect-picture') {
         // A tool with no picture reader calls every picture damaged, so nothing unread is ever called ready.
         const inspectPicture = engine.inspectPicture;
-        const outcome = inspectPicture ? await guarded(async () => inspectPicture(data.key, await bytesOf(data.file), tools)) : { kind: 'damaged' as const };
+        // An item picture's read carries its kind (add-placement-pictures); a picture option's never does.
+        const kind = data.kind;
+        const outcome = inspectPicture
+          ? await guarded(async () => (kind === undefined ? inspectPicture(data.key, await bytesOf(data.file), tools) : inspectPicture(data.key, await bytesOf(data.file), tools, kind)))
+          : { kind: 'damaged' as const };
         deps.post({ type: 'picture-inspected', requestId, outcome });
         return;
       }
@@ -468,8 +476,26 @@ export function createHandler(deps: WorkerDeps) {
       const files: Uint8Array[] = [];
       for (const file of data.files) files.push(await bytesOf(file));
       // Each picture's bytes, under its option's key, beside the page's options; the passwords last, so no key replaces them.
-      const pictureBytes: Record<string, Uint8Array> = {};
+      const pictureBytes: Record<string, Uint8Array | (Uint8Array | null)[]> = {};
       for (const [key, picture] of Object.entries(data.pictures ?? {})) pictureBytes[key] = await bytesOf(picture);
+      // The placed items' pictures (add-placement-pictures, design decision 7): each distinct Blob read once, after the
+      // distinct sizes are added up; past the hold limit, or on an allocation failure while reading, the job stops for
+      // lack of memory. The list goes under the placement's pictures key, item i's picture at i.
+      if (data.itemPictures) {
+        const distinct = new Set<Blob>();
+        for (const entry of data.itemPictures.files) if (entry !== null) distinct.add(entry);
+        let held = 0;
+        for (const blob of distinct) held += blob.size;
+        if (held > itemPicturesHoldLimit) throw new OutOfMemory();
+        const read = new Map<Blob, Uint8Array>();
+        try {
+          for (const blob of distinct) read.set(blob, await bytesOf(blob));
+        } catch (error) {
+          if (error instanceof RangeError || outOfMemory(error)) throw new OutOfMemory();
+          throw error;
+        }
+        pictureBytes[data.itemPictures.key] = data.itemPictures.files.map((entry) => (entry === null ? null : read.get(entry)!));
+      }
       let outputs: Uint8Array[];
       try {
         outputs = await engine.run(

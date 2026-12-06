@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import type { Progress } from '../engines/types';
-import type { ToolWidgetWords } from '../tools/registry';
+import type { PictureOutcome, Progress } from '../engines/types';
+import type { PlacementOption, ToolWidgetWords } from '../tools/registry';
 import { chooseFiles, isHeic, looksAccepted, sniffLength } from '../widget/accept';
 import { downloadExtension, outputName, outputType, stem } from '../widget/format';
 import { initialState, reducer, totals, type State } from '../widget/state';
@@ -8,8 +8,9 @@ import { browserPace, carriedFiles, commitInBatches, readHeads, runInSlices } fr
 import { shownItems } from '../widget/items';
 import type { Answer } from '../widget/form-answers';
 import { answersToSend, prepareFormSteps } from '../widget/form-fields';
-import { jobOptions, picturesToReread, picturesToSend, rereadPicture, type NewPasswordField, type NewPasswords } from '../widget/options';
-import { pictureRule, type Drawing, type Place, type PlacedContent } from '../widget/option-values';
+import { itemPicturesToSend, jobOptions, picturesToReread, picturesToSend, placedContents, rereadPicture, type NewPasswordField, type NewPasswords } from '../widget/options';
+import { pictureRule, placementRule, type Drawing, type Place } from '../widget/option-values';
+import type { HeldContent } from '../widget/held-content';
 import { orderToSend } from '../widget/order';
 import { turnRules } from '../widget/turns';
 import { toggleRules } from '../widget/toggles';
@@ -29,7 +30,7 @@ function endLingering(): void {
 // run after ToolWidget's own pagehide listener, which unmounts the workspace and so may add a client to `lingering`:
 // listeners run in the order they were added, ToolWidget's at hydration, before this file (loaded at the first pick).
 if (typeof window !== 'undefined') window.addEventListener('pagehide', endLingering);
-import { JobTurn, runJob } from './run-job';
+import { forgetItemFiles, JobTurn, runJob } from './run-job';
 
 export type ToolRunResult = { url: string; name: string };
 
@@ -92,7 +93,7 @@ export type ToolRun = {
    * Sets a placement's items, once per finished move, add or remove (add-page-placement), and with kinds their contents
    * under the placement's contents key in the same action, also for each change of an item's words (add-placement-contents).
    */
-  setPlacement(key: string, places: readonly Place[], contents?: { key: string; items: readonly PlacedContent[] }): void;
+  setPlacement(key: string, places: readonly Place[], contents?: { key: string; items: readonly HeldContent[] }): void;
   /** The one file's page preview, for a placement: the page last asked for. Null until one is asked for. */
   preview: PreviewState | null;
   /**
@@ -111,6 +112,12 @@ export type ToolRun = {
    * first bytes, leaves no picture chosen; any other is held in memory beside the files and read in the worker.
    */
   pickPicture(key: string, file: File): Promise<void>;
+  /**
+   * Chooses a picture for item `index` of the placement `key` (add-placement-pictures), replacing its earlier one. One of
+   * the wrong type, by its first bytes, leaves the item with no picture; any other is held as a nameless copy, by a
+   * page-local token, and read in the worker under the item's kind.
+   */
+  pickItemPicture(key: string, index: number, file: File): Promise<void>;
   start(): Promise<void>;
   cancel(): void;
   backToFiles(): void;
@@ -148,11 +155,11 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   // The files whose own password the last job forgot when it gave its file, so "Go back to your file" asks again.
   const forgottenPasswords = useRef(new Set<string>());
   // Each picture option's chosen picture, by key: the one place its bytes are held on the page.
-  const pictures = useRef(new Map<string, File>());
+  const pictures = useRef(new Map<string, Blob>());
   // The file each key's read in the worker is for, while one is in flight; and a count of picks per key, so a pick
   // whose first bytes come back after a later pick's is dropped.
   // Each attempt has its own token, so an attempt that ends never clears the mark of a newer read of the same file.
-  const picturesInFlight = useRef(new Map<string, { file: File }>());
+  const picturesInFlight = useRef(new Map<string, { file: Blob }>());
   const pictureTickets = useRef(new Map<string, number>());
   // Each new password's two fields, by option key: in a state of its own, so the fields redraw as typed, never in
   // the reducer; the ref is kept in step by the one setter, so `start` reads what is typed now. Kept through Cancel,
@@ -568,24 +575,38 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   // Reads a held picture in the worker, and records the answer only if the same file is still held for its key.
   // A read cut short by the worker being ended (a thumbnail's time limit, or `stopThumbnail`) is read again while
   // the picture is still chosen and still being read, at most twice, then called damaged (`rereadPicture`).
+  // A slot is a picture option's key, or a placed item's picture's token (add-placement-pictures), read under its kind.
   const readChosenPicture = useCallback(
-    async (key: string, file: File): Promise<void> => {
+    // `kindOf`, for an item's picture: its placement's key and its item's kind, given by the pick itself, whose entry the
+    // state may not hold yet; for a read again, taken from the state's entry.
+    async (key: string, file: Blob, kindOf?: { key: string; kind: string }): Promise<void> => {
+      const item = key.startsWith('item-');
+      const entryOf = () => {
+        const all: Readonly<Record<string, { status: string }>> = item ? stateRef.current.itemPictures : stateRef.current.pictures;
+        return Object.hasOwn(all, key) ? all[key] : undefined;
+      };
+      const known = item && Object.hasOwn(stateRef.current.itemPictures, key) ? stateRef.current.itemPictures[key] : undefined;
+      const slot = kindOf ?? (known ? { key: known.key, kind: known.kind } : undefined);
+      if (item && !slot) return;
+      const answer = (outcome: PictureOutcome) => {
+        if (!slot) dispatch({ type: 'picture-read', key, outcome });
+        else dispatch({ type: 'item-picture-read', token: key, outcome, minSide: placementRule(toolId, slot.key)?.minSide ?? 1 });
+      };
       for (let tries = 0; ; tries += 1) {
         await stopThumbnail();
         const attempt = { file };
         picturesInFlight.current.set(key, attempt);
         try {
-          const outcome = await getClient().inspectPicture(file, key);
-          if (pictures.current.get(key) === file) dispatch({ type: 'picture-read', key, outcome });
+          const outcome = await (slot ? getClient().inspectPicture(file, slot.key, slot.kind) : getClient().inspectPicture(file, key));
+          if (pictures.current.get(key) === file) answer(outcome);
           return;
         } catch (error) {
           const held = pictures.current.get(key) === file;
           if (error instanceof ToolError && error.kind === 'cancelled') {
-            const entry = Object.hasOwn(stateRef.current.pictures, key) ? stateRef.current.pictures[key] : undefined;
             // Only while listing: the job's own end cancels a read too, and a read again then would start a worker.
-            const step = rereadPicture(entry, held, tries, stateRef.current.step === 'listing');
+            const step = rereadPicture(entryOf(), held, tries, stateRef.current.step === 'listing');
             if (step === 'read-again') continue;
-            if (step === 'damaged') dispatch({ type: 'picture-read', key, outcome: { kind: 'damaged' } });
+            if (step === 'damaged') answer({ kind: 'damaged' });
             return;
           }
           // The engine could not be loaded, or the worker ran out of memory: the tool's failure, as for a file.
@@ -596,7 +617,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         }
       }
     },
-    [getClient, stopThumbnail],
+    [getClient, stopThumbnail, toolId],
   );
 
   // A read still in flight for a key that was just picked again is for a file no longer held. Reading a hostile PNG
@@ -642,6 +663,46 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     [endReplacedRead, readChosenPicture, toolId],
   );
 
+  // Placed items' pictures (add-placement-pictures, design decision 2): each pick a fresh token from a counter that only
+  // grows, its copy held without the file's name, by token, beside the option pictures.
+  const itemTokens = useRef(0);
+  const pickItemPicture = useCallback(
+    async (key: string, index: number, file: File) => {
+      const option = words.options?.find((each): each is PlacementOption => each.kind === 'placement' && each.key === key);
+      const contentsKey = option?.contentsKey;
+      const picked = option && contentsKey ? placedContents(option, stateRef.current.choices)[index] : undefined;
+      const rule = picked ? placementRule(toolId, key)?.kinds?.[picked.kind]?.picture : undefined;
+      if (stateRef.current.step !== 'listing' || !contentsKey || !picked || !rule) return;
+      itemTokens.current += 1;
+      const token = `item-${itemTokens.current}`;
+      const head = new Uint8Array(await file.slice(0, sniffLength).arrayBuffer());
+      // The item as it is now, found by its content: it may have moved, or gone, while the first bytes were read.
+      const now = stateRef.current.step === 'listing' && option ? placedContents(option, stateRef.current.choices).indexOf(picked) : -1;
+      if (now < 0) return;
+      const accepted = looksAccepted(head, [...rule.types]);
+      // A copy with no name: no Blob the worker gets carries the file's name.
+      if (accepted) pictures.current.set(token, file.slice(0, file.size, file.type));
+      dispatch({ type: 'item-picture-chosen', key, contentsKey, index: now, token, kind: picked.kind, name: file.name, size: file.size, status: accepted ? 'reading' : 'refused' });
+      // The picture it replaces is forgotten, and a read still running for it ended first, so the new read never waits
+      // behind a slow one (as for a picture option).
+      const old = picked.picture;
+      if (old !== undefined) {
+        pictures.current.delete(old);
+        await endReplacedRead(old);
+      }
+      const copy = pictures.current.get(token);
+      if (copy && stateRef.current.step === 'listing') await readChosenPicture(token, copy, { key, kind: picked.kind });
+    },
+    [endReplacedRead, readChosenPicture, toolId, words.options],
+  );
+  // A held copy no item names any more is forgotten, and a read still running for it ended once its files have settled.
+  useEffect(() => {
+    for (const token of forgetItemFiles(pictures.current.keys(), state.itemPictures)) {
+      pictures.current.delete(token);
+      void endReplacedRead(token);
+    }
+  }, [state.itemPictures, endReplacedRead]);
+
   // How many pages the one result has: from the toggle kind when it knows (Extract: the pages chosen);
   // else 'sum' adds the inputs up and 'input' is the one input as it was, both the listed total.
   const resultPageCount = useCallback((): number | undefined => {
@@ -667,6 +728,9 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     const listed = stateRef.current.files;
     const inputs = listed.map((entry) => files.current.get(entry.id)).filter((file): file is File => file !== undefined);
     if (inputs.length !== listed.length || inputs.length === 0) return;
+    // Each placed item's picture, by reference; an item holding none ready sends nothing (add-placement-pictures).
+    const itemPictures = itemPicturesToSend(words.options, stateRef.current.choices, stateRef.current.itemPictures, pictures.current);
+    if (itemPictures === null) return;
     const turn = jobTurn.current.begin();
     // Every job runs in a fresh worker, which loads the tool's whole job set before the engine sees a file: the
     // reading worker, any thumbnail it draws and the document it keeps open are ended here, at the visitor's press.
@@ -701,6 +765,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         zip,
         // Each shown, ready picture beside the files; a hidden or unready one is not sent.
         pictures: picturesToSend(words.options, stateRef.current.choices, stateRef.current.pictures, pictures.current),
+        ...(itemPictures ? { itemPictures } : {}),
         hasNoSmallerWords: words.noSmaller !== undefined,
         forgetNewPasswords,
         // The listed files keep their status; the worker that held them opened was ended with the job, and no
@@ -769,7 +834,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const setOption = useCallback((key: string, value: string) => dispatch({ type: 'option-set', key, value }), []);
   const setDrawing = useCallback((key: string, drawing: Drawing) => dispatch({ type: 'drawing-set', key, drawing }), []);
   const setPlacement = useCallback(
-    (key: string, places: readonly Place[], contents?: { key: string; items: readonly PlacedContent[] }) => dispatch(contents ? { type: 'placement-set', key, places, contents } : { type: 'placement-set', key, places }),
+    (key: string, places: readonly Place[], contents?: { key: string; items: readonly HeldContent[] }) => dispatch(contents ? { type: 'placement-set', key, places, contents } : { type: 'placement-set', key, places }),
     [],
   );
   const failLoad = useCallback(() => dispatch({ type: 'failed', failure: 'engine-load' }), []);
@@ -858,5 +923,5 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     };
   }, [clear]);
 
-  return { state, result, thumbnails, showThumbnail, addFiles, waiting, removeWaiting, submitPassword, removeFile, moveFile, toggleMark, movePage, turnPage, turnAll, showMore, setAnswer, showMoreFields, setOption, setDrawing, setPlacement, preview, askPreview, failLoad, newPasswords, setNewPassword, pickPicture, start, cancel, backToFiles, clear };
+  return { state, result, thumbnails, showThumbnail, addFiles, waiting, removeWaiting, submitPassword, removeFile, moveFile, toggleMark, movePage, turnPage, turnAll, showMore, setAnswer, showMoreFields, setOption, setDrawing, setPlacement, preview, askPreview, failLoad, newPasswords, setNewPassword, pickPicture, pickItemPicture, start, cancel, backToFiles, clear };
 }
