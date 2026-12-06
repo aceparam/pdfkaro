@@ -385,7 +385,12 @@ export type Place = { page: number; left: Hundredths; top: Hundredths; width: Hu
  * One kind of item's rule (add-placement-contents): whether it holds a text, under the existing text rules, and its own
  * starting size in points. Its words are in the registry (`PlacementKind`), under the same value.
  */
-export type PlacementKindRule = { text?: TextRule; initial?: { width: number; height: number } };
+export type PlacementKindRule = {
+  text?: TextRule;
+  /** A kind that holds a picture (add-placement-pictures): its types and notice sizes, as a picture option's. Never beside `text`. */
+  picture?: PictureRule;
+  initial?: { width: number; height: number };
+};
 
 /**
  * What one placement takes: the most items (1 to 1,000), the smallest side and the starting size in points, whether the
@@ -440,6 +445,19 @@ export const optionPlacements: PlacementTable = {
             initial: { width: 144, height: 48 },
             keepShape: false,
             kinds: { box: { initial: { width: 72, height: 72 } }, label: { text: { maxLength: 20, characters: 'standard-font' } } },
+          },
+        },
+        // A plain kind and a kind that holds a picture (add-placement-pictures, design decision 10).
+        'harness-placement-pictures': {
+          places: {
+            maxItems: 100,
+            minSide: 12,
+            initial: { width: 144, height: 48 },
+            keepShape: false,
+            kinds: {
+              box: {},
+              photo: { picture: { types: ['image/jpeg', 'image/png'], noticeBytes: 8 * 1024 * 1024, noticePixels: 16_000_000 }, initial: { width: 144, height: 144 } },
+            },
           },
         },
       }

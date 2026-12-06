@@ -149,6 +149,7 @@ Shared, in `options.ts` (holds and the big notice) and in the slot's own module 
 ## Page weight and late loading
 
 - **Measured before the plan (this branch at fa1041b, `npm run build`, gzip -9):** `ToolWorkspace-*.js` 36,223 B, `ToolWorkspace-*.css` 2,058 B, `PagePlacer-*.js` 7,112 B, `PagePlacer-*.css` 962 B, `option-values-*.js` 1,728 B, `tool.worker-*.js` 7,957 B, `picture-*.js` 4,102 B, `edit-pdf-*.js` 2,162 B, `sign-pdf-*.js` 2,986 B, `FilePicker-*.js` 2,223 B, `rolldown-runtime-*.js` 117 B; 68 files in `dist/_astro`; `npm run weigh`: `/merge-pdf` 79.7 KB, `/sign-pdf` 81.0 KB, `/edit-pdf` 80.9 KB, `/` 75.5 KB; most fetched after a pick 2,119.8 KB (54 files); `check:worker` and `build:harness` pass.
+- **Measured on the build branch (e4ad99c, task 0.1, `npm run build` with `SITE_ORIGIN=http://localhost:4391`, gzip -9 / SHA-256 prefix):** `ToolWorkspace-*.js` 36,223 B (`c0adecd01463153d`), `ToolWorkspace-*.css` 2,058 B (`92b810b3e2d12877`), `PagePlacer-*.js` 7,112 B (`6969187a5e5b37ff`), `PagePlacer-*.css` 962 B (`8238049a34c6283d`), `tool.worker-*.js` 7,957 B (`7c0a2b95c1925788`), `option-values-*.js` 1,728 B (`27e6b8b2bc0c5e85`), `picture-*.js` 4,102 B (`9afe854aec868d61`), `edit-pdf-*.js` 2,162 B (`3247eeebb35a4076`), `sign-pdf-*.js` 2,986 B (`6a7859fdc64f0ad5`), `images-to-pdf-*.js` 647 B (`b0c26da4dc316be3`), `FilePicker-*.js` 2,223 B (`0b1f69d47105fce2`); 68 files in `dist/_astro`; `npm run weigh` passes (`/merge-pdf` 79.7 KB, `/sign-pdf` 81.0 KB, `/edit-pdf` 80.9 KB, `/` 75.5 KB; most fetched after a pick 2,119.8 KB, 54 files); `check:worker` passes (25 engines); `check:harness` passes (59 built scripts). Every published island's props and Sign PDF's `PictureField` markup (eight states) saved outside the tree for task 6.3. The same figures as before the plan.
 - **Before a pick:** unchanged on every published page (types are types; the slot's stylesheet is linked only when its code arrives; no published island's props change). `npm run weigh` within 0.05 KB.
 - **After a pick, every tool:** `ToolWorkspace-*.js` gains the state, holds, sending, `useToolRun`'s picking and the big notice (estimate +0.9 to +1.4 KB gzip; stop and ask the owner past +1.6 KB, task 6.3); `tool.worker-*.js` the guard, the dedupe and the hold check (about +0.2 KB); `option-values-*.js`, `picture-*.js`, `FilePicker-*.js` and every engine file unchanged (checked by hash).
 - **The placer** (fetched after a pick by Edit PDF only): the slot condition, `keepsShape`, `itemRule` and the keep-shape sentence (about +0.2 to +0.4 KB).
@@ -191,6 +192,34 @@ Shared, in `options.ts` (holds and the big notice) and in the slot's own module 
 - **[The request exception]** Replacing or removing during a read fetches the read set again, at a time that depends on the picture. → Named, recorded by the test, owner question 8, and a fact for Edit PDF's Privacy draft.
 - **[Clearing by shape]** Contents are still cleared by shape (`add-placement-contents` Risks); item pictures follow the contents, so they inherit the same rule.
 - **[Sign PDF without the budget]** → Left for later, named in the pull request and `CLAUDE.md`.
+
+## As built
+
+### Failing-first evidence
+
+- **`bomb.png` with today's reader (task 2.1):** `pictureOutcome(bomb.png)` (the picture option's reader, `main`'s code, unchanged) took **23,733 ms** in Node on the build machine and answered `ready` (4,294,836,225 pixels), so the assertion "answers within 5 s" (30 s timeout) fails as the task expects; the zeros were not enlarged, since it fails. `itemPictureOutcome(bomb.png)` answers `over-budget` (work 34,358,756,359 bytes, `pngDataSize(65535, 65535, 6, 16, false) + 1024`) in under 50 ms with the `Inflate` spy never constructed.
+- **`empty-blocks.png` with today's reader:** `pictureOutcome` took **547 ms** and answered `ready` (it inflated all 50 MB of empty blocks for nothing); `itemPictureOutcome` answers damaged in under 50 ms, nothing inflated.
+- **Each check removed (tasks 1.2 and 2.2, not committed):** in `tests/unit/registry.test.ts` each of the 15 new checks (both-words-and-picture in the registry and in the rule, picture field and rule mismatch, picture words, pictures key missing or given, not a plain word, the worker's key, the items' keys, form keys, another option, the contents key, another placement, a preset, `maxItems` over `maxPlacedItems`) made its case fail when removed. In `src/engines/item-pictures.ts`, removing the encoder bound, the per-picture budget (alone and in the job), the job sum, the length check, the extra-key check, the box-must-be-null check, the photo-must-be-bytes check, the ready check, the plain-array check, the colour/depth check, the interlace check or the safe-number check each failed at least one case of `tests/unit/item-pictures.test.ts`. The hole check survives its removal: a hole is also caught by the extra-key count (`Object.keys(list).length !== length`) and by the entry check, so it is kept as written but cannot be shown alone.
+
+### Measured: the work budget (task 2.3)
+
+PNGs made in a scratch folder (not committed): the two phone screenshots with `@napi-rs/canvas` (8-bit RGBA, a gradient and bars), the others written by hand (rows of a photo-like pattern, filter None, deflated at level 1). `pictureWork` from the header; outcome and `pngDataFits` timed in Node on the build machine (one run each).
+
+| Picture | File | `pictureWork` | Share of 512 MiB | Item outcome | `pngDataFits` |
+| --- | --- | --- | --- | --- | --- |
+| iPhone 15 Pro Max screenshot, 1,290 × 2,796 RGBA 8-bit | 649 KB | 14,431,180 | 2.7% | ready, 134 ms | 106 ms |
+| Pixel 8 Pro screenshot, 1,344 × 2,992 RGBA 8-bit | 575 KB | 16,089,008 | 3.0% | ready, 98 ms | 95 ms |
+| 48-megapixel export, 8,064 × 6,048 RGB 8-bit | 23.4 MB | 146,320,288 | 27.3% | ready, 2,305 ms | 2,475 ms |
+| 48-megapixel export, RGB 16-bit | 37.6 MB | 292,633,504 | **54.5%** | ready, 5,031 ms | 4,595 ms |
+| 48-megapixel export, RGBA 16-bit | 72.5 MB | 390,175,648 | **72.7%** | ready, 8,701 ms | 7,852 ms |
+| 200-megapixel export, 16,320 × 12,240 RGB 8-bit | 61.4 MB | 599,283,664 | 111.6% | over-budget, 0 ms | not run |
+| At the budget, 8,192 × 8,191 RGBA 16-bit | 99.7 MB | 536,814,591 | 100.0% | ready, 9,397 ms | 11,602 ms |
+
+**The task's stop rule triggered.** Task 2.3 says to verify that no picture of a real phone size other than the 200-megapixel export is over half of `pictureWorkLimit` (268,435,456 bytes), else stop and ask the owner. The 48-megapixel exports saved as 16-bit PNGs (RGB 54.5%, RGBA 72.7%) are over half, as the design's own figures (293 MB and 390 MB) had predicted. Both are still ready, within the budget. The build stopped here, before task 2.4, to ask the owner (owner question 7) whether to keep 512 MiB a picture and 2 GiB a job, or raise them so a 16-bit 48-megapixel export sits under half (at least about 780 MB a picture). The Chromium CPU ×4 timing of a 512 MiB picture was not measured: it needs the harness tool, which is wired in tasks 2.4 to 5.1.
+
+### Departures
+
+1. **`bomb.png` and `narrow.png` are in `tests/fixtures/item-pictures/`, not `pictures/`** (task 2.1 named the picture section; `make.mjs` still makes them there, into their own folder). `tests/unit/picture.test.ts` and `tests/unit/sign-pdf.test.ts` read every file in `pictures/` under the picture option's rules: in `pictures/`, `bomb.png` would make each of them run today's unbounded inflate for about 24 s and record it as ready, and both tests would have to change, against the goal that every existing test passes unchanged. In their own folder, those tests are unchanged and pass.
 
 ## Owner decisions
 

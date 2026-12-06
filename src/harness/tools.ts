@@ -11,7 +11,7 @@ import type { PlacementOption, Tool, ToolPage } from '../tools/registry';
 export const harnessSentinel = 'pdfkaro-harness-sentinel-tools';
 
 /** The harness tools' ids and page slugs. */
-export type HarnessSlug = 'harness-placement' | 'harness-placement-shape' | 'harness-placement-kinds';
+export type HarnessSlug = 'harness-placement' | 'harness-placement-shape' | 'harness-placement-kinds' | 'harness-placement-pictures';
 
 /** A harness tool: a registry tool whose slug is the harness's own, so the catalogue's slug type is never widened. */
 export type HarnessTool = Omit<Tool, 'id' | 'pages' | 'related'> & {
@@ -62,6 +62,42 @@ const kindsPlacement: PlacementOption = {
   ],
 };
 
+/**
+ * The placement the fourth harness tool shows (add-placement-pictures, design decision 10): a plain kind and a kind that
+ * holds a picture, so a picture per placed item is tested end to end. Test words.
+ */
+const picturesPlacement: PlacementOption = {
+  kind: 'placement',
+  key: 'places',
+  label: 'Where to put the test photos',
+  hint: 'Test words. Choose what to add, then drag it, or tap the page to move the chosen item there. With a keyboard, press Tab to reach an item and use the arrow keys, or type where it goes in millimetres.',
+  itemName: 'item',
+  itemsName: 'items',
+  itemWithArticle: 'an item',
+  addLabel: 'Add it on this page',
+  emptySentence: 'Add an item first.',
+  kindLabel: 'What to add',
+  contentsKey: 'items',
+  picturesKey: 'pictures',
+  kinds: [
+    { value: 'box', name: 'box', names: 'boxes', withArticle: 'a box', option: 'Box' },
+    {
+      value: 'photo',
+      name: 'photo',
+      names: 'photos',
+      withArticle: 'a photo',
+      option: 'Photo',
+      picture: {
+        label: 'Picture',
+        pickLabel: 'Choose a picture',
+        againLabel: 'Choose another picture',
+        hint: 'Test words. A JPG or PNG picture. One over 8 MB or 16 million pixels still works but makes the file large.',
+        acceptsName: 'a JPG or PNG picture',
+      },
+    },
+  ],
+};
+
 function harnessTool(id: HarnessSlug, heading: string, shown: PlacementOption = placement): HarnessTool {
   return {
     id,
@@ -106,9 +142,10 @@ function harnessTool(id: HarnessSlug, heading: string, shown: PlacementOption = 
   };
 }
 
-/** The harness tools: free boxes, boxes that keep their shape, and items of two kinds. */
+/** The harness tools: free boxes, boxes that keep their shape, items of two kinds, and items holding pictures. */
 export const harnessTools = [
   harnessTool('harness-placement', 'Test placement'),
   harnessTool('harness-placement-shape', 'Test placement, keeping the shape'),
   harnessTool('harness-placement-kinds', 'Test placement of kinds', kindsPlacement),
+  harnessTool('harness-placement-pictures', 'Test placement of photos', picturesPlacement),
 ] as const satisfies readonly HarnessTool[];

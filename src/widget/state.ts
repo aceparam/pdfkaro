@@ -464,7 +464,10 @@ export function reducer(state: State, action: Action): State {
       const entry = state.pictures[action.key];
       if (entry === undefined || entry.status !== 'reading') return state;
       const read: PictureEntry =
-        action.outcome.kind === 'ready' ? { ...entry, status: 'ready', pixels: action.outcome.pixels } : { name: entry.name, size: entry.size, status: action.outcome.kind };
+        action.outcome.kind === 'ready'
+          ? { ...entry, status: 'ready', pixels: action.outcome.pixels }
+          : // Only an item picture is read under a work budget: an over-budget answer for an option picture is damaged.
+            { name: entry.name, size: entry.size, status: action.outcome.kind === 'over-budget' ? 'damaged' : action.outcome.kind };
       return { ...state, pictures: { ...state.pictures, [action.key]: read } };
     }
     case 'answer-set': {
