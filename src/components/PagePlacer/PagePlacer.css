@@ -187,6 +187,10 @@
   max-height: none;
   visibility: hidden;
 }
+/* An item's words field, drawn by the workspace in the chosen item's group: spaced as the place fields under it. */
+.pp-fields .field {
+  margin: 0 0 0.75rem;
+}
 /* The kind drop-down: a native select in the site's field look, as wide as the place fields. */
 .pp-kind {
   width: 100%;
