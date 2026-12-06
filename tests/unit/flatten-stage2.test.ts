@@ -7,6 +7,8 @@ import { deflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { inspect, judgeFile, limits, makeInspect, makeRun, plan, refusedSentence } from '../../src/engines/tools/flatten-pdf';
+import { measureDrawings, resolverFor } from '../../src/engines/fields';
+import { readPdf } from '../../src/engines/inspect';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
 import { dictionaries, pdf, picture, redPixels, stream } from './resize-helpers';
@@ -48,6 +50,45 @@ import { qpdfOn, recordingTools } from './stamp-helpers';
 import { predictorForm } from './flatten-files';
 import type { Qpdf } from '../../src/engines/qpdf';
 import type { EngineTools } from '../../src/engines/types';
+
+// ---------------------------------------------------------------------------
+// Turning a file away, timed against a reference timed in the same test (the follow-up of CLAUDE.md entries 50 and
+// 53). Fixed limits failed in CI under full parallel load though nothing was wrong ("an indirect string" took 2,206 ms
+// against 2,000), because most of a turn-away is fixed work every file pays in proportion to its bytes: qpdf's plain
+// copy, reading the pages, and the one qpdf `judgeFile` always starts. The reference is exactly those steps on the same
+// bytes, every step the read and the job take before turning the file away except `plan`, so it cannot grow with a
+// slower plan, which is what these checks guard.
+
+/** Every step the read (`withRead`, which first asks qpdf for the page count) or the job takes on `bytes` before turning it away, except `plan`; in ms. */
+async function referenceMs(bytes: Uint8Array, given: EngineTools, withRead: boolean): Promise<number> {
+  const started = performance.now();
+  if (withRead) expect((await readPdf(bytes, undefined, given)).outcome.kind).toBe('ready');
+  const { plain } = await plainCopy(given, bytes, undefined);
+  const read = await readPages(given, plain, { objects: true, numbers: true });
+  expect(await measureDrawings(given, plain, [], limits.textWork, resolverFor(read), read.longestNumber)).toBeInstanceOf(Map);
+  return performance.now() - started;
+}
+
+// `turned away <= slope × reference + allowance`, the shortest of two rounds of each, each round timing the reference
+// and the turn-away back to back, so a pause from other test files on a loaded machine does not decide the result.
+// Alone, a turn-away takes about 1.0 to 1.1 times its reference (the plan is a few ms to a few hundred). The
+// mutations recorded with each check below (a plan that counts every widget or name before judging, the weigher or
+// the name memo removed) take several times their reference.
+const turnAwaySlope = 1.5;
+const turnAwayAllowance = 200;
+// A ceiling on the shared work as well: a later change that slowed a step every case pays (the plain copy, reading the
+// pages) would slow the reference as much as the turn-away, so the ratio alone would not see it. 10 s is about four
+// times the slowest CI reading of the old 2 s checks (2,206 ms) and under these shapes' cost before their bounds (11.6 s
+// to 90.6 s, recorded with each check).
+const turnAwayCeiling = 10_000;
+
+/** Holds a timed turn-away to its reference and to the ceiling, naming both in the test output. */
+function expectWithinReference(label: string, step: string, turnedAwayMs: number, reference: number): void {
+  console.log(`${label}, ${step}: turned away in ${turnedAwayMs.toFixed(0)} ms, reference ${reference.toFixed(0)} ms`);
+  expect(turnedAwayMs, `${label}, ${step}`).toBeLessThanOrEqual(turnAwaySlope * reference + turnAwayAllowance);
+  expect(reference, `${label}, ${step}: reference`).toBeLessThan(turnAwayCeiling);
+  expect(turnedAwayMs, `${label}, ${step}`).toBeLessThan(turnAwayCeiling);
+}
 
 describe('qpdf work bounded before it runs', { timeout: 300_000 }, () => {
   it('counts resource names once per dictionary: entries × names on flattened pages at most 20,000,000', async () => {
@@ -450,20 +491,34 @@ describe('full field names qpdf builds, counted before flattening (fix-flatten-f
     return { counting, flattening };
   };
 
-  /** The plan, the read and the job on one file: each turns it away within 5 s, with no call asked to flatten. */
-  const turnedAway = async (bytes: Uint8Array) => {
+  /**
+   * The plan, the read and the job on one file each turn it away for its names, with no call asked to flatten; each is
+   * timed against its reference (`referenceMs`), the shortest of two rounds. Failing-first: with `fullNameWork` given no
+   * limit and the name memo removed (every widget climbs and counts its whole name), the 512 KB shapes take many times
+   * their reference.
+   */
+  const turnedAway = async (bytes: Uint8Array, label: string) => {
     const { counting, flattening } = watched();
-    let started = performance.now();
-    const { plain } = await plainCopy(counting, bytes, undefined);
-    expect(await judgeFile(counting, plain, await readPages(counting, plain, { objects: true }))).toEqual({ kind: 'doubt', doubt: 'full-names' });
-    expect(performance.now() - started).toBeLessThan(5_000);
-    started = performance.now();
-    expect(await makeInspect()(bytes, undefined, counting)).toEqual({ kind: 'unsupported' });
-    expect(performance.now() - started).toBeLessThan(5_000);
-    started = performance.now();
-    await expect(makeRun()([bytes], { passwords: [] }, () => {}, counting)).rejects.toThrow(refusedSentence);
-    expect(performance.now() - started).toBeLessThan(5_000);
-    expect(flattening).toEqual([]);
+    await counting.qpdf!();
+    const best = { judge: Infinity, read: Infinity, job: Infinity, jobReference: Infinity, readReference: Infinity };
+    for (let round = 0; round < 2; round += 1) {
+      best.jobReference = Math.min(best.jobReference, await referenceMs(bytes, counting, false));
+      let started = performance.now();
+      const { plain } = await plainCopy(counting, bytes, undefined);
+      expect(await judgeFile(counting, plain, await readPages(counting, plain, { objects: true, numbers: true })), label).toEqual({ kind: 'doubt', doubt: 'full-names' });
+      best.judge = Math.min(best.judge, performance.now() - started);
+      best.readReference = Math.min(best.readReference, await referenceMs(bytes, counting, true));
+      started = performance.now();
+      expect(await makeInspect()(bytes, undefined, counting), label).toEqual({ kind: 'unsupported' });
+      best.read = Math.min(best.read, performance.now() - started);
+      started = performance.now();
+      await expect(makeRun()([bytes], { passwords: [] }, () => {}, counting), label).rejects.toThrow(refusedSentence);
+      best.job = Math.min(best.job, performance.now() - started);
+    }
+    expect(flattening, label).toEqual([]);
+    expectWithinReference(label, 'plan', best.judge, best.jobReference);
+    expectWithinReference(label, 'read', best.read, best.readReference);
+    expectWithinReference(label, 'job', best.job, best.jobReference);
   };
 
   const half = 512 * 1024;
@@ -488,39 +543,39 @@ describe('full field names qpdf builds, counted before flattening (fix-flatten-f
   });
 
   it('turns away a 512 KB name over 2,000 kids that are not widgets, beside a drawn field, a field to draw, or a drawn square', async () => {
-    for (const kind of ['drawn-widget', 'asks-drawing', 'square'] as const) await turnedAway(sharedLongName(half, 2000, kind));
+    for (const kind of ['drawn-widget', 'asks-drawing', 'square'] as const) await turnedAway(sharedLongName(half, 2000, kind), `512 KB name, ${kind}`);
   });
 
   it('turns away the same with one shared indirect string, and with a UTF-16 name', async () => {
-    await turnedAway(sharedLongName(half, 2000, 'drawn-widget', { sharedString: true }));
-    await turnedAway(sharedLongName(half, 2000, 'drawn-widget', { utf16: true }));
+    await turnedAway(sharedLongName(half, 2000, 'drawn-widget', { sharedString: true }), '512 KB name, one shared string');
+    await turnedAway(sharedLongName(half, 2000, 'drawn-widget', { utf16: true }), '512 KB name, UTF-16');
   });
 
   it('turns away widgets on the page that /Fields does not reach, under a long-named parent', async () => {
-    await turnedAway(orphanWidgets(half, 500));
+    await turnedAway(orphanWidgets(half, 500), 'widgets /Fields does not reach');
   });
 
   it('turns away a /Kids tree holding anything past 32 levels, and does not turn away one exactly 32 deep', async () => {
-    await turnedAway(deepKids(33));
+    await turnedAway(deepKids(33), '/Kids 33 deep');
     expect(await planOf(deepKids(32))).toMatchObject({ kind: 'flatten' });
   });
 
   it('turns away a /Parent chain of 20,000 nodes, and two nodes whose parents loop', async () => {
-    await turnedAway(longParents(20_000));
-    await turnedAway(parentLoop());
+    await turnedAway(longParents(20_000), '/Parent chain of 20,000');
+    await turnedAway(parentLoop(), 'looping parents');
   });
 
   it('turns away field nodes whose /Parent is given inline above a long name, as their names cannot be counted (stage 2, code)', async () => {
-    await turnedAway(inlineParents(65_536, 2000));
+    await turnedAway(inlineParents(65_536, 2000), 'inline parents, long name');
     // Short names too: an inline /Parent is never climbed, so it is never counted.
-    await turnedAway(inlineParents(1, 1));
+    await turnedAway(inlineParents(1, 1), 'inline parents, short name');
     // A direct widget on a page whose /Parent is given inline (stage 2, security).
-    await turnedAway(directWidgets(20, 512 * 1024, true));
-    await turnedAway(directWidgets(1, 1, true));
+    await turnedAway(directWidgets(20, 512 * 1024, true), 'direct widgets, inline parent, long name');
+    await turnedAway(directWidgets(1, 1, true), 'direct widget, inline parent');
   });
 
   it('counts a direct widget dictionary once for every page that lists it', async () => {
-    await turnedAway(directWidgets(20));
+    await turnedAway(directWidgets(20), 'direct widgets on 20 pages');
   });
 });
 
@@ -568,31 +623,31 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
     return { counting, flattening };
   };
 
-  /** The plan, the read (timed) and the job each turn the file away for its copies, with no call asked to flatten. */
-  const turnedAway = async (bytes: Uint8Array, label: string) => {
-    const { counting, flattening } = watched();
-    expect(await planOf(bytes), label).toEqual({ kind: 'doubt', doubt: 'drawing-copies' });
-    await tools.qpdf!();
-    const started = performance.now();
-    expect(await makeInspect()(bytes, undefined, counting), label).toEqual({ kind: 'unsupported' });
-    const read = performance.now() - started;
-    await expect(makeRun()([bytes], { passwords: [] }, () => {}, counting), label).rejects.toThrow(refusedSentence);
-    expect(flattening, label).toEqual([]);
-    return read;
-  };
-
-  /** The same, for a file the given bound turns away. */
+  /**
+   * The plan, the read and the job each turn the file away for the given bound, with no call asked to flatten; the read
+   * is timed against its reference (`referenceMs`), the shortest of two rounds. Failing-first: with the weigher's memo
+   * removed and the copy bounds checked only after every widget and page is counted, the shapes take many times
+   * their reference.
+   */
   const turnedAwayAs = async (bytes: Uint8Array, label: string, doubt: string) => {
     const { counting, flattening } = watched();
     expect(await planOf(bytes), label).toEqual({ kind: 'doubt', doubt });
     await tools.qpdf!();
-    const started = performance.now();
-    expect(await makeInspect()(bytes, undefined, counting), label).toEqual({ kind: 'unsupported' });
-    const read = performance.now() - started;
+    let read = Infinity;
+    let reference = Infinity;
+    for (let round = 0; round < 2; round += 1) {
+      reference = Math.min(reference, await referenceMs(bytes, counting, true));
+      const started = performance.now();
+      expect(await makeInspect()(bytes, undefined, counting), label).toEqual({ kind: 'unsupported' });
+      read = Math.min(read, performance.now() - started);
+    }
     await expect(makeRun()([bytes], { passwords: [] }, () => {}, counting), label).rejects.toThrow(refusedSentence);
     expect(flattening, label).toEqual([]);
-    return read;
+    expectWithinReference(label, 'read', read, reference);
   };
+
+  /** The same, for a file turned away for its drawing copies. */
+  const turnedAway = (bytes: Uint8Array, label: string) => turnedAwayAs(bytes, label, 'drawing-copies');
 
   it('builds files qpdf opens', async () => {
     for (const bytes of [sharedFontForm(1000, 30_000), sharedFontForm(1000, 30_000, { junk: true }), sharedCommentForm(1000, 30_000), sharedPageResources(10, 10), sharedJunkResources(3, 10)]) {
@@ -607,14 +662,14 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
       ['direct', sharedFontForm(1000, 30_000, { direct: true })],
       ['own', sharedFontForm(1000, 30_000, { own: true })],
     ];
-    for (const [label, bytes] of shapes) expect(await turnedAway(bytes, label), label).toBeLessThan(2_000);
+    for (const [label, bytes] of shapes) await turnedAway(bytes, label);
     expect(limits.drawingCopies).toBe(80_000);
     expect(limits.pageCopies).toBe(100_000);
   });
 
   it('turns away 1,000 widgets whose drawings share one /Resources of 30,000 top-level keys and no /Font, drawn or not (stage 1, round 2)', async () => {
-    expect(await turnedAway(sharedFontForm(1000, 30_000, { junk: true }), 'junk drawn')).toBeLessThan(2_000);
-    expect(await turnedAway(sharedFontForm(1000, 30_000, { junk: true, need: false }), 'junk not drawn')).toBeLessThan(2_000);
+    await turnedAway(sharedFontForm(1000, 30_000, { junk: true }), 'junk drawn');
+    await turnedAway(sharedFontForm(1000, 30_000, { junk: true, need: false }), 'junk not drawn');
   });
 
   it('counts the shared-font shapes exactly: the bound flattens, one less turns the file away', async () => {
@@ -649,7 +704,7 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
       // A 1 MB string in /DR: 1,322 MB.
       ['a 1 MB string in /DR', drMergeForm(1000, 'string', 1024 * 1024)],
     ];
-    for (const [label, bytes] of shapes) expect(await turnedAway(bytes, label), label).toBeLessThan(2_000);
+    for (const [label, bytes] of shapes) await turnedAway(bytes, label);
   });
 
   it('counts each /DR shape exactly: the bound flattens, one less turns the file away', async () => {
@@ -687,13 +742,13 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
       ['nested arrays in /DR /Font', copyForm(1000, `<< /Font << /Helv 4 0 R /X [${big}] >> >>`, '<< /Font << >> >>')],
       ['every drawing sharing /Resources << /Zz << /a [100,000] >> >> with a small /DR', copyForm(1000, '<< /Font << /Helv 4 0 R >> >>', '6 0 R', [`<< /Zz << /a ${big} >> >>`])],
     ];
-    for (const [label, bytes] of shapes) expect(await turnedAway(bytes, label), label).toBeLessThan(2_000);
+    for (const [label, bytes] of shapes) await turnedAway(bytes, label);
   });
 
   it('charges a name and a number by their bytes (stage 2 round 2, F3)', async () => {
     // A 1,000,000-byte name, and a 1,000,000-digit real, in /DR /Font: on 2120a3d flatten, then 1.35 and 1.26 GB.
-    expect(await turnedAway(copyForm(1000, `<< /Font << /Helv 4 0 R /K /${'a'.repeat(1_000_000)} >> >>`, '<< /Font << >> >>'), 'a long name')).toBeLessThan(2_000);
-    expect(await turnedAway(copyForm(1000, `<< /Font << /Helv 4 0 R /K 1.${'1'.repeat(1_000_000)} >> >>`, '<< /Font << >> >>'), 'a long real')).toBeLessThan(2_000);
+    await turnedAway(copyForm(1000, `<< /Font << /Helv 4 0 R /K /${'a'.repeat(1_000_000)} >> >>`, '<< /Font << >> >>'), 'a long name');
+    await turnedAway(copyForm(1000, `<< /Font << /Helv 4 0 R /K 1.${'1'.repeat(1_000_000)} >> >>`, '<< /Font << >> >>'), 'a long real');
   });
 
   it('counts deep copies, names and numbers exactly: the bound flattens, one less turns the file away', async () => {
@@ -770,7 +825,7 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
     ];
     for (const [label, bytes] of shapes) {
       expect(await planOf(bytes), label).toEqual({ kind: 'doubt', doubt: 'page-copies' });
-      expect(await turnedAwayAs(bytes, label, 'page-copies'), label).toBeLessThan(2_000);
+      await turnedAwayAs(bytes, label, 'page-copies');
     }
     // Exactly: 10 pages, each own direct << /XObject 3 0 R >>, 3 = << /Big [100 zeros] >> (1 + /Big 1 + [1 + 100] = 103):
     // 9 later copies of the /XObject dictionary, each less the 64 not counted.
@@ -787,7 +842,7 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
       ['an inherited array', pageResourcesForm(1000, 'array-inherited', 100_000)],
       ['an indirect string', pageResourcesForm(1000, 'string-indirect', 1_000_000)],
     ];
-    for (const [label, bytes] of shapes) expect(await turnedAwayAs(bytes, label, 'page-copies'), label).toBeLessThan(2_000);
+    for (const [label, bytes] of shapes) await turnedAwayAs(bytes, label, 'page-copies');
     // Exactly: 10 pages sharing an indirect array of 100 zeros (1 + 100 = 101): 9 later copies, each less 64.
     const { plain } = await plainCopy(tools, pageResourcesForm(10, 'array-indirect', 100), undefined);
     const read = await readPages(tools, plain, { objects: true, numbers: true });
@@ -798,7 +853,7 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
   it('turns away page resources found past the page-tree depth limit, and charges them exactly above it (stage 2 round 4)', async () => {
     // qpdf climbs a page tree of any depth; the plan climbs 64 levels and turns away a page it could not finish.
     for (const kind of ['array', 'xobject'] as const) {
-      expect(await turnedAwayAs(deepTreeForm(1000, 70, kind, 100_000), `${kind} at depth 70`, 'page-copies'), kind).toBeLessThan(2_000);
+      await turnedAwayAs(deepTreeForm(1000, 70, kind, 100_000), `${kind} at depth 70`, 'page-copies');
     }
     // At 63 levels the root's /Resources is found: an array of 100 zeros (101) copied onto 9 later pages, each less 64;
     // or << /XObject 3 0 R >> (3, under the allowance) whose /XObject (103) is copied for 9 later pages, each less 64.
@@ -812,7 +867,7 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
 
   it('charges a /DR type name by its bytes, as qpdf copies the key into every resources that lack it (stage 2 round 3, F5)', async () => {
     // A 1,000,000-byte type name in /DR beside /Font, 1,000 widgets.
-    expect(await turnedAway(copyForm(1000, `<< /Font << /Helv 4 0 R >> /${'a'.repeat(1_000_000)} 0 >>`, '<< /Font << >> >>'), 'a long /DR type name')).toBeLessThan(2_000);
+    await turnedAway(copyForm(1000, `<< /Font << /Helv 4 0 R >> /${'a'.repeat(1_000_000)} 0 >>`, '<< /Font << >> >>'), 'a long /DR type name');
     // Exactly: a 640-byte type name (with its slash, 641: 21 units) whose value is 0; /Font both hold: 1 + /DR's 3.
     const { plain } = await plainCopy(tools, copyForm(10, `<< /Font << /Helv 4 0 R >> /${'a'.repeat(640)} 0 >>`, '<< /Font << >> >>'), undefined);
     const read = await readPages(tools, plain, { objects: true, numbers: true });
