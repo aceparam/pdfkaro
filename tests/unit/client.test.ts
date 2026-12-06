@@ -591,9 +591,10 @@ describe('pictures for placed items (add-placement-pictures)', () => {
     await expect(asked).resolves.toEqual({ kind: 'over-budget', work: 600_000_000 });
     // A picture option's read carries no kind.
     const again = setup();
-    void again.client.inspectPicture(picture, 'picture');
+    const pending = again.client.inspectPicture(picture, 'picture');
     expect(again.workers[0]?.sent[0] && 'kind' in again.workers[0].sent[0]).toBe(false);
     again.client.end();
+    await expect(pending).rejects.toMatchObject({ kind: 'cancelled' });
   });
 
   it('goes with a run by reference, and a run with none carries no item pictures', async () => {

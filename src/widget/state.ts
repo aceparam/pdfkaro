@@ -487,7 +487,8 @@ function step(state: State, action: Action): State {
       if (contents === undefined) return { ...state, choices: { ...state.choices, [action.key]: action.places } };
       // The same light check for the contents, and as many as the places, under a key of their own.
       if (typeof contents.key !== 'string' || contents.key === action.key || !looksLikePlaces(contents.items) || contents.items.length !== action.places.length) return state;
-      return { ...state, choices: { ...state.choices, [action.key]: action.places, [contents.key]: trustedTokens(state.choices[contents.key], contents.items) } };
+      const items = trustedTokens(state.choices[contents.key], contents.items);
+      return { ...state, choices: { ...state.choices, [action.key]: action.places, [contents.key]: items }, itemPictures: unshaped(state.itemPictures, action.places, items) };
     }
     case 'item-picture-chosen': {
       const held = heldContents(state.choices[action.contentsKey]);
@@ -572,6 +573,27 @@ export function reducer(state: State, action: Action): State {
   return budgeted(prunedItemPictures(next));
 }
 
+/**
+ * The item pictures with `shaped` cleared from any whose box no longer has its picture's shape, within the rounding of
+ * whole hundredths (a place set from a drag begun before the reshape, say), so a box is never held to a shape it does not
+ * have. The same object when none changes.
+ */
+function unshaped(pictures: State['itemPictures'], places: readonly Place[], items: readonly HeldContent[]): State['itemPictures'] {
+  let out = pictures;
+  items.forEach((item, index) => {
+    const token = item.picture;
+    const entry = token !== undefined && Object.hasOwn(pictures, token) ? pictures[token] : undefined;
+    const place = places[index];
+    if (!entry?.shaped || !entry.shown || !place) return;
+    const { width, height } = entry.shown;
+    if (Math.abs(place.width * height - place.height * width) <= width + height) return;
+    const rest: ItemPictureEntry = { ...entry };
+    delete rest.shaped;
+    out = { ...out, [token!]: rest };
+  });
+  return out;
+}
+
 /** An item picture's token: `item-` and a number, never an option key or a file name. */
 const tokenPattern = /^item-\d+$/;
 
@@ -601,10 +623,18 @@ function trustedTokens(now: unknown, items: readonly HeldContent[]): readonly He
 /** The item pictures whose token an item of their own placement's contents still names; the same object when all are. */
 export function prunedItemPictures(state: State): State {
   const tokens = Object.keys(state.itemPictures);
-  const kept = tokens.filter((token) => {
-    const entry = state.itemPictures[token]!;
-    return heldContents(state.choices[entry.contentsKey]).some((each) => each.picture === token);
-  });
+  // The tokens each contents key names, gathered once: linear in the items and the pictures, never their product.
+  const named = new Map<string, Set<string>>();
+  const namedBy = (contentsKey: string) => {
+    let set = named.get(contentsKey);
+    if (!set) {
+      set = new Set();
+      for (const each of heldContents(state.choices[contentsKey])) if (typeof each.picture === 'string') set.add(each.picture);
+      named.set(contentsKey, set);
+    }
+    return set;
+  };
+  const kept = tokens.filter((token) => namedBy(state.itemPictures[token]!.contentsKey).has(token));
   if (kept.length === tokens.length) return state;
   return { ...state, itemPictures: Object.fromEntries(kept.map((token) => [token, state.itemPictures[token]!])) };
 }

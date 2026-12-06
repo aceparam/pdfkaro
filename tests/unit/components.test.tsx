@@ -1358,7 +1358,7 @@ describe('PagePlacer with a picture kind (add-placement-pictures)', async () => 
     expect(free).not.toContain('keep the picture');
     expect(slots).toEqual([0]);
     const kept = draw([{ kind: 'photo', picture: 'item-1' }], [true]);
-    expect(kept).toMatch(/<div data-slot="0">slot<\/div><p id="r1-places-keep-shape" class="pp-note">Width and height keep the picture&#x27;s shape\.<\/p><span class="pp-field"><label for="r1-places-left">/);
+    expect(kept).toMatch(/<div data-slot="0">slot<\/div><p id="r1-places-keep-shape" class="pp-note pp-keep">Width and height keep the picture&#x27;s shape\.<\/p><span class="pp-field"><label for="r1-places-left">/);
     expect(kept).toMatch(/id="r1-places-width"[^>]*aria-describedby="r1-places-keep-shape"/);
     expect(kept).toMatch(/id="r1-places-height"[^>]*aria-describedby="r1-places-keep-shape"/);
     expect(kept).not.toMatch(/id="r1-places-left"[^>]*aria-describedby/);
@@ -1487,8 +1487,8 @@ describe('ItemPictureSlot, a placed item\'s picture (add-placement-pictures)', a
   const rule = { noticeBytes: 8 << 20, noticePixels: 16_000_000 };
   const withoutClasses = (html: string) => html.replace(/ class="[^"]*"/g, '');
   type Entry = import('../../src/components/ItemPictureSlot/ItemPictureSlot').SlotEntry;
-  const draw = (entry: Entry | undefined, title = 'Photo 1 on page 1') =>
-    renderToStaticMarkup(<ItemPictureSlot words={words} id="r1-places-picture-1" types={types} item={{ entry, name: 'photo 1 on page 1', rule }} title={title} token="item-1" Picker={FilePicker} focus={false} onPick={noop} onAnnounce={noop} />);
+  const draw = (entry: Entry | undefined) =>
+    renderToStaticMarkup(<ItemPictureSlot words={words} id="r1-places-picture-1" types={types} item={{ entry, name: 'photo 1 on page 1', rule }} Picker={FilePicker} focus={false} onPick={noop} />);
   const states: [Entry | undefined, { picked: boolean; chosen: string | null; error: string | null }][] = [
     [undefined, { picked: false, chosen: null, error: null }],
     [{ name: 'wide.jpg', size: 51_140, status: 'reading' }, { picked: true, chosen: 'wide.jpg, Getting ready.', error: null }],
@@ -1506,6 +1506,15 @@ describe('ItemPictureSlot, a placed item\'s picture (add-placement-pictures)', a
       // The same line as options.ts's for a picture option.
       if (entry && (entry.status === 'ready' || entry.status === 'reading')) expect(slot.itemPictureLine(entry)).toBe(options.pictureLine({ name: entry.name, size: entry.size, status: entry.status }));
     }
+  });
+
+  it("gives the status sentence for each answer, with the item's name, and none while it is read", () => {
+    expect(slot.itemPictureSaid('Photo 2 on page 3', 'a JPG or PNG picture', { name: 'wide.jpg', size: 51_140, status: 'ready', pixels: 3_000_000, shaped: true })).toBe(
+      "Photo 2 on page 3: wide.jpg, 50 KB. Its box now has the picture's shape. Width and height keep the picture's shape.",
+    );
+    expect(slot.itemPictureSaid('Photo 1 on page 1', 'a JPG or PNG picture', { name: 'narrow.png', size: 213, status: 'ready', pixels: 20_000 })).toBe('Photo 1 on page 1: narrow.png, 213 bytes.');
+    expect(slot.itemPictureSaid('Photo 1 on page 1', 'a JPG or PNG picture', { name: 'broken.png', size: 10, status: 'damaged' })).toBe('Photo 1 on page 1: broken.png is damaged and cannot be read. Choose another picture.');
+    expect(slot.itemPictureSaid('Photo 1 on page 1', 'a JPG or PNG picture', { name: 'wide.jpg', size: 1, status: 'reading' })).toBeNull();
   });
 
   it('shows the notice for a very large picture after the hint, and never an image or address', () => {

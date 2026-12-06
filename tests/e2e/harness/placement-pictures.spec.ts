@@ -316,10 +316,24 @@ test.describe('a picture for each placed item', () => {
     await boxes(page).first().focus();
     await expect(line(page)).toHaveText(/^big-450\.png, /);
     await page.getByRole('button', { name: 'Remove photo 1' }).click();
+    // Said by the status region once it is ready, though it is not the chosen item.
+    await expect(status(page)).toHaveText(/^Photo 4 on page 1: last-400\.png, [\d.]+ KB\. Its box now has the picture's shape\./, { timeout: 30000 });
     await boxes(page).last().focus();
     await expect(problem(page)).toHaveCount(0);
     await expect(line(page)).toHaveText(/^last-400\.png, /);
     await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test("a read that ends while another item is chosen is still said once, with that item's name", async ({ page }) => {
+    test.setTimeout(120_000);
+    const slow = zeroPng('slow-300.png', 300);
+    await pickAndRead(page);
+    await add(page, 'photo');
+    await pictureInput(page).setInputFiles(slow);
+    await expect(line(page)).toHaveText(/Getting ready/);
+    await add(page, 'box');
+    await expect(status(page)).toHaveText(/^Photo 1 on page 1: slow-300\.png, [\d.]+ KB\. Its box now has the picture's shape\./, { timeout: 90000 });
+    await expect(boxes(page).nth(1)).toBeFocused();
   });
 
   test('a photo added while the field\'s code is still loading takes focus on its button once it arrives', async ({ page }) => {
@@ -537,6 +551,27 @@ test.describe('placed items\' pictures never leave the page', () => {
     for (const size of [readFileSync(jpg).length, readFileSync(png).length]) await expectNoPictureBlob(page, seen, size, ['text/plain;charset=utf-8', 'text/plain']);
     expect(text).not.toMatch(/mk7photo|MK7/);
     expect(text).toMatch(/kind photo picture jpeg 1500 2000\n.*kind photo picture png 300 200\n$/);
+  });
+
+  test('after "Choose another file" and a new pick, the run carries only the new picture, and every picture read is nameless @desktop', async ({ page, context }) => {
+    const marker = 'MK5-NEW-BYTES';
+    await watchPageScripts(context, marker);
+    const old = markedJpeg('mk5-old.jpg', 'wide.jpg', 'MK5-OLD');
+    const fresh = markedJpeg('mk5-new.jpg', 'tall.jpg', `${marker}-JPG`, 555);
+    await pickAndRead(page);
+    await add(page, 'photo');
+    await choose(page, old);
+    await page.getByLabel('Choose another file').setInputFiles(fixture('text.pdf'));
+    await expect(page.getByText('No items placed yet.')).toBeVisible({ timeout: 30000 });
+    await add(page, 'photo');
+    await choose(page, fresh);
+    await mainButton(page).click();
+    await report(page);
+    await expect.poll(async () => (await pageRecords(page)).runs.at(-1)?.items?.files.every((file) => file === null || file.marked !== undefined)).toBe(true);
+    const { runs, reads } = await pageRecords(page);
+    expect(runs.at(-1)!.items).toEqual({ key: 'pictures', files: [{ size: readFileSync(fresh).length, named: false, marked: true }], tokens: false });
+    expect(reads.length).toBeGreaterThanOrEqual(2);
+    for (const read of reads) expect(read, JSON.stringify(read)).toMatchObject({ named: false, kind: 'photo' });
   });
 
   test('the run message after a removal and a new pick: exactly the remaining item\'s new picture, by size and marker, no token, no name @desktop', async ({ page, context }) => {

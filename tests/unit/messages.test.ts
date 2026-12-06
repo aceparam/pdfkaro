@@ -620,6 +620,7 @@ describe('pictures for placed items (add-placement-pictures)', () => {
     expect(ok({ kind: 'ready', pixels: 3_000_000, width: 2000, height: 1500, work: 0 })).toBe(true);
     expect(ok({ kind: 'ready', pixels: 16_000, width: 160, height: 100, work: 65_000 })).toBe(true);
     expect(ok({ kind: 'ready', pixels: 6, work: 10 })).toBe(true);
+    expect(ok({ kind: 'ready', pixels: 6, work: 512 * 1024 * 1024 })).toBe(true);
     expect(ok({ kind: 'over-budget', work: 512 * 1024 * 1024 + 1 })).toBe(true);
     for (const outcome of [
       { kind: 'ready', pixels: 6, width: 2 },
@@ -632,6 +633,8 @@ describe('pictures for placed items (add-placement-pictures)', () => {
       { kind: 'ready', pixels: 6, width: 2, height: 3, work: 2 ** 53 },
       { kind: 'ready', pixels: 6, width: 2, height: 3, work: Number.NaN },
       { kind: 'ready', pixels: 6, width: 2, height: 3, name: 'photo.jpg' },
+      // A ready picture's work is within the per-picture budget, or it would have been over it.
+      { kind: 'ready', pixels: 6, width: 2, height: 3, work: 512 * 1024 * 1024 + 1 },
       { kind: 'over-budget', work: 1024 },
       { kind: 'over-budget', work: 512 * 1024 * 1024 },
       { kind: 'over-budget' },

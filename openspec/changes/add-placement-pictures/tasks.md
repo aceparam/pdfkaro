@@ -55,4 +55,4 @@ This is a shared piece with no published page, so it has no tool registry entry,
 ## Workflow follow-up
 
 - After the pull request is merged, archive the change with `/opsx:archive` and add its entry to `CLAUDE.md` "Where the project stands", naming Sign PDF's picture option without the work budget as left for later.
-- Then plan `add-edit-pdf-images`, which depends on this change and carries design.md's "Privacy draft facts".
+- `add-edit-pdf-images`, which depends on this change and carries design.md's "Privacy draft facts", is paused until after the launch items (owner, 6 Dec 2026, "Launch items first"): next steps after each result, the three missing privacy lines, Lighthouse, the speed targets, a full banned-pattern pass and the shared page-count check come first.

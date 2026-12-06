@@ -815,3 +815,27 @@ describe('pictures for placed items in the state (add-placement-pictures)', () =
     expect(reducer(ready, { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } }).itemPictures).toEqual({});
   });
 });
+
+describe('a shaped box set again from an older place (add-placement-pictures, stage 2)', () => {
+  const photo = { page: 1, left: 1000, top: 2000, width: 14400, height: 14400 };
+  const start = [
+    { type: 'added', files: [{ id: 'a', name: 'a.pdf', size: 10 }] },
+    { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } },
+    { type: 'placement-set', key: 'places', places: [photo], contents: { key: 'items', items: [{ kind: 'photo' }] } },
+    { type: 'item-picture-chosen', key: 'places', contentsKey: 'items', index: 0, token: 'item-1', kind: 'photo', name: 'wide.jpg', size: 1, status: 'reading' },
+    { type: 'item-picture-read', token: 'item-1', outcome: { kind: 'ready', pixels: 3_000_000, width: 2000, height: 1500, work: 0 }, minSide: 12 },
+  ] as Action[];
+  const shaped = start.reduce(reducer, initialState);
+  const set = (place: object) => reducer(shaped, { type: 'placement-set', key: 'places', places: [place as never], contents: { key: 'items', items: [{ kind: 'photo', picture: 'item-1' }] } });
+
+  it("clears `shaped` when a place set later no longer has the picture's shape, such as from a drag begun before the reshape", () => {
+    expect(shaped.itemPictures['item-1']?.shaped).toBe(true);
+    // The pre-reshape square, moved by a drag that began before the read answered.
+    expect(set({ ...photo, left: 3000 }).itemPictures['item-1']?.shaped).toBeUndefined();
+  });
+
+  it('keeps `shaped` for a move, and for a size kept to the shape within whole-hundredth rounding', () => {
+    expect(set({ page: 1, left: 5000, top: 3800, width: 14400, height: 10800 }).itemPictures['item-1']?.shaped).toBe(true);
+    expect(set({ page: 1, left: 1000, top: 3800, width: 9601, height: 7201 }).itemPictures['item-1']?.shaped).toBe(true);
+  });
+});

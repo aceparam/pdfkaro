@@ -431,16 +431,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const itemWordsSaid = useRef<Record<string, string>>({});
   // The placer reports each change of its chosen item (an add, a removal, another item, the placer gone on "Start
   // again"): the remembered sentence is forgotten, so it is said again next time (stage 2, code 3).
-  // Each placed item's picture's answer is said once, by its token and status (add-placement-pictures).
+  // Each placed item's picture's answer is said once, by its token and status, whichever item is chosen (add-placement-pictures).
   const itemPictureSaid = useRef(new Set<string>());
-  const sayPictureOnce = useCallback(
-    (key: string, text: string) => {
-      if (itemPictureSaid.current.has(key)) return;
-      itemPictureSaid.current.add(key);
-      setAnnouncement(text);
-    },
-    [setAnnouncement],
-  );
   const forgetItemWords = useCallback(() => {
     itemWordsSaid.current = {};
   }, []);
@@ -783,6 +775,22 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
       return { entry: itemPictureOf(option, content, state.itemPictures), name: heldItemName(option.kinds ?? [], contents, index, places[index]?.page ?? 1, false), rule: rules?.[content.kind]?.picture, largeAdvice: kind?.picture?.largeAdvice };
     });
   };
+  // Each item picture's answer said once by the status region, with the item's name, whichever item is chosen.
+  useEffect(() => {
+    const option = options.find((each): each is PlacementOption => each.kind === 'placement' && each.picturesKey !== undefined);
+    if (!option || !slotModule) return;
+    const contents = placedContents(option, state.choices);
+    const places = placedItems(option, state.choices);
+    contents.forEach((content, index) => {
+      const entry = itemPictureOf(option, content, state.itemPictures);
+      const key = `${content.picture}:${entry?.status}`;
+      const words = option.kinds?.find((kind) => kind.value === content.kind)?.picture;
+      const said = entry && words && !itemPictureSaid.current.has(key) ? slotModule.itemPictureSaid(heldItemName(option.kinds ?? [], contents, index, places[index]?.page ?? 1), words.acceptsName, entry) : null;
+      if (said === null) return;
+      itemPictureSaid.current.add(key);
+      setAnnouncement(said);
+    });
+  }, [options, slotModule, state.choices, state.itemPictures, setAnnouncement]);
   // One notice above the main button for placed items' very large pictures (design decision 9), in the field's module.
   const pictureOption = showOptions ? drawnOptions.find((option): option is PlacementOption => option.kind === 'placement' && option.picturesKey !== undefined) : undefined;
   const itemsNotice = pictureOption && slotModule ? slotModule.itemPicturesNotice(pictureItems(pictureOption)) : null;
@@ -802,8 +810,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
       if (!slotModule) return <p>Getting ready</p>;
       const item = pictureItems(option)[index]!;
       return (
-        <slotModule.ItemPictureSlot key={index} words={picture} id={`${fieldId(option.key)}-picture-${index}`} types={item.rule?.types ?? []} item={item} title={heldItemName(option.kinds ?? [], contents, index, places[index]?.page ?? 1)}
-          token={content.picture} Picker={FilePicker} focus={focus} onPick={(file) => void run.pickItemPicture(option.key, index, file)} onAnnounce={sayPictureOnce} />
+        <slotModule.ItemPictureSlot key={index} words={picture} id={`${fieldId(option.key)}-picture-${index}`} types={item.rule?.types ?? []} item={item}
+          Picker={FilePicker} focus={focus} onPick={(file) => void run.pickItemPicture(option.key, index, file)} />
       );
     }
     const words = option.kinds?.find((kind) => kind.value === content?.kind)?.text;

@@ -232,7 +232,7 @@ describe('the picking code for placed items\' pictures (add-placement-pictures, 
   it('never makes an address for a picture, reads past its first bytes, or writes to storage', () => {
     expect(pick.length).toBeGreaterThan(200);
     for (const code of [slot, pick]) {
-      expect(code).not.toMatch(/createObjectURL|localStorage|sessionStorage|indexedDB|document\.cookie|FileReader|\.text\(\)|\.stream\(\)/);
+      expect(code).not.toMatch(/createObjectURL|localStorage|sessionStorage|indexedDB|document\.cookie|FileReader|\.text\(\)|\.stream\(\)|console\.|history\.|location\.|<img/);
     }
     // The one read on the page: the first bytes, for the type.
     expect([...pick.matchAll(/arrayBuffer\(/g)]).toHaveLength(1);

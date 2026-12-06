@@ -82,6 +82,16 @@ export const itemPicturesAdvice = 'Pictures this large make the new file larger,
 /** Said once after a read that gave the box its picture's shape. */
 export const shapedSentence = " Its box now has the picture's shape. Width and height keep the picture's shape.";
 
+/**
+ * The status region's sentence for an item picture's answer, with the item's name leading it ("Photo 1 on page 1"): its
+ * line or its problem, and the shape words when it shaped the box; none while it is read. The workspace says each once,
+ * whichever item is chosen.
+ */
+export function itemPictureSaid(title: string, acceptsName: string, entry: SlotEntry): string | null {
+  if (entry.status === 'reading') return null;
+  return `${title}: ${itemPictureSentence(acceptsName, entry) ?? itemPictureLine(entry)}${entry.shaped ? shapedSentence : ''}`;
+}
+
 /** Whether a ready picture passes its kind's notice sizes. */
 const over = (entry: SlotEntry | undefined, rule: Pick<PictureRule, 'noticeBytes' | 'noticePixels'> | undefined): entry is SlotEntry =>
   entry?.status === 'ready' && rule !== undefined && (entry.size > rule.noticeBytes || (entry.pixels ?? 0) > rule.noticePixels);
@@ -126,27 +136,21 @@ type Props = {
   types: readonly PictureMime[];
   /** The item: its picture's entry, its name in a sentence and its kind's notice sizes. */
   item: NoticeItem;
-  /** The item's name leading a sentence: "Photo 1 on page 1". */
-  title: string;
-  /** The item's picture's token, which keys its status sentence so each pick's answer is said once; none before a pick. */
-  token?: string;
   /** The workspace's file picker, handed in, so this chunk imports nothing of the workspace's. */
   Picker: ComponentType<Parameters<typeof FilePicker>[0]>;
   /** True once, after an item of this kind is added: the button takes focus, also when this code arrives late. */
   focus: boolean;
   /** One picture was chosen in the system's chooser. */
   onPick(file: File): void;
-  /** Says a sentence in the status region, by a key the workspace says each once by. */
-  onAnnounce(key: string, text: string): void;
 };
 
 /**
  * One placed item's picture: a visible label, the sentence about what is wrong, the line naming the picture, a secondary
  * button that opens the system's chooser, and the hint, with PictureField's markup (its own copy; the test checks the two
  * agree), then a notice for a very large picture. The picture itself is never shown, decoded or given an address: it is
- * named by its file name and size. Focus never moves when a read ends.
+ * named by its file name and size. Focus never moves when a read ends; the workspace says each answer.
  */
-export function ItemPictureSlot({ words, id, types, item, title, token, Picker, focus, onPick, onAnnounce }: Props) {
+export function ItemPictureSlot({ words, id, types, item, Picker, focus, onPick }: Props) {
   const labelId = `${id}-label`;
   const chosenId = `${id}-chosen`;
   const errorId = `${id}-error`;
@@ -164,12 +168,6 @@ export function ItemPictureSlot({ words, id, types, item, title, token, Picker, 
     focused.current = true;
     inputRef.current?.focus();
   }, [focus]);
-  // Each answer said once, with the item's name: its line, or its problem; with the shape words when it shaped the box.
-  const said = entry && token && entry.status !== 'reading' ? `${title}: ${error ?? chosen}${entry.shaped ? shapedSentence : ''}` : null;
-  const saidKey = `${token}:${entry?.status}`;
-  useEffect(() => {
-    if (said !== null) onAnnounce(saidKey, said);
-  }, [said, saidKey, onAnnounce]);
   return (
     <div className={styles.picture}>
       <p id={labelId} className={styles.label}>

@@ -48,4 +48,4 @@ Which site files a placement tool with a picture kind fetches SHALL not depend o
 #### Scenario: The named exception is recorded
 
 - **WHEN** a photo's picture is still being read (a slow PNG within the budget) and the visitor picks another for it, or removes the item, in a fresh context
-- **THEN** the test records one more fetch of each file of the read set and nothing else, and the case is named in the design as the exception
+- **THEN** the test records at most one more fetch of each file of the read set, and nothing else, and the case is named in the design as the exception

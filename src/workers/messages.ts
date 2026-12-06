@@ -418,7 +418,7 @@ export function isInspectOutcome(value: unknown, form: 'full' | 'shape' = 'full'
 /**
  * A picture's outcome, of a known kind, with whole pixels above 0 when ready. An item picture's read (add-placement-pictures)
  * may add `width` and `height` as shown, both or neither, safe whole numbers from 1 whose product is `pixels`, and `work`,
- * a safe whole number from 0; or be `over-budget` with `work` a safe whole number past the per-picture budget.
+ * a safe whole number from 0 to the per-picture budget; or be `over-budget` with `work` a safe whole number past the per-picture budget.
  */
 function isPictureOutcome(value: unknown): boolean {
   if (!isRecord(value)) return false;
@@ -431,7 +431,7 @@ function isPictureOutcome(value: unknown): boolean {
       const product = (value.width as number) * (value.height as number);
       if (!Number.isSafeInteger(product) || product !== value.pixels) return false;
     }
-    return value.work === undefined || safe(value.work, 0);
+    return value.work === undefined || (safe(value.work, 0) && (value.work as number) <= pictureWorkLimit);
   }
   if (value.kind === 'over-budget') return hasOnly(value, ['kind', 'work']) && safe(value.work, 0) && (value.work as number) > pictureWorkLimit;
   return value.kind === 'damaged' || value.kind === 'unsupported';

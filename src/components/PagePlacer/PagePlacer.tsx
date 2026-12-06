@@ -75,6 +75,7 @@ const styles = {
   kind: 'pp-kind',
   count: 'pp-count',
   kindNote: 'pp-kindNote',
+  keep: 'pp-keep',
 } as const;
 
 /** What the page shows of the chosen page's preview: still drawn, drawn, not drawn (with its size), or its size unread. */
@@ -144,7 +145,7 @@ const a4 = { width: 595.276, height: 841.89 };
 const fields: readonly Field[] = ['left', 'top', 'width', 'height'];
 
 /** A drag in progress: in a ref, never in state, so a move costs no render. */
-type Drag = { pointer: number; index: number; mode: 'move' | 'resize'; start: Place; x: number; y: number; now: Place; moved: boolean; frame: number };
+type Drag = { pointer: number; index: number; mode: 'move' | 'resize'; start: Place; x: number; y: number; now: Place; moved: boolean; frame: number; dx: number; dy: number };
 
 /**
  * One page of the tool's one PDF, shown large, with the items placed on it as boxes, and four ways to place one, each
@@ -382,7 +383,7 @@ export function PagePlacer({ option, id, rule, pages, places, contents = noConte
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     const start = places[index]!;
-    dragRef.current = { pointer: event.pointerId, index, mode, start, x: event.clientX, y: event.clientY, now: start, moved: false, frame: 0 };
+    dragRef.current = { pointer: event.pointerId, index, mode, start, x: event.clientX, y: event.clientY, now: start, moved: false, frame: 0, dx: 0, dy: 0 };
     tapRef.current = null;
     if (chosen !== index) {
       clearFieldError();
@@ -395,6 +396,8 @@ export function PagePlacer({ option, id, rule, pages, places, contents = noConte
     if (!drag || drag.pointer !== event.pointerId || !layer) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
+    drag.dx = dx;
+    drag.dy = dy;
     drag.now = drag.mode === 'move' ? dragged(drag.start, dx, dy, scale, layer) : resized(drag.start, dx, dy, scale, layer, ruleOf(drag.index));
     drag.moved = drag.moved || Math.hypot(dx, dy) >= 1;
     // One paint per animation frame, however many pointer events arrive.
@@ -412,6 +415,12 @@ export function PagePlacer({ option, id, rule, pages, places, contents = noConte
     dragRef.current = null;
     if (drag.frame) cancelAnimationFrame(drag.frame);
     if (!drag.moved) return;
+    // The item's place changed while it was dragged (its picture was read and its box took the picture's shape,
+    // add-placement-pictures): the drag is applied to the new place, under the item's rule now, so the reshape is kept.
+    const current = places[drag.index];
+    if (current && layer && current !== drag.start) {
+      drag.now = drag.mode === 'move' ? dragged(current, drag.dx, drag.dy, scale, layer) : resized(current, drag.dx, drag.dy, scale, layer, ruleOf(drag.index));
+    }
     paint(drag.index, drag.now, true);
     // A place set outside the fields lets go of any refused typed value: the fields show the new place (stage 2, C2).
     clearFieldError();
@@ -605,7 +614,7 @@ export function PagePlacer({ option, id, rule, pages, places, contents = noConte
         ) : null}
         {(chosenKind?.text || chosenKind?.picture) && itemFields ? itemFields(chosen, wordsFocus === chosen) : null}
         {keepsShape?.[chosen] ? (
-          <p id={keepId} className={styles.note}>
+          <p id={keepId} className={`${styles.note} ${styles.keep}`}>
             {keepShapeSentence}
           </p>
         ) : null}

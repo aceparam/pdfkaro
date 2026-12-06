@@ -31,8 +31,11 @@ export async function watchPageScripts(context: BrowserContext, marker: string) 
     const made: { type: string; size: number; url: string; marked?: boolean; text?: string }[] = [];
     const shown = new Set<string>();
     const runs: { pictures: string[]; options: string[]; items?: { key: string; files: ({ size: number; named: boolean; marked?: boolean } | null)[]; tokens: boolean } }[] = [];
-    const scope = window as unknown as { made: typeof made; shown: string[]; runs: typeof runs };
+    // Each picture read's Blob (add-placement-pictures, stage 2): its size and whether it carries a name.
+    const reads: { size: number; named: boolean; kind?: string }[] = [];
+    const scope = window as unknown as { made: typeof made; shown: string[]; runs: typeof runs; reads: typeof reads };
     scope.made = made;
+    scope.reads = reads;
     Object.defineProperty(scope, 'shown', { get: () => [...shown] });
     scope.runs = runs;
     const create = URL.createObjectURL.bind(URL);
@@ -55,6 +58,8 @@ export async function watchPageScripts(context: BrowserContext, marker: string) 
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest: unknown[]) {
       const sent = message as { type?: string; pictures?: Record<string, unknown>; options?: Record<string, unknown>; itemPictures?: { key: string; files: (Blob | null)[] } } | null;
+      const read = message as { type?: string; file?: Blob; kind?: string } | null;
+      if (read && read.type === 'inspect-picture' && read.file) reads.push({ size: read.file.size, named: typeof (read.file as File).name === 'string' && (read.file as File).name !== '', ...(read.kind ? { kind: read.kind } : {}) });
       if (sent && sent.type === 'run') {
         const run: (typeof runs)[number] = { pictures: Object.keys(sent.pictures ?? {}), options: Object.keys(sent.options ?? {}) };
         // Placed items' pictures (add-placement-pictures): each Blob's size, whether it carries a name, and whether its
@@ -83,8 +88,9 @@ export async function pageRecords(page: Page) {
       made: { type: string; size: number; url: string; marked?: boolean; text?: string }[];
       shown: string[];
       runs: { pictures: string[]; options: string[]; items?: { key: string; files: ({ size: number; named: boolean; marked?: boolean } | null)[]; tokens: boolean } }[];
+      reads: { size: number; named: boolean; kind?: string }[];
     };
-    return { made: scope.made, shown: scope.shown, runs: scope.runs };
+    return { made: scope.made, shown: scope.shown, runs: scope.runs, reads: scope.reads };
   });
 }
 

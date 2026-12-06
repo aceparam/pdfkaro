@@ -666,6 +666,8 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   // Placed items' pictures (add-placement-pictures, design decision 2): each pick a fresh token from a counter that only
   // grows, its copy held without the file's name, by token, beside the option pictures.
   const itemTokens = useRef(0);
+  // The latest pick for each item, by the content it was made for, so of two quick picks for one item the later wins.
+  const itemTickets = useRef(new WeakMap<object, number>());
   const pickItemPicture = useCallback(
     async (key: string, index: number, file: File) => {
       const option = words.options?.find((each): each is PlacementOption => each.kind === 'placement' && each.key === key);
@@ -675,14 +677,22 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       if (stateRef.current.step !== 'listing' || !contentsKey || !picked || !rule) return;
       itemTokens.current += 1;
       const token = `item-${itemTokens.current}`;
+      const ticket = itemTokens.current;
+      itemTickets.current.set(picked, ticket);
       const head = new Uint8Array(await file.slice(0, sniffLength).arrayBuffer());
+      // A later pick for the same item while the first bytes were read wins; this one is dropped.
+      if (itemTickets.current.get(picked) !== ticket) return;
       // The item as it is now, found by its content: it may have moved, or gone, while the first bytes were read.
       const now = stateRef.current.step === 'listing' && option ? placedContents(option, stateRef.current.choices).indexOf(picked) : -1;
       if (now < 0) return;
       const accepted = looksAccepted(head, [...rule.types]);
-      // A copy with no name: no Blob the worker gets carries the file's name.
-      if (accepted) pictures.current.set(token, file.slice(0, file.size, file.type));
       dispatch({ type: 'item-picture-chosen', key, contentsKey, index: now, token, kind: picked.kind, name: file.name, size: file.size, status: accepted ? 'reading' : 'refused' });
+      // Only once the state holds the token is a copy kept and read, so no copy is ever held for a pick it refused.
+      for (let waits = 0; waits < 20 && !Object.hasOwn(stateRef.current.itemPictures, token); waits += 1) await browserPace.pause();
+      if (!Object.hasOwn(stateRef.current.itemPictures, token)) return;
+      // A copy with no name: no Blob the worker gets carries the file's name.
+      const copy = accepted ? file.slice(0, file.size, file.type) : undefined;
+      if (copy) pictures.current.set(token, copy);
       // The picture it replaces is forgotten, and a read still running for it ended first, so the new read never waits
       // behind a slow one (as for a picture option).
       const old = picked.picture;
@@ -690,8 +700,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         pictures.current.delete(old);
         await endReplacedRead(old);
       }
-      const copy = pictures.current.get(token);
-      if (copy && stateRef.current.step === 'listing') await readChosenPicture(token, copy, { key, kind: picked.kind });
+      if (copy && pictures.current.get(token) === copy && stateRef.current.step === 'listing') await readChosenPicture(token, copy, { key, kind: picked.kind });
     },
     [endReplacedRead, readChosenPicture, toolId, words.options],
   );
