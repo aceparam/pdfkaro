@@ -1319,3 +1319,110 @@ describe('PagePlacer, a placement of a test entry (add-page-placement)', async (
     expect(source).not.toContain('onStart');
   });
 });
+
+describe('PagePlacer with kinds (add-placement-contents)', async () => {
+  const { PagePlacer } = await import('../../src/components/PagePlacer/PagePlacer');
+  const { placementErrorId } = await import('../../src/widget/option-values');
+  const { harnessTools } = await import('../../src/harness/tools');
+  const kindsOption = harnessTools[2]!.widget!.options![0] as import('../../src/tools/registry').PlacementOption;
+  const plainOption = harnessTools[0]!.widget!.options![0] as import('../../src/tools/registry').PlacementOption;
+  const rule = { maxItems: 5, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false, kinds: { box: { initial: { width: 72, height: 72 } }, label: { text: { maxLength: 20, characters: 'standard-font' as const } } } };
+  const points = { width: 595.276, height: 841.89 };
+  const preview = { page: 1, status: 'drawn' as const, url: 'blob:x', points };
+  const at = (n: number) => ({ page: 1, left: 1000 * n, top: 1000, width: 7200, height: 7200 });
+  const slots: [number, boolean][] = [];
+  const draw = (option: typeof kindsOption, places: ReturnType<typeof at>[], contents?: { kind: string; text?: string }[]) =>
+    renderToStaticMarkup(
+      <PagePlacer
+        option={option}
+        id="r1-places"
+        rule={rule}
+        pages={3}
+        places={places}
+        contents={contents}
+        preview={preview}
+        onChange={noop}
+        onChoose={noop}
+        itemFields={(index, focus) => {
+          slots.push([index, focus]);
+          return <div data-slot={index}>slot</div>;
+        }}
+        onAskPreview={noop}
+        onHold={noop}
+        onAnnounce={noop}
+        errorId={placementErrorId('r1-places')}
+      />,
+    );
+
+  it('offers a labelled native drop-down of the kinds, in order, the first chosen, before the add button', () => {
+    const empty = draw(kindsOption, [], []);
+    expect(empty).toMatch(/<label for="r1-places-kind">What to add<\/label><select id="r1-places-kind" class="[^"]+"><option value="box" selected="">Box<\/option><option value="label">Label<\/option><\/select>/);
+    expect(empty.indexOf('No items placed yet.')).toBeLessThan(empty.indexOf('r1-places-kind'));
+    expect(empty.indexOf('r1-places-kind')).toBeLessThan(empty.indexOf('Add it on this page'));
+    expect(empty).not.toMatch(/<select[^>]* name=/);
+  });
+
+  it('puts the add row before the chosen item\'s group with kinds, its note under the legend tied to the box, then the slot, the place fields and the remove button last', () => {
+    slots.length = 0;
+    const two = draw(kindsOption, [at(1), at(2)], [{ kind: 'box' }, { kind: 'label', text: 'Paid' }]);
+    // The first item on the page is chosen: box 1, with its kind's note and no slot.
+    expect(two.indexOf('Add it on this page')).toBeLessThan(two.indexOf('<fieldset'));
+    expect(two).toMatch(/<legend>Box 1 on page 1<\/legend><p id="r1-places-kind-note" class="[^"]+">Test words\. A box holds no words\.<\/p><span class="pp-field"><label for="r1-places-left">/);
+    expect(two).toMatch(/aria-label="Box 1 on page 1, [^"]*" aria-describedby="r1-places-hint r1-places-kind-note"/);
+    expect(two).toMatch(/aria-label="Label 1 on page 1, [^"]*" aria-describedby="r1-places-hint"/);
+    expect(slots).toEqual([]);
+    expect(two.indexOf('>Height (mm)</label>')).toBeLessThan(two.indexOf('>Remove box 1</button>'));
+    expect(two.indexOf('>Remove box 1</button>')).toBeLessThan(two.indexOf('</fieldset>'));
+    // A label chosen first: its slot after its legend, before the place fields, asked with no focus.
+    const label = draw(kindsOption, [at(2), at(1)], [{ kind: 'label', text: 'Paid' }, { kind: 'box' }]);
+    expect(label).toMatch(/<legend>Label 1 on page 1<\/legend><div data-slot="0">slot<\/div><span class="pp-field"><label for="r1-places-left">/);
+    expect(label).not.toContain('r1-places-kind-note');
+    expect(slots).toEqual([[0, false]]);
+  });
+
+  it('keeps the old order with no kinds: the fields, then the add and remove buttons together, and no drop-down', () => {
+    const plain = draw(plainOption, [at(1)]);
+    expect(plain).not.toContain('<select');
+    expect(plain.indexOf('</fieldset>')).toBeLessThan(plain.indexOf('Add a box on this page'));
+    expect(plain).toMatch(/>Add a box on this page<\/button><button type="button" class="button-secondary">Remove box 1<\/button><\/div>/);
+    expect(plain).not.toContain('pp-name');
+  });
+
+  it('measures the short names with one hidden copy, never read, and only with kinds', () => {
+    const two = draw(kindsOption, [at(1)], [{ kind: 'box' }]);
+    expect(two).toMatch(/<span class="pp-name pp-measure" aria-hidden="true"><\/span>/);
+  });
+
+  it("says the too-small sentence with the chosen kind's own article", () => {
+    const small = renderToStaticMarkup(
+      <PagePlacer option={kindsOption} id="r1-places" rule={rule} pages={1} places={[]} contents={[]} preview={{ page: 1, status: 'drawn', url: 'blob:x', points: { width: 10, height: 841.89 } }} onChange={noop} onAskPreview={noop} onHold={noop} onAnnounce={noop} errorId="e" />,
+    );
+    expect(small).toContain('This page is too small to place a box on. Choose another file.');
+  });
+});
+
+describe('TextField taking its value on Enter (add-placement-contents)', () => {
+  const option = { label: 'Words', hint: 'Up to 20 characters.' };
+  it('says "done" on a phone keyboard and only takes the value, never the main button, still with no suggestions, name or form', () => {
+    const html = renderToStaticMarkup(<TextField option={option} id="r9-words" raw="" enter="value" onType={noop} onEnter={noop} />);
+    expect(html).toMatch(/enterKeyHint="done"|enterkeyhint="done"/);
+    expect(html).toMatch(/autoComplete="off"|autocomplete="off"/);
+    expect(html).toMatch(/spellCheck="false"|spellcheck="false"/);
+    expect(html).not.toMatch(/ name=|<form/);
+    let entered = 0;
+    let prevented = 0;
+    const field = TextField({ option, id: 'r9-words', raw: '', enter: 'value', onType: noop, onEnter: () => (entered += 1) });
+    const input = (field.props as { children: (ReactElement | null)[] }).children.find((child): child is ReactElement => child !== null && child.type === 'input');
+    const props = input?.props as { onKeyDown(event: { key: string; keyCode?: number; nativeEvent: { isComposing: boolean }; preventDefault(): void }): void };
+    props.onKeyDown({ key: 'Enter', keyCode: 13, nativeEvent: { isComposing: false }, preventDefault: () => (prevented += 1) });
+    expect([entered, prevented]).toEqual([0, 1]);
+    // While a word is being composed, Enter is left alone.
+    props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: true }, preventDefault: () => (prevented += 1) });
+    expect(prevented).toBe(1);
+  });
+
+  it('is unchanged for every published text field: "go", and Enter does what the main button does', () => {
+    const html = renderToStaticMarkup(<TextField option={option} id="r9-words" raw="" onType={noop} onEnter={noop} />);
+    expect(html).toMatch(/enterKeyHint="go"|enterkeyhint="go"/);
+  });
+});

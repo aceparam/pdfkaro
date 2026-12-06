@@ -417,8 +417,9 @@ export const optionPlacements: PlacementTable = {
         'harness-placement': { places: { maxItems: 5, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false } },
         'harness-placement-shape': { places: { maxItems: 5, minSide: 12, initial: { width: 144, height: 48 }, keepShape: true } },
         'harness-placement-kinds': {
+          // 100, not the plan's 5: the timing check types into one item with 100 placed (design departure 2).
           places: {
-            maxItems: 5,
+            maxItems: 100,
             minSide: 12,
             initial: { width: 144, height: 48 },
             keepShape: false,

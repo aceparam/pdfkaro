@@ -9,7 +9,7 @@ import { shownItems } from '../widget/items';
 import type { Answer } from '../widget/form-answers';
 import { answersToSend, prepareFormSteps } from '../widget/form-fields';
 import { jobOptions, picturesToReread, picturesToSend, rereadPicture, type NewPasswordField, type NewPasswords } from '../widget/options';
-import { pictureRule, type Drawing, type Place } from '../widget/option-values';
+import { pictureRule, type Drawing, type Place, type PlacedContent } from '../widget/option-values';
 import { orderToSend } from '../widget/order';
 import { turnRules } from '../widget/turns';
 import { toggleRules } from '../widget/toggles';
@@ -88,8 +88,11 @@ export type ToolRun = {
   setOption(key: string, value: string): void;
   /** Sets a drawing's lines, once per finished line or on Clear. */
   setDrawing(key: string, drawing: Drawing): void;
-  /** Sets a placement's items, once per finished move, add or remove (add-page-placement). */
-  setPlacement(key: string, places: readonly Place[]): void;
+  /**
+   * Sets a placement's items, once per finished move, add or remove (add-page-placement), and with kinds their contents
+   * under the placement's contents key in the same action, also for each change of an item's words (add-placement-contents).
+   */
+  setPlacement(key: string, places: readonly Place[], contents?: { key: string; items: readonly PlacedContent[] }): void;
   /** The one file's page preview, for a placement: the page last asked for. Null until one is asked for. */
   preview: PreviewState | null;
   /**
@@ -765,7 +768,10 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const showMoreFields = useCallback(() => dispatch({ type: 'fields-shown-more' }), []);
   const setOption = useCallback((key: string, value: string) => dispatch({ type: 'option-set', key, value }), []);
   const setDrawing = useCallback((key: string, drawing: Drawing) => dispatch({ type: 'drawing-set', key, drawing }), []);
-  const setPlacement = useCallback((key: string, places: readonly Place[]) => dispatch({ type: 'placement-set', key, places }), []);
+  const setPlacement = useCallback(
+    (key: string, places: readonly Place[], contents?: { key: string; items: readonly PlacedContent[] }) => dispatch(contents ? { type: 'placement-set', key, places, contents } : { type: 'placement-set', key, places }),
+    [],
+  );
   const failLoad = useCallback(() => dispatch({ type: 'failed', failure: 'engine-load' }), []);
 
   // Reads again, in turn, each picture still held among `keys`: those a failure or Cancel left being read.
