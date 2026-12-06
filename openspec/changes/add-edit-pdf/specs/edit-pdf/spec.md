@@ -338,7 +338,7 @@ Every step SHALL be possible by keyboard alone and with a screen reader, as the 
 #### Scenario: A screen reader user hears the items
 
 - **WHEN** a screen reader user reaches the boxes
-- **THEN** each is read as "Whiteout 1 on page 1, …" or "Text 1 on page 1, …" with its place in millimetres, and the hint, including the whiteout sentence, is read with the placement's group
+- **THEN** each is read as "Whiteout 1 on page 1, …" or "Text 1 on page 1, …" with its place in millimetres, and the hint, including its whiteout line, is read with the placement's group
 
 ### Requirement: Nothing is uploaded
 
