@@ -145,7 +145,12 @@ An item's picture whose unpacking work, counted from its header before any data 
 #### Scenario: Pictures past the job's budget
 
 - **WHEN** ready item pictures already take 1.8 GB of work and the visitor chooses a picture of 400 MB of work for another item
-- **THEN** that item's sentence reads that the pictures together would take more than this tool's 2 GB, and to choose a smaller picture or remove another, and the earlier pictures stay ready
+- **THEN** that item's sentence reads "<name> cannot be used with the other pictures. Together they would take more than this tool's 2 GB to unpack. Choose a smaller picture, or remove another picture.", and the earlier pictures stay ready
+
+#### Scenario: After removing another item, the refused picture becomes ready
+
+- **WHEN** a picture was turned away for the job's budget and the visitor removes another item holding a picture, or picks a smaller picture for it, so that the pictures now fit
+- **THEN** the refused picture becomes ready without a new pick, takes its box's shape, the status region says its ordinary ready line once, and the main button works
 
 #### Scenario: A large ordinary picture
 

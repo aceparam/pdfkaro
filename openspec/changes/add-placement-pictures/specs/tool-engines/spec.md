@@ -50,6 +50,11 @@ An item's picture's unpacking work SHALL be counted from its header before any o
 - **WHEN** `bomb.png`, whose header claims 65,535 by 65,535 pixels at 16 bits with transparency over a long stream of packed zeros, is read as an item's picture
 - **THEN** the answer is over the budget within 50 ms in Node, where reading it as a picture option's takes minutes, and nothing of its data is unpacked
 
+#### Scenario: Packed data that unpacks to nothing
+
+- **WHEN** `empty-blocks.png`, a 100 by 100 PNG header over about 50 MB of empty packed blocks, or a PNG whose header has colour type 5, depth 3 or interlace 2, is read as an item's picture
+- **THEN** the answer is damaged within 50 ms in Node, nothing is inflated, and no count that is not a safe whole number reaches the job's work
+
 #### Scenario: The job counts all its pictures first
 
 - **WHEN** the harness engine is sent pictures each within the per-picture budget whose work together passes the job budget
