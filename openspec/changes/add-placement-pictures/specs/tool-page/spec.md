@@ -14,17 +14,7 @@ When the chosen item's kind holds a picture, its group SHALL show a picture fiel
 #### Scenario: Choosing a picture for an item
 
 - **WHEN** the visitor chooses `wide.jpg` for photo 1
-- **THEN** the line reads "wide.jpg, Getting ready." while it is read, then "wide.jpg," with its size, the button reads "Choose another picture", the status region says once "Photo 1 on page 1: wide.jpg," with its size, then "Its box now has the picture's shape.", and no `<img>`, canvas or `blob:` address shows the picture
-
-#### Scenario: The box takes the picture's shape
-
-- **WHEN** photo 1's box is its starting 144 by 144 points and `wide.jpg` (2,000 by 1,500 pixels) is read for it, or `tall.jpg` (1,500 by 2,000)
-- **THEN** the box becomes 144 by 108 points, or 108 by 144, about the same centre and inside the box it was; for `turn-6.jpg`, stored on its side with a camera turn, its upright shape (104 by 65) is used; and when the new box would have a side below the smallest side, the box is left as it was
-
-#### Scenario: The shape is kept from then on
-
-- **WHEN** the visitor drags photo 1's handle, or types a new width in its fields
-- **THEN** both sides change together and keep the box's shape, as for a placement that keeps its shape, while a box item of the same placement still changes one side at a time
+- **THEN** the line reads "wide.jpg, Getting ready." while it is read, then "wide.jpg," with its size, the button reads "Choose another picture", the status region says once "Photo 1 on page 1: wide.jpg," with its size, then "Its box now has the picture's shape. Width and height keep the picture's shape.", and no `<img>`, canvas or `blob:` address shows the picture
 
 #### Scenario: A picture of the wrong type
 
@@ -39,12 +29,17 @@ When the chosen item's kind holds a picture, its group SHALL show a picture fiel
 #### Scenario: Pictures follow their items
 
 - **WHEN** the visitor adds photo 1 with `wide.jpg` and photo 2 with `tall.jpg`, then removes photo 1
-- **THEN** the remaining item is named "Photo 1", its group names `tall.jpg`, and `wide.jpg` is no longer held by the page
+- **THEN** the remaining item is named "Photo 1", its group names `tall.jpg`, `wide.jpg` is no longer held by the page, and the next job's run message carries only `tall.jpg`'s bytes
 
-#### Scenario: Kept and forgotten with the items
+#### Scenario: Kept with the items
 
-- **WHEN** items hold pictures and the visitor starts the job and presses Cancel, or the job fails, or the visitor presses "Go back to your file" after the result; and later presses "Choose another file", "Start again", or removes or replaces the file
-- **THEN** after Cancel, a failure or "Go back to your file" every item holds its picture, ready, with no new pick; after the others no item and no picture is kept, and the main button waits as for a fresh pick
+- **WHEN** items hold pictures and the visitor starts the job and presses Cancel, or the job fails, or the visitor presses "Go back to your file" after the result, including for a protected file whose password is asked for again there
+- **THEN** every item holds its picture, ready, with no new pick, also after the password is typed again
+
+#### Scenario: Forgotten with the items
+
+- **WHEN** items hold pictures and the visitor presses "Choose another file", "Start again", or removes or replaces the file
+- **THEN** no item and no picture is kept, and the main button waits as for a fresh pick
 
 #### Scenario: A picture still being read when the job is cancelled
 
@@ -59,17 +54,46 @@ When the chosen item's kind holds a picture, its group SHALL show a picture fiel
 #### Scenario: A placement with no picture kind
 
 - **WHEN** a file is read in the other harness tools, or on Edit PDF
-- **THEN** no picture field is shown and their end-to-end tests pass unchanged
+- **THEN** no picture field is shown, the slot's code is not fetched, and their end-to-end tests pass unchanged
 
 #### Scenario: Keyboard and screen reader
 
 - **WHEN** a keyboard or screen reader user adds a photo item, chooses its picture and moves on
-- **THEN** the button is reached by Tab after the legend, reads its words, then the label, the line, any sentence and the hint, each once; the box's name says its new size after the reshape; and no focus moves when a picture's reading ends
+- **THEN** the button is reached by Tab after the legend, reads its words, then the label, the line, any sentence and the hint, each once; and no focus moves when a picture's reading ends
 
 #### Scenario: Picking never blocks the page
 
 - **WHEN** the visitor places 100 photo items and chooses a picture for each on a phone whose processor is slowed four times
 - **THEN** none of the page's own tasks blocks it for more than 100 ms
+
+### Requirement: An item's box takes its picture's shape
+
+Once an item's picture is read, its box SHALL become the largest box of the picture's proportions, as shown after its camera turn, inside the box as drawn and about the same centre, unless a side would fall below the smallest side; from then on, while the item holds that picture, the handle and the typed sizes SHALL keep that shape, and the group SHALL say so. Otherwise the box SHALL resize freely. (Owner decision of 6 Dec 2026, "Take picture's shape")
+
+#### Scenario: The box takes the picture's shape
+
+- **WHEN** photo 1's box is its starting 144 by 144 points and `wide.jpg` (2,000 by 1,500 pixels), `tall.jpg` (1,500 by 2,000) or `turn-6.jpg` (shown 160 by 100 after its camera turn) is read for it
+- **THEN** the box becomes 144 by 108, 108 by 144, or 144 by 90 points, about the same centre and inside the box it was
+
+#### Scenario: Width and height keep the shape
+
+- **WHEN** photo 1 has taken its picture's shape and the visitor drags its handle or types a new width
+- **THEN** both sides change together and keep the shape, the group shows "Width and height keep the picture's shape." tied to the width and height fields, and a box item of the same placement still changes one side at a time
+
+#### Scenario: Before a picture, the box is free
+
+- **WHEN** a photo item has no picture yet, or its new picture is still being read
+- **THEN** its width and height change one at a time, and no keep-shape sentence is shown
+
+#### Scenario: A picture too narrow for the box
+
+- **WHEN** `narrow.png` (2,000 by 10 pixels) is read for photo 1 in its 144 by 144 box, whose smallest side is 12 points
+- **THEN** the box is left as it was, its sides change one at a time, and the status region says only the picture's line
+
+#### Scenario: The reshape fits what the visitor drew
+
+- **WHEN** the visitor makes photo 1 72 by 144 points before choosing `wide.jpg`
+- **THEN** the box becomes 72 by 54 points about the same centre
 
 ### Requirement: The main button waits for each item's picture
 
@@ -92,23 +116,52 @@ While an item whose kind holds a picture has none, has one still being read, or 
 
 ### Requirement: Large item pictures get a notice
 
-An item's picture over its kind's notice sizes SHALL get a notice naming its size and pixels in the item's group, and the page SHALL show one notice above the main button, tied to it, while any item's picture is over those sizes or the item pictures together pass 100 MB. No picture SHALL be refused for its size. (SPEC.md: Privacy, limits and security, Browser tools; States every tool handles, Too large)
+An item's picture over its kind's notice sizes SHALL get a notice naming its size and pixels in the item's group, and the page SHALL show one notice above the main button, tied to it, while any item's picture is over those sizes or the ready item pictures together pass 100 MB. No picture SHALL be refused for its file size. (SPEC.md: Privacy, limits and security, Browser tools; States every tool handles, Too large)
 
 #### Scenario: One very large picture
 
 - **WHEN** the visitor chooses `huge.jpg` for photo 1
-- **THEN** photo 1's group shows "huge.jpg is" its size ", with" its pixels "pixels." with the kind's advice, the notice above the main button names it, and the main button works
+- **THEN** photo 1's group shows "huge.jpg is" its size ", with" its pixels "pixels." and "A picture this large makes the new file larger, and a phone may run out of memory. Save a smaller copy. You can still go ahead.", the notice above the main button says the same, and the main button works
+
+#### Scenario: Several very large pictures
+
+- **WHEN** three items' pictures are over the notice sizes, the largest a 24.6 MB `photo.jpg` for photo 3 on page 2
+- **THEN** the notice above the main button reads "3 pictures are very large. The largest, photo.jpg for photo 3 on page 2, is 24.6 MB, with" its pixels "pixels." then "Pictures this large make the new file larger, and a phone may run out of memory. Save smaller copies. You can still go ahead."
 
 #### Scenario: Pictures that add up
 
-- **WHEN** the items' pictures together pass 100 MB though none is over the notice sizes
-- **THEN** the notice above the main button names their total, says a phone may run out of memory, says the job can still go ahead, and the main button works
+- **WHEN** two padded copies of `tall.jpg` of about 55 MB each, written to a temporary folder by the test, are chosen for two photo items
+- **THEN** the notice above the main button names their total, says a phone may run out of memory and that the job can still go ahead, and the main button works
+
+### Requirement: Item pictures have a work budget
+
+An item's picture whose unpacking work, counted from its header before any data is unpacked, passes the work budget for one picture, or would take the ready item pictures past the work budget for a job, SHALL be turned away when first read, with a sentence naming the picture, the budget and what to try, and the main button SHALL wait. Pictures within the budget SHALL never be refused for their size. (Owner decision of 6 Dec 2026, "Work budget, refuse")
+
+#### Scenario: A crafted picture over the budget
+
+- **WHEN** the visitor chooses `bomb.png`, a small PNG whose header claims 65,535 by 65,535 pixels at 16 bits with transparency, for photo 1
+- **THEN** within a second the item's sentence reads "bomb.png would take too much work to unpack (" its claimed size ", more than this tool's 512 MB for one picture). Save a smaller copy and choose it.", the main button waits naming photo 1, and a picture then chosen for photo 2 is read and the page preview drawn without waiting for it
+
+#### Scenario: Pictures past the job's budget
+
+- **WHEN** ready item pictures already take 1.8 GB of work and the visitor chooses a picture of 400 MB of work for another item
+- **THEN** that item's sentence reads that the pictures together would take more than this tool's 2 GB, and to choose a smaller picture or remove another, and the earlier pictures stay ready
+
+#### Scenario: A large ordinary picture
+
+- **WHEN** the visitor chooses `huge.png` (16,000 by 16,000 grey pixels, about 256 MB of work)
+- **THEN** it is ready, with the large-picture notice, and the main button works
 
 ### Requirement: An item's picture the engine refuses
 
-When a tool's engine refuses the item pictures it was sent, the page SHALL show the failed heading with the shared refused-picture sentence, and "Go back to your file" SHALL show every item with its picture. (SPEC.md: States every tool handles, Failed)
+When a tool's engine refuses the item pictures it was sent, the page SHALL show the failed heading with the shared refused-picture sentence, and "Go back to your file" SHALL show every item with its picture. When the pictures add up to more than the worker can hold, or the browser runs out of memory while reading them, the page SHALL show the out-of-memory failure. (SPEC.md: States every tool handles, Failed)
 
 #### Scenario: The engine refuses the pictures
 
 - **WHEN** the harness engine is sent item pictures it refuses
 - **THEN** the page shows the failed heading and "The picture could not be used. Choose another picture.", and "Go back to your file" shows every item with its picture where it was
+
+#### Scenario: Pictures too many to hold
+
+- **WHEN** a job is sent with distinct item pictures adding up to more than 4 GiB, or reading them runs out of memory
+- **THEN** the page shows the out-of-memory failure with the tool's memory advice, and "Go back to your file" keeps every item and picture
