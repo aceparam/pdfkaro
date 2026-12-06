@@ -159,6 +159,50 @@
   border-radius: 2px;
 }
 
+/* A placed item's short name ("Label 2", add-placement-contents), inside its box's top-left corner: 12 px, in the boxes'
+   two fixed colours, dark on light, so it shows on a white or a black page. Hidden from screen readers (the box's name
+   says it) and shown only when the box as drawn is larger than it; clipped to the box as a backstop while a drag resizes it. */
+.pp-name {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  max-width: calc(100% - 4px);
+  max-height: calc(100% - 4px);
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 14px;
+  font-weight: 400;
+  color: var(--place-dark);
+  background: var(--place-light);
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* The one copy that measures each short name: never seen, never laid out in the page's flow, never limited by a box. */
+.pp-measure {
+  position: fixed;
+  left: 0;
+  top: 0;
+  max-width: none;
+  max-height: none;
+  visibility: hidden;
+}
+/* An item's words field, drawn by the workspace in the chosen item's group: spaced as the place fields under it. */
+.pp-fields .field {
+  margin: 0 0 0.75rem;
+}
+/* With kinds, the count line before the drop-down and a kind's note in the chosen item's group stand apart from the
+   label after them, as the place fields do (stage 2, UX 2). */
+.pp-count,
+.pp-kindNote {
+  margin-bottom: 0.75rem;
+}
+/* The kind drop-down: a native select in the site's field look, as wide as the place fields. */
+.pp-kind {
+  width: 100%;
+  max-width: 26rem;
+}
+
 /* The chosen item's typed fields: one per line at every width, so the legend never takes a cell of its own. */
 .pp-fields {
   margin: 0.75rem 0 0;

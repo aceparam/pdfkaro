@@ -108,3 +108,26 @@ describe('the placement box colours (add-page-placement)', () => {
     expect(ratio(light['--place-dark'], light['--place-light'])).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("a placed item's short name (add-placement-contents)", () => {
+  const placer = readFileSync(new URL('../../src/components/PagePlacer/PagePlacer.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = (selector: string) => {
+    const at = placer.indexOf(`${selector} {`);
+    return at < 0 ? '' : placer.slice(placer.indexOf('{', at) + 1, placer.indexOf('}', at));
+  };
+  it('is drawn in the boxes\' two fixed colours, dark on light, at least 4.5 to 1 in both modes', () => {
+    const name = rule('.pp-name');
+    expect(name).toMatch(/(^|;|\s)color:\s*var\(--place-dark\)/);
+    expect(name).toMatch(/background:\s*var\(--place-light\)/);
+    for (const palette of [light, dark]) expect(ratio(palette['--place-dark'], palette['--place-light'])).toBeGreaterThanOrEqual(4.5);
+  });
+  it('is 12 px, clipped to its box, with no transition, and the measuring copy is never seen', () => {
+    const name = rule('.pp-name');
+    expect(name).toMatch(/font-size:\s*12px/);
+    expect(name).toMatch(/overflow:\s*hidden/);
+    expect(name).toMatch(/white-space:\s*nowrap/);
+    expect(name).toMatch(/pointer-events:\s*none/);
+    expect(placer).not.toMatch(/transition|animation/);
+    expect(rule('.pp-measure')).toMatch(/visibility:\s*hidden/);
+  });
+});

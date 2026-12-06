@@ -11,7 +11,7 @@ import type { PlacementOption, Tool, ToolPage } from '../tools/registry';
 export const harnessSentinel = 'pdfkaro-harness-sentinel-tools';
 
 /** The harness tools' ids and page slugs. */
-export type HarnessSlug = 'harness-placement' | 'harness-placement-shape';
+export type HarnessSlug = 'harness-placement' | 'harness-placement-shape' | 'harness-placement-kinds';
 
 /** A harness tool: a registry tool whose slug is the harness's own, so the catalogue's slug type is never widened. */
 export type HarnessTool = Omit<Tool, 'id' | 'pages' | 'related'> & {
@@ -30,9 +30,39 @@ const placement: PlacementOption = {
   itemsName: 'boxes',
   addLabel: 'Add a box on this page',
   emptySentence: 'Add a box first.',
+  itemWithArticle: 'a box',
 };
 
-function harnessTool(id: HarnessSlug, heading: string): HarnessTool {
+/**
+ * The placement the third harness tool shows (add-placement-contents): two kinds, one holding a short text, so items'
+ * kinds, contents and words are tested end to end. Test words.
+ */
+const kindsPlacement: PlacementOption = {
+  kind: 'placement',
+  key: 'places',
+  label: 'Where to put the test items',
+  hint: 'Test words. Choose what to add, then drag it, or tap the page to move the chosen item there. With a keyboard, press Tab to reach an item and use the arrow keys, or type where it goes in millimetres.',
+  itemName: 'item',
+  itemsName: 'items',
+  itemWithArticle: 'an item',
+  addLabel: 'Add it on this page',
+  emptySentence: 'Add an item first.',
+  kindLabel: 'What to add',
+  contentsKey: 'items',
+  kinds: [
+    { value: 'box', name: 'box', names: 'boxes', withArticle: 'a box', option: 'Box', note: 'Test words. A box holds no words.' },
+    {
+      value: 'label',
+      name: 'label',
+      names: 'labels',
+      withArticle: 'a label',
+      option: 'Label',
+      text: { label: 'Words', hint: 'Test words. Up to 20 characters. Use letters from English and other Western European languages, numbers and common marks.' },
+    },
+  ],
+};
+
+function harnessTool(id: HarnessSlug, heading: string, shown: PlacementOption = placement): HarnessTool {
   return {
     id,
     group: 'edit',
@@ -70,14 +100,15 @@ function harnessTool(id: HarnessSlug, heading: string): HarnessTool {
       // A Remove button on the file's row, so the browser tests can remove the file and check its preview's address goes.
       itemControls: true,
       outputs: 'one',
-      options: [placement],
+      options: [shown],
       resultNotes: ['Test words. Each line names a box as the test engine read and fitted it.'],
     },
   };
 }
 
-/** The harness tools: free boxes, and boxes that keep their shape. */
+/** The harness tools: free boxes, boxes that keep their shape, and items of two kinds. */
 export const harnessTools = [
   harnessTool('harness-placement', 'Test placement'),
   harnessTool('harness-placement-shape', 'Test placement, keeping the shape'),
+  harnessTool('harness-placement-kinds', 'Test placement of kinds', kindsPlacement),
 ] as const satisfies readonly HarnessTool[];

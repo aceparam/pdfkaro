@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
 import { tools, type DrawingOption, type NewPasswordOption, type PictureOption, type TextOption, type ToolOption } from '../../src/tools/registry';
 import {
@@ -1422,8 +1422,8 @@ describe('the refused-character sentence, shared with form answers (add-form-fie
 describe("an engine's check of a placement", async () => {
   const values = await import('../../src/widget/option-values');
   const pages = await import('../../src/engines/places');
-  const { acceptedPlacements, layerHundredths, placementRule, PlacementRefused } = values;
-  const { fitPlace, placeToLayer } = pages;
+  const { placementRule } = values;
+  const { acceptedPlacements, fitPlace, layerHundredths, PlacementRefused, placeToLayer } = pages;
   const table = { 'test-place': { places: { maxItems: 3, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false } } };
   const good = { page: 1, left: 1000, top: 2000, width: 5000, height: 1500 };
   const accept = (value: unknown) => acceptedPlacements('test-place', 'places', value, table);
@@ -1466,6 +1466,10 @@ describe("an engine's check of a placement", async () => {
     }
     const proto = JSON.parse('{"page":1,"left":0,"top":0,"width":1200,"height":1200,"__proto__":{}}');
     expect(accept([proto])).toBeUndefined();
+    // Exactly the five even when one is hidden: a non-enumerable page beside a fifth other key is refused (stage 2, code 2).
+    const hidden = { left: 1000, top: 2000, width: 5000, height: 1500, zzz: 1 } as Record<string, unknown>;
+    Object.defineProperty(hidden, 'page', { value: 1, enumerable: false });
+    expect(accept([hidden])).toBeUndefined();
     // Keys are checked before numbers: a getter on a sixth key is never reached, and a number getter on a bad item never runs.
     const withGetter = { ...good } as Record<string, unknown>;
     Object.defineProperty(withGetter, 'sixth', { enumerable: true, get: () => { throw new Error('read'); } });
@@ -1519,6 +1523,129 @@ describe("an engine's check of a placement", async () => {
   });
 });
 
+describe("an engine's check of a placement's contents (add-placement-contents)", async () => {
+  const pages = await import('../../src/engines/places');
+  const { acceptedContents, PlacementRefused } = pages;
+  const kinds = { box: {}, label: { text: { maxLength: 20, characters: 'standard-font' as const } } };
+  const table = {
+    'test-place': {
+      places: { maxItems: 3, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false, kinds },
+      plain: { maxItems: 3, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false },
+    },
+  };
+  const accept = (value: unknown, count = 2) => acceptedContents('test-place', 'places', value, count, table);
+  const good = [{ kind: 'box' }, { kind: 'label', text: 'Paid' }];
+
+  it('takes a plain list as long as the places, each entry its kind and, for a kind with words, its text', () => {
+    expect(accept(good)).toEqual(good);
+    expect(accept([{ text: 'Paid', kind: 'label' }], 1)).toEqual([{ kind: 'label', text: 'Paid' }]);
+    expect(accept([{ kind: 'label', text: 'a'.repeat(20) }], 1)).toHaveLength(1);
+    expect(accept([{ kind: 'label', text: 'Café ß' }], 1)).toHaveLength(1);
+    // A copy, never the list sent.
+    expect(accept(good)).not.toBe(good);
+  });
+
+  it('refuses what is not a plain list, before reading any entry', () => {
+    class Sub extends Array {}
+    const sub = new Sub();
+    sub.push(...good);
+    for (const value of [undefined, null, 'x', 5, {}, { length: 2, 0: good[0], 1: good[1] }, new Uint8Array(2), sub]) expect(accept(value), String(value)).toBeUndefined();
+    // One short and one long, each refused by its length before the first entry is read (a getter that throws proves it).
+    for (const length of [1, 3]) {
+      const list: unknown[] = Array.from({ length }, () => ({ kind: 'box' }));
+      Object.defineProperty(list, 0, {
+        get() {
+          throw new Error('an entry was read');
+        },
+      });
+      expect(accept(list)).toBeUndefined();
+    }
+    // Read order, with every read recorded: the length first, and with the wrong length no entry at all.
+    const reads: string[] = [];
+    const watched = (list: unknown[]) =>
+      new Proxy(list, {
+        get(target, key, receiver) {
+          reads.push(String(key));
+          return Reflect.get(target, key, receiver);
+        },
+      });
+    expect(accept(watched([{ kind: 'box' }]))).toBeUndefined();
+    expect(reads.filter((key) => /^\d+$/.test(key))).toEqual([]);
+    expect(reads).toContain('length');
+    reads.length = 0;
+    expect(accept(watched([...good]))).toEqual(good);
+    expect(reads.indexOf('length')).toBeLessThan(reads.indexOf('0'));
+    const holed: unknown[] = [{ kind: 'box' }, { kind: 'box' }];
+    delete holed[1];
+    expect(accept(holed)).toBeUndefined();
+    expect(accept([], 0)).toBeUndefined();
+  });
+
+  it('refuses an entry that is not a plain object of exactly its keys, before reading a value', () => {
+    for (const entry of [
+      null,
+      'box',
+      ['box'],
+      {},
+      { kind: 'box', extra: 1 },
+      { kind: 'box', text: 'x' },
+      { kind: 'label' },
+      { text: 'Paid' },
+      Object.assign(Object.create({}), { kind: 'box' }),
+      Object.create(null),
+      JSON.parse('{"kind":"box","__proto__":{}}'),
+    ]) {
+      expect(accept([{ kind: 'box' }, entry]), JSON.stringify(entry)).toBeUndefined();
+    }
+    // Exactly its keys even when one is hidden: a non-enumerable kind beside one other key is refused (stage 2, code 2).
+    const hidden = { zzz: 1 } as Record<string, unknown>;
+    Object.defineProperty(hidden, 'kind', { value: 'box', enumerable: false });
+    expect(accept([{ kind: 'box' }, hidden])).toBeUndefined();
+    const hiddenText = { kind: 'label', zzz: 1 } as Record<string, unknown>;
+    Object.defineProperty(hiddenText, 'text', { value: 'Paid', enumerable: false });
+    expect(accept([{ kind: 'box' }, hiddenText])).toBeUndefined();
+    // Keys before values: a getter on an extra key is never read.
+    const extra = { kind: 'box' } as Record<string, unknown>;
+    Object.defineProperty(extra, 'third', { enumerable: true, get: () => { throw new Error('read'); } });
+    expect(accept([{ kind: 'box' }, extra])).toBeUndefined();
+  });
+
+  it('refuses a kind not declared, a text that is not a string, refused characters, too many, or a text not cleaned', () => {
+    for (const kind of ['circle', 'toString', '__proto__', 'Box', 5, null]) expect(accept([{ kind }, good[1]]), String(kind)).toBeUndefined();
+    for (const text of [5, null, undefined, ['Paid'], new String('Paid')]) expect(accept([good[0], { kind: 'label', text }]), String(text)).toBeUndefined();
+    for (const text of ['', ' ', 'Paid ', ' Paid', 'Pa\u0301id'.normalize('NFD') + '\u0301', '\u{1F600}', 'Пейд', 'a'.repeat(21)]) {
+      expect(accept([good[0], { kind: 'label', text }]), JSON.stringify(text)).toBeUndefined();
+    }
+    // Already composed is taken; the same words decomposed are not the cleaned text, so refused.
+    expect(accept([{ kind: 'label', text: 'Caf\u00e9' }], 1)).toHaveLength(1);
+    expect(accept([{ kind: 'label', text: 'Cafe\u0301' }], 1)).toBeUndefined();
+  });
+
+  it('refuses a 1 MB text by its length, before cleaning it', () => {
+    const huge = 'a'.repeat(1_000_000);
+    const normalize = vi.spyOn(String.prototype, 'normalize');
+    try {
+      expect(accept([{ kind: 'label', text: huge }], 1)).toBeUndefined();
+      expect(normalize).not.toHaveBeenCalled();
+      // 8 × the limit in UTF-16 units still reaches the rule, and is refused there as too long.
+      expect(accept([{ kind: 'label', text: 'a'.repeat(160) }], 1)).toBeUndefined();
+      expect(normalize).toHaveBeenCalled();
+    } finally {
+      normalize.mockRestore();
+    }
+  });
+
+  it('takes nothing for a placement with no kinds, a key with no rule, or another tool', () => {
+    expect(acceptedContents('test-place', 'plain', [{ kind: 'box' }], 1, table)).toBeUndefined();
+    expect(acceptedContents('test-place', 'toString', good, 2, table)).toBeUndefined();
+    expect(acceptedContents('__proto__', 'places', good, 2, table)).toBeUndefined();
+  });
+
+  it('is refused with the placement\'s fixed error, which holds no value sent', () => {
+    expect(new PlacementRefused().message).toBe('The placement was refused.');
+  });
+});
+
 describe('a placement among the options (add-page-placement)', async () => {
   const options = await import('../../src/widget/options');
   const { optionsHold, optionsToSend, placedItems, holdErrorId, drawnLines } = options;
@@ -1531,6 +1658,7 @@ describe('a placement among the options (add-page-placement)', async () => {
     itemsName: 'boxes',
     addLabel: 'Add a box on this page',
     emptySentence: 'Add a box first.',
+    itemWithArticle: 'a box',
   };
   const way: ToolOption = { kind: 'choice', key: 'way', legend: 'How', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' };
   const shown = { ...placement, when: { key: 'way', value: 'b' } };
@@ -1570,5 +1698,92 @@ describe('a placement among the options (add-page-placement)', async () => {
     expect(optionsToSend([way, shown], { places })).toEqual({ way: 'a' });
     expect(optionsToSend([way, shown], { way: 'b', places })).toEqual({ way: 'b', places });
     expect(optionsHold('test-place', [way, shown], {}, { placements })).toBeNull();
+  });
+});
+
+describe('a placement with kinds among the options (add-placement-contents)', async () => {
+  const options = await import('../../src/widget/options');
+  const { optionsHold, optionsToSend, placedContents, holdsUnderButton, heldItemName } = options;
+  const kinds = [
+    { value: 'box', name: 'box', names: 'boxes', withArticle: 'a box', option: 'Box' },
+    { value: 'label', name: 'label', names: 'labels', withArticle: 'a label', option: 'Label', text: { label: 'Words', hint: 'Up to 20 characters.' } },
+  ];
+  const placement = {
+    kind: 'placement' as const,
+    key: 'places',
+    label: 'Where to put the items',
+    hint: 'Drag it.',
+    itemName: 'item',
+    itemsName: 'items',
+    addLabel: 'Add it on this page',
+    emptySentence: 'Add an item first.',
+    itemWithArticle: 'an item',
+    kinds,
+    contentsKey: 'items',
+    kindLabel: 'What to add',
+  };
+  const way: ToolOption = { kind: 'choice', key: 'way', legend: 'How', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' };
+  const shown = { ...placement, when: { key: 'way', value: 'b' } };
+  const at = (page: number) => ({ page, left: 100, top: 200, width: 5000, height: 1500 });
+  const placements = {
+    'test-place': {
+      places: { maxItems: 9, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false, kinds: { box: {}, label: { text: { maxLength: 20, characters: 'standard-font' as const } } } },
+    },
+  };
+  const hold = (places: unknown[], items: unknown[], held = {}) => optionsHold('test-place', [placement], { places: places as never, items: items as never }, { placements, ...held });
+
+  it('reads its contents from the choices, and nothing else', () => {
+    const items = [{ kind: 'box' }];
+    expect(placedContents(placement, { items })).toBe(items);
+    expect(placedContents(placement, {})).toEqual([]);
+    expect(placedContents(placement, { items: 'x' })).toEqual([]);
+    expect(placedContents(placement, { items: [[1]] as never })).toEqual([]);
+    expect(placedContents({ ...placement, contentsKey: undefined }, { items })).toEqual([]);
+  });
+
+  it('holds for nothing placed first, then a refused place field, then the first item in the order added with no words, then with refused words', () => {
+    expect(hold([], [])).toMatchObject({ kind: 'empty', sentence: 'Add an item first.' });
+    const errors = { placementErrors: { places: 'Use a number from 0 to 160.0.' } };
+    expect(hold([at(1), at(1)], [{ kind: 'box' }, { kind: 'label', text: '' }], errors)).toMatchObject({ kind: 'placement-field' });
+    // A box holds nothing; the label with no words is named, with its page.
+    expect(hold([at(1), at(1)], [{ kind: 'box' }, { kind: 'label', text: '' }])).toEqual({ key: 'places', kind: 'empty', sentence: 'Type the words for label 1 on page 1 first.' });
+    expect(hold([at(1), at(3)], [{ kind: 'box' }, { kind: 'label', text: '   ' }])).toMatchObject({ sentence: 'Type the words for label 1 on page 3 first.' });
+    // The first in the order added, whatever its kind's number: label 2 empty after label 1 refused.
+    const refused = hold([at(2), at(1)], [{ kind: 'label', text: 'Пейд' }, { kind: 'label', text: '' }]);
+    expect(refused).toEqual({ key: 'places', kind: 'item-words', sentence: 'Label 1 on page 2: Some characters cannot be used.' });
+    expect(holdsUnderButton(refused!)).toBe(true);
+    expect(hold([at(1)], [{ kind: 'label', text: 'a'.repeat(21) }])).toMatchObject({ kind: 'item-words', sentence: 'Label 1 on page 1: This text has 21 characters. Use 20 or fewer.' });
+    expect(hold([at(1)], [{ kind: 'label', text: 'é' }])).toBeNull();
+    expect(hold([at(1), at(1)], [{ kind: 'box' }, { kind: 'label', text: 'Paid' }])).toBeNull();
+  });
+
+  it('never quotes the words in a sentence', () => {
+    for (const text of ['Jq5Пейд', 'Jq5'.repeat(10)]) {
+      const each = hold([at(1)], [{ kind: 'label', text }]);
+      expect(each?.sentence).not.toContain('Jq5');
+    }
+  });
+
+  it('holds while the contents are missing or out of step, as nothing can be sent unchecked', () => {
+    expect(hold([at(1)], [])).toMatchObject({ kind: 'empty', sentence: 'Add an item first.' });
+    expect(hold([at(1)], [{ kind: 'circle' }])).toMatchObject({ kind: 'empty', sentence: 'Add an item first.' });
+  });
+
+  it('sends the contents, words cleaned, under its contents key only while shown', () => {
+    const places = [at(1), at(2)];
+    const items = [{ kind: 'box' }, { kind: 'label', text: ' Café ' }];
+    expect(optionsToSend([placement], { places, items })).toEqual({ places, items: [{ kind: 'box' }, { kind: 'label', text: 'Café' }] });
+    expect(optionsToSend([way, shown], { places, items })).toEqual({ way: 'a' });
+    expect(optionsToSend([way, shown], { way: 'b', places, items })).toEqual({ way: 'b', places, items: [{ kind: 'box' }, { kind: 'label', text: 'Café' }] });
+    // No kinds: no contents key.
+    const plain = { ...placement, kinds: undefined, contentsKey: undefined, kindLabel: undefined };
+    expect(optionsToSend([plain], { places, items })).toEqual({ places });
+  });
+
+  it("names an item by its kind, its number within its kind and its page", () => {
+    const items = [{ kind: 'label' }, { kind: 'box' }, { kind: 'label' }];
+    expect(heldItemName(kinds, items, 0, 3)).toBe('Label 1 on page 3');
+    expect(heldItemName(kinds, items, 1, 1_000)).toBe('Box 1 on page 1,000');
+    expect(heldItemName(kinds, items, 2, 1)).toBe('Label 2 on page 1');
   });
 });

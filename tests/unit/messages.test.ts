@@ -562,7 +562,7 @@ describe('the placement-refused failure (add-page-placement)', () => {
 
   it('is the kind an error named PlacementRefused maps to', async () => {
     const { failureKind } = await import('../../src/workers/worker-core');
-    const { PlacementRefused } = await import('../../src/widget/option-values');
+    const { PlacementRefused } = await import('../../src/engines/places');
     expect(failureKind(new PlacementRefused())).toBe('placement-refused');
     expect(failureKind(Object.assign(new Error('x'), { name: 'PlacementRefused' }))).toBe('placement-refused');
   });

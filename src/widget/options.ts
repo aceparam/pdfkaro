@@ -10,7 +10,7 @@
 // holding the button back until both hold the same password its rule takes. Its
 // value is never in the widget's state: useToolRun holds it, and passes it in.
 
-import type { ChoiceOption, DrawingOption, NewPasswordOption, PictureOption, PlacementOption, TextOption, ToolOption } from '../tools/registry';
+import type { ChoiceOption, DrawingOption, NewPasswordOption, PictureOption, PlacementKind, PlacementOption, TextOption, ToolOption } from '../tools/registry';
 import { formatSize, number } from './format';
 import {
   cleanText,
@@ -33,6 +33,7 @@ import {
   type PictureRule,
   type PictureTable,
   type Place,
+  type PlacedContent,
   type PlacementTable,
   type TextProblem,
   type TextRule,
@@ -41,7 +42,7 @@ import {
 import type { PictureEntry, State } from './state';
 
 /** What each option holds, by option key: a choice's value, a text as typed, or a drawing's lines. `{}` is every option at its start. */
-export type Choices = Readonly<Record<string, string | Drawing | readonly Place[]>>;
+export type Choices = Readonly<Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[]>>;
 
 /** Which of a new password's two fields: the password, or the same password again. */
 export type NewPasswordField = 'first' | 'again';
@@ -100,6 +101,36 @@ export function placedItems(option: Pick<PlacementOption, 'key'>, choices: Choic
   return Array.isArray(placed) && placed.every((item) => typeof item === 'object' && item !== null && !Array.isArray(item)) ? (placed as readonly Place[]) : noPlaces;
 }
 
+/** One shared empty list of contents. */
+const noContents: readonly PlacedContent[] = Object.freeze([]);
+
+/**
+ * A placement's contents (add-placement-contents): the list under its contents key, else none. Only a list of plain
+ * objects is taken; the engine checks it fully.
+ */
+export function placedContents(option: Pick<PlacementOption, 'contentsKey'>, choices: Choices): readonly PlacedContent[] {
+  const key = option.contentsKey;
+  if (key === undefined || !Object.hasOwn(choices, key)) return noContents;
+  const held = choices[key];
+  return Array.isArray(held) && held.every((item) => typeof item === 'object' && item !== null && !Array.isArray(item)) ? (held as readonly PlacedContent[]) : noContents;
+}
+
+/**
+ * An item's name for a sentence the workspace says: its kind's name, capitalised, its number among items of its kind in
+ * the order added, and its page: "Label 2 on page 3". The workspace's own copy of the placer's rule (`itemNumber` and
+ * `legendFor` in src/widget/placement.ts), which it may not import: the two sit in different chunks, and a shared module
+ * between them puts a helper in the runtime file every page loads before a pick (add-page-placement, departure 3).
+ * tests/unit/placement.test.ts checks the two agree. Lower case first with `capitalised` false.
+ */
+export function heldItemName(kinds: readonly Pick<PlacementKind, 'value' | 'name'>[], contents: readonly Pick<PlacedContent, 'kind'>[], index: number, page: number, capitalised = true): string {
+  const kind = contents[index]?.kind;
+  const name = kinds.find((each) => each.value === kind)?.name ?? '';
+  let n = 0;
+  for (let at = 0; at <= index && at < contents.length; at += 1) if (contents[at]?.kind === kind) n += 1;
+  const shown = capitalised ? name.charAt(0).toUpperCase() + name.slice(1) : name;
+  return `${shown} ${number(n)} on page ${number(page)}`;
+}
+
 /** What a text's field shows: the text exactly as typed, else ''. */
 export function typedText(option: TextOption, choices: Choices): string {
   const typed = Object.hasOwn(choices, option.key) ? choices[option.key] : undefined;
@@ -136,14 +167,25 @@ export function shownOptions(options: readonly ToolOption[] | undefined, choices
  * password's second field is never sent. The main button cannot start a job while a text or a new
  * password has a problem or a drawing is empty, and the engine checks each again.
  */
-export function optionsToSend(options: readonly ToolOption[] | undefined, choices: Choices, held: Held = {}): Record<string, string | Drawing | readonly Place[]> {
-  const sent: Record<string, string | Drawing | readonly Place[]> = {};
+export function optionsToSend(options: readonly ToolOption[] | undefined, choices: Choices, held: Held = {}): Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[]> {
+  const sent: Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[]> = {};
   for (const option of shownOptions(options, choices)) {
     if (option.kind === 'choice') sent[option.key] = chosenValue(option, choices);
     else if (option.kind === 'text') sent[option.key] = cleanText(typedText(option, choices));
     else if (option.kind === 'drawing') sent[option.key] = drawnLines(option, choices);
     else if (option.kind === 'new-password') sent[option.key] = typedPasswords(option, held.newPasswords).first;
-    else if (option.kind === 'placement') sent[option.key] = placedItems(option, choices);
+    else if (option.kind === 'placement') {
+      sent[option.key] = placedItems(option, choices);
+      // With kinds, the contents beside them (add-placement-contents): each item's kind and, when its kind holds words,
+      // its words cleaned, as a text option's are; the engine checks them again.
+      const kinds = option.kinds;
+      if (kinds !== undefined && option.contentsKey !== undefined) {
+        sent[option.contentsKey] = placedContents(option, choices).map((content) => {
+          const words = kinds.find((kind) => kind.value === content.kind)?.text;
+          return words === undefined ? { kind: content.kind } : { kind: content.kind, text: cleanText(typeof content.text === 'string' ? content.text : '') };
+        });
+      }
+    }
     // A picture's bytes go beside the files (`picturesToSend`), never in the options.
   }
   return sent;
@@ -200,7 +242,7 @@ export function refusedCharactersSentence(refused: readonly string[]): string {
 }
 
 /** The one sentence for a text's problem, in the tool's words where it has them; a refused character's with the tool's `charactersAdvice` after it. */
-export function textSentence(option: TextOption, rule: TextRule, problem: TextProblem): string {
+export function textSentence(option: Pick<TextOption, 'emptySentence' | 'charactersAdvice'>, rule: TextRule, problem: TextProblem): string {
   switch (problem.kind) {
     case 'empty':
       return option.emptySentence;
@@ -267,13 +309,18 @@ export function passwordSentence(option: Pick<NewPasswordOption, 'emptySentence'
  * problem by its status (`refused`, `damaged`, `unsupported`); a new password's (`PasswordHoldKind`). `empty`,
  * `reading`, `again-empty`, `again-partial` and `edge-space-quiet` are said under the main button.
  */
-export type HoldKind = TextProblem['kind'] | 'reading' | 'refused' | 'damaged' | 'unsupported' | PasswordHoldKind | 'placement-field';
+export type HoldKind = TextProblem['kind'] | 'reading' | 'refused' | 'damaged' | 'unsupported' | PasswordHoldKind | 'placement-field' | 'item-words';
 
 /**
  * A text, a drawing, a picture or a new password holding the main button back: its key, what is wrong, and the
  * sentence. A drawing is only ever `empty`. A new password's says which of its fields the sentence belongs to.
  */
-export type OptionHold = { key: string; kind: HoldKind; sentence: string; field?: NewPasswordField };
+export type OptionHold = {
+  key: string;
+  kind: HoldKind;
+  sentence: string;
+  field?: NewPasswordField;
+};
 
 /**
  * Whether a hold's sentence goes under the main button (nothing chosen or typed yet, a picture still being read, a
@@ -281,7 +328,7 @@ export type OptionHold = { key: string; kind: HoldKind; sentence: string; field?
  * not by its field.
  */
 export function holdsUnderButton(hold: Pick<OptionHold, 'kind'>): boolean {
-  return hold.kind === 'empty' || hold.kind === 'reading' || hold.kind === 'again-empty' || hold.kind === 'again-partial' || hold.kind === 'edge-space-quiet';
+  return hold.kind === 'empty' || hold.kind === 'reading' || hold.kind === 'again-empty' || hold.kind === 'again-partial' || hold.kind === 'edge-space-quiet' || hold.kind === 'item-words';
 }
 
 /** The ids the main button's `aria-describedby` may name for a hold: the paragraph under it, and each field's sentence by key. */
@@ -366,6 +413,8 @@ export function optionsHold(tool: string, options: readonly ToolOption[] | undef
       // A typed value that does not fit: held with that field's sentence, so the place sent is always the place shown.
       const error = held.placementErrors && Object.hasOwn(held.placementErrors, option.key) ? held.placementErrors[option.key] : undefined;
       if (typeof error === 'string' && error !== '') return { key: option.key, kind: 'placement-field', sentence: error };
+      const words = itemWordsHold(tool, option, choices, held);
+      if (words) return words;
       continue;
     }
     if (option.kind === 'drawing') {
@@ -386,6 +435,37 @@ export function optionsHold(tool: string, options: readonly ToolOption[] | undef
     if (rule === undefined) return { key: option.key, kind: 'empty', sentence: option.emptySentence };
     const problem = textProblem(cleanText(typedText(option, choices)), rule);
     if (problem) return { key: option.key, kind: problem.kind, sentence: textSentence(option, rule, problem) };
+  }
+  return null;
+}
+
+/**
+ * For a placement with kinds (add-placement-contents, design decision 5): the first item in the order added whose kind
+ * holds words and whose words are missing (said under the main button: "Type the words for label 1 on page 3 first.")
+ * or refused ("Label 1 on page 3: " and the text's own sentence, under the button too, and by the item's field when it
+ * is chosen), or null. Contents out of step with the places, or naming a kind with no rule, hold with the placement's
+ * empty sentence, so nothing unchecked is sent. Sentences are fixed words around the kind's name, number and page; they
+ * never quote the words.
+ */
+function itemWordsHold(tool: string, option: PlacementOption, choices: Choices, held: Held): OptionHold | null {
+  const kinds = option.kinds;
+  if (kinds === undefined) return null;
+  const rules = placementRule(tool, option.key, held.placements)?.kinds;
+  const places = placedItems(option, choices);
+  const contents = placedContents(option, choices);
+  const outOfStep: OptionHold = { key: option.key, kind: 'empty', sentence: option.emptySentence };
+  if (rules === undefined || contents.length !== places.length) return outOfStep;
+  for (let index = 0; index < contents.length; index += 1) {
+    const kind = contents[index]!.kind;
+    if (typeof kind !== 'string' || !Object.hasOwn(rules, kind)) return outOfStep;
+    const rule = rules[kind]?.text;
+    if (rule === undefined) continue;
+    const raw = contents[index]!.text;
+    const problem = textProblem(cleanText(typeof raw === 'string' ? raw : ''), rule);
+    if (problem === null) continue;
+    const page = places[index]!.page;
+    if (problem.kind === 'empty') return { key: option.key, kind: 'empty', sentence: `Type the words for ${heldItemName(kinds, contents, index, page, false)} first.`};
+    return { key: option.key, kind: 'item-words', sentence: `${heldItemName(kinds, contents, index, page)}: ${textSentence({ emptySentence: '' }, rule, problem)}` };
   }
   return null;
 }

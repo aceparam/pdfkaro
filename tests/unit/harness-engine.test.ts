@@ -48,6 +48,40 @@ describe('the harness test engine', { timeout: 120_000 }, () => {
   });
 });
 
+describe('the harness test engine with kinds (add-placement-contents)', { timeout: 120_000 }, () => {
+  const kindsEngine = harnessEngines['harness-placement-kinds']!;
+  const places = [
+    { page: 1, left: 2835, top: 2835, width: 7200, height: 7200 },
+    { page: 2, left: 2835, top: 12000, width: 5000, height: 1500 },
+  ];
+  const runKinds = (file: Uint8Array, items: unknown, placed: unknown = places) => kindsEngine.run([file], { places: placed, items, passwords: [undefined] }, noProgress, tools);
+
+  it('lists each item with its kind and the length of its words, never the words', async () => {
+    const words = 'Jq5label Vx2word';
+    const text = new TextDecoder().decode((await runKinds(fixture('text.pdf'), [{ kind: 'box' }, { kind: 'label', text: words }]))[0]!);
+    const lines = text.trim().split('\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/^1 page 1 layer .* hundredths 2835 2835 7200 7200 kind box$/);
+    expect(lines[1]).toMatch(/^2 page 2 layer .* hundredths 2835 12000 5000 1500 kind label characters 16$/);
+    for (const word of words.split(' ')) expect(text).not.toContain(word);
+    expect(text).not.toContain(words);
+    const paid = new TextDecoder().decode((await runKinds(fixture('text.pdf'), [{ kind: 'box' }, { kind: 'label', text: 'Paid' }]))[0]!);
+    expect(paid).toMatch(/kind box\n.*kind label characters 4\n$/);
+  });
+
+  it('refuses contents that do not match before it reads the file', async () => {
+    const notAPdf = new TextEncoder().encode('not a pdf at all');
+    for (const crafted of [undefined, [], [{ kind: 'box' }], [{ kind: 'box' }, { kind: 'label' }], [{ kind: 'box' }, { kind: 'label', text: 'Paid' }, { kind: 'box' }], [{ kind: 'box', text: 'x' }, { kind: 'label', text: 'Paid' }], [{ kind: 'circle' }, { kind: 'box' }], [{ kind: 'box' }, { kind: 'label', text: 'a'.repeat(21) }]]) {
+      await expect(runKinds(notAPdf, crafted)).rejects.toMatchObject({ name: 'PlacementRefused', message: 'The placement was refused.' });
+    }
+  });
+
+  it('ignores contents on a placement with no kinds, as before', async () => {
+    const text = new TextDecoder().decode((await engine.run([fixture('text.pdf')], { places: [places[1]], items: 'anything', passwords: [undefined] }, noProgress, tools))[0]!);
+    expect(text).toMatch(/^1 page 2 layer .* hundredths 2835 12000 5000 1500\n$/);
+  });
+});
+
 describe('the same box on every kind of page', { timeout: 120_000 }, () => {
   /** Turned pages, a crop box smaller than the paper, and a user unit of 2, each 600 by 800 before its turn. */
   const kinds = [

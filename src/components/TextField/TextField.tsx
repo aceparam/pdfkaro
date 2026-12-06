@@ -4,7 +4,8 @@ import { pressesButton } from '../../widget/keys';
 import styles from './TextField.module.css';
 
 type Props = {
-  option: TextOption;
+  /** Its words: a text option's, or a placed item's words field (add-placement-contents). */
+  option: Pick<TextOption, 'label' | 'hint'>;
   /** The field's id, unique on the page. The sentence and the hint take ids built from it. */
   id: string;
   /** The text exactly as typed. */
@@ -12,8 +13,14 @@ type Props = {
   /** What is wrong with it, shown between the label and the field. Left out while nothing is, or while it is only empty. */
   error?: string;
   onType(value: string): void;
-  /** Enter in the field: does what the main button does. */
+  /** Enter in the field: does what the main button does (with `enter` 'button', the default). */
   onEnter(): void;
+  /**
+   * What Enter does: 'button' (the default, every published text field) does what the main button does, with "go" on a
+   * phone keyboard; 'value' (a placed item's words, add-placement-contents) only takes the value, with "done", and never
+   * starts the job.
+   */
+  enter?: 'button' | 'value';
   /** Put on the field, so focus can move to it. */
   focusRef?: Ref<HTMLInputElement>;
 };
@@ -29,7 +36,7 @@ export const errorId = (id: string) => `${id}-error`;
  * spell checker. No `maxlength`, so a paste is never cut without a word. No hooks, so it can be drawn
  * and tested on its own.
  */
-export function TextField({ option, id, raw, error, onType, onEnter, focusRef }: Props) {
+export function TextField({ option, id, raw, error, onType, onEnter, focusRef, enter = 'button' }: Props) {
   const hintId = `${id}-hint`;
   return (
     <div className={`field field-short ${styles.text}`}>
@@ -45,7 +52,7 @@ export function TextField({ option, id, raw, error, onType, onEnter, focusRef }:
         type="text"
         autoComplete="off"
         spellCheck={false}
-        enterKeyHint="go"
+        enterKeyHint={enter === 'value' ? 'done' : 'go'}
         value={raw}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${errorId(id)} ${hintId}` : hintId}
@@ -54,7 +61,7 @@ export function TextField({ option, id, raw, error, onType, onEnter, focusRef }:
           // Not the Enter that confirms a word in an input method or a phone keyboard's suggestion.
           if (pressesButton(event)) {
             event.preventDefault();
-            onEnter();
+            if (enter === 'button') onEnter();
           }
         }}
       />
