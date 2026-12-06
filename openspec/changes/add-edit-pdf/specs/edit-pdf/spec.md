@@ -153,12 +153,17 @@ On each page with items, the engine SHALL draw them once, upright as the page is
 
 ### Requirement: Whiteout covers but does not remove
 
-The page SHALL say, before the job, with every whiteout item, first in the result and below the tool, in plain words, that what is under a whiteout stays in the file and can be found, copied and read aloud, and that links, form fields and notes are not covered. The engine SHALL not remove or change the page's own content under any item. (SPEC.md: What we are building, rule 4; Scope notes, Edit PDF and Redact)
+Before the job, the hint SHALL say a whiteout does not remove what is under it, and each whiteout item's note that its words stay and can still be found or copied. The first result note, the question below the tool and the Privacy draft SHALL give the full list of facts. The engine SHALL not remove or change the page's own content under any item. (SPEC.md: What we are building, rule 4; Scope notes, Edit PDF and Redact)
 
 #### Scenario: The words before the job
 
 - **WHEN** the placement is shown
-- **THEN** its hint ends "Whiteout hides what is under it from view but does not remove it from the file."
+- **THEN** its hint ends "Whiteout hides what is under it from view but does not remove it from the file.", and a whiteout item's note, when chosen, is the owner's sentence, which says the words stay in the file and can still be found or copied
+
+#### Scenario: The question below the tool
+
+- **WHEN** the built `/edit-pdf` page is fetched, before any file is chosen
+- **THEN** the questions below the tool include "Does whiteout remove the text under it?", whose answer says what is under a whiteout stays in the file and anyone who has the file can get it back, that ordinary PDF readers can find, select and copy the covered text and screen readers read it, that links, form fields with their values, and notes are not covered and still show and work, and that stored page thumbnails are removed from pages with items
 
 #### Scenario: Text under a whiteout
 
@@ -375,7 +380,7 @@ The text below the tool SHALL be 250 to 500 words in `src/content/`, marked as a
 #### Scenario: The Privacy paragraph
 
 - **WHEN** the Privacy draft is built
-- **THEN** it says, marked as a draft: Edit PDF asks where to put each item and the words of each text; these are used only by the page and the job's fresh tool worker, kept through Cancel, a failed job and "Go back to your file", and forgotten on "Choose another file", "Start again", removing or replacing the file, the file being read again, and leaving the page; the larger picture of a page is drawn by the workers from the copy they keep open and shown through a temporary in-browser address forgotten when the page changes, the file goes, "Start again" is pressed or the page is left; tools that show one page large to place things on keep the file open as tools that show every page do; what is under a whiteout stays in the new file and anyone who has the file can get it back; ordinary PDF readers can find, select and copy the covered text and screen readers read it; links, form fields with their values, and notes are not covered; and stored page thumbnails are removed from pages with items; and a unit test fails if the "anyone who has the file" sentence or the links, fields and notes sentence is missing
+- **THEN** it says, marked as a draft: Edit PDF asks where to put each item and the words of each text; these are used only by the page and the job's fresh tool worker, kept through Cancel, a failed job and "Go back to your file", and forgotten on "Choose another file", "Start again", removing or replacing the file, the file being read again, and leaving the page; the larger picture of a page is drawn by the workers from the copy they keep open and shown through a temporary in-browser address forgotten when the page changes, the file goes, "Start again" is pressed or the page is left; tools that show one page large to place things on keep the file open as tools that show every page do; what is under a whiteout stays in the new file and anyone who has the file can get it back; ordinary PDF readers can find, select and copy the covered text and screen readers read it; links, form fields with their values, and notes are not covered; and stored page thumbnails are removed from pages with items; and a unit test fails if the "anyone who has the file" sentence, the links, fields and notes sentence, the stored-thumbnails sentence, or "Start again" among the preview address's moments is missing
 
 #### Scenario: The preview address is forgotten at each moment named
 
