@@ -204,11 +204,20 @@ import { draftSentence, footerPage, siteName } from '../site';
     the programs are about 10 minutes old, or if your browser keeps no copies. It may be able to tell when you started a job. GitHub does not receive your file, its name or a password. Your
     browser may ask for a program more than once, and in a few cases how often it asks can depend on your file. If a page of your file is slow to show, asking again can tell GitHub that.
   </p>
-  {/* Draft words for the owner (add-repair-pdf, design section 13 and its owner question 11): tied to the link test in tests/e2e/merge-pdf.spec.ts. */}
+  {/* Draft words for the owner (add-repair-pdf, design section 13; reworded by add-next-steps, design decision 7, after the owner's "Keep, say so" of 7 Dec 2026, which answers its question 11): tied to the link test in tests/e2e/merge-pdf.spec.ts and the Repair PDF guard in tests/unit/privacy-page.test.ts. */}
   <p>
     When a tool cannot read a PDF because it is damaged, it shows a link to Repair PDF. Following it asks GitHub for the Repair PDF page, which can tell GitHub that a damaged file was chosen and,
-    through the address your browser sends with the request, on which tool page. Nothing of your file goes with it: not its contents, not its name and not a password. You choose the file again on
-    the Repair PDF page.
+    for example through the address your browser sends with the request, on which tool page. Your browser could leave out the address it sends, but GitHub could still link the requests by your IP
+    address and their timing. Nothing of your file goes with it: not its contents, not its name and not a password. You choose the file again on the Repair PDF page.
+  </p>
+  {/* Draft words for the owner (add-next-steps, design decision 7, the owner's "Keep, say so" and "Link Image to PDF" of 7 Dec 2026): tied to nextStepsFor in src/widget/next-steps.ts, the following test in tests/e2e/merge-pdf.spec.ts and the next-steps guard in tests/unit/privacy-page.test.ts. */}
+  <p>
+    Under the result of a job that gave one file, some tools link to other tools. No link is shown for a zip, a text file or a job that gave no new file. Following one asks GitHub for that tool’s
+    page, like any link. GitHub can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file, and from the time of the request, roughly
+    when the job finished. On Split PDF, one file means your file had one page. On PDF to JPG and PNG, one picture means your file had one page. On Extract images, it means your file held exactly
+    one picture this tool copies; the link is the same for a JPG and a PNG. On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that
+    size, so following one says nothing about that. Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing. Nothing of your
+    file goes with it: not its contents, not its name and not a password. You choose the downloaded file again on the new page.
   </p>
   {/* Draft words for the owner (add-repair-pdf, design section 13): the qpdf instance count, under the uniform-requests question. */}
   <p>

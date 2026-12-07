@@ -22,16 +22,16 @@ Questions 2, 3, 5 and 7 have defaults and do not block the build.
 
 ## 2. The rule, the result's extension and the query (no engine changes)
 
-- [ ] 2.1 Add the private "published pages for slugs, in order" helper and `nextStepItems(tools, tool, base)` to `src/tools/queries.ts`, and move `relatedItems` onto the helper. Test in `tests/unit/queries.test.ts`: published pages only, every page of the tool left out, a sub-path base, order kept, and `relatedItems`' existing tests unchanged. Verify they pass.
-- [ ] 2.2 Add `extension: OutputExtension | 'zip'` to `ResultInfo` in `src/widget/state.ts`, set from `named` in `useToolRun`, and update the state tests. Verify `npm run check` and `npm test -- state` pass.
-- [ ] 2.3 Add `src/widget/next-steps.ts`: `nextStepsFor(steps, extension)` built on `outputType` from `format.ts`, plus the heading and sentence as exported draft constants. Add `tests/unit/next-steps.test.ts`: each of `outputExtensions` and `zip`, at most three, order kept, filtering by `accepts`. Verify they pass and that lint allows the file under `src/widget/`.
+- [x] 2.1 Add the private "published pages for slugs, in order" helper and `nextStepItems(tools, tool, base)` to `src/tools/queries.ts`, and move `relatedItems` onto the helper. Test in `tests/unit/queries.test.ts`: published pages only, every page of the tool left out, a sub-path base, order kept, and `relatedItems`' existing tests unchanged. Verify they pass.
+- [x] 2.2 Add `extension: OutputExtension | 'zip'` to `ResultInfo` in `src/widget/state.ts`, set from `named` in `useToolRun`, and update the state tests. Verify `npm run check` and `npm test -- state` pass.
+- [x] 2.3 Add `src/widget/next-steps.ts`: `nextStepsFor(steps, extension)` built on `outputType` from `format.ts`, plus the heading and sentence as exported draft constants. Add `tests/unit/next-steps.test.ts`: each of `outputExtensions` and `zip`, at most three, order kept, filtering by `accepts`. Verify they pass and that lint allows the file under `src/widget/`.
 - [ ] 2.4 Run the tool against every file in `tests/fixtures/`. This change touches no engine, so run the full unit suite (`npm test`), whose engine loops run every engine over every fixture. Record in design "Tests" that every engine's outputs are unchanged, and which result kind each tool gives (PDF, one picture, zip, text, no new file), matching decision 4.
 - [ ] 2.5 Confirm that no dependency is added (`package.json` and `package-lock.json` unchanged), so no `LICENSES.md` line is needed. Record it in the pull request.
 
 ## 3. Wiring through the island (no worker changes)
 
-- [ ] 3.1 Pass `nextStepItems(...)` from `src/pages/[slug].astro` to `ToolWidget` as `nextSteps`, and on from `ToolWidget` to `ToolWorkspace`. Make the prop optional and empty by default, so `src/harness/page.astro` is unchanged. Verify `npm run build` and `npm run check:worker` pass with the same list of built files.
-- [ ] 3.2 In `ToolWorkspace`, compute `nextStepsFor(nextSteps, state.result.extension)` for the ordinary result and for the result measured against a target. Pass none for the no-new-file result, and give the links to `Result`. Verify with `npm run check` and `npm run lint`.
+- [x] 3.1 Pass `nextStepItems(...)` from `src/pages/[slug].astro` to `ToolWidget` as `nextSteps`, and on from `ToolWidget` to `ToolWorkspace`. Make the prop optional and empty by default, so `src/harness/page.astro` is unchanged. Verify `npm run build` and `npm run check:worker` pass with the same list of built files.
+- [x] 3.2 In `ToolWorkspace`, compute `nextStepsFor(nextSteps, state.result.extension)` for the ordinary result and for the result measured against a target. Pass none for the no-new-file result, and give the links to `Result`. Verify with `npm run check` and `npm run lint`.
 
 ## 4. The result and the page text
 

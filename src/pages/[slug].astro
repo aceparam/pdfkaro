@@ -6,7 +6,7 @@ import { ToolShell } from '../components/ToolShell/ToolShell';
 import { ToolWidget } from '../components/ToolWidget/ToolWidget';
 import { ToolList } from '../components/ToolList/ToolList';
 import { groups, tools } from '../tools/registry';
-import { allPages, groupOf, hubLink, hubPages, pageWords, relatedItems, repairLink } from '../tools/queries';
+import { allPages, groupOf, hubLink, hubPages, nextStepItems, pageWords, relatedItems, repairLink } from '../tools/queries';
 import type { HubPage, PageWithTool } from '../tools/queries';
 import { toolStructuredData } from '../tools/seo';
 import { siteName } from '../site';
@@ -71,6 +71,7 @@ const group = entry && groupOf(groups, entry.tool);
               words={words}
               preset={entry.page.preset}
               repairHref={repairLink(tools, entry.tool, base)}
+              nextSteps={nextStepItems(tools, entry.tool, base)}
             />
           )
         }

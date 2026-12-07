@@ -251,6 +251,92 @@ describe('the Privacy page', () => {
     });
   });
 
+  describe('next steps guard', () => {
+    // add-next-steps, design decision 7 (the owner's "Keep, say so" and "Link Image to PDF", 7 Dec 2026): what following
+    // a next step can tell GitHub, one guard per statement, and the Repair paragraph reworded the same way.
+    const absolute = /100\s*%|\bnever\b|\bsecure(ly)?\b|\bguarantee|\bsafe(ly)?\b|\bprivate\b|\bcompletely\b|\btotally\b|\babsolutely\b|\balways\b|military|bank-grade|\banonymous/i;
+    const nextParagraph = () => section('Who serves the site').paragraphs.find((each) => each.startsWith('Under the result of a job that gave one file'));
+    const repairParagraph = () => section('Who serves the site').paragraphs.find((each) => each.includes('link to Repair PDF'));
+    const pictureSentences = [
+      'On PDF to JPG and PNG, one picture means your file had one page.',
+      'On Extract images, it means your file held exactly one picture this tool copies; the link is the same for a JPG and a PNG.',
+    ];
+    const linking = 'Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing.';
+
+    /**
+     * What is wrong with the next-steps paragraph for these tools: missing while a tool names a step, kept when none does,
+     * and the single-picture sentences missing while PDF to JPG and PNG or Extract images names one.
+     */
+    function nextStepsProblem(paragraph: string | undefined, tools: readonly Pick<Tool, 'id' | 'nextSteps'>[]): string | null {
+      const any = tools.some((tool) => tool.nextSteps.length > 0);
+      if (!any) return paragraph ? 'No tool names a next step: remove or reword the next-steps paragraph.' : null;
+      if (!paragraph) return 'Tools name next steps, but the Privacy page has no next-steps paragraph.';
+      const pictures = tools.some((tool) => (tool.id === 'pdf-to-images' || tool.id === 'extract-images') && tool.nextSteps.length > 0);
+      if (pictures && pictureSentences.some((sentence) => !paragraph.includes(sentence))) return 'A picture tool names a next step, but the single-picture sentence is missing.';
+      return null;
+    }
+
+    it('says a next step shows only when a job gave one file, never for a zip, text or no new file', () => {
+      expect(nextParagraph()).toContain('Under the result of a job that gave one file, some tools link to other tools.');
+      expect(nextParagraph()).toContain('No link is shown for a zip, a text file or a job that gave no new file.');
+    });
+
+    it('says one file on Split PDF means one page', () => {
+      expect(nextParagraph()).toContain('On Split PDF, one file means your file had one page.');
+      expect(registryTools.find((tool) => tool.id === 'split-pdf')?.pages[0]?.name).toBe('Split PDF');
+    });
+
+    it('says the links on a Compress to a target size page show whether or not the target was reached', () => {
+      expect(nextParagraph()).toContain('On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that size, so following one says nothing about that.');
+      const target = registryTools.find((tool) => tool.id === 'compress-to-target')!;
+      expect(target.pages.map((page) => page.name)).toEqual(['Compress PDF to 100 KB', 'Compress PDF to 200 KB', 'Compress PDF to 500 KB', 'Compress PDF to 1 MB', 'Compress PDF to 2 MB']);
+    });
+
+    it('says the time of the request tells roughly when the job finished', () => {
+      expect(nextParagraph()).toContain('from the time of the request, roughly when the job finished');
+    });
+
+    it('says GitHub can tell "for example through the address", in both paragraphs', () => {
+      expect(nextParagraph()).toContain('GitHub can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file');
+      expect(repairParagraph()).toContain('for example through the address your browser sends with the request, on which tool page');
+    });
+
+    it('says leaving out the address would not stop requests being linked by IP address and timing, in both paragraphs', () => {
+      expect(nextParagraph()).toContain(linking);
+      expect(repairParagraph()).toContain(linking);
+    });
+
+    it('says nothing of the file goes with it, and the downloaded file is chosen again', () => {
+      expect(nextParagraph()).toContain('Nothing of your file goes with it: not its contents, not its name and not a password.');
+      expect(nextParagraph()).toContain('You choose the downloaded file again on the new page.');
+    });
+
+    it('holds the single-picture sentence while PDF to JPG and PNG or Extract images names a step, and fails without it', () => {
+      expect(nextStepsProblem(nextParagraph(), registryTools)).toBeNull();
+      const without = pictureSentences.reduce((text, sentence) => text.replace(sentence, ''), nextParagraph() ?? '');
+      expect(nextStepsProblem(without, registryTools)).toBe('A picture tool names a next step, but the single-picture sentence is missing.');
+      const noPictureSteps = registryTools.map((tool) => (tool.id === 'pdf-to-images' || tool.id === 'extract-images' ? { ...tool, nextSteps: [] } : tool));
+      expect(nextStepsProblem(without, noPictureSteps)).toBeNull();
+    });
+
+    it('fails, saying to remove or reword it, when no tool names a next step but the paragraph is still there', () => {
+      const none = registryTools.map((tool) => ({ ...tool, nextSteps: [] }));
+      expect(nextStepsProblem(nextParagraph(), none)).toBe('No tool names a next step: remove or reword the next-steps paragraph.');
+      expect(nextStepsProblem(undefined, none)).toBeNull();
+      expect(nextStepsProblem(undefined, registryTools)).toBe('Tools name next steps, but the Privacy page has no next-steps paragraph.');
+    });
+
+    it('makes no absolute claim and holds no banned word in either paragraph', () => {
+      for (const paragraph of [nextParagraph(), repairParagraph()]) {
+        expect(paragraph).toBeDefined();
+        expect(paragraph!.match(absolute)?.[0] ?? null).toBeNull();
+        const lower = paragraph!.toLowerCase();
+        for (const word of bannedWords) expect(lower, `banned word "${word}"`).not.toContain(word);
+        expect(paragraph).not.toContain('!');
+      }
+    });
+  });
+
   describe('Flatten PDF guard', () => {
     // add-flatten-pdf, design decision 13 and its owner question 10.
     it('names Flatten PDF as the registry does', () => {

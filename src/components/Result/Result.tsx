@@ -1,4 +1,5 @@
 import { useId, type Ref } from 'react';
+import { nextStepsHeading, nextStepsSentence, type NextStepLink } from '../../widget/next-steps';
 import styles from './Result.module.css';
 
 type Props = {
@@ -16,6 +17,11 @@ type Props = {
   /** With a file still over the page's target: the sentence naming its size and the target, said with the heading. */
   sentence?: string;
   notes: string[];
+  /**
+   * Tool pages that take the new file (add-next-steps), as plain links: shown after the notes under a small heading and
+   * a sentence saying to download the file first. Left out or empty, nothing is shown; never with no file.
+   */
+  nextSteps?: NextStepLink[];
   /** A way back to the listed file with what was given kept (Fill a form's answers): "Go back to your file". Left out, none. */
   onBack?(): void;
   onStartAgain(): void;
@@ -26,7 +32,7 @@ type Props = {
  * The finished file, or the words for a job that gave none. Nothing downloads
  * until the visitor presses Download, and with no file there is no Download.
  */
-export function Result({ heading, file, advice, sentence, notes, onBack, onStartAgain, headingRef }: Props) {
+export function Result({ heading, file, advice, sentence, notes, nextSteps = [], onBack, onStartAgain, headingRef }: Props) {
   const adviceId = useId();
   const sentenceId = useId();
   // With no file, the advice is tied to the heading, so focus on the heading says both; over the target, the sentence.
@@ -56,6 +62,23 @@ export function Result({ heading, file, advice, sentence, notes, onBack, onStart
               {note}
             </p>
           ))}
+          {nextSteps.length > 0 ? (
+            // Plain links in the same tab, holding nothing of the file, until files can be handed over between tools.
+            // The list's role is kept because Safari drops it from a list with no markers.
+            <div className={styles.next}>
+              <h3 className={styles.nextHeading}>{nextStepsHeading}</h3>
+              <p className={styles.note}>{nextStepsSentence}</p>
+              <ul className={styles.nextList} role="list">
+                {nextSteps.map((step) => (
+                  <li key={step.href}>
+                    <a className="tap" href={step.href}>
+                      {step.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </>
       ) : advice ? (
         <p id={adviceId} className={styles.note}>
