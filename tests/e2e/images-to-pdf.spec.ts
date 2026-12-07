@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef } from '@cantoo/pdf-lib';
 import { type FileChooser, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { createQpdf } from '../../src/engines/qpdf';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
@@ -48,10 +49,11 @@ async function pick(page: Page, files: Given[]) {
   await expect(items(page).filter({ hasText: 'Getting ready' })).toHaveCount(0);
 }
 
-async function convertAndDownload(page: Page) {
+async function convertAndDownload(page: Page, atResult?: () => Promise<void>) {
   await mainButton(page).click();
   await expect(page.getByRole('heading', { name: 'Your PDF is ready' })).toBeVisible();
   const focusOnResult = await focused(page);
+  await atResult?.();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download' }).click()]);
   return { name: download.suggestedFilename(), bytes: new Uint8Array(readFileSync((await download.path())!)), focusOnResult };
 }
@@ -174,7 +176,7 @@ test.describe('converting', () => {
     await expect(status(page)).toHaveText('screenshot.png moved to place 1 of 2.');
     await noSidewaysScroll(page);
 
-    const { name, bytes, focusOnResult } = await convertAndDownload(page);
+    const { name, bytes, focusOnResult } = await convertAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Add page numbers']));
     expect(name).toBe('screenshot.pdf');
     expect(focusOnResult).toBe('Your PDF is ready');
     await expect(page.getByText(/, 2 pages$/)).toBeVisible();
@@ -311,7 +313,7 @@ test.describe('problems', () => {
     await expect(page.getByRole('heading', { name: 'data-bomb.png is damaged and cannot be read.' })).toBeVisible();
     await page.getByRole('button', { name: 'Leave this file out' }).click();
     await pick(page, ['text-bomb.png']);
-    const { bytes } = await convertAndDownload(page);
+    const { bytes } = await convertAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Add page numbers']));
     expect(await pageSizes(bytes)).toEqual(['842x595', '595x842']);
   });
 
@@ -407,11 +409,13 @@ test.describe('nothing is uploaded', () => {
     await pick(page, [named('qz7holiday.jpg', 'details.jpg'), named('zx9scan.png', 'small.png')]);
     await expect(page.locator('astro-island ol img')).toHaveCount(2, { timeout: 20000 });
     await page.getByRole('button', { name: 'Move zx9scan.png up' }).click();
-    const { name, bytes } = await convertAndDownload(page);
+    const { name, bytes } = await convertAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Add page numbers']));
     expect(name).toBe('zx9scan.pdf');
 
     const secrets = ['qz7holiday.jpg', 'qz7holiday', 'zx9scan.png', 'zx9scan', 'SECRET-CAMERA-MAKE', 'SECRET-CAMERA-MODEL', 'SECRET-GPS-PLACE'];
     await headersRead(seen);
+    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = paths(seen);
     for (const wanted of [/\/images-to-pdf-/, /\/picture-[A-Za-z0-9_-]{8}\.js$/, /\/picture-thumbnail-/, /\/picture-pages-/, /\/pdflib-/]) expect(fetched.some((path) => wanted.test(path)), String(wanted)).toBe(true);

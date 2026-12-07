@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFArray, PDFDocument, PDFName, PDFString, StandardFonts } from '@cantoo/pdf-lib';
 import { type BrowserContext, type ConsoleMessage, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
@@ -87,9 +88,10 @@ async function drop(page: Page, names: string[]) {
 }
 
 /** Presses the main button and downloads the result. */
-async function flattenAndDownload(page: Page): Promise<{ download: Download; bytes: Uint8Array }> {
+async function flattenAndDownload(page: Page, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 120000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -241,7 +243,7 @@ test.describe('flattening', () => {
     test.setTimeout(120_000);
     await openPage(page);
     await pickReady(page, 'form.pdf');
-    const { download, bytes } = await flattenAndDownload(page);
+    const { download, bytes } = await flattenAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Protect with a password']));
     expect(download.suggestedFilename()).toBe('form-flattened.pdf');
     await expect(page.locator('astro-island section')).toContainText(`${formatSize(bytes.length)}, 1 page`);
     for (const each of resultNotes) await expect(page.getByText(each)).toBeVisible();
@@ -548,6 +550,8 @@ test.describe('nothing is uploaded', () => {
       'SECRET-नाम', 'SECRET-नमस्ते दुनिया', 'SECRET-పేరు', 'SECRET-నమస్కారం', 'SECRET-اسم', 'SECRET-مرحبا بالعالم', 'SECRET-名字', 'SECRET-你好世界', 'नमस्ते', '你好世界',
     ]);
     await headersRead(seen);
+    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     for (const name of [/\/flatten-pdf-/, /\/qpdf-/, /\/inspect-/, /\/plain-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/, /\/option-values-/, /\/fflate-/, /\/zlib-/, /\/decode-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);

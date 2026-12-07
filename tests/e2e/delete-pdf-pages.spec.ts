@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
@@ -48,9 +49,10 @@ async function drop(page: Page, names: string[]) {
   }, files);
 }
 
-async function deleteAndDownload(page: Page): Promise<Download> {
+async function deleteAndDownload(page: Page, atResult?: () => Promise<void>): Promise<Download> {
   await mainButton(page).click();
   await expect(page.getByRole('heading', { name: 'Your new file is ready' })).toBeFocused({ timeout: 60000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   return download;
@@ -99,7 +101,7 @@ test.describe('marking pages and deleting', () => {
     await expect(status(page)).toHaveText('Page 1 marked to delete, 2 in all.');
     await expect(markedLine(page)).toHaveText('Pages 1 and 3 will be deleted. 1 page will be left.');
 
-    const download = await deleteAndDownload(page);
+    const download = await deleteAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Add page numbers', 'Merge PDF']));
     expect(download.suggestedFilename()).toBe('text-pages-deleted.pdf');
     await expect(page.getByText(/1 page\b/)).toBeVisible();
     expect(await pagesOf(download)).toBe(1);
@@ -247,6 +249,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7report.pdf', 'qz7report', password];
     await headersRead(seen);
+    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = paths(seen);
     expect(fetched.some((path) => /\/delete-pdf-pages-/.test(path))).toBe(true);

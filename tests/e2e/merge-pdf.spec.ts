@@ -6,8 +6,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { type FileChooser, type Page } from '@playwright/test';
+import { type Browser, type FileChooser, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink, repairLink, repairSentence } from './repair-link';
 import { expectNothingStored, headersRead, violations, watch } from './no-upload';
 import { pageFiles, toolFiles } from './tool-files';
@@ -50,10 +51,12 @@ async function pick(page: Page, names: string[]) {
 const pageSizes = async (bytes: Uint8Array) =>
   (await PDFDocument.load(bytes)).getPages().map((each) => `${Math.round(each.getWidth())}x${Math.round(each.getHeight())}`);
 
-async function mergeAndDownload(page: Page) {
+/** Merges and downloads; `atResult` runs once the result shows, before Download is pressed. */
+async function mergeAndDownload(page: Page, atResult?: () => Promise<void>) {
   await mainButton(page).click();
   await expect(page.getByRole('heading', { name: 'Your merged file is ready' })).toBeVisible();
   const focusOnResult = await focused(page);
+  await atResult?.();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download' }).click()]);
   return { name: download.suggestedFilename(), bytes: new Uint8Array(readFileSync((await download.path())!)), focusOnResult };
 }
@@ -111,7 +114,7 @@ test.describe('merging', () => {
     await expect(page.getByRole('status').first()).toHaveText('mixed.pdf moved to place 1 of 2.');
     await noSidewaysScroll(page);
 
-    const { name, bytes, focusOnResult } = await mergeAndDownload(page);
+    const { name, bytes, focusOnResult } = await mergeAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Add page numbers', 'Protect with a password']));
     expect(name).toBe('mixed-merged.pdf');
     expect(await pageSizes(bytes)).toEqual(['595x842', '792x612', '420x595', '595x842', '595x842', '595x842', '595x842']);
     await expect(page.getByText('Bookmarks and attachments come from the first file only.')).toBeVisible();
@@ -168,7 +171,7 @@ test.describe('merging', () => {
   // The Privacy page says the new file and the page pictures are let go on "Start again". The policy's
   // connect-src 'self' refuses fetch() of any blob: address, revoked or not, so under the policy this test
   // would fail on the violation or pass for the wrong reason. It runs in its own context with the policy
-  // bypassed, the one test that does; every other test keeps the policy watch from ./fixtures.
+  // bypassed, as the two tests of following a next step below are; every other test keeps the policy watch from ./fixtures.
   test('Start again stops the download and page picture addresses working', async ({ browser, baseURL }, testInfo) => {
     const context = await browser.newContext({ bypassCSP: true, baseURL, viewport: testInfo.project.use.viewport ?? null });
     try {
@@ -200,6 +203,134 @@ test.describe('merging', () => {
       expect(await works(picture)).toBe(false);
     } finally {
       await context.close();
+    }
+  });
+});
+
+// Following a next step (add-next-steps, design decision 10): a plain GET for the next page with nothing of the file, then
+// only that page's files; nothing stored; and after Back, nothing of the result. Back is tried with the back-forward cache
+// allowed and with it disabled, since a page restored from that cache is the case the forgetting on `pagehide` is for.
+// Each runs in its own context with the policy bypassed, as "Start again stops the download…" does, so the test can
+// fetch the result's blob: address to see that it gives nothing.
+async function followCompress(browser: Browser, baseURL: string, viewport: { width: number; height: number } | null): Promise<boolean> {
+  const context = await browser.newContext({ bypassCSP: true, baseURL, viewport });
+  try {
+    const page = await context.newPage();
+    const works = (url: string) =>
+      page.evaluate(async (address) => {
+        try {
+          return (await (await fetch(address)).arrayBuffer()).byteLength > 0;
+        } catch {
+          return false;
+        }
+      }, url);
+    const marked = 'qz7merged.pdf';
+    const secrets = [marked, 'qz7merged', 'qz7second.pdf', 'qz7second', 'qz7merged-merged.pdf'];
+    await open(page);
+    const seen = watch(context, page);
+    await picker(page).setInputFiles([
+      { name: marked, mimeType: 'application/pdf', buffer: readFileSync(fixture('text.pdf')) },
+      { name: 'qz7second.pdf', mimeType: 'application/pdf', buffer: readFileSync(fixture('mixed.pdf')) },
+    ]);
+    await expect(items(page)).toHaveCount(2);
+    await expect(items(page).filter({ hasText: 'Getting ready' })).toHaveCount(0);
+    await mainButton(page).click();
+    await expect(page.getByRole('heading', { name: 'Your merged file is ready' })).toBeFocused();
+    const downloadLink = page.getByRole('link', { name: 'Download' });
+    const result = (await downloadLink.getAttribute('href'))!;
+    expect(result).toMatch(/^blob:/);
+    // The positive control: the result's address works before the link is followed.
+    expect(await works(result)).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect(downloadLink).toBeFocused();
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Enter');
+    await download;
+    // Tab from Download reaches the first next step, Compress PDF.
+    await page.keyboard.press('Tab');
+    const compress = page.locator('astro-island').getByRole('link', { name: 'Compress PDF' });
+    await expect(compress).toBeFocused();
+    expect(seen.filter((request) => /\/compress-pdf$/.test(new URL(request.url).pathname))).toEqual([]);
+    await page.evaluate(() => addEventListener('pageshow', (event) => ((window as unknown as { restored?: boolean }).restored = event.persisted)));
+    let leftPrompt = false;
+    page.on('dialog', (dialog) => {
+      leftPrompt = true;
+      void dialog.dismiss();
+    });
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/\/compress-pdf$/);
+    await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+    expect(leftPrompt).toBe(false);
+    await headersRead(seen);
+    const asked = seen.filter((request) => /\/compress-pdf$/.test(new URL(request.url).pathname));
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.method).toBe('GET');
+    expect(asked[0]!.body).toBeNull();
+    expect(new URL(asked[0]!.url).search).toBe('');
+    expect(new URL(asked[0]!.url).hash).toBe('');
+    const headers = asked[0]!.headers ?? {};
+    expect(headers['sec-purpose']).toBeUndefined();
+    expect(headers.purpose).toBeUndefined();
+    expect(headers.referer).toBe(new URL('/merge-pdf', baseURL).href);
+    // Exactly Merge PDF's own files after a pick, and what the Compress PDF page fetches before any pick.
+    expect(violations(seen, new URL(baseURL).origin, secrets, [...toolFiles('merge-pdf').all, ...pageFiles('compress-pdf')])).toEqual([]);
+    const next = await page.evaluate(() => ({ address: location.href, title: document.title, html: document.documentElement.outerHTML, state: history.state, name: window.name }));
+    expect(new URL(next.address).pathname).toBe(new URL('/compress-pdf', baseURL).pathname);
+    expect(new URL(next.address).search).toBe('');
+    expect(new URL(next.address).hash).toBe('');
+    expect(next.state).toBeNull();
+    expect(next.name).toBe('');
+    for (const secret of secrets) {
+      expect(next.title).not.toContain(secret);
+      expect(next.html).not.toContain(secret);
+    }
+    // Compress PDF opens empty: its picker, no file listed.
+    await expect(page.locator('label', { hasText: 'Choose a PDF file' })).toBeVisible();
+    await expect(items(page)).toHaveCount(0);
+    await expectNothingStored(page, context);
+    // A page restored from the back-forward cache fires no load event, so Back waits only for the address.
+    await page.goBack({ waitUntil: 'commit' });
+    await page.waitForURL(/\/merge-pdf$/, { waitUntil: 'commit' });
+    await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+    const restored = await page.evaluate(() => (window as unknown as { restored?: boolean }).restored === true);
+    await expect(page.locator('label', { hasText: 'Choose PDF files' })).toBeVisible();
+    await expect(items(page)).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(0);
+    const back = await page.evaluate(() => ({ title: document.title, html: document.documentElement.outerHTML }));
+    for (const secret of secrets) {
+      expect(back.title).not.toContain(secret);
+      expect(back.html).not.toContain(secret);
+    }
+    expect(await works(result)).toBe(false);
+    await expectNothingStored(page, context);
+    return restored;
+  } finally {
+    await context.close();
+  }
+}
+
+test.describe('following a next step', () => {
+  test('Tab from Download to Compress PDF and Enter: a plain GET, only its page files, nothing stored, and after Back nothing of the result, with the back-forward cache disabled @desktop', async ({ browser, browserName, playwright, baseURL }, testInfo) => {
+    // Playwright starts Chromium with the cache off; Firefox is started here with it off.
+    const off = browserName === 'firefox' ? await playwright.firefox.launch({ firefoxUserPrefs: { 'browser.sessionhistory.max_total_viewers': 0 } }) : browser;
+    try {
+      const restored = await followCompress(off, baseURL!, testInfo.project.use.viewport ?? null);
+      expect(restored).toBe(false);
+    } finally {
+      if (off !== browser) await off.close();
+    }
+  });
+
+  test('the same with the back-forward cache allowed @desktop', async ({ browser, browserName, playwright, baseURL }, testInfo) => {
+    // Chromium is started here without Playwright's switch that turns the cache off, as the full browser (the headless
+    // shell keeps no page in that cache), so Merge PDF is restored from it on Back; Firefox has it on by default.
+    const on = browserName === 'chromium' ? await playwright.chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] }) : browser;
+    try {
+      const restored = await followCompress(on, baseURL!, testInfo.project.use.viewport ?? null);
+      testInfo.annotations.push({ type: 'back-forward cache', description: restored ? 'the page was restored from it' : 'the page was loaded afresh' });
+      if (browserName === 'chromium') expect(restored, 'Merge PDF was restored from the back-forward cache').toBe(true);
+    } finally {
+      if (on !== browser) await on.close();
     }
   });
 });
@@ -417,6 +548,19 @@ test.describe('nothing is uploaded', () => {
       expect(decodeURIComponent(stored.address)).not.toContain(secret);
       for (const line of consoleText) expect(line).not.toContain(secret);
     }
+
+    // Then the first next step is followed with the watcher still running (add-next-steps, task 6.1): only the
+    // Compress PDF page's own files are added, and no request carries the files' names or the password.
+    const named = [...secrets, 'text-merged.pdf', 'text-merged'];
+    await expectNextStepAddresses(page, named);
+    await page.locator('astro-island').getByRole('link', { name: 'Compress PDF' }).click();
+    await page.waitForURL(/\/compress-pdf$/);
+    await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+    await headersRead(seen);
+    expect(violations(seen, new URL(baseURL!).origin, named, [...filesAfterPick(), ...pageFiles('compress-pdf')])).toEqual([]);
+    expect(seen.filter((request) => /\/compress-pdf$/.test(new URL(request.url).pathname))).toHaveLength(1);
+    await expectNothingStored(page, context);
+    for (const secret of named) for (const line of consoleText) expect(line).not.toContain(secret);
   });
 
 });

@@ -35,10 +35,9 @@
   flex-direction: column;
   gap: 0.25rem;
 }
+/* Bold at the body text size, from the site's own h3 rule. */
 .nextHeading {
   margin: 0;
-  font-size: 1rem;
-  font-weight: 700;
 }
 .nextList {
   display: flex;

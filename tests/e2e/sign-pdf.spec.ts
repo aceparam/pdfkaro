@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { type Browser, type BrowserContext, type Download, type Page } from '@playwright/test';
 import { expect, test, watchPolicy } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
@@ -132,10 +133,11 @@ async function painted(page: Page, x: number, y: number): Promise<boolean> {
 }
 
 /** Presses the main button, waits for the result, and downloads it. */
-async function signAndDownload(page: Page): Promise<{ download: Download; bytes: Uint8Array }> {
+async function signAndDownload(page: Page, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 90000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -695,7 +697,7 @@ test.describe('signing', () => {
     await open(page);
     await pickReady(page, 'text.pdf');
     await field(page).fill(typed);
-    const { download, bytes } = await signAndDownload(page);
+    const { download, bytes } = await signAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Protect with a password', 'Merge PDF']));
     expect(download.suggestedFilename()).toBe('text-signed.pdf');
     await expect(page.locator('astro-island section')).toContainText(`${formatSize(bytes.length)}, 3 pages`);
     for (const note of [
@@ -993,6 +995,8 @@ test.describe('nothing is uploaded', () => {
       expect((await qpdfOn(bytes, ['--check'])).code).toBe(0);
       expect(Buffer.from(bytes).toString('latin1')).not.toContain(marker);
       await headersRead(seen);
+      // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
+      await expectNextStepAddresses(page, secrets);
       expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick()), how).toEqual([]);
       // No request had a body, not even after the drawing.
       expect(seen.filter((request) => request.body !== null && request.body !== ''), how).toEqual([]);

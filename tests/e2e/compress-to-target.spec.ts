@@ -11,6 +11,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { tools } from '../../src/tools/registry';
@@ -68,9 +69,10 @@ async function drop(page: Page, names: string[]) {
   }, files);
 }
 
-async function compressAndDownload(page: Page, key: SizeTargetKey, heading: string): Promise<{ download: Download; bytes: Uint8Array }> {
+async function compressAndDownload(page: Page, key: SizeTargetKey, heading: string, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await mainButton(page, key).click();
   await expect(page.getByRole('heading', { name: heading })).toBeFocused({ timeout: 120000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -237,13 +239,16 @@ test.describe('a file already at or under the target', () => {
   });
 });
 
+/** The next steps every page of this tool lists (add-next-steps, design decision 4). */
+const nextNames = ['Fill a form', 'Sign PDF', 'Protect with a password'];
+
 test.describe('compressing', () => {
   test('the 200 KB page: the scans from pick to Download, "Picture N of M", a bar that never goes back, and a file of at most 200,000 bytes', async ({ page }) => {
     test.setTimeout(180_000);
     await open(page, '200kb');
     await pickReady(page, 'compress-scans.pdf');
     await recordProgress(page);
-    const { download, bytes } = await compressAndDownload(page, '200kb', 'Your file is now 200 KB or smaller');
+    const { download, bytes } = await compressAndDownload(page, '200kb', 'Your file is now 200 KB or smaller', () => expectNextSteps(page, nextNames));
     const before = readFileSync(fixture('compress-scans.pdf')).length;
     expect(download.suggestedFilename()).toBe('compress-scans-compressed.pdf');
     expect(bytes.length).toBeLessThanOrEqual(200_000);
@@ -267,7 +272,7 @@ test.describe('compressing', () => {
     const before = readFileSync(files.over).length;
     await open(page, '100kb');
     await pickReady(page, named(files.over, 'scans.pdf'));
-    const { download, bytes } = await compressAndDownload(page, '100kb', 'Your file is still over 100 KB');
+    const { download, bytes } = await compressAndDownload(page, '100kb', 'Your file is still over 100 KB', () => expectNextSteps(page, nextNames));
     expect(download.suggestedFilename()).toBe('scans-compressed.pdf');
     expect(bytes.length).toBeGreaterThan(100_000);
     const heading = page.getByRole('heading', { name: 'Your file is still over 100 KB' });
@@ -311,14 +316,33 @@ test.describe('compressing', () => {
     await page.keyboard.press('Enter');
     const heading = page.getByRole('heading', { name: 'Your file is now 500 KB or smaller' });
     await expect(heading).toBeFocused({ timeout: 90000 });
+    await expectNextSteps(page, nextNames);
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'Download' })).toBeFocused();
     const download = page.waitForEvent('download');
     await page.keyboard.press('Enter');
     expect((await download).suggestedFilename()).toBe('compress-scans-compressed.pdf');
+    // Then each next step in order, each with a visible focus outline, then Start again.
+    for (const name of nextNames) {
+      await page.keyboard.press('Tab');
+      const link = page.locator('astro-island').getByRole('link', { name });
+      await expect(link).toBeFocused();
+      expect(await link.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe('none');
+    }
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'Start again' })).toBeFocused();
   });
+
+  for (const key of ['1mb', '2mb'] as const) {
+    test(`the ${sizeTargets[key].label} page: a photo just over the target, compressed under it, lists its next steps`, async ({ page }) => {
+      test.setTimeout(180_000);
+      const files = await targetFiles(key);
+      await open(page, key);
+      await pickReady(page, named(files.fits, 'photo.pdf'));
+      const { download } = await compressAndDownload(page, key, `Your file is now ${sizeTargets[key].label} or smaller`, () => expectNextSteps(page, nextNames));
+      expect(download.suggestedFilename()).toBe('photo-compressed.pdf');
+    });
+  }
 });
 
 test.describe('problems with the file', () => {
@@ -475,6 +499,8 @@ test.describe('nothing is uploaded', () => {
     expect(download.suggestedFilename()).toBe('qz7report-compressed.pdf');
     const secrets = withEncoded(['qz7report.pdf', 'qz7report', targetPassword, 'open-', 'sesame', ...fileSecrets]);
     await headersRead(seen);
+    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     for (const name of [engineFile, /\/shrink-/, /\/fflate-/, /\/plain-/, /\/inspect-/, /\/option-values-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
 import { type BrowserContext, type ConsoleMessage, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
@@ -73,9 +74,10 @@ async function pickForm(page: Page, file: Given, password?: string) {
 }
 
 /** Presses the main button and downloads the result. */
-async function fillAndDownload(page: Page): Promise<{ download: Download; bytes: Uint8Array }> {
+async function fillAndDownload(page: Page, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 120000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -162,7 +164,7 @@ test.describe('filling', () => {
     await page.getByLabel('agree', { exact: true }).check();
     await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
     await page.getByLabel('name', { exact: true }).fill('Zoë Smith €5');
-    const { download, bytes } = await fillAndDownload(page);
+    const { download, bytes } = await fillAndDownload(page, () => expectNextSteps(page, ['Sign PDF', 'Flatten PDF', 'Compress PDF']));
     expect(download.suggestedFilename()).toBe('form-filled.pdf');
     for (const note of resultNotes) await expect(page.getByText(note)).toBeVisible();
     const back = await readBack(bytes);
@@ -594,6 +596,8 @@ test.describe('nothing is uploaded', () => {
       'SECRET-q-name', 'SECRET-q-tooltip', 'SECRET-q-value', 'SECRET-q-box', 'SECRET-q-radio', 'SECRET-choice-a', 'SECRET-choice-b', 'SECRET-q-drop', 'SECRET-option-a', 'SECRET-option-b', 'SECRET-ANSWER', 'SECRET-xfa-only',
     ]);
     await headersRead(seen);
+    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     for (const name of [/\/fill-pdf-form-/, /\/qpdf-/, /\/inspect-/, /\/plain-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/, /\/content-/, /\/fflate-/, /\/zlib-/, /\/decode-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);

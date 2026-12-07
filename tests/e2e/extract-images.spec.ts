@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import { type BrowserContext, type FileChooser, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps, expectNoNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
@@ -78,10 +79,11 @@ async function noteTypes(page: Page) {
 }
 
 /** Extracts, downloads and gives the file's name, bytes and the type the page gave it. */
-async function extractAndDownload(page: Page) {
+async function extractAndDownload(page: Page, atResult?: () => Promise<void>) {
   await noteTypes(page);
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 90000 });
+  await atResult?.();
   const link = page.getByRole('link', { name: 'Download' });
   const type = await page.evaluate((href) => (window as unknown as { madeTypes: Map<string, string> }).madeTypes.get(href!) ?? 'no address made', await link.getAttribute('href'));
   const download = page.waitForEvent('download');
@@ -186,7 +188,7 @@ test.describe('extracting', () => {
   test('compress-scans.pdf: compress-scans.zip with its three named pictures, "3 files", the notes, every JPG with only the allowed parts', async ({ page }) => {
     await open(page);
     await pickReady(page, 'compress-scans.pdf');
-    const { name, bytes, type } = await extractAndDownload(page);
+    const { name, bytes, type } = await extractAndDownload(page, () => expectNoNextSteps(page));
     expect(name).toBe('compress-scans.zip');
     expect(type).toBe('application/zip');
     const pictures = picturesIn(name, bytes);
@@ -199,7 +201,7 @@ test.describe('extracting', () => {
   test('compress-lossless.pdf: one picture, compress-lossless.png, typed image/png', async ({ page }) => {
     await open(page);
     await pickReady(page, 'compress-lossless.pdf');
-    const { name, bytes, type } = await extractAndDownload(page);
+    const { name, bytes, type } = await extractAndDownload(page, () => expectNextSteps(page, ['Image to PDF']));
     expect(name).toBe('compress-lossless.png');
     expect(type).toBe('image/png');
     picturesIn(name, bytes);
@@ -369,9 +371,10 @@ async function watchedRun(page: Page, given: Given, typed?: string) {
 }
 
 /** Extracts and downloads, without fetching anything from the page. */
-async function download(page: Page) {
+async function download(page: Page, atResult?: () => Promise<void>) {
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 90000 });
+  await atResult?.();
   const waiting = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await waiting;
@@ -416,6 +419,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7scans.pdf', 'qz7scans', 'qz7photo.pdf', 'qz7photo', password, ...markers];
     await headersRead(seen);
+    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // qpdf (pick and job), PDF.js with its worker and data (pick), fflate, the engine and its static imports were fetched; pdf-lib was not.

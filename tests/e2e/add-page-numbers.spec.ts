@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
@@ -78,9 +79,10 @@ async function drop(page: Page, names: string[]) {
   }, files);
 }
 
-async function numberAndDownload(page: Page): Promise<{ download: Download; bytes: Uint8Array }> {
+async function numberAndDownload(page: Page, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 90000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -228,7 +230,7 @@ test.describe('numbering', () => {
     await open(page);
     await pickReady(page, 'mixed.pdf');
     await place(page, 'Top left').check();
-    const { download, bytes } = await numberAndDownload(page);
+    const { download, bytes } = await numberAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Protect with a password', 'Sign PDF']));
     expect(download.suggestedFilename()).toBe('mixed-numbered.pdf');
     await expect(page.locator('astro-island section')).toContainText(`${formatSize(bytes.length)}, 4 pages`);
     for (const note of [
@@ -469,6 +471,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7report.pdf', 'qz7report', password, 'top-left', 'Top left'];
     await headersRead(seen);
+    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // The engine, the drawing step (in one file, shared with Watermark) and pdf-lib were fetched, and nothing of another tool's.

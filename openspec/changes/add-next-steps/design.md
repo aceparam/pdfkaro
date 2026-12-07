@@ -129,7 +129,7 @@ The next steps sit inside `Result`, after the notes and before "Go back to your 
 </ul>
 ```
 
-- **The heading** is an `h3`, as the result's own heading is an `h2`. It is bold at the body size (1rem), with no new colour, line or box.
+- **The heading** is an `h3`, as the result's own heading is an `h2`. It is bold at the body size, with no new colour, line or box. As built, the body size is 1.0625rem (17px), not 1rem: the site's own `h3` rule (`font-size: 1em`) gives it, so `Result.module.css` sets only its margin.
 - **The list** is a `ul` with `role="list"`, because `list-style: none` makes Safari drop the list role, as in `ToolList`. It has no `aria-labelledby`; the heading comes straight before it in the page.
 - **The links** have no icon, arrow or card, and are underlined as every link is. Each `li` is on its own line, and each link uses `a.tap` (at least 44px tall). The list has a gap of at least 0.5rem between links and stands at least 1rem clear of Download, so links never touch at 360px.
 - **The words** are two exported constants in `src/widget/next-steps.ts`, so the e2e helper and the unit tests read the same words. They are marked there as drafts.

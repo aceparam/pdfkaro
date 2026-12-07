@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
@@ -78,11 +79,12 @@ async function drop(page: Page, names: string[]) {
 }
 
 /** Types the text, checks the main button now works, then presses it and downloads the result. */
-async function watermarkAndDownload(page: Page, text = typed): Promise<{ download: Download; bytes: Uint8Array }> {
+async function watermarkAndDownload(page: Page, text = typed, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await field(page).fill(text);
   await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 90000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -307,7 +309,7 @@ test.describe('watermarking', () => {
     test.setTimeout(120_000);
     await open(page);
     await pickReady(page, 'mixed.pdf');
-    const { download, bytes } = await watermarkAndDownload(page);
+    const { download, bytes } = await watermarkAndDownload(page, typed, () => expectNextSteps(page, ['Compress PDF', 'Protect with a password', 'Add page numbers']));
     expect(download.suggestedFilename()).toBe('mixed-watermarked.pdf');
     await expect(page.locator('astro-island section')).toContainText(`${formatSize(bytes.length)}, 4 pages`);
     for (const note of [
@@ -551,6 +553,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7report.pdf', 'qz7report', password, typed, 'Kv4wm', 'Qx8mrk'];
     await headersRead(seen);
+    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // The engine, the drawing step (in one file, shared with Add page numbers) and pdf-lib were fetched, and nothing of another tool's.

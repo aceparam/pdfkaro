@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, type ConsoleMessage, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
@@ -90,9 +91,10 @@ async function drop(page: Page, names: string[]) {
 }
 
 /** Presses the main button and downloads the result. */
-async function removeAndDownload(page: Page): Promise<{ download: Download; bytes: Uint8Array }> {
+async function removeAndDownload(page: Page, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 120000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -290,7 +292,7 @@ test.describe('removing the protection', () => {
     test.setTimeout(120_000);
     await openPage(page);
     await pickReady(page, 'restricted.pdf');
-    const { download, bytes } = await removeAndDownload(page);
+    const { download, bytes } = await removeAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Split PDF']));
     expect(download.suggestedFilename()).toBe('restricted-unprotected.pdf');
     await expect(page.locator('astro-island section')).toContainText(`${formatSize(bytes.length)}, 3 pages`);
     for (const each of resultNotes) await expect(page.getByText(each)).toBeVisible();
@@ -668,6 +670,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = withEncoded(['qz7report.pdf', 'qz7report', marked, 'Qz7', 'pw#%@', 'Kv4', text, ...pageLines(text)]);
     await headersRead(seen);
+    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // The engine was fetched, and nothing of the option values, drawing step, pdf-lib, fflate or another tool.

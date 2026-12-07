@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFArray, PDFDocument, PDFName, PDFString, StandardFonts } from '@cantoo/pdf-lib';
 import { type BrowserContext, type ConsoleMessage, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize, progressFraction } from '../../src/widget/format';
 import { headersRead, traces, violations, watch } from './no-upload';
@@ -93,9 +94,10 @@ async function drop(page: Page, names: string[]) {
 }
 
 /** Presses the main button and downloads the result. */
-async function repairAndDownload(page: Page): Promise<{ download: Download; bytes: Uint8Array }> {
+async function repairAndDownload(page: Page, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 120000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -252,7 +254,7 @@ test.describe('repairing', () => {
     await openPage(page);
     await pickReady(page, 'damaged-xref.pdf');
     await recordProgress(page);
-    const { download, bytes } = await repairAndDownload(page);
+    const { download, bytes } = await repairAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Split PDF']));
     expect(download.suggestedFilename()).toBe('damaged-xref-repaired.pdf');
     await expect(page.locator('astro-island section')).toContainText(`${formatSize(bytes.length)}, 3 pages`);
     for (const each of resultNotes) await expect(page.getByText(each)).toBeVisible();
@@ -597,6 +599,8 @@ test.describe('nothing is uploaded', () => {
       'Chapter one', 'Chapter two', 'note.txt', 'SECRET-ALT-TEXT', 'SECRET-ACTUAL-TEXT', 'SECRET-TAGGED-VALUE', 'SECRET-TAGGED-FIELD', 'SECRET-LINK', 'SECRET-NOTE', 'A tagged file', 'A fillable form',
     ]);
     await headersRead(seen);
+    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = [...new Set(seen.filter((request) => !request.url.startsWith('blob:')).map((request) => new URL(request.url).pathname))];
     for (const name of [/\/repair-pdf-/, /\/qpdf-/, /\/pdflib-/, /\/fflate-/, /\/zlib-/, /\/content-/, /\/decode-/, /\/inspect-/, /\/plain-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);
