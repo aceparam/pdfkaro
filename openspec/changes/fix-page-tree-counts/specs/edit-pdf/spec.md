@@ -2,7 +2,7 @@
 
 ### Requirement: Places and words are checked by the engine
 
-Before reading the file the engine SHALL accept the places and contents only as the shared checks allow, and once it has read the file SHALL refuse any item on a page past the file's last or larger than its page, with the placement's fixed refusal and no value sent in any error. (SPEC.md: Rules for the code, 2; Privacy, limits and security; CLAUDE.md: Owner decisions, 6 Dec 2026, "Launch items first")
+Before reading the file the engine SHALL accept the places and contents only as the shared checks allow, and once it has read the file SHALL refuse any item on a page past the file's last or larger than its page, with the placement's fixed refusal and no value sent in any error. (SPEC.md: Rules for the code, 2; Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026)
 
 #### Scenario: A crafted file of many pages sharing one large dictionary
 

@@ -4,161 +4,185 @@
 
 See `proposal.md` for why. What the code does today:
 
-- `readPdf` in `src/engines/inspect.ts` is every PDF tool's reading step (directly, or through `inspectPdf`, `inspectPdfNamingCertificates` and the `makeInspect` of Flatten PDF, Fill a form and Repair PDF). It makes one qpdf instance and calls `--show-npages`, which prints the root's `/Count` as stored, not the pages qpdf would walk.
-- `plainCopy` in `src/engines/plain.ts` (every page tool) counts pages the same way on the plain copy, so a wrong root count reaches the job too.
-- `readPages` in `src/engines/pages.ts` (Add page numbers, Watermark, Sign PDF, Edit PDF, Crop PDF, Resize pages, Grayscale PDF, Extract images, Flatten PDF, Fill a form) already reads qpdf's own page list (`--json-key=pages`) and every object's dictionary (`readDictionaries`, 64 MB cap) on one fresh instance.
-- The thumbnail step, the placement preview, PDF to JPG and PNG, PDF to text and Crop PDF's measuring open the visitor's own bytes in PDF.js (6.5.438, guarded build), which takes `numPages` from the root's `/Count`, finds page N by skipping subtrees by `/Count` (only whole numbers from 0), and walks every node only when the last page cannot be found that way.
-- Repair PDF judges "nothing to repair" by `qpdf --check` and the file's ends; its qpdf route writes a plain copy, sweeps it (one `readDictionaries`, its own page walk `pagesOf`) and writes it again. Only its pdf-lib route sets `/Count` (`walkPages`).
+- `readPdf` in `src/engines/inspect.ts` is every PDF tool's reading step (directly, or through `inspectPdf`, `inspectPdfNamingCertificates` and the `makeInspect` of Flatten PDF, Fill a form and Repair PDF). It makes one qpdf instance and calls `--show-npages`, which prints the root's `/Count` as stored.
+- `plainCopy` (every page tool) counts pages the same way on the plain copy.
+- `readPages` in `src/engines/pages.ts` (Add page numbers, Watermark, Sign PDF, Edit PDF, Crop PDF, Resize pages, Grayscale PDF, Extract images, Flatten PDF, Fill a form) reads qpdf's page list and every dictionary (`readDictionaries`, 64 MB cap) on one fresh instance, on the plain copy.
+- The reading worker keeps one PDF.js document open per file (`keptFor` in `worker-core.ts`, `openDocument` in `thumbnail.ts`) for thumbnails and the placement preview. PDF to JPG and PNG and PDF to text open the visitor's bytes in PDF.js in a fresh job worker that loads PDF.js only; Crop PDF opens the plain copy in PDF.js beside `readPages`.
+- PDF.js 6.5.438 (guarded build, `scripts/pdfjs-guard.mjs`, 61 places) trusts a file's linearization dictionary for its page count, first page and first cross-reference table.
+- Repair PDF judges "nothing to repair" by `qpdf --check` and the file's ends; its qpdf route writes a plain copy, sweeps it and writes it again. Only its pdf-lib route sets `/Count` (`walkPages`).
 
 ## Measurements
 
-Node 22, the site's qpdf WebAssembly and PDF.js builds, hand-made four-page files (pages draw "one" to "four"). Taken while planning; the build repeats them as unit tests.
+Node 22, the site's qpdf WebAssembly and PDF.js builds, hand-made four-page files (pages draw "one" to "four"). The planning runs and security's probe (`scratchpad/probe/probe.mjs`); the build repeats them as unit tests.
 
-| Shape | `--show-npages` | qpdf's pages (JSON) | PDF.js shows | `qpdf --check` | Delete page 1 today | Repair today |
-| --- | --- | --- | --- | --- | --- | --- |
-| Inner counts 1 and 2 for 2 and 1 pages, root 4 (`add-edit-pdf`'s file) | 4 | one, two, three, four | one, three, four, four | clean | two, three, four (preview showed other pages) | no file ("no damage") |
-| Root count 3 | 3 | 4 pages | one, two, three | clean | fails, exit 2 | no file |
-| Root count 6 | 6 | 4 pages | one, two, three, four (falls back to walking) | clean | fails, exit 2 | no file |
-| First inner node `/Count 0` over two pages | 4 | 4 pages | one, two, three, four (falls back) | clean | works | no file |
-| Inner `/Count (x)` | 4 | 4 pages | one, two, three, four (walks that node) | clean | works | no file |
-| Root lists one `/Pages` node twice | 4 | fails: "Loop detected in /Pages structure" | one, two, one, two | exit 2 | "qpdf could not read the file." | repaired, 2 pages |
-| Page typed `/Page` with `/Kids` | 4 | 4 pages, warning | four, four | warning | works (plain copy fixed it) | repaired |
-| A page dictionary written in place in `/Kids` | 4 | 4 pages, warning (made indirect) | one, two, three, four | warning | works | repaired |
-| One page object listed twice | 4 | 4 pages, warning (a copy made) | one, two, one, four | warning | works, keeps the copy | repaired, same pages |
-| Page with no `/Type` | 4 | 4 pages, warning | one, two, three, four | warning | works | repaired |
+| Shape | `--show-npages` | qpdf's pages | PDF.js shows | `qpdf --check` | Today |
+| --- | --- | --- | --- | --- | --- |
+| Inner counts 1 and 2 for 2 and 1 pages, root 4 | 4 | one, two, three, four | one, three, four, four | clean | Delete page 1 gives "two, three, four"; Repair "no damage" |
+| Root count 3 / 6 | 3 / 6 | 4 pages | one, two, three / one, two, three, four | clean | Delete fails, exit 2; Repair "no damage" |
+| First inner node `/Count 0`; inner `/Count (x)` | 4 | 4 pages | one, two, three, four (PDF.js falls back to walking) | clean | works |
+| Root lists one node twice | 4 | fails: loop | one, two, one, two | exit 2 | jobs fail "qpdf could not read the file." |
+| Page typed `/Page` with `/Kids` | 4 | 4 pages, warning | four, four | warning | works |
+| In-place page dictionary in `/Kids`; page with no `/Type` | 4 | 4 pages, warning | one, two, three, four | warning | works |
+| One page object listed twice | 4 | 4 pages, warning (a copy) | one, two, one, four | warning | works, keeps the copy |
+| Linearized, `/O` a decoy page, `/P 1` | 4 | 4 pages | one, DECOY, three, four | clean | the preview shows a page qpdf never writes |
+| Linearized, `/O` page 3, `/P 0`, `/N 2` | 4 | 4 pages | 2 pages: three, two | clean | page counts differ |
+| Linearized, first table rooting a decoy catalog | 4 | 4 pages | 2 pages: DECOY, error | clean | the preview shows another document |
+| `/Parent` of page 2 names a node with other resources | 4 | 4 pages | one, harmless, three, four | clean | after `--pages . 1-z --`: one, SECRET, three, four |
+| A `/Pages`-typed leaf with `/Kids null` or a missing `/Kids` object | 4 | 4 pages (qpdf's listing drops the key) | 2 pages: one, error | clean | counts differ |
+| An object defined twice, `startxref` broken | qpdf exit 2 | — | one, DECOY, three, four | exit 2 | refused as damaged by qpdf already |
 
-- `qpdf ... --pages . 1-z --` refuses a wrong root count ("/Count is wrong after flattening pages tree", exit 2) but accepts wrong inner counts and keeps them.
-- `readDictionaries` without `--json-key=pages` gives the raw tree (a page listed twice appears twice), the tree PDF.js reads. A plain copy (`--decrypt --object-streams=disable`) keeps every count, but already has qpdf's own fixes: in-place kids made indirect, `/Type` set, a page listed twice copied.
-- The check's prototype (the rules of decision 3 over `readDictionaries` on the reading instance) passes all 30 readable fixtures with their page counts, and refuses every lying shape above. Time of the extra call plus parse and walk: `pages-500.pdf` 36 ms; the 110 MB file 48 ms; the 120,000-page flat file 3.9 s (35 MB of JSON; `--show-npages` alone 0.24 s); a 120,000-page balanced tree (3,873 nodes, fan-out 32) 4.7 s; `compress-json-bomb.pdf` 7.7 s until the cap refuses the JSON. Test-process resident memory peaked at 534 MB on the balanced file (about 100 MB of it Vitest).
-- Ways to read only the tree, measured on the 120,000-page files: one `--json-object` call takes 1.8–2.0 s whatever it asks for (a level-by-level read took 5.5 s flat and 42 s balanced); qpdf's own page list (`--json-key=pages`) takes 3.7–4.0 s and holds no parents; `--show-object` is fast (48–209 ms) but prints PDF syntax, one object a call.
+- `qpdf ... --pages . 1-z --` refuses a wrong root count (exit 2) but keeps wrong inner counts and copies values down from the root, not up from `/Parent`.
+- `readDictionaries` without `--json-key=pages` gives the raw tree (a page listed twice appears twice), but drops keys whose value is null or a missing object. A plain copy keeps every count but has qpdf's own fixes (in-place kids made indirect, `/Type` set, a page listed twice copied).
+- **The check's prototype, with every rule of decision 3,** passes all 30 readable fixtures with their page counts and refuses every lying shape above. Extra time and peak memory of the listing and walk at reading (Node, each file in its own process, `maxRSS` against `--show-npages` alone):
+
+| File | Size | Listing | Time | Peak |
+| --- | --- | --- | --- | --- |
+| `pages-500.pdf` | 198 KB | 0.3 MB | +37 ms | — |
+| the 110 MB file (one page, an attachment) | 110 MB | small | +43 ms | — |
+| 120,000 pages, flat (`make-many-pages.mjs`) | 16.6 MB | 36.7 MB | +2.4 s | 422 MB (177 without) |
+| 120,000 pages, balanced (3,873 nodes) | 15.3 MB | 34.5 MB | +2.4 s | 422 MB (149 without) |
+| 600,000 tiny dictionaries in object streams, the worst shape under the cap | 4.7 MB | 64.9 MB | +4.7 s | 771 MB (235 without) |
+| `compress-json-bomb.pdf` (passes the cap) | 141 KB | refused at 64 MB | +7.5 s | 400 MB (114 without) |
+
+  Of the worst shape's +536 MB, about +290 MB is qpdf writing the listing in its own memory (measured without parsing: 521 MB) and about +250 MB the parse into objects. At a phone estimate (×3.5, as entries 49 and 51 use) its reading takes about 19 s.
+- Ways to read only the tree, measured on the 120,000-page files: one `--json-object` call costs 1.8–2.0 s whatever it asks for (a level-by-level read took 5.5 s flat and 42 s balanced); qpdf's own page list takes 3.7–4.0 s and holds no parents; `--show-object` is fast (48–209 ms) but prints PDF syntax, one object a call.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- On every PDF tool, a file is listed as ready only when PDF.js and qpdf find the same page for every page number, and its page count is the pages both find.
-- Such files are fixed by Repair PDF, and Repair never gives a file the other tools would turn away for its tree.
-- No added qpdf instance, request or page weight before a pick; work linear in the file's dictionaries.
+- On every PDF tool, a file is listed as ready only when PDF.js and qpdf find the same page object for every page number and inherit along the same path, and its page count is the pages both find.
+- Such files are fixed by Repair PDF, and Repair never gives a file the other tools turn away for its tree.
+- No added qpdf instance or page weight before a pick on any page tool; work linear in the file's listing.
 
 **Non-Goals:**
 
 - Rewriting a lying tree silently in other tools (decision 2).
-- Changing how PDF.js or qpdf read trees.
-- Checking anything in the tree beyond what makes the two programs disagree (inherited attributes, `/Parent` back-pointers, `/Type` on pages are left as they are; `readPages` already reads inherited values its own way).
+- Making the two programs read the same contents for one object number when the cross-reference table itself is read differently (Risks).
+- Checking inherited values themselves; the `/Parent` rule makes PDF.js, `readPages` and qpdf inherit from the same nodes.
 
 ## Decisions
 
-### 1. Where the check runs: on the reading instance, from one listing of dictionaries
+### 1. Where the check runs: on the reading instance, from one listing
 
-`readPdf` keeps its one qpdf instance and its `--show-npages` call. When that call says the file is ready, the same instance lists every dictionary once with `readDictionaries(qpdf, passwordArgs)` (its existing 64 MB cap, written into a capped file, never to standard output), and the new pure step (decision 3) walks the tree. `--show-npages` writes no file, so the instance may still write JSON (checked by a test, as the planning run did).
+`readPdf` keeps its one qpdf instance and its `--show-npages` call. When that call says the file is ready, the same instance lists every dictionary once (decision 7's `listDictionaries`, the existing 64 MB cap, written into a capped file, never to standard output) and `pageTree` (decision 3) walks the tree. `--show-npages` writes no file, so the instance may still write JSON (a unit test, as in the planning run).
 
-Alternatives: qpdf's page list (`--json-key=pages`, slower and holds no tree, so it could only catch a wrong root count); level-by-level `--json-object` reads (each call costs a full JSON pass, 42 s on a balanced tree); `--show-object` (our own parser of PDF syntax, one call a node); asking PDF.js for each page's object id and comparing (120,000 round trips through PDF.js's worker and a page object kept per page); a second qpdf instance (adds a WebAssembly request on every pick, against uniform requests). One listing is the cheapest exact read, and its cap is the one every page tool's job already depends on.
+Alternatives (measured above): qpdf's page list (slower and holds no tree); level-by-level `--json-object` reads (42 s on a balanced tree); `--show-object` (our own parser of PDF syntax, one call a node); a second qpdf instance (a WebAssembly request on every pick, against uniform requests).
 
-### 2. A tree that fails is refused as damaged, not rewritten
+### 2. A tree that fails is refused as damaged, not rewritten (owner, 7 Dec)
 
-The file is shown with the existing damaged notice and the link to Repair PDF, which fixes it (decision 8). Rewriting counts in each tool was considered and rejected: the thumbnails, the placement preview and Crop's measuring are drawn from the visitor's own bytes at read time, before any job, so a corrected copy in the job would still leave the preview showing other pages; giving PDF.js a corrected copy instead would mean a qpdf write of every picked file at read time (doubling memory on 100 MB files, adding seconds) and would change the input of every PDF.js tool. Using the walked count while keeping the lying tree was rejected too: PDF.js would still show other pages.
+The existing damaged notice and the link to Repair PDF, which fixes it (decision 9). Rewriting in each tool was rejected: the thumbnails and preview are drawn from the visitor's own bytes before any job, so a corrected copy in the job would still leave the preview showing other pages; giving PDF.js a corrected copy would mean a qpdf write of every picked file at reading.
 
-Cost: a file whose only fault is a wrong count, which readers that walk the tree open fine, is turned away by every tool but Repair (owner question 1). ISO 32000 requires each node's `/Count` to be the number of leaves below it, so such a file is malformed; Repair's result is accepted everywhere.
+### 3. What passes
 
-### 3. What passes: the rules where the two programs agree
-
-The walk mirrors qpdf's (`getAllPages`: a kid with `/Kids` is a node, any other kid a page) and refuses every shape where PDF.js's lookup (a kid typed `/Page` or without `/Kids` is a page; subtrees skipped by whole-number `/Count`; a node met twice is an error) could find another page, or where qpdf cannot list the pages:
+The walk mirrors qpdf's (`getAllPages`: a kid with `/Kids` is a node, any other kid a page) and refuses every shape where PDF.js's lookup or inheritance could differ, or qpdf cannot list the pages:
 
 | Rule | Why |
 | --- | --- |
-| The catalog's `/Pages` is an indirect reference to a dictionary | ISO 32000; PDF.js needs a dictionary |
-| Every node's `/Count` is a whole number (a JSON number equal to its integer) equal to the pages found below it | PDF.js skips by it; a missing or non-whole count happens to agree today only because PDF.js then walks, kept strict so Repair writes it |
-| No node is reached twice | qpdf reports a loop; PDF.js shows pages twice |
-| Every `/Kids` entry is an indirect reference to a dictionary | PDF.js errors on non-dictionaries and treats in-place dictionaries its own way; qpdf ignores or converts them |
-| A kid with `/Kids` is not typed `/Page` | PDF.js treats it as a page, qpdf as a node |
-| `/Kids` is an array (direct, or one indirect array) and no indirect array is named by two nodes | the second naming would list the same kids again (a node or quadratic work) |
-| At most 64 levels below the root | `treeDepthLimit`, the depth `readPages` follows for inherited boxes and resources; deeper pages would be read with the wrong box anyway |
-| A page object listed twice passes | both programs show the same page (measured); qpdf copies it in the plain copy |
-| An empty node (`/Kids []`, `/Count 0`) passes | both agree |
+| The catalog's `/Pages` is an indirect reference to a dictionary with no `/Parent` | PDF.js and `readPages` climb `/Parent` past the root for inherited values; qpdf starts at the root |
+| Every node's `/Count` is a whole number equal to the pages found below it | PDF.js skips subtrees by it |
+| No node, and no indirect `/Kids` array, is reached twice | qpdf reports a loop; PDF.js shows pages twice; a shared array would make the walk quadratic |
+| Every `/Kids` entry is an indirect reference to a dictionary | PDF.js errors on non-dictionaries; qpdf ignores or converts them |
+| Every kid's `/Parent` is an indirect reference to the node listing it; a page listed twice is listed by the same node each time | PDF.js and `readPages` inherit up `/Parent`, qpdf down `/Kids` (security item 2) |
+| A kid with `/Kids` is not typed `/Page`; every page (a kid without `/Kids` in the listing) is typed `/Page` | PDF.js treats a `/Page` with `/Kids` as a page; qpdf's listing drops a null or missing-object `/Kids`, so only the type tells a page from a node PDF.js would walk (security item 4) |
+| At most 64 levels below the root | `treeDepthLimit`, the depth inherited values are followed |
+| Page listings beyond the distinct pages: at most 1,000 in all | both programs show a repeated page alike, but qpdf copies it once per listing (entry 34's 900,000 copies, 2.8 GB); past the allowance the file is damaged, since its tree is malformed rather than large, and Repair turns it away too (decision 9) |
 
-The pages found are counted from the walk and returned as the page count. The step lives in a new `src/engines/page-tree.ts`: `pageTree(objects, trailer): { pages: string[] } | { problem: PageTreeProblem }`, where `pages` are the page ids in walk order (repeats kept) and `PageTreeProblem` is a fixed code (`count`, `repeat`, `kid`, `shape`, `depth`, `catalog`); no text of the file is in it. It imports only types from `qpdf-json.ts`.
+Each rule stops the walk at once with a fixed problem code (`catalog`, `count`, `repeat`, `kid`, `parent`, `shape`, `depth`, `repeats`); no text of the file is in it. `pageTree(listing): { pages: string[] } | { problem }` gives the page ids in order (repeats kept), and `pageTreeCounts` the same walk returning each node's pages for Repair. The step lives in `src/engines/page-tree.ts`, which defines `treeDepthLimit` (`pages.ts` imports it from there) and imports only `qpdf-dicts.ts` and types (decision 7).
 
-Agreement is proven by tests, not assumed: for every file the check passes (fixtures, crafted shapes, 300 seeded random trees with random fan-out, depth, counts right or wrong, repeats and shared kids), PDF.js's page N and qpdf's page N draw the same text, and the random trees the check refuses are each reported with a code (spec "Every file the check passes reads alike"). This test pins the behaviour of PDF.js 6.5.438 and qpdf 12.2; an upgrade of either re-runs it (a line added to the upgrade steps in `scripts/pdfjs-guard.mjs`'s header).
+Agreement is proven by tests: for every file the check passes (fixtures, crafted shapes, and 300 seeded random files with random trees, counts right or wrong, repeated pages and nodes, shared arrays, lying `/Parent`s, null and missing-object `/Kids`, linearization dictionaries pointing anywhere, a second cross-reference table, duplicate object numbers in an object stream's header and generation numbers that do not match), PDF.js's page N and qpdf's page N are the same object and draw the same text, through the guarded worker as shipped. This pins PDF.js 6.5.438 and qpdf 12.2; the upgrade steps in `scripts/pdfjs-guard.mjs`'s header name it.
 
 ### 4. The walk is linear and cannot overflow
 
-An explicit stack (no recursion), a set of node ids entered and a set of indirect `/Kids` arrays named; each node is entered once and each array entry looked at once, so the work is linear in the dictionaries listed, which the 64 MB cap bounds. Counts are compared when a node is left. A deep chain stops at 65 levels.
+An explicit stack, sets of nodes entered, arrays named and pages listed (each page's listing node kept for the `/Parent` rule); each node entered once and each array entry looked at once, so the work is linear in the listing, which the cap bounds. Spec "Linear work on hostile trees" times it against the listing in the same run, as entries 53 and 54 do.
 
-### 5. Past the 64 MB cap: turned away, with a reason of its own
+### 5. PDF.js reads pages as qpdf does, and the two are compared
 
-When `readDictionaries` gives nothing (the JSON passed the cap, or could not be parsed), the tree cannot be checked. Letting the file through would let any lying file pass by padding: `compress-json-bomb.pdf` is 140 KB and passes the cap. So the file is `unsupported` with a new reason, `too-many-parts`, worded once in `src/widget/failures.ts`: "<name> has too many parts for this tool to check." and "Try another copy of it." (drafts). The reason's words replace the tool's own unsupported heading and advice, so Remove a password never shows its certificate advice for it; there is no Repair link. Every engine may give the reason (`worker-core.ts`'s declared check allows it without an `outcomes` entry; today any other `unsupported` reason needs `form-fields`); `isInspectOutcome` accepts it with exactly the keys `kind` and `reason`.
+- **Linearization off.** One more place in `scripts/pdfjs-guard.mjs` makes PDF.js's `get linearization()` give `null`, in the modern and legacy builds, found exactly once each like every other place. PDF.js then reads the cross-reference table at the end, takes its page count from the catalog and never treats `/O` or `/P` as page 1, as qpdf does. PDF.js uses linearization only to show a first page before a file has fully arrived; the site always gives it the whole file. This is within the owner's 2 Dec "Yes, modify it" (bounds and behaviour written into PDF.js at build time, re-checked on upgrade); `LICENSES.md`'s changed-file note names it.
+- **At reading,** after the tree passes, the reading worker opens the file's PDF.js document (the one it keeps for thumbnails, `keptFor`) and requires `numPages` to equal the walked count and pages 1 and N to be the walked page objects (`KeptDocument.pageRef(n)`, `N G R`); a difference makes the reading outcome damaged. The walked ids reach the worker through an internal field of the inspector's result that the worker removes before it checks and posts the outcome; they never reach the page. A document PDF.js cannot open within its bounds (the thumbnail cap) shows no preview, so there is nothing to compare: the qpdf check alone decides.
+- **While drawing,** every thumbnail and preview checks that page N's object is walked id N; a difference gives no picture, and the worker sends a new message, `tree-mismatch` (file id only, guarded as every message), on which the page shows that file's damaged notice, as `file-damaged` does after a job.
+- **In jobs:** Crop PDF compares each page it measures with `readPages`' ids on the same plain copy and stops with "The pages could not be read." on a difference; PDF to JPG and PNG and PDF to text gain `qpdf` in their job set, run the walk on the file (no page tool's job gains an instance), and compare `numPages` and each page drawn, stopping the same way. The page count a job draws is always the walked one.
 
-Alternatives: damaged with the Repair link (Repair, past the same cap, would say "no damage", a loop); a higher cap (the parse at read time is the memory cost; 64 MB is what `readPages` and Repair's sweep already allow); fail open (bypassable as above). Every page tool that reads every page already stops on such a file in its job ("The pages could not be read." after about 15 s); this moves the stop to reading for them, and is new for the tools that never read dictionaries (Merge, Split, Extract, Delete, Reorder, Rotate, Compress, Protect, Remove a password, PDF to JPG and PNG, PDF to text): owner question 2.
+### 6. Past the 64 MB cap: turned away (owner, 7 Dec, "Turn away")
 
-### 6. In the job: `readPages` checks for free; `plainCopy` does not
+When the listing passes the cap, the tree cannot be checked; letting it through would let any lying file pass by padding (`compress-json-bomb.pdf` is 141 KB). The file is `unsupported` with a new reason, `too-many-parts`. The words name the cause, not the file's size, and give advice that can work (SPEC "Too large": the limit, the cause, what to try): heading "<name> has too many parts inside for this tool to check.", advice "Open it in a PDF reader, print it to a new PDF, and choose the new file.", file row "Too many parts to check" (drafts for the owner, shown beside Fill a form's "This form is too large for this tool to check. Open it in a PDF reader to fill it in."). They replace the tool's own unsupported heading, advice and row words (`detailFor`'s place), so Remove a password never shows its certificate advice for it; there is no Repair link. The reason's string and its accepted list are written page-side, in `src/widget/failures.ts` beside the other reason lists; engines import only its type. The worker accepts it only from engines whose `loads.read` includes `qpdf`; `isInspectOutcome` accepts it with exactly `kind` and `reason`.
 
-`readPages` already holds every dictionary, the trailer and qpdf's page list: it runs `pageTree` and also requires its `pages` to equal qpdf's list in order. On a plain copy qpdf has already copied repeated pages, so the lists are equal on every file that passed at read time; any difference is "The pages could not be read." (its existing failure). No qpdf call is added.
+This departs from `SPEC.md` "There is no fixed size limit", as the 30 Nov (WebP and TIFF) and 1 Dec (Extract images) limits did: it is a limit on a file's internal listing against hostile files, not on file size. Genuine files reach it at roughly 200,000 simple pages (300 B of listing a page) or 600,000 small objects. The tools that read every page already stopped such files in the job ("The pages could not be read.", after about 15 s); it is new for Merge, Split, Extract, Delete, Reorder, Rotate, Compress PDF, Protect with a password, Remove a password, PDF to JPG and PNG and PDF to text.
 
-`plainCopy` keeps its count. Adding the listing there would add one JSON pass to every job of the page tools that do not read every page (about 4 s on 120,000 pages) for no new protection: the job runs on the same bytes the reading checked, and the page sends a job only for files read as ready. The tools that do not read every page (Split, Extract, Delete, Reorder, Rotate, Merge, the compress tools, Protect, Remove a password, PDF to JPG and PNG, PDF to text) rely on the reading check, as they rely on it for passwords and damage today.
+### 7. A small dictionary reader, and why a listing failed
 
-### 7. `readPdf` reports the tree's state; callers keep their code
+`Dict`, `isRef`, `isDict`, `idOfKey`, `callWithPassword`, `longestNumber`, `ObjectEntry`, `Dictionaries` and `readDictionaries` move into a new `src/engines/qpdf-dicts.ts`; `qpdf-json.ts` re-exports them, so no caller changes. `inspect.ts` and `page-tree.ts` import only `qpdf-dicts.ts`, so Merge, PDF to JPG and PNG and PDF to text do not fetch qpdf's update-writing steps (about 2.3 KB, architect's estimate; real figures at task 8.2). A `check:worker` rule: the built file holding `inspect.ts` contains neither `--update-from-json=` nor `--json-stream-prefix=`; `page-tree.ts` holds a marker sentence only it holds and is in `lateSources`.
 
-`readPdf` returns `{ outcome, printed, tree }`, `tree` being `'sound' | 'fails' | 'unchecked' | undefined` (undefined when qpdf did not read the file as ready). `outcome` already holds the mapping (`fails` → damaged, `unchecked` → `unsupported`/`too-many-parts`, `sound` → ready with the walked count), so `inspectPdf`, `inspectPdfNamingCertificates`, Flatten PDF's and Fill a form's `makeInspect` keep their code. Repair alone looks at `tree` (decision 8). A protected file is checked once its password is given; before, `needs-password` is unchanged.
+`readDictionaries` returns `null` for four causes (refused at the cap, past it after writing, qpdf failed, the JSON not what was expected). A new `listDictionaries` returns `'over' | 'failed' | Dictionaries`, and `readDictionaries` becomes `listDictionaries` with both failures as `null`, so its callers are unchanged. At reading, `over` is `too-many-parts`; `failed` (qpdf could not write a listing of a file it counted, or wrote something else) is damaged, with the Repair link; each has a unit test.
 
-### 8. Repair PDF reads and fixes such files
+### 8. `readPdf` reports the tree's state; callers keep their code
 
-- **Reading:** when `tree` is `fails` or `unchecked`, Repair treats the qpdf outcome as ready and counts the pages qpdf will write (`pagesQpdfWrites`, as today); a loop makes that count fail and the file is read the repair way, as today.
-- **Nothing to repair:** `qpdfReads` gives `sound` only when, besides today's rules, the tree passes or is unchecked. The listing runs on the checker instance after `--check`, so the instance count is unchanged.
-- **The sweep** already lists the plain copy's dictionaries; it runs `pageTree`'s walk with counting (`pageTreeCounts`, the same walk returning each node's pages found) and adds to its update every node whose `/Count` differs, with the new count. On the plain copy, in-place kids, wrong types and repeated pages are already fixed by qpdf (measured), and a loop never reaches the qpdf route; the pdf-lib route's `walkPages` already drops repeated nodes, and the sweep runs after both routes.
-- **Before giving the file,** the final instance that runs `qpdf --check` also lists the result's dictionaries and runs `pageTree`; a failure is `RepairFailed` ("too damaged"). Past the cap, it is not checked, as decision 5's tools would refuse it anyway.
-- Repair's own walk `pagesOf` is unchanged, so outputs of files the check passes stay byte for byte.
+`readPdf` returns `{ outcome, printed, tree, pageIds }`: `tree` is `'sound' | 'fails' | 'over' | undefined` (undefined when qpdf did not read the file as ready), `outcome` already maps it (`fails` → damaged, `over` → `unsupported`/`too-many-parts`, `sound` → ready with the walked count), and `pageIds` (sound only) is what the worker compares with PDF.js (decision 5). `inspectPdf`, `inspectPdfNamingCertificates` and Flatten PDF's and Fill a form's `makeInspect` keep their code and pass `pageIds` on in the internal field. A protected file is checked once its password is given. Flatten PDF and Fill a form list dictionaries once more at reading on their own instances; on 120,000 pages that is about 2.4–4 s more for them (task 8.1 measures both).
 
-### 9. A fixture and the shared test set
+### 9. Repair PDF reads and fixes such files
 
-`tests/fixtures/make.mjs` gains `page-tree-lies.pdf`, the `add-edit-pdf` test's four-page shape (inner counts 1 and 2, a fourth page on the root). Every engine test that loops over the fixtures and names the damaged ones gains it (damaged on every tool, repaired on Repair); `tests/fixtures/README.md` gets its rows. `compress-json-bomb.pdf`'s rows change to "too many parts to check" on every tool but Repair.
+- **Reading:** `tree` `fails` is read as ready with the pages qpdf will write (`pagesQpdfWrites`, as today); a loop makes that count fail and the file is read the repair way, as today. `over`, on a file qpdf reads, is `too-many-parts`, as on every tool (UX, PM): Repair could not check or fix such a file, and must never call it sound. A file past the allowance of repeated listings is damaged on Repair too (Repair's own damaged notice, which has no Repair link): its plain copy would make the copies.
+- **Nothing to repair:** `qpdfReads` gives `sound` only when, besides today's rules, the tree passes, listed on the checker instance after `--check` (instance count unchanged).
+- **The sweep** (both routes end there, on a plain copy) adds to its update, from `pageTreeCounts`, every node whose `/Count` differs and every kid whose `/Parent` is not the node listing it. On the plain copy qpdf has already made in-place kids indirect, set types and copied repeated pages; a loop never reaches the qpdf route; the pdf-lib route's `walkPages` already drops repeated nodes, including those met through a shared indirect `/Kids` array (tested on the qpdf route too). qpdf writes no linearization dictionary (tested: the result carries no `/Linearized`).
+- **Before giving the file,** the final instance that runs `qpdf --check` lists the result and runs `pageTree`; a failure is `RepairFailed` ("too damaged"). If task 8.1 finds the 110 MB damaged file or 120,000 pages over the Node ceiling of 1.19 GB, the result's tree is checked after its bytes are read off and the listing let go before `--check`.
+- Repair's own walk `pagesOf` is unchanged, so outputs of files whose tree passes stay byte for byte.
 
-### 10. Requests, built files and weight
+### 10. In the job: `readPages` and the tidied copy
 
-No qpdf instance is added at reading or in any job, so the WebAssembly requests are unchanged and still depend on the tool only; the extra call happens only on a ready file, and calls are not requests. `inspect.ts` gains imports of `qpdf-json.ts` (`readDictionaries`, already shipped) and `page-tree.ts`; Merge, PDF to JPG and PNG and PDF to text did not import `qpdf-json.ts` before. Any built file added or moved is fetched after every pick on every PDF page, the same for every file, and is named in `tests/e2e/tool-files.ts`; the build records the gzip sizes after a pick (expected well under 1 KB of new code; the new words add to the workspace chunk). Weight before a pick is unchanged on every page. When WebAssembly is fetched is unchanged.
+`readPages` runs `pageTree` on the listing and trailer it holds and requires the pages to equal qpdf's list in order; a difference is "The pages could not be read." No qpdf call is added. This sees only qpdf's tidied plain copy (repeats copied, in-place kids made indirect), so it is a second line, not the protection: that rests on the reading check and decision 5's PDF.js comparison. `plainCopy` keeps its count: adding a listing there would cost every page tool's job about 2.5 s on 120,000 pages for no new protection, since the job runs on the bytes the reading checked and the page sends a job only for files read as ready.
+
+### 11. A fixture and the shared test set
+
+`tests/fixtures/make.mjs` gains `page-tree-lies.pdf` (shape 1). Every engine test that loops over the fixtures and names the damaged ones gains it; `README.md` gets its rows, and `compress-json-bomb.pdf`'s rows change to "too many parts to check" on every tool.
+
+### 12. Requests, built files and weight
+
+No qpdf instance is added at reading or in a page tool's job, so those requests are unchanged and still depend on the tool only; the extra call and the PDF.js comparison happen only on a ready file, and calls are not requests. PDF to JPG and PNG and PDF to text jobs fetch qpdf's script and WebAssembly (one request more a job, the same for every file), named in `tests/e2e/tool-files.ts` and in the Privacy draft's request paragraphs. Weight before a pick is unchanged; after a pick the reading code and words grow (task 8.2). Reading a file of very many objects keeps "Getting ready" up for seconds longer with no other sign; nothing is added to the page (UX).
 
 ## Threats
 
-- **A crafted tree** (every shape in the measurements): refused at reading on every tool, before any thumbnail is trusted for a job; refused again by `readPages` in the job; repaired by Repair.
-- **A tree built to make the walk slow:** each node once, each array once, shared indirect arrays refused, 64 levels; work linear in the capped listing (spec "Linear work on hostile trees", timed against the listing in the same run).
-- **A file padded to pass the cap:** turned away (decision 5).
-- **Memory at reading:** the listing is held to 64 MB and parsed once; 534 MB test-process peak on 120,000 pages in Node; the build measures Chromium's peak on the 120,000-page and 110 MB files against the shared ceilings.
-- **An oversized file:** no new size limit; the cap is on dictionaries, as for every page tool's job.
-- **A hostile file name:** not used by the check; shown only as text in the notice.
-- **Passwords:** passed only as qpdf's `--password=` argument on the existing instance; nothing of the tree, the password or qpdf's printed text goes into an outcome, an error or the console.
+- **A crafted tree, linearization or `/Parent`:** refused at reading on every tool; PDF.js's view compared at reading and while drawing; refused again in the job where a listing is held; repaired by Repair.
+- **Repeated pages to make qpdf copy:** at most 1,000 extra listings.
+- **A tree built to make the walk slow:** linear (decision 4).
+- **A file padded past the cap:** turned away (decision 6).
+- **Memory at reading:** the listing is held to 64 MB; worst measured shape +536 MB in Node; task 8.1 measures Chromium, several files read one after another on Merge, and a phone estimate, against the ceilings (1.19 GB Node; the shared Chromium ceilings), and stops before building on if over.
+- **An oversized file:** no new size limit; the cap is on the listing.
+- **A hostile file name:** not used by the check; shown only as text.
+- **Passwords:** only in qpdf's `--password=` argument on the existing instance; walked ids stay in the worker; nothing of the tree, the password or qpdf's printed text goes into an outcome, an error or the console.
 
 ## Risks / Trade-offs
 
-- [Real files with wrong counts are turned away] → they go to Repair, which fixes them; owner question 1.
-- [Reading takes seconds on files of very many objects] → measured and recorded (+3.9 s and +4.7 s on 120,000 pages in Node); the 20,000-page notice already warns; owner question 3.
-- [The rules drift from PDF.js or qpdf after an upgrade] → the random-tree agreement test fails on a difference; upgrade steps name it.
-- [A genuine file with more than 64 MB of dictionaries is turned away by tools that worked on it] → owner question 2; every page tool's job already refused it.
-- [Repair's sweep cannot fix a tree past the cap] → such a file is turned away elsewhere as too large to check, not as damaged, so no loop.
+- [Real files with wrong counts, types or parents are turned away] → they go to Repair, which fixes them (owner, 7 Dec).
+- [Reading takes seconds and hundreds of MB on files of very many objects] → measured; open owner question; if Chromium passes a ceiling, the listing can be indexed and only the tree's objects parsed (measured: saves up to about 250 MB of the worst +536 MB), named as the fallback at task 8.1.
+- [One object number read with different contents by the two programs, from a broken or repeated cross-reference] → in the shapes measured qpdf refused the file; the PDF.js comparison catches a different page object, not one object read differently; recorded.
+- [The rules drift from PDF.js or qpdf after an upgrade] → the random-file agreement test fails; the upgrade steps name it.
+- [A genuine file with more than 64 MB of listing is turned away] → owner's 7 Dec decision; the sentence says what to do.
 
 ## Migration Plan
 
-None: the change ships in one pull request. Rolling back is reverting it; no stored state or file format depends on it.
+None: one pull request; rolling back is reverting it.
 
 ## Alternatives considered
 
-- A1. Rewrite counts in each tool's job (decision 2).
-- A2. Give PDF.js a corrected copy at reading (decision 2).
-- A3. Read only the tree with targeted qpdf calls (decision 1, measured).
-- A4. Let files past the cap through (decision 5).
-- A5. Check in `plainCopy` too (decision 6).
-- A6. **One change with Sign PDF's picture work budget, or two.** Recommended: two. Sign PDF's budget (move `pictureWork` from `src/engines/item-pictures.ts` into `src/engines/picture.ts` so one header reader serves both, then count Sign PDF's picture against it at reading and in the job) shares no code with this change, changes Sign PDF's behaviour and words, and needs the owner to extend the 6 Dec "Work budget, refuse" exception (item pictures only) to Sign PDF's picture, departing from the 21 Nov "notice, not a refusal". As its own change, `fix-sign-picture-budget`, built next, each pull request keeps one subject for the panel and rolls back alone, and both still land with the launch security fixes, the owner's default for question "Item pictures" (8).
+- A1. Rewrite counts in each tool's job, or give PDF.js a corrected copy (decision 2).
+- A2. Read only the tree with targeted qpdf calls (decision 1).
+- A3. Let files past the cap through (decision 6).
+- A4. Check in `plainCopy` too (decision 10).
+- A5. Compare every page object with PDF.js at reading (120,000 page lookups through PDF.js's worker); chosen instead: count, first and last at reading, and every page as it is drawn.
+- A6. Sign PDF's picture work budget in this change: a separate change, next (owner, 7 Dec, "Yes, next change").
 
 ## Owner questions
 
-Defaults are used for the build; none blocks it.
+Decided on 7 Dec 2026: turning away a file past the 64 MB listing on every PDF tool ("Turn away"); refusing lying trees as damaged with the Repair link; Repair fixing the counts; Sign PDF's picture budget as the next change.
 
-1. **Turn away files whose only fault is a wrong page count?** Every tool but Repair shows them as damaged with the Repair link, and Repair fixes them. Default yes.
-2. **Turn away a file whose dictionaries pass 64 MB** ("<name> has too many parts for this tool to check." / "Try another copy of it.", draft words) on every tool but Repair, including tools that never needed the listing? Default yes.
-3. **Reading time on files of very many objects** (about +4 to +5 s on 120,000 pages in Node, more on a phone; tens of milliseconds on ordinary files). Default accept.
-4. **Repair rewrites the counts** of such files and keeps everything else. Default yes.
-5. **Sign PDF's picture budget as the next change** (`fix-sign-picture-budget`), with a refusal for crafted pictures past the budget, as for item pictures. Default yes, next.
+Still open (defaults used; none blocks the build):
+
+1. **Reading time and memory on files of very many objects:** about +2.4 s and +250–300 MB on 120,000 pages, +4.7 s and +536 MB at the worst shape under the cap (Node; about 19 s at a phone estimate); Flatten PDF and Fill a form list twice, about 2.4–4 s more on 120,000 pages. Default accept.
+2. **The draft words** for a file too large inside to check, for the owner's text review: "<name> has too many parts inside for this tool to check.", "Open it in a PDF reader, print it to a new PDF, and choose the new file.", row "Too many parts to check"; beside Fill a form's "This form is too large for this tool to check. Open it in a PDF reader to fill it in." Default as drafted.
+3. **1,000 repeated page listings** allowed before a file is damaged (the agent's choice). Default keep.
 
 ## Found, not changed
 
-- `plainCopy`'s and `readPdf`'s page count comes from `--show-npages`, the root's stored `/Count`; after this change it is checked to equal the walked count at reading, so it stays as it is.
-- Repair's `pagesOf` and the shared walk differ on shapes the plain copy already settles; one walk could serve both later.
-- The `readPages` gap for a shared `/XObject` dictionary (entry 56) is unchanged.
+- `plainCopy`'s and `readPdf`'s count comes from `--show-npages`; after this change it is checked against the walk at reading.
+- Repair's `pagesOf` and the shared walk differ on shapes the plain copy settles.
+- Focus falls to `<body>` after a file is turned away or found damaged (entry 43, shared), unchanged here.

@@ -2,7 +2,7 @@
 
 ### Requirement: A page tree that fails the check is a damaged file
 
-When a PDF's page tree fails the shared check (tool-engines, "A PDF's page tree is checked when it is read"), every tool that takes PDFs except Repair PDF SHALL show the existing damaged notice for that file, with its existing words, buttons and link to Repair PDF, and SHALL show no thumbnail, page count or main button for it. (SPEC.md: States every tool handles, Damaged file; CLAUDE.md: Owner decisions, 28 Nov 2026 and 6 Dec 2026)
+When a PDF's page tree fails the shared check, or PDF.js finds other pages than the walk (tool-engines), every tool that takes PDFs except Repair PDF SHALL show the existing damaged notice for that file, with its existing words, buttons and link to Repair PDF, and no thumbnail, page count or main button for it. (SPEC.md: States every tool handles, Damaged file; CLAUDE.md: Owner decisions, 28 Nov 2026 and 7 Dec 2026)
 
 #### Scenario: A lying file on a page tool
 
@@ -14,31 +14,46 @@ When a PDF's page tree fails the shared check (tool-engines, "A PDF's page tree 
 - **WHEN** a visitor chooses `text.pdf` and `page-tree-lies.pdf` on Merge PDF
 - **THEN** `text.pdf` is listed as ready and `page-tree-lies.pdf` gets the damaged notice, and leaving it out lets the merge run
 
+#### Scenario: A page drawn differently after the file was listed
+
+- **WHEN** a file listed as ready has a thumbnail whose page PDF.js finds differently from the walk (a stand-in in the test)
+- **THEN** that thumbnail shows no picture, the file's row becomes the damaged notice with the Repair link, and the main button no longer counts it
+
 #### Scenario: Keyboard and screen reader
 
-- **WHEN** the damaged notice for a lying file is shown and a keyboard user presses Tab from its heading
-- **THEN** focus and announcements are those of every damaged notice: the button to carry on without the file first, then "Go to Repair PDF", and the status region reads the heading, the advice and the Repair sentence
+- **WHEN** the damaged notice for a lying file is shown
+- **THEN** the status region reads the heading, the advice and the Repair sentence, and Tab reaches the button to carry on without the file and then "Go to Repair PDF", each with a visible focus outline, as on every damaged notice (where focus starts after the notice appears is the shared gap left for later, entry 43)
 
 #### Scenario: Repaired, then used
 
 - **WHEN** a visitor repairs `page-tree-lies.pdf` on Repair PDF and chooses the downloaded file on Delete pages
-- **THEN** it is listed as ready with 4 pages, and its thumbnails show "one", "two", "three" and "four" in that order
+- **THEN** it is listed as ready with 4 pages whose thumbnails show "one", "two", "three" and "four" in that order
 
-### Requirement: A file too large to check its pages
+### Requirement: A file too large inside to check
 
-When a PDF's dictionaries pass the 64 MB listing cap, so its page tree cannot be checked, every tool that takes PDFs except Repair PDF SHALL turn the file away before the job with "<name> has too many parts for this tool to check." and "Try another copy of it.", whatever the tool's own advice for unreadable files, and with no link to Repair PDF. The words are drafts for the owner's review. (SPEC.md: States every tool handles, Failed and Too large; Privacy, limits and security)
+When a PDF's internal listing passes 64 MB, every tool that takes PDFs SHALL turn the file away before the job with "<name> has too many parts inside for this tool to check." and "Open it in a PDF reader, print it to a new PDF, and choose the new file.", row "Too many parts to check", in place of the tool's own words, with no Repair link. The words are drafts for the owner. (SPEC.md: States every tool handles, Too large; CLAUDE.md: Owner decisions, 7 Dec 2026)
 
-#### Scenario: A file of huge dictionaries
+#### Scenario: A file of huge listing
 
-- **WHEN** a visitor chooses `compress-json-bomb.pdf` on Compress PDF, on Delete pages and on Remove a password
-- **THEN** each page says "compress-json-bomb.pdf has too many parts for this tool to check." with "Try another copy of it.", offers to carry on without it, shows no link to Repair PDF and no main button; Remove a password does not show its certificate advice
+- **WHEN** a visitor chooses `compress-json-bomb.pdf` on Compress PDF, Delete pages, Remove a password, Flatten PDF and Repair PDF
+- **THEN** each page says "compress-json-bomb.pdf has too many parts inside for this tool to check." with "Open it in a PDF reader, print it to a new PDF, and choose the new file.", offers to carry on without it, shows no link to Repair PDF and no main button; Remove a password shows no certificate advice and Flatten PDF not its "cannot be flattened" heading; Repair PDF never says the file has no damage
+
+#### Scenario: Beside a ready file on Merge PDF
+
+- **WHEN** a visitor chooses `text.pdf` and `compress-json-bomb.pdf` on Merge PDF
+- **THEN** `text.pdf` is ready, the other row says "Too many parts to check" with its notice, and leaving it out lets the merge run
 
 #### Scenario: Read aloud and by keyboard
 
 - **WHEN** that notice is shown
-- **THEN** the status region reads the heading and the advice once, and the button to carry on without the file is reached by Tab with a visible focus outline, as on every notice for an unreadable file
+- **THEN** the status region reads the heading and the advice once, and Tab reaches the button to carry on without the file with a visible focus outline, as on every notice for an unreadable file; the end-to-end test does not assume focus on the heading
 
 #### Scenario: The worker's answer is checked
 
-- **WHEN** a worker answers a reading with the new reason and any key beside the kind and the reason, or with a reason the page does not know
+- **WHEN** a worker answers a reading with the new reason and any key beside the kind and the reason, with a reason the page does not know, or from an engine whose reading does not load qpdf
 - **THEN** the answer is refused as malformed, as for every reading outcome the shared check refuses, and the file is not listed as ready
+
+#### Scenario: A long reading
+
+- **WHEN** a file of very many objects takes seconds to read
+- **THEN** its row shows "Getting ready" as for every file, and nothing else is added to the page
