@@ -33,7 +33,7 @@ When a job is done the page SHALL show the file name, the new size, a Download b
 
 ### Requirement: Handover between tools
 
-The next steps in the result block SHALL open the chosen tool with the file already loaded, handed over in memory, once files can be handed over between tools (`add-tool-handover`). Until then each next step SHALL be a plain link to the tool's page with nothing of the file in it, and the result SHALL say to download the file first and choose it on that page. (SPEC.md: Tool page anatomy, 6; Rules for the code, 5; CLAUDE.md: Owner decisions, 28 Nov 2026, and add-next-steps owner question 1)
+The next steps in the result block SHALL open the chosen tool with the file already loaded, handed over in memory, once files can be handed over between tools (`add-tool-handover`). Until then each next step SHALL be a plain link to the tool's page with nothing of the file in it, and the result SHALL say to download the file first and choose it on that page. (SPEC.md: Tool page anatomy, 6; Rules for the code, 5; CLAUDE.md: Owner decisions, 7 Dec 2026, and 28 Nov 2026 for the Repair link it follows)
 
 #### Scenario: A next step is chosen
 
@@ -54,7 +54,7 @@ The next steps in the result block SHALL open the chosen tool with the file alre
 
 ### Requirement: Next steps after the result
 
-When a job gives one file, the result SHALL list, under a small heading, the published tool pages its tool names as next steps that take that kind of file, in registry order, at most three, never a page of the same tool. (SPEC.md: Tool page anatomy, 6; Rules for the code, 1)
+When a job gives one file, the result SHALL list, under a small heading, the published tool pages its tool names as next steps that take that kind of file, in registry order, at most three, never a page of the same tool. (SPEC.md: Tool page anatomy, 6; Rules for the code, 1; CLAUDE.md: Owner decisions, 7 Dec 2026)
 
 #### Scenario: A PDF result
 
@@ -74,21 +74,21 @@ When a job gives one file, the result SHALL list, under a small heading, the pub
 #### Scenario: A result still over its target
 
 - **WHEN** Compress to a target size gives a file still over the page's target
-- **THEN** the result lists its next steps after its sentence, advice and notes, as for any file
+- **THEN** the result lists its next steps after its sentence, advice and notes, as for any file, with no warning about the target
 
 ### Requirement: Next steps follow the kind of file the job gave
 
-The next steps SHALL be only pages whose accepted types include the result's type: PDF tools for a PDF, and pages taking pictures for a single JPG or PNG. A zip, a text file and a job with no new file SHALL show no next steps and no heading for them. (SPEC.md: Tool page anatomy, 6; CLAUDE.md: Owner decisions, 12 Nov 2026)
+The next steps SHALL be only pages whose accepted types include the result's file type. A zip, a text file and a job with no new file SHALL show no next steps and no heading for them, and so SHALL a single picture while no tool names a step for it. (SPEC.md: Tool page anatomy, 6; CLAUDE.md: Owner decisions, 12 Nov 2026; add-next-steps owner question 4)
 
 #### Scenario: A single picture
 
-- **WHEN** PDF to JPG finishes on a one-page PDF and gives one JPG
-- **THEN** the result lists "Image to PDF" alone, linking to `/image-to-pdf`
+- **WHEN** PDF to JPG finishes on a one-page PDF and gives one JPG, and PDF to JPG and PNG names no next step
+- **THEN** the result shows no next steps and no heading for them
 
-#### Scenario: A single PNG from Extract images
+#### Scenario: A single picture from Extract images
 
-- **WHEN** Extract images finds one picture and gives one PNG
-- **THEN** the result lists "Image to PDF" alone, the same link as for a JPG
+- **WHEN** Extract images finds one picture and gives one PNG, and Extract images names no next step
+- **THEN** the result shows no next steps and no heading for them
 
 #### Scenario: A zip
 
@@ -98,7 +98,7 @@ The next steps SHALL be only pages whose accepted types include the result's typ
 #### Scenario: One part from Split PDF
 
 - **WHEN** Split PDF gives a single PDF
-- **THEN** the result lists Split PDF's next steps for a PDF
+- **THEN** the result lists Split PDF's next steps
 
 #### Scenario: A text file
 
@@ -112,12 +112,17 @@ The next steps SHALL be only pages whose accepted types include the result's typ
 
 ### Requirement: The words and place of the next steps
 
-Inside the result, after the notes and before "Go back to your file" and "Start again", the next steps SHALL show the heading "Do something else with this file", then "Download the file first. Then open one of these pages and choose it there.", then the links, named by each page's registry name. The words SHALL be drafts marked for the owner's review. (SPEC.md: Tool page anatomy, 6; How the words should read; Build phases, 6)
+Inside the result, after the notes and before "Go back to your file" and "Start again", the next steps SHALL show the heading "Do something else with this file", then "Download the file first. Then open one of these tools and choose the file there.", then the links, named by each page's registry name. The words SHALL be drafts marked for the owner's review. (SPEC.md: Tool page anatomy, 6; How the words should read; Build phases, 6)
 
 #### Scenario: The words are shown
 
 - **WHEN** a result lists next steps
 - **THEN** the heading and the sentence are shown above the links, with no exclamation mark, icon or word from "Banned patterns"
+
+#### Scenario: The heading's look
+
+- **WHEN** the next steps' heading is shown
+- **THEN** it is in bold at the body text size, with no new colour, line or box
 
 #### Scenario: Each link
 
@@ -127,7 +132,7 @@ Inside the result, after the notes and before "Go back to your file" and "Start 
 #### Scenario: A phone-sized screen
 
 - **WHEN** a result with next steps is shown 360px wide, including with text at 200%
-- **THEN** the heading, sentence and links wrap within the tool box and nothing scrolls sideways
+- **THEN** the heading, sentence and links wrap within the tool box, nothing scrolls sideways, adjacent links do not touch or overlap, and the first link stands clear of Download
 
 #### Scenario: A form or placement tool's result
 
@@ -136,7 +141,7 @@ Inside the result, after the notes and before "Go back to your file" and "Start 
 
 ### Requirement: Next steps with a keyboard and a screen reader
 
-The next steps SHALL be a list under a heading inside the result, reached by Tab after Download and before the result's buttons, each link with a visible focus outline and read by a screen reader as its words. Showing them SHALL NOT move focus or add to what the status region says. (SPEC.md: Definition of done, keyboard alone and screen reader)
+The next steps SHALL be a list straight after a heading and its sentence inside the result, reached by Tab after Download and before the result's buttons, each link with a visible focus outline and read by a screen reader as its words. Showing them SHALL NOT move focus or add to what the status region says. (SPEC.md: Definition of done, keyboard alone and screen reader)
 
 #### Scenario: Keyboard only
 

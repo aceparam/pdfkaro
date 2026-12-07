@@ -2,63 +2,85 @@
 
 ## Context
 
-See proposal.md, "Why" and "The question this change has to settle". What the code holds today:
+See proposal.md, "Why" and "Links or a handover". The owner chose "Plain links now" and "Keep, say so" on 7 Dec 2026. What the code holds today:
 
-- **The result.** `src/components/Result/Result.tsx` draws the heading (an `h2` that takes focus), an optional sentence and advice, the file's name and detail, a Download link styled as the main button, the tool's notes, an optional "Go back to your file" and "Start again". `ToolWorkspace` renders it in three places: no new file (`words.noSmaller`), a result measured against a page's target (`words.sizeTarget`), and every other result. The result's file name (`state.result.name`) is built by `outputName` or the zip naming in `useToolRun`, so its extension is always one of `pdf`, `jpg`, `png`, `txt` or `zip` (`outputExtensions` in `src/widget/format.ts`, plus `zip`; Extract images names `.jpg` or `.png` by first bytes). A run with one output is never zipped (`useToolRun`: `zipped = parts > 1`), so Split PDF, PDF to JPG and PNG and Extract images can each give a single file.
-- **The model to follow.** The damaged notice's link to Repair PDF (`add-repair-pdf`): `repairLink(tools, tool, base)` in `src/tools/queries.ts` builds a plain address at build time from the registry; `[slug].astro` passes it as `repairHref` to `ToolWidget`, which passes it to `ToolWorkspace`; the link is an ordinary `<a>` in the same tab, checked by `tests/e2e/repair-link.ts` on every PDF tool (origin, path, no query, no fragment, no `target`, at least 44px, after the button in page order).
-- **Related tools.** Each `Tool` names four to six `related` catalogue slugs; `relatedItems` keeps the published ones and never the page being built, and `ToolShell` lists them below the tool. Next steps are a different list: what to do with the new file, not pages like this one (design decision 2).
-- **What rules out storage.** `privacy`, "No page stores anything in the browser" (checked on every page by `expectNothingStored`), and `tool-page`, "Handover between tools" ("cookies, local storage, session storage, IndexedDB, `window.name` and the URL hold no part of the file"). `ToolWidget` forgets the files on `pagehide`.
-- **Harness tools** (`src/harness/tools.ts`) are typed as tools and rendered by `src/harness/page.astro` with no related tools and no `repairHref`.
+- **The result.** `src/components/Result/Result.tsx` draws the heading (an `h2` that takes focus), an optional sentence and advice, the file's name and detail, a Download link styled as the main button, the tool's notes, an optional "Go back to your file", and "Start again". `ToolWorkspace` renders it in three places: no new file (`words.noSmaller`), a result measured against a page's target (`words.sizeTarget`), and every other result.
+- **The result's type is already known.** `useToolRun` works it out when the job finishes: `named = downloadExtension(extension, output, zipped)`, one of `outputExtensions` (`pdf`, `jpg`, `png`, `txt`) or `zip`. It gives it to `outputType` for the Blob and to `outputName` for the name. It is not kept in `ResultInfo` (`src/widget/state.ts`), which holds name, size, pages, parts and was. A run with one output is never zipped (`zipped = parts > 1`), so Split PDF, PDF to JPG and PNG and Extract images can each give a single file.
+- **The model to follow.** The damaged notice's link to Repair PDF (`add-repair-pdf`):
+  - `repairLink(tools, tool, base)` in `src/tools/queries.ts` builds a plain address at build time from the registry;
+  - `[slug].astro` passes it as `repairHref` to `ToolWidget`, which passes it to `ToolWorkspace`;
+  - the link is an ordinary `<a>` in the same tab;
+  - `tests/e2e/repair-link.ts` checks it on every PDF tool: origin, path, no query, no fragment, no `target`, at least 44px tall, after the button in page order.
+- **Related tools.** Each `Tool` names four to six `related` catalogue slugs. `relatedItems(tools, tool, base, current)` keeps the published ones and never the page being built, and `ToolShell` lists them below the tool.
+- **What rules out storage.** Two existing requirements:
+  - `privacy`, "No page stores anything in the browser" (`expectNothingStored` on every page);
+  - `tool-page`, "Handover between tools".
+
+  `ToolWidget` forgets the files and the result's `blob:` address on `pagehide`.
+- **The no-upload watcher and file lists.** `tests/e2e/no-upload.ts` (`watch`, `violations(seen, siteOrigin, secrets, allowedFiles)`) and `tests/e2e/tool-files.ts`: `toolFiles(toolId).all` gives what a tool fetches after a pick; `pageFiles(slug)` gives what a page fetches before one.
+- **Harness tools** (`src/harness/tools.ts`) are typed as tools. `src/harness/page.astro` renders them with no related tools and no `repairHref`.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- Every result that gives one file of a kind another published tool takes offers up to three next steps, chosen in the registry, as plain links that hold nothing of the file.
-- No request, no storage, no script outside the existing island, no new built file; page weight within the stops below.
-- One rule, tested once, decides which links a result shows; one e2e helper checks them on every tool.
+- Every result that gives one PDF offers up to three next steps, chosen in the registry, as plain links that hold nothing of the file.
+- No request, no storage, no script outside the existing island, and no new built file. Page weight stays within the stop points below.
+- One rule, tested once, decides which links a result shows.
+- One e2e link check serves the Repair link and the next steps.
 
 **Non-Goals:**
 
-- The in-memory handover (`add-tool-handover`). This design leaves room for it: the list of steps is data the result already holds, so a later change can turn each link into a handover without changing the registry or the rule.
+- The in-memory handover (`add-tool-handover`). The list of steps is data the result already holds, so a later change can turn each link into a handover without changing the registry or the rule.
 - Next steps for a zip (owner, 12 Nov 2026) or for text.
+- Next steps for a single picture, by default (owner question 4).
 - Changing related tools, hub pages or the text below the tool.
 
 ## Decisions
 
-### 1. Plain links now; the handover later (owner question 1)
+### 1. Plain links now; the handover later (owner, 7 Dec 2026)
 
-Options weighed, all against the existing spec's ban on cookies, local storage, session storage, IndexedDB, `window.name` and the URL:
+The options, each weighed against the existing spec's ban on cookies, local storage, session storage, IndexedDB, `window.name` and the URL:
 
 | Option | Keeps the file in memory? | Cost and risk |
 | --- | --- | --- |
-| (a) Plain link, same tab, "Download the file first" | No: the visitor chooses the downloaded file again | Small; the same as the Repair link the owner chose on 28 Nov 2026 |
-| (b1) Switch tools inside the same document | Yes: the page fetches the next tool's page (a fixed same-origin `GET`), swaps heading, sentence, text below, title, canonical, JSON-LD and the island's props, and changes the address with `history.pushState` | A client-side router on every page: a new script before a pick (page budget), Content Security Policy hashes for swapped inline blocks, Back and reload behaviour, focus and announcement on the swap, search tags that must stay right for a page that was never loaded; a shared piece larger than most tools |
-| (b2) Open the next tool in a new tab that asks its opener for the file by `postMessage` | Yes, across two tabs | A second tab (poor on a phone, against the plainer option); the receiving page must accept a file only from its own opener on its own origin, which on GitHub Pages is shared by every site of the account; the old tab keeps the file until closed, which the Privacy page must say |
-| `sessionStorage`, IndexedDB, Cache API, `window.name`, a fragment or query | Stored, not in memory | Refused by the spec and the `expectNothingStored` check |
+| (a) Plain link, same tab, "Download the file first" | No: the visitor chooses the downloaded file again | Small. The same as the Repair link (28 Nov 2026) |
+| (b1) Switch tools inside the same document | Yes. The page fetches the next tool's page (a fixed same-origin `GET`), swaps heading, sentence, text below, title, canonical, JSON-LD and the island's props, and changes the address with `history.pushState` | A client-side router on every page: a new script before a pick, Content Security Policy hashes for swapped inline blocks, Back and reload behaviour, focus and announcement on the swap, and search tags |
+| (b2) Open the next tool in a new tab that asks its opener for the file by `postMessage` | Yes, across two tabs | A second tab, poor on a phone. The receiving page must accept a file only from its own opener on an origin GitHub Pages shares with every site of the account. The old tab keeps the file |
+| `sessionStorage`, IndexedDB, Cache API, `window.name`, a fragment or query | Stored, not in memory | Refused by the spec and by `expectNothingStored` |
 | A `blob:` address passed to the next page | No: revoked when the page that made it unloads | Does not work across a same-tab navigation |
-| A service worker holding the bytes | In a worker the browser may stop at any time | No service worker ships yet (offline support is a later Phase 2 item); fragile |
+| A service worker holding the bytes | Only in a worker the browser may stop at any time | No service worker ships yet, and it is fragile |
 | `BroadcastChannel` | Only while both pages are open | Same as (b2) |
 
-(a) is recommended: it gives every result its next steps now, matches the owner's own choice for the Repair link, adds no request or script, and leaves (b1) or (b2) to a change that can be reviewed for privacy and security on its own. It departs from `SPEC.md` rule 5 and part 6 for every tool, so the owner decides before the build. The departure is written into `tool-page`, "Handover between tools", as the Repair link's is in "Damaged file state": the in-memory scenarios stay, conditioned on the handover existing, and one scenario says what the result does until then.
+The owner chose (a). The departure from `SPEC.md` rule 5 and part 6 is written into `tool-page`, "Handover between tools", as the Repair link's is in "Damaged file state". The in-memory scenarios stay, conditioned on the handover existing, and one scenario says what the result does until then.
 
 ### 2. An explicit `nextSteps` list in the registry, not one derived from `related`
 
-`Tool` gains `nextSteps: CatalogueSlug[]` (required, possibly empty), beside `related`. Deriving the list from `related` filtered by what each page accepts was tried on paper and gives poor answers: Merge PDF's related tools filtered to those taking PDFs are Split, Reorder and Rotate, while the design screen and common sense give Compress, Add page numbers and Protect. Related tools are pages like this one, for search and for a visitor who came to the wrong page; next steps are what is done with the new file. An explicit list is plainer, reviewed with the page text, and checked by the registry test (decision 6). Required, so a new tool must decide; empty is allowed only when no published tool takes its output (the registry test).
+`Tool` gains `nextSteps: CatalogueSlug[]`, required and possibly empty, beside `related`. Deriving the list from `related` gives poor answers: Merge PDF's related tools filtered to those taking PDFs are Split, Reorder and Rotate. The design screen gives Compress, Add page numbers and Protect.
 
-### 3. Built at build time, picked on the page by the result's file type
+Related tools are pages like this one, for search and for a visitor who came to the wrong page. Next steps are what is done with the new file. An explicit list is plainer, is reviewed with the page text, and is checked by the registry test (decision 6). The field is required, so every new tool must decide.
 
-- `nextStepItems(tools, tool, base, current)` in `src/tools/queries.ts` (beside `relatedItems` and `repairLink`) returns the published pages the tool names, in its order, none of the tool's own pages, each as `{ name, href, accepts }`: the page's registry name, its address through `toListItem` (`withBase`), and `acceptsFor` of that page. It is the build's only knowledge of other tools that the island receives.
-- `[slug].astro` passes it to `ToolWidget` as `nextSteps`; `ToolWidget` passes it on to `ToolWorkspace` unchanged, as it does `repairHref`. The prop is optional with an empty default, so the harness page needs no change.
-- A plain rule, `src/widget/next-steps.ts`, with no imports beyond types: `resultType(name)` maps the result's extension to a type (`pdf` → `application/pdf`, `jpg` → `image/jpeg`, `png` → `image/png`; `zip`, `txt` and anything else → none), and `nextStepsFor(steps, name)` returns `{ name, href }` for the steps whose `accepts` include that type, at most three. A zip gives none (owner, 12 Nov 2026), as does text.
-- `ToolWorkspace` calls it for the two results with a file (the ordinary one and the one measured against a target) and passes the links to `Result` as a new optional prop; the no-new-file result passes none.
-- Because the type comes from the name the page itself built, no file content is read for this, and nothing new goes to or from the worker.
+### 3. Built at build time, picked on the page by the result's extension
 
-Alternative rejected: passing every published page's words to every tool page and choosing at run time. It would add several kilobytes before a pick on every page for no gain.
+- **A private helper in `src/tools/queries.ts`** gives the published pages for a list of slugs, in order: one lookup of `allPages`, slugs with no page dropped.
+  - `relatedItems` uses it and then leaves out `current`.
+  - The new `nextStepItems(tools, tool, base)` uses it and then leaves out every page of `tool`. It needs no `current`, because the tool's own pages are always left out.
+  - Each item is `{ name, href, accepts }`: the page's registry name, its address through `toListItem` (`withBase`), and `acceptsFor` of that page.
+- **Passed on unchanged.** `[slug].astro` passes the list to `ToolWidget` as `nextSteps`, and `ToolWidget` passes it to `ToolWorkspace`, as it does `repairHref`. The prop is optional with an empty default, so the harness page needs no change.
+- **The extension goes on the result.** `ResultInfo` gains `extension: OutputExtension | 'zip'`. `useToolRun` sets it from the `named` it already works out. No second extension table is written; the name is never parsed.
+- **A plain rule, `src/widget/next-steps.ts`.** It imports `outputType` from `format.ts` and types from the registry and state.
+  - `nextStepsFor(steps, extension)` returns `{ name, href }` for the steps whose `accepts` include `outputType(extension)`, at most three.
+  - It returns none for `zip` (owner, 12 Nov 2026).
+  - `txt` gets none naturally: `outputType('txt')` is `text/plain;charset=utf-8`, which no page accepts.
+  - The heading and sentence are exported draft constants.
+- **Where it is called.** `ToolWorkspace` calls the rule for the two results with a file: the ordinary one and the one measured against a target. It passes the links to `Result` as a new optional prop. The no-new-file result passes none.
+- Nothing is read from the file for this, and nothing new goes to or from the worker.
 
-### 4. The first lists (drafts, owner question 2)
+Rejected: passing every published page's words to every tool page and choosing at run time. It adds several kilobytes before a pick on every page for no gain.
 
-At most three, the most likely next job first. Only published pages are linked; each list is checked against what the tool gives.
+### 4. The first lists (drafts, owner questions 2, 4 and 5)
+
+At most three per tool, the most likely next job first. Only published pages are linked.
 
 | Tool | Gives | Next steps |
 | --- | --- | --- |
@@ -77,86 +99,142 @@ At most three, the most likely next job first. Only published pages are linked; 
 | Repair PDF | PDF | Compress PDF, Merge PDF, Split PDF |
 | Flatten PDF | PDF | Compress PDF, Merge PDF, Protect with a password |
 | WebP and TIFF to PDF (2 pages) | PDF | Compress PDF, Merge PDF, Add page numbers |
-| PDF to JPG and PNG (2 pages) | zip, or one JPG or PNG | Image to PDF (one picture only) |
+| PDF to JPG and PNG (2 pages) | zip, or one JPG or PNG | none (owner question 4) |
 | PDF to text | text | none |
-| Extract images | zip, or one JPG or PNG | Image to PDF (one picture only) |
+| Extract images | zip, or one JPG or PNG | none (owner question 4) |
 | Add page numbers | PDF | Compress PDF, Protect with a password, Sign PDF |
 | Watermark | PDF | Compress PDF, Protect with a password, Add page numbers |
 | Sign PDF | PDF | Compress PDF, Protect with a password, Merge PDF |
 | Fill a form | PDF | Sign PDF, Flatten PDF, Compress PDF |
 | Edit PDF | PDF | Sign PDF, Compress PDF, Protect with a password |
-| Protect with a password | PDF (protected) | Compress PDF (the one tool that keeps its password; owner question 5) |
+| Protect with a password | PDF (protected) | Compress PDF |
 | Remove a password | PDF | Compress PDF, Merge PDF, Split PDF |
 
-Names are each page's registry `name` as it stands ("Add page numbers", "Protect with a password", "Resize pages to A4 or Letter", "Reorder pages", "Image to PDF"); the build reads them, so a renamed page renames its link. A picture result links to `/image-to-pdf`, which takes both JPG and PNG, rather than `/jpg-to-pdf` or `/png-to-pdf`, so the address followed does not say which kind of picture the job gave (decision 7). Compress to a target size lists no PDF tool that could grow the file past its target, such as Merge PDF; its list fits the forms and portals its pages are written for.
+That is 25 tools.
+
+- **Names** are each page's registry `name`, read by the build, so a renamed page renames its link.
+- **Compress to a target size** lists the tools its pages' visitors meet next: forms and upload portals. A signed, filled or protected file can pass the target again. Signing or filling first and compressing last is the usual order. The result gives no warning (owner question 2).
+- **Protect with a password** lists Compress PDF alone. Compress PDF and Compress to a target size are the tools that keep a password; every other tool gives back a file with none. Compress PDF needs no target chosen (owner question 5).
+- **Single pictures** list none. Image to PDF is the only published tool that takes pictures, and it would only turn the picture back into a PDF (owner question 4). If the owner chooses to list it, the link is `/image-to-pdf`, which takes both JPG and PNG, and tasks 0.2 and 4.2 add their checks.
 
 ### 5. Place, words and markup
 
-Inside `Result`, after the notes and before "Go back to your file" and "Start again" (`design/screens/merge-pdf-done.html` draws the list after Download and before "Start again"). Markup, all in the existing section:
+The next steps sit inside `Result`, after the notes and before "Go back to your file" and "Start again". `design/screens/merge-pdf-done.html` draws the list after Download and before "Start again". The markup, all inside the existing section:
 
 ```
-<h3 id={headingId} class={styles.nextHeading}>Do something else with this file</h3>
-<p class={styles.note}>Download the file first. Then open one of these pages and choose it there.</p>
-<ul class={styles.nextList} role="list" aria-labelledby={headingId}>
+<h3 class={styles.nextHeading}>Do something else with this file</h3>
+<p class={styles.note}>Download the file first. Then open one of these tools and choose the file there.</p>
+<ul class={styles.nextList} role="list">
   <li><a class="tap" href="/compress-pdf">Compress PDF</a></li> …
 </ul>
 ```
 
-- An `h3`, as the result's heading is an `h2`; no icon, no arrow, no card; links underlined as every link is; each `li` on its own line with `a.tap` (at least 44px). `role="list"` because `list-style: none` makes Safari drop the list role (as `ToolList` does).
-- The words live in `src/widget/next-steps.ts` as two exported constants, so the e2e helper and the unit tests read the same words; marked there as drafts for the owner.
-- The sentence is said before the links because following a link in the same tab leaves the result (owner question 3); it is not tied to any control and not announced, so the result's announcement stays as it is.
-- No new focus move: focus still goes to the result's heading. Tab order is the page order: Download, the links, "Go back to your file", "Start again".
-- Styles: a few lines in `Result.module.css` (heading size as the result's own heading's scale below it, no list padding, list gap); colours and type from the tokens. At 360px and with text at 200% the words wrap; the links never truncate.
+- **The heading** is an `h3`, as the result's own heading is an `h2`. It is bold at the body size (1rem), with no new colour, line or box.
+- **The list** is a `ul` with `role="list"`, because `list-style: none` makes Safari drop the list role, as in `ToolList`. It has no `aria-labelledby`; the heading comes straight before it in the page.
+- **The links** have no icon, arrow or card, and are underlined as every link is. Each `li` is on its own line, and each link uses `a.tap` (at least 44px tall). The list has a gap of at least 0.5rem between links and stands at least 1rem clear of Download, so links never touch at 360px.
+- **The words** are two exported constants in `src/widget/next-steps.ts`, so the e2e helper and the unit tests read the same words. They are marked there as drafts.
+- **The sentence** comes before the links because a link followed in the same tab leaves the result. It is not tied to any control and not announced.
+- **Focus** still goes to the result's heading. Tab order is the page order: Download, the links, "Go back to your file", "Start again".
+- **Styles** are a few lines in `Result.module.css`, from the tokens only. At 360px and with text at 200% the words wrap and no link is cut short.
 
-### 6. Registry checks
+### 6. Registry checks, page by page
 
-`tests/unit/registry.test.ts` gains, for every tool: at most three next steps, none repeated, none a page of the same tool; each named page that is published accepts at least one type the tool can give; and, when any other published page accepts a type the tool can give, at least one named page is published. What a tool can give is read from its words: `outputExtension` (default `pdf`), each page's own `outputExtension` in `words`, `'picture'` as JPG and PNG. The types of a zip are not counted (a zip gets no next steps). Harness tools carry `nextSteps: []`.
+`tests/unit/registry.test.ts` gains these checks:
+
+- **For every tool:** at most three next steps, none repeated, and none a page of the same tool.
+- **For every page of every tool:** what the page can give is read from its own output extension, through `pageWords(tool, page).outputExtension`. The default is `pdf`, and `'picture'` means JPG and PNG. Then:
+  - each named page that is published must accept at least one of those types;
+  - a page that can give a PDF must have at least one published next step;
+  - a page that gives only pictures or text may have none.
+- The types of a zip are not counted, since a zip gets no next steps.
+- Each rule is shown failing first on a changed copy of the registry.
+- Harness tools carry `nextSteps: []`.
 
 ### 7. Requests, storage and what GitHub can tell
 
-- Drawing the result makes no request: the links are anchors with plain addresses, no `rel="prefetch"` or `prerender`, no speculation rules (Astro's prefetch is not enabled in `astro.config.mjs`; the change adds none). Nothing is stored.
-- Following a link is an ordinary navigation, a `GET` for a built page, as every link on the site is; the Content Security Policy does not stop navigation and is not changed. The page's own address goes in the `Referer` header under the browser's default policy (same origin: the whole address, which never holds anything of a file).
-- What it can tell GitHub, to be said in the Privacy draft (one paragraph after the Repair one, marked as a draft): that a job on that tool page gave one file (a zip, text or no-new-file result shows no links), and for PDF to JPG and PNG and Extract images that it gave one picture. Linking pictures to `/image-to-pdf` keeps which kind of picture out of it. This is a request the visitor chooses, not one the page makes, so it is not covered by the 22 Nov 2026 uniform-requests rule, but it is named as the Repair link's is. Owner question 6 asks whether to add `rel="noreferrer"` (to hide which tool page) here and on the Repair link together.
-- Draft words: "Under some results there are links to other tools. Following one asks GitHub for that tool's page, like any link. It can tell GitHub that your job gave one file, and, through the address your browser sends with the request, on which tool page. Nothing of your file goes with it: not its contents, not its name and not a password. You choose the downloaded file again on the new page."
+- **No request when the result is drawn.** The links are anchors with plain addresses. The site asks for no prefetch: no `rel="prefetch"` or `prerender` and no speculation rules (Astro's prefetch is not enabled in `astro.config.mjs`). Hovering a link or holding the pointer on it fetches nothing. Nothing is stored.
+- **Following a link** is an ordinary navigation. It starts a `GET` for a built page, then only that page's own files before a pick. The Content Security Policy does not stop navigation and is not changed.
+  - Under the browser's default policy for same-origin requests, the `Referer` header holds the page's own address. That address never holds anything of a file.
+  - Navigating away fires `pagehide`, which already forgets the files, passwords and the result's `blob:` address.
+- **What it can tell GitHub,** for the Privacy draft. It is one paragraph after the Repair paragraph, marked as a draft, worded as the owner chose ("Keep, say so", 7 Dec 2026). Draft words:
+
+  > Under the result of a job that gave one file, some tools link to other tools. No link is shown for a zip, a text file or a job that gave no new file. Following one asks GitHub for that tool's page, like any link. GitHub can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file, and from the time of the request, roughly when the job finished. On Split PDF, one file means your file had one page. On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that size, so following one says nothing about that. Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing. Nothing of your file goes with it: not its contents, not its name and not a password. You choose the downloaded file again on the new page.
+
+  If PDF to JPG and PNG or Extract images ever names a step, a guarded sentence must be added. It says one file there means the file had one page, or exactly one picture this tool copies, and that Extract images uses the same link for a JPG and a PNG.
+- **The Repair paragraph** in `src/pages/privacy.astro` is reworded the same way: "for example through the address your browser sends", and that leaving the address out would not stop the requests being linked by IP address and timing.
+- **The uniform-requests rule.** This is a request the visitor chooses, not one the page makes, so the 22 Nov 2026 rule does not cover it. It is named as the Repair link's is.
 
 ### 8. Page weight
 
-- **Before a pick:** each tool page's island props grow by its list (up to three items of name, address and accepted types). Estimated +0.05 to +0.15 KB by gzip per tool page; hub, home and text pages unchanged. Stop and ask the owner if any page grows by more than 0.3 KB or passes 100 KB (`npm run weigh`; the heaviest is about 80.9 KB).
-- **After a pick:** `ToolWorkspace`'s chunk gains the rule and the drawing code, and its stylesheet (linked before a pick on every tool and hub page, entry 42) the few lines for the list. Estimated +0.2 to +0.4 KB JS and under 0.1 KB CSS. Stop and ask the owner past 1.0 KB after a pick or 0.15 KB of CSS.
-- No new built file, no engine file changes, so `check:worker`'s lists and "most fetched after a pick" change only by the workspace chunk.
+- **Before a pick.** Each tool page's island props grow by its list: up to three items of name, address and accepted types. The estimate is +0.05 to +0.15 KB by gzip per tool page. Hub, home and text pages are unchanged.
+  - Stop and ask the owner if any page grows by more than 0.3 KB, or passes 100 KB (`npm run weigh`; the heaviest is about 80.9 KB).
+- **After a pick.** `ToolWorkspace`'s chunk gains the rule and the drawing code. Its stylesheet gains the few lines for the list; that stylesheet is linked before a pick on every tool and hub page (entry 42). The estimate is +0.2 to +0.4 KB of JS and under 0.1 KB of CSS.
+  - Stop and ask past 1.0 KB of JS or 0.15 KB of CSS.
+- No new built file and no engine file change.
 - When WebAssembly is fetched does not change.
 
 ### 9. Threats considered
 
-- **Hostile file name.** The result's name is used only for its extension, through a fixed table; it never reaches an address or the next page. React escapes everything shown. A name like `x.pdf.zip` gives a zip only because the page named it so; the extension is the page's own.
+- **Hostile file name.** The extension comes from the page's own `named`, never from the name. React escapes everything shown. Nothing of the name reaches an address or the next page.
 - **Malicious or oversized PDF.** Not touched: no engine, worker or reading code changes. A failed job shows no result and so no links.
-- **Open redirect or injected address.** Addresses are built at build time from the registry through `withBase`; none is read from the file, the URL or the worker. The e2e helper checks origin, path, no query and no fragment.
-- **Content Security Policy.** No inline script or style, no new `src` or `href` kind; `check:csp` unchanged.
-- **Leaving the page.** Following a link fires `pagehide`, which already forgets the files, the result's address and passwords; the existing tests of that keep holding.
-- Server threats (SSRF, macros) do not apply: no server tool.
+- **Open redirect or injected address.** Addresses are built at build time from the registry through `withBase`. None is read from the file, the URL or the worker. The shared e2e check holds each to the site's origin and path, with no query and no fragment.
+- **Content Security Policy.** No inline script or style is added, and no new `src` or `href` kind; `check:csp` is unchanged.
+- **Leaving the page.** `pagehide` already forgets everything. The new tests check that the `blob:` address is dead after following and coming Back, including after a restore from the back-forward cache.
+- **Server threats** (SSRF, macros) do not apply: no server tool.
 
 ### 10. Tests
 
-- **Unit:** `next-steps.test.ts` (each extension, upper case extensions, a name with no extension, zip and text give none, at most three, order kept, `accepts` filtering); `queries.test.ts` for `nextStepItems` (published only, never the tool's own pages, under a sub-path base, in order); `registry.test.ts` (decision 6, with a failing-first copy of the registry for each rule); `privacy-page.test.ts` (the paragraph, and the guard that it goes when no tool names next steps).
-- **e2e:** a shared helper `tests/e2e/next-steps.ts` (like `repair-link.ts`): `expectNextSteps(page, names)` checks the heading and sentence, the links' names and order, each address (site origin, the page's path under the base, no query, no fragment, no `target`), height at least 44px, the list after Download and the last note and before "Start again" in page order, that the focus is still on the result's heading, and that no request is made for one second; `expectNoNextSteps(page)` checks neither heading nor links exist. Every tool's spec calls one of them in its existing result test, and in the cases with none: Split's zip, PDF to JPG on a long file, Extract images with several pictures, PDF to text, and one no-new-file case (Compress PDF). Single-file cases: Split of a one-page file, PDF to JPG and PDF to PNG of a one-page file, Extract images with one picture, and a Compress to a target size result over its target.
-- **Following one:** in `merge-pdf.spec.ts`, after a merge of a file renamed with a marker name, press Download, then Tab from Download to "Compress PDF" and press Enter: the page is `/compress-pdf` under the base with no query or fragment, the picker is shown with no file listed, the marker name is nowhere in the page, `expectNothingStored` passes, and Back shows Merge PDF's empty picker.
-- **No-upload:** Merge PDF's no-upload test continues through following the link with the watcher running (only `GET`s with no body for built files; the marker name in no address); every no-upload test's result step calls the helper's address check.
-- **Keyboard and screen reader:** the Tab order and the list's accessible name are checked in the helper; a screen reader check by hand (VoiceOver and NVDA) goes to issue #7 with the other hand checks.
-- **Look:** screenshots at 360px and 1280px of Merge PDF's result with next steps (light and dark), PDF to JPG's single picture, and Split's zip with none; banned-pattern pass on the result.
+- **Unit tests:**
+  - `next-steps.test.ts`: each extension of `outputExtensions` and `zip`, at most three, order kept, filtering by `accepts`.
+  - `queries.test.ts`: `nextStepItems` (published only, never the tool's own pages, under a sub-path base, order kept), and `relatedItems` unchanged through the shared helper.
+  - `registry.test.ts`: decision 6.
+  - `privacy-page.test.ts`: each statement of the next-steps paragraph, the reworded Repair paragraph, the picture guard, and the guard that removes the paragraph when no tool names next steps.
+- **One shared link check.** `expectPlainLink(page, link, { after })` goes in a new `tests/e2e/plain-link.ts`. It checks:
+  - the address: site origin, a path under the base, no query, no fragment, no `target`;
+  - the link stands at least 44px tall;
+  - it comes after a given element in page order.
+
+  `repair-link.ts` is moved onto it with no change in what it checks.
+- **The next-steps helper, `tests/e2e/next-steps.ts`.**
+  - `expectNextSteps(page, names)` checks:
+    - the heading, then the sentence, then the list;
+    - the links' names and order, each through `expectPlainLink`;
+    - the list after Download and the last note, and before "Start again";
+    - adjacent links do not overlap, and the first link stands clear of Download;
+    - focus is still on the result's heading;
+    - no request for one second while the pointer rests on each link in turn.
+  - `expectNoNextSteps(page)` checks that neither the heading nor the links exist.
+  - Every tool's spec calls one of them in its existing result test.
+  - Cases with none: Split's zip, a single picture from PDF to JPG, PDF to PNG and Extract images, PDF to text, and Compress PDF's no new file.
+  - Single-PDF cases: Split of a one-page file, and a Compress to a target size result over its target.
+- **Following a link,** in `merge-pdf.spec.ts`:
+  - Merge a file renamed with a marker name, press Download, Tab from Download to "Compress PDF" and press Enter.
+  - The navigation request has no body, no query and no `Sec-Purpose` or `Purpose` header. Its `Referer` is Merge PDF's plain address.
+  - Only Compress PDF's page files follow, judged by `violations` against `toolFiles('merge-pdf').all` plus `pageFiles('compress-pdf')`.
+  - The page is `/compress-pdf` under the base, with the picker shown and no file listed. The marker is in neither the title nor the HTML, and `expectNothingStored` passes.
+  - After Back, Merge PDF shows its empty picker and the result's `blob:` address gives nothing. This is checked with the back-forward cache allowed, and again with it disabled.
+- **No-upload.** Merge PDF's no-upload test continues through following the link with the watcher running. Every no-upload test's result step calls the address check.
+- **Keyboard and screen reader.** The helper checks Tab order and the heading coming straight before the list. A VoiceOver and NVDA check by hand goes to issue #7.
+- **Look.** Screenshots at 360px and 1280px of three results:
+  - Merge PDF with next steps, light and dark;
+  - PDF to JPG's single picture, with none;
+  - Split's zip, with none.
+
+  Plus a banned-pattern pass on the result.
 
 ## Risks / Trade-offs
 
-- [A visitor follows a link before downloading and loses the result] → The sentence before the links says to download first; Download comes first in the page and in Tab order; owner question 3 offers a new tab instead. The handover change removes the problem.
-- [Plain links fall short of `SPEC.md` rule 5] → Owner question 1, asked before the build; the handover scenarios stay in the spec; `add-tool-handover` is named as the follow-up.
-- [Linking a tool page that later changes what it accepts] → The registry test runs on every build and fails when a published next step no longer takes the tool's output.
-- [Following a link tells GitHub the job gave one file] → Said in the Privacy draft; owner question 6 (`rel="noreferrer"`); picture results link one address for both kinds.
-- [Protect's result offering Compress PDF asks for the password again there] → Compress PDF already asks for it with its note that the password stays in the browser; owner question 5.
-- [Lists drift from what visitors need] → Drafts for the owner's page text review in issue #7.
+- [A visitor follows a link before downloading and loses the result] → The sentence before the links says to download first. Download comes first in page order and in Tab order. Owner question 3 offers a new tab instead, and the handover change removes the problem.
+- [A tool page later changes what it accepts] → The registry test runs on every build and fails when a published next step no longer takes a page's output.
+- [Following a link tells GitHub the job gave one file, and roughly when it finished] → Said in the Privacy draft, as the owner chose (7 Dec 2026).
+- [Protect's result offers Compress PDF, which asks for the password again] → Compress PDF already asks for it, with its note that the password stays in the browser (owner question 5).
+- [A file compressed to a target and then signed can pass the target again] → No warning in the result. Owner question 2 names the usual order.
+- [The lists drift from what visitors need] → They are drafts for the owner's page text review in issue #7.
 
 ## Migration Plan
 
-None: the site has no stored state and no published result changes beyond gaining the list. To roll back, revert the pull request; no address, file or setting changes.
+None. The site has no stored state, and no published result changes beyond gaining the list. To roll back, revert the pull request; no address, file or setting changes.
 
 ## Open Questions
 
-None that change the specs, the approach or the tasks once owner question 1 is answered. The words and lists (owner questions 2, 4, 5, 7) can change in review without changing the design.
+None that change the specs, the approach or the tasks. The words and lists (owner questions 2, 3, 4, 5 and 7) can change in review without changing the design. If question 4 is answered "list it", tasks 0.2 and 4.2 add their checks.
