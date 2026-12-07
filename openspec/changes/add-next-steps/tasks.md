@@ -11,14 +11,14 @@ Questions 2, 3, 5 and 7 have defaults and do not block the build.
 
 ## 0. Before the build
 
-- [ ] 0.1 Check that `CLAUDE.md` "Owner decisions" records the 7 Dec 2026 "Plain links now", "Keep, say so" and "Link Image to PDF" decisions, and that the proposal, design and spec citations name them. Verify that no artifact says the build waits on the owner.
-- [ ] 0.2 Record any owner answers to questions 2, 3, 5 and 7 in the proposal and design. Run Image to PDF's engine on every single-picture output kind PDF to JPG and PNG and Extract images give, over `tests/fixtures/`, and record any exceptions in design decision 4. The output kinds are: PDF to JPG and PDF to PNG; Extract images' JPGs, including CMYK and Adobe JPGs; and 1-bit, palette and 16-bit PNGs. If any kind is refused, stop and say so, so the change can be updated before task 1.1.
-- [ ] 0.3 Measure the baseline. Run `npm ci`, `npm run build` and `npm run weigh`. Record in design "Page weight" each tool page's weight and the gzip sizes of the workspace chunk and its stylesheet, for the stop points in task 4.5.
+- [x] 0.1 Check that `CLAUDE.md` "Owner decisions" records the 7 Dec 2026 "Plain links now", "Keep, say so" and "Link Image to PDF" decisions, and that the proposal, design and spec citations name them. Verify that no artifact says the build waits on the owner.
+- [x] 0.2 Record any owner answers to questions 2, 3, 5 and 7 in the proposal and design. Run Image to PDF's engine on every single-picture output kind PDF to JPG and PNG and Extract images give, over `tests/fixtures/`, and record any exceptions in design decision 4. The output kinds are: PDF to JPG and PDF to PNG; Extract images' JPGs, including CMYK and Adobe JPGs; and 1-bit, palette and 16-bit PNGs. If any kind is refused, stop and say so, so the change can be updated before task 1.1.
+- [x] 0.3 Measure the baseline. Run `npm ci`, `npm run build` and `npm run weigh`. Record in design "Page weight" each tool page's weight and the gzip sizes of the workspace chunk and its stylesheet, for the stop points in task 4.5.
 
 ## 1. Registry entries
 
-- [ ] 1.1 Add `nextSteps: CatalogueSlug[]` to `Tool` in `src/tools/registry.ts`, with a comment naming this change. Fill each of the 25 published tools' lists from design decision 4 (drafts for the owner), and add `nextSteps: []` to every harness tool in `src/harness/tools.ts`. Verify `npm run check` passes.
-- [ ] 1.2 Add the per-page registry checks of design decision 6 to `tests/unit/registry.test.ts`. Show each check failing first on a changed copy of the registry: a fourth step, a repeat, an own page, a step a page's output cannot reach (for example a JPG-only step on `/pdf-to-png`), a PDF page with no published step, and a picture page that does not name Image to PDF. Verify `npm test -- registry` passes.
+- [x] 1.1 Add `nextSteps: CatalogueSlug[]` to `Tool` in `src/tools/registry.ts`, with a comment naming this change. Fill each of the 25 published tools' lists from design decision 4 (drafts for the owner), and add `nextSteps: []` to every harness tool in `src/harness/tools.ts`. Verify `npm run check` passes.
+- [x] 1.2 Add the per-page registry checks of design decision 6 to `tests/unit/registry.test.ts`. Show each check failing first on a changed copy of the registry: a fourth step, a repeat, an own page, a step a page's output cannot reach (for example a JPG-only step on `/pdf-to-png`), a PDF page with no published step, and a picture page that does not name Image to PDF. Verify `npm test -- registry` passes.
 
 ## 2. The rule, the result's extension and the query (no engine changes)
 

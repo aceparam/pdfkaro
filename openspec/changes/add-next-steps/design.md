@@ -115,6 +115,7 @@ That is 25 tools.
 - **Compress to a target size** lists the tools its pages' visitors meet next: forms and upload portals. A signed, filled or protected file can pass the target again. Signing or filling first and compressing last is the usual order. The result gives no warning (owner question 2).
 - **Protect with a password** lists Compress PDF alone. Compress PDF and Compress to a target size are the tools that keep a password; every other tool gives back a file with none. Compress PDF needs no target chosen (owner question 5).
 - **Single pictures** list Image to PDF at `/image-to-pdf`, which takes both JPG and PNG (owner, 7 Dec 2026, "Link Image to PDF", as `SPEC.md` "Tool page anatomy" part 6 asks). It is the only published tool that takes pictures. A zip from these tools still shows none (12 Nov 2026). Task 0.2 checks that Image to PDF takes every kind of single picture these tools give; any exception is recorded here.
+- **Task 0.2, measured (7 Dec 2026):** no exception. Over every PDF in `tests/fixtures/`, page 1 of PDF to JPG and of PDF to PNG (standing for any one-page file) and every picture Extract images gives (the JPGs, including the CMYK and Adobe JPGs of `extract-kinds.pdf` and `compress-kinds.pdf`, and the 1-bit, palette, grey, mask and 16-bit PNGs) were checked by Image to PDF's page check (`looksAccepted` on the first bytes), read by its `inspect` and converted by its `run`: 101 pictures (36 JPGs from PDF to JPG, 36 PNGs from PDF to PNG, 29 from Extract images), every one accepted, read as ready and converted. The files no tool reads (`damaged-cut.pdf`, `not-a-pdf.pdf`, and `damaged-xref.pdf` and `compress-json-bomb.pdf` for Extract images) give no picture. No owner answer to questions 2, 3, 5 or 7 had come by the build, so their defaults stand.
 
 ### 5. Place, words and markup
 
@@ -176,6 +177,7 @@ The next steps sit inside `Result`, after the notes and before "Go back to your 
   - Stop and ask past 1.0 KB of JS or 0.15 KB of CSS.
 - No new built file and no engine file change.
 - When WebAssembly is fetched does not change.
+- **Baseline (task 0.3, head 6576712, `npm run weigh`):** tool pages 79.7 KB (`/merge-pdf`) to 81.0 KB (`/sign-pdf`) by gzip, home 75.5 KB; every other tool page 80.0 to 80.9 KB. Exact gzip -9 bytes: `ToolWorkspace-*.js` 38,787 B, `ToolWorkspace-*.css` 2,058 B, `merge-pdf.html` 4,931 B (every page's HTML is recorded in the build's scratch notes for the comparison in task 4.5). Most fetched after a pick: 2,124.8 KB (56 files, with the WebAssembly).
 
 ### 9. Threats considered
 
@@ -192,7 +194,7 @@ The next steps sit inside `Result`, after the notes and before "Go back to your 
   - `next-steps.test.ts`: each extension of `outputExtensions` and `zip`, at most three, order kept, filtering by `accepts`.
   - `queries.test.ts`: `nextStepItems` (published only, never the tool's own pages, under a sub-path base, order kept), and `relatedItems` unchanged through the shared helper.
   - `registry.test.ts`: decision 6.
-  - `privacy-page.test.ts`: each statement of the next-steps paragraph, the reworded Repair paragraph, the picture guard, and the guard that removes the paragraph when no tool names next steps.
+  - `privacy-page.test.ts`: each statement of the next-steps paragraph, the reworded Repair paragraph, the single-picture sentence, and the guard that removes the paragraph when no tool names next steps.
 - **One shared link check.** `expectPlainLink(page, link, { after })` goes in a new `tests/e2e/plain-link.ts`. It checks:
   - the address: site origin, a path under the base, no query, no fragment, no `target`;
   - the link stands at least 44px tall;
