@@ -18,7 +18,7 @@ Each registry entry SHALL name its next steps: at most three catalogue pages, in
 
 ### Requirement: A next step takes what each page gives
 
-For each page of a tool, judged by that page's own output extension, every published next step SHALL accept at least one kind of file the page can give, by the next step's own accepted types. A page that can give a PDF SHALL have at least one published next step. A page that can give a picture SHALL name Image to PDF (`image-to-pdf`) as a next step. A page that gives only text MAY have none. (SPEC.md: Tool page anatomy, 6; Rules for the code, 1; CLAUDE.md: Owner decisions, 7 Dec 2026, "A single picture links Image to PDF")
+For each page of a tool, judged by that page's own output extension, every published next step SHALL accept at least one kind of file the page can give, by the next step's own accepted types. A page that can give a PDF SHALL have at least one published next step. A page that gives only text MAY have none. (SPEC.md: Tool page anatomy, 6; Rules for the code, 1)
 
 #### Scenario: A next step that cannot take the file
 
@@ -30,11 +30,6 @@ For each page of a tool, judged by that page's own output extension, every publi
 - **WHEN** a published tool whose pages give PDFs names no next step
 - **THEN** the registry test fails and names the tool and page
 
-#### Scenario: Pages that give pictures
-
-- **WHEN** PDF to JPG and PNG or Extract images does not name Image to PDF
-- **THEN** the registry test fails and names the tool and page
-
 #### Scenario: A page that gives text
 
 - **WHEN** PDF to text names no next step
@@ -44,3 +39,12 @@ For each page of a tool, judged by that page's own output extension, every publi
 
 - **WHEN** PDF to JPG and PNG names a step that takes JPG but not PNG
 - **THEN** the registry test fails for `/pdf-to-png` and names that page
+
+### Requirement: A page that gives pictures names Image to PDF
+
+A page that can give a picture SHALL name Image to PDF (`image-to-pdf`) as a next step, so a single JPG or PNG lists it. (SPEC.md: Tool page anatomy, 6; CLAUDE.md: Owner decisions, 7 Dec 2026, "A single picture links Image to PDF")
+
+#### Scenario: Pages that give pictures
+
+- **WHEN** PDF to JPG and PNG or Extract images does not name Image to PDF
+- **THEN** the registry test fails and names the tool and page
