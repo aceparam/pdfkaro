@@ -16,7 +16,7 @@ See proposal.md, "Why" and "Links or a handover". The owner chose "Plain links n
   - `privacy`, "No page stores anything in the browser" (`expectNothingStored` on every page);
   - `tool-page`, "Handover between tools".
 
-  `ToolWidget` forgets the files and the result's `blob:` address on `pagehide`.
+  On `pagehide`, `useToolRun` calls `clear('all')`, which forgets the files and passwords and revokes the result's `blob:` address. `ToolWidget`'s own `pagehide` listener only drops the listed files and its message.
 - **The no-upload watcher and file lists.** `tests/e2e/no-upload.ts` (`watch`, `violations(seen, siteOrigin, secrets, allowedFiles)`) and `tests/e2e/tool-files.ts`: `toolFiles(toolId).all` gives what a tool fetches after a pick; `pageFiles(slug)` gives what a page fetches before one.
 - **Harness tools** (`src/harness/tools.ts`) are typed as tools. `src/harness/page.astro` renders them with no related tools and no `repairHref`.
 
@@ -33,7 +33,6 @@ See proposal.md, "Why" and "Links or a handover". The owner chose "Plain links n
 
 - The in-memory handover (`add-tool-handover`). The list of steps is data the result already holds, so a later change can turn each link into a handover without changing the registry or the rule.
 - Next steps for a zip (owner, 12 Nov 2026) or for text.
-- Next steps for a single picture, by default (owner question 4).
 - Changing related tools, hub pages or the text below the tool.
 
 ## Decisions
@@ -78,7 +77,7 @@ Related tools are pages like this one, for search and for a visitor who came to 
 
 Rejected: passing every published page's words to every tool page and choosing at run time. It adds several kilobytes before a pick on every page for no gain.
 
-### 4. The first lists (drafts, owner questions 2, 4 and 5)
+### 4. The first lists (drafts, owner questions 2 and 5; single pictures settled by the owner, 7 Dec 2026)
 
 At most three per tool, the most likely next job first. Only published pages are linked.
 
@@ -99,9 +98,9 @@ At most three per tool, the most likely next job first. Only published pages are
 | Repair PDF | PDF | Compress PDF, Merge PDF, Split PDF |
 | Flatten PDF | PDF | Compress PDF, Merge PDF, Protect with a password |
 | WebP and TIFF to PDF (2 pages) | PDF | Compress PDF, Merge PDF, Add page numbers |
-| PDF to JPG and PNG (2 pages) | zip, or one JPG or PNG | none (owner question 4) |
+| PDF to JPG and PNG (2 pages) | zip, or one JPG or PNG | Image to PDF (one picture only) |
 | PDF to text | text | none |
-| Extract images | zip, or one JPG or PNG | none (owner question 4) |
+| Extract images | zip, or one JPG or PNG | Image to PDF (one picture only) |
 | Add page numbers | PDF | Compress PDF, Protect with a password, Sign PDF |
 | Watermark | PDF | Compress PDF, Protect with a password, Add page numbers |
 | Sign PDF | PDF | Compress PDF, Protect with a password, Merge PDF |
@@ -115,7 +114,7 @@ That is 25 tools.
 - **Names** are each page's registry `name`, read by the build, so a renamed page renames its link.
 - **Compress to a target size** lists the tools its pages' visitors meet next: forms and upload portals. A signed, filled or protected file can pass the target again. Signing or filling first and compressing last is the usual order. The result gives no warning (owner question 2).
 - **Protect with a password** lists Compress PDF alone. Compress PDF and Compress to a target size are the tools that keep a password; every other tool gives back a file with none. Compress PDF needs no target chosen (owner question 5).
-- **Single pictures** list none. Image to PDF is the only published tool that takes pictures, and it would only turn the picture back into a PDF (owner question 4). If the owner chooses to list it, the link is `/image-to-pdf`, which takes both JPG and PNG, and tasks 0.2 and 4.2 add their checks.
+- **Single pictures** list Image to PDF at `/image-to-pdf`, which takes both JPG and PNG (owner, 7 Dec 2026, "Link Image to PDF", as `SPEC.md` "Tool page anatomy" part 6 asks). It is the only published tool that takes pictures. A zip from these tools still shows none (12 Nov 2026). Task 0.2 checks that Image to PDF takes every kind of single picture these tools give; any exception is recorded here.
 
 ### 5. Place, words and markup
 
@@ -145,7 +144,8 @@ The next steps sit inside `Result`, after the notes and before "Go back to your 
 - **For every page of every tool:** what the page can give is read from its own output extension, through `pageWords(tool, page).outputExtension`. The default is `pdf`, and `'picture'` means JPG and PNG. Then:
   - each named page that is published must accept at least one of those types;
   - a page that can give a PDF must have at least one published next step;
-  - a page that gives only pictures or text may have none.
+  - a page that can give a picture must name Image to PDF (`image-to-pdf`);
+  - a page that gives only text may have none.
 - The types of a zip are not counted, since a zip gets no next steps.
 - Each rule is shown failing first on a changed copy of the registry.
 - Harness tools carry `nextSteps: []`.
@@ -160,7 +160,11 @@ The next steps sit inside `Result`, after the notes and before "Go back to your 
 
   > Under the result of a job that gave one file, some tools link to other tools. No link is shown for a zip, a text file or a job that gave no new file. Following one asks GitHub for that tool's page, like any link. GitHub can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file, and from the time of the request, roughly when the job finished. On Split PDF, one file means your file had one page. On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that size, so following one says nothing about that. Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing. Nothing of your file goes with it: not its contents, not its name and not a password. You choose the downloaded file again on the new page.
 
-  If PDF to JPG and PNG or Extract images ever names a step, a guarded sentence must be added. It says one file there means the file had one page, or exactly one picture this tool copies, and that Extract images uses the same link for a JPG and a PNG.
+  Since PDF to JPG and PNG and Extract images name Image to PDF, the paragraph also holds this sentence, always present while either tool names a step:
+
+  > On PDF to JPG and PNG, one picture means your file had one page. On Extract images, it means your file held exactly one picture this tool copies; the link is the same for a JPG and a PNG.
+
+  A unit test fails if either tool names a step and the sentence is missing.
 - **The Repair paragraph** in `src/pages/privacy.astro` is reworded the same way: "for example through the address your browser sends", and that leaving the address out would not stop the requests being linked by IP address and timing.
 - **The uniform-requests rule.** This is a request the visitor chooses, not one the page makes, so the 22 Nov 2026 rule does not cover it. It is named as the Repair link's is.
 
@@ -205,7 +209,8 @@ The next steps sit inside `Result`, after the notes and before "Go back to your 
     - no request for one second while the pointer rests on each link in turn.
   - `expectNoNextSteps(page)` checks that neither the heading nor the links exist.
   - Every tool's spec calls one of them in its existing result test.
-  - Cases with none: Split's zip, a single picture from PDF to JPG, PDF to PNG and Extract images, PDF to text, and Compress PDF's no new file.
+  - Cases with none: Split's zip, PDF to JPG's and Extract images' zips, PDF to text, and Compress PDF's no new file.
+  - Single-picture cases, each listing Image to PDF: a one-page file on PDF to JPG and on PDF to PNG, and Extract images with one picture.
   - Single-PDF cases: Split of a one-page file, and a Compress to a target size result over its target.
 - **Following a link,** in `merge-pdf.spec.ts`:
   - Merge a file renamed with a marker name, press Download, Tab from Download to "Compress PDF" and press Enter.
@@ -217,7 +222,7 @@ The next steps sit inside `Result`, after the notes and before "Go back to your 
 - **Keyboard and screen reader.** The helper checks Tab order and the heading coming straight before the list. A VoiceOver and NVDA check by hand goes to issue #7.
 - **Look.** Screenshots at 360px and 1280px of three results:
   - Merge PDF with next steps, light and dark;
-  - PDF to JPG's single picture, with none;
+  - PDF to JPG's single picture, with Image to PDF;
   - Split's zip, with none.
 
   Plus a banned-pattern pass on the result.
@@ -237,4 +242,4 @@ None. The site has no stored state, and no published result changes beyond gaini
 
 ## Open Questions
 
-None that change the specs, the approach or the tasks. The words and lists (owner questions 2, 3, 4, 5 and 7) can change in review without changing the design. If question 4 is answered "list it", tasks 0.2 and 4.2 add their checks.
+None that change the specs, the approach or the tasks. The words and lists (owner questions 2, 3, 5 and 7) can change in review without changing the design. Question 4 was settled by the owner on 7 Dec 2026 ("Link Image to PDF").

@@ -37,8 +37,8 @@ While it is a draft, the Privacy page SHALL say what following a next step or th
 
 #### Scenario: Pictures with next steps
 
-- **WHEN** PDF to JPG and PNG or Extract images names a next step
-- **THEN** a unit test fails unless the paragraph also says that one file there means one page, or exactly one picture this tool copies, and that Extract images uses the same link for a JPG and a PNG
+- **WHEN** the unit tests read the paragraph while PDF to JPG and PNG and Extract images name Image to PDF
+- **THEN** it also says that one file there means one page, or exactly one picture this tool copies, and that Extract images uses the same link for a JPG and a PNG
 
 #### Scenario: How GitHub can tell
 

@@ -35,10 +35,11 @@ This change builds (a). The in-memory handover scenarios stay in the `tool-page`
 - **Chosen in the registry.** Each tool names its next steps (`nextSteps`, at most three catalogue slugs, in order), as it names its related tools. A page links only to steps that are published, never to a page of its own tool, and only to pages whose accepted types include the kind of file the job gave. The registry test checks each page of each tool:
   - at most three steps, no duplicates, and none of the tool's own pages;
   - each published step accepts a kind of file that page can give;
-  - a page that can give a PDF names at least one published step.
+  - a page that can give a PDF names at least one published step;
+  - a page that can give a picture lists Image to PDF.
 - **By the kind of file the job gave.**
   - A PDF result lists PDF tools.
-  - A single JPG or PNG lists none by default. That covers PDF to JPG and PNG on a one-page file and Extract images with one picture. The only published tool that takes pictures is Image to PDF, which would send the visitor back to a PDF; this is owner question 4.
+  - A single JPG or PNG lists Image to PDF, at `/image-to-pdf`, which takes both (owner, 7 Dec 2026, "Link Image to PDF"). That covers PDF to JPG and PNG on a one-page file and Extract images with one picture.
   - A text file lists none: no published tool takes text.
   - **A zip lists none** (owner, 12 Nov 2026, "A zip result shows no next steps for now").
   - A job that gave no new file lists none.
@@ -50,6 +51,7 @@ This change builds (a). The in-memory handover scenarios stay in the `tool-page`
 - **The Privacy draft** gains one paragraph, marked as a draft, about what following a next step can tell GitHub:
   - A link shows only when a job gave one file: never for a zip, text or no new file.
   - On Split PDF, one file means the file had one page.
+  - On PDF to JPG and PNG, one picture means the file had one page; on Extract images, it means the file held exactly one picture this tool copies. Extract images uses the same link for a JPG and a PNG.
   - On a Compress to a target size page, the links show whether or not the target was reached.
   - The time of the request tells roughly when the job finished.
   - What GitHub learns, it learns for example through the address the browser sends. Dropping that header (`rel="noreferrer"`) would not stop requests being linked by IP address and timing.
@@ -70,7 +72,7 @@ This change builds (a). The in-memory handover scenarios stay in the `tool-page`
   - tests, including one shared e2e link check (`expectPlainLink`) used by the Repair link's helper and the new one.
 - **Out of scope:**
   - the in-memory handover (`add-tool-handover`);
-  - next steps for a zip (owner, 12 Nov 2026), for text, and by default for a single picture;
+  - next steps for a zip (owner, 12 Nov 2026) and for text;
   - opening the next tool in a new tab (owner question 3);
   - any change to engines, the worker, the page text below the tool, related tools or hub pages;
   - the other launch items.
@@ -111,6 +113,7 @@ Design "Page weight" has the figures and the points at which to stop and ask.
 ### Owner decisions this change builds on
 
 - **Next steps as plain links, and "Keep, say so" (7 Dec 2026):** questions 1 and 6 of this change's first draft, and Repair question 11.
+- **A single picture links Image to PDF (7 Dec 2026):** question 4 of this change's first draft, "Link Image to PDF". When PDF to JPG and PNG or Extract images gives one picture, the result lists `/image-to-pdf`.
 - **A zip result shows no next steps for now (12 Nov 2026).**
 - **Repair PDF: a plain link for now (28 Nov 2026):** the model for the links and their words.
 - **Requests must not depend on the file (22 Nov 2026).**
@@ -119,11 +122,10 @@ Design "Page weight" has the figures and the points at which to stop and ask.
 
 ### New questions for the owner (defaults used; none blocks the build)
 
-Questions 1 and 6 were answered on 7 Dec 2026, so the numbers below keep their first-draft order.
+Questions 1, 4 and 6 were answered on 7 Dec 2026, so the numbers below keep their first-draft order.
 
 2. **Which next steps each tool lists.** The table in design decision 4, at most three each, reviewed with the page text. Compress to a target size lists Fill a form, Sign PDF and Protect with a password, for the forms and portals its pages are written for. A signed, filled or protected file can pass the target again: signing or filling first and compressing last is the usual order, and the result gives no warning. Default: as drafted.
 3. **Same tab or new tab.** A link followed in the same tab leaves the result page, so a visitor who has not downloaded loses the result; the sentence says to download first. A new tab keeps the result but opens a tab, which `SPEC.md`'s plainer-option rule and phone use argue against. Default: same tab, as the Repair link.
-4. **After a single picture.** PDF to JPG and PNG on a one-page file, and Extract images with one picture, could list Image to PDF, the only published tool that takes pictures. It would only turn the picture back into a PDF. Default: list none.
 5. **Protect with a password lists only Compress PDF.** Compress PDF and Compress to a target size both keep the password; every other tool gives back a file with no password. Keep Compress PDF alone, as it needs no target chosen, or also link one Compress to a target size page? Default: Compress PDF alone.
 7. **Words.** "Do something else with this file" and "Download the file first. Then open one of these tools and choose the file there." Default: as drafted, reviewed with the page text in issue #7.
 

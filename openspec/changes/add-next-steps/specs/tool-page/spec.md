@@ -78,17 +78,17 @@ When a job gives one file, the result SHALL list, under a small heading, the pub
 
 ### Requirement: Next steps follow the kind of file the job gave
 
-The next steps SHALL be only pages whose accepted types include the result's file type. A zip, a text file and a job with no new file SHALL show no next steps and no heading for them, and so SHALL a single picture while no tool names a step for it. (SPEC.md: Tool page anatomy, 6; CLAUDE.md: Owner decisions, 12 Nov 2026; add-next-steps owner question 4)
+The next steps SHALL be only pages whose accepted types include the result's file type. A single JPG or PNG SHALL list Image to PDF, at `/image-to-pdf`. A zip, a text file and a job with no new file SHALL show no next steps and no heading for them. (SPEC.md: Tool page anatomy, 6; CLAUDE.md: Owner decisions, 12 Nov 2026 and 7 Dec 2026, "A single picture links Image to PDF")
 
 #### Scenario: A single picture
 
-- **WHEN** PDF to JPG finishes on a one-page PDF and gives one JPG, and PDF to JPG and PNG names no next step
-- **THEN** the result shows no next steps and no heading for them
+- **WHEN** PDF to JPG finishes on a one-page PDF and gives one JPG
+- **THEN** the result lists Image to PDF as its one next step, linked to `/image-to-pdf`
 
 #### Scenario: A single picture from Extract images
 
-- **WHEN** Extract images finds one picture and gives one PNG, and Extract images names no next step
-- **THEN** the result shows no next steps and no heading for them
+- **WHEN** Extract images finds one picture and gives one PNG
+- **THEN** the result lists Image to PDF as its one next step, linked to `/image-to-pdf`
 
 #### Scenario: A zip
 

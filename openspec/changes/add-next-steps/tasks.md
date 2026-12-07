@@ -5,18 +5,20 @@ The owner decided this change's two blocking questions on 7 Dec 2026, so the bui
 - **"Plain links now":** next steps are plain links, and the visitor downloads the file and chooses it on the next page. The in-memory handover waits for `add-tool-handover`.
 - **"Keep, say so":** links stay ordinary links, and the Privacy page says what following one can tell GitHub. This also answers Repair question 11.
 
-Questions 2, 3, 4, 5 and 7 have defaults and do not block the build.
+- **"Link Image to PDF":** when PDF to JPG and PNG or Extract images gives a single picture, the result lists `/image-to-pdf`. This settles question 4. A zip still shows none (12 Nov 2026).
+
+Questions 2, 3, 5 and 7 have defaults and do not block the build.
 
 ## 0. Before the build
 
-- [ ] 0.1 Check that `CLAUDE.md` "Owner decisions" records the 7 Dec 2026 "Plain links now" and "Keep, say so" decisions, and that the proposal, design and spec citations name them. Verify that no artifact says the build waits on the owner.
-- [ ] 0.2 Record any owner answers to questions 2 to 7 in the proposal and design. If question 4 is answered "list it", add `image-to-pdf` to PDF to JPG and PNG and to Extract images, and add task 4.2's guarded Privacy sentence. Also run Image to PDF's engine on every single-picture output kind those tools give, over `tests/fixtures/`, and record any exceptions in design decision 4. The output kinds are: PDF to JPG and PDF to PNG; Extract images' JPGs, including CMYK and Adobe JPGs; and 1-bit, palette and 16-bit PNGs. Otherwise verify the default (none) stands in the registry table.
+- [ ] 0.1 Check that `CLAUDE.md` "Owner decisions" records the 7 Dec 2026 "Plain links now", "Keep, say so" and "Link Image to PDF" decisions, and that the proposal, design and spec citations name them. Verify that no artifact says the build waits on the owner.
+- [ ] 0.2 Record any owner answers to questions 2, 3, 5 and 7 in the proposal and design. Run Image to PDF's engine on every single-picture output kind PDF to JPG and PNG and Extract images give, over `tests/fixtures/`, and record any exceptions in design decision 4. The output kinds are: PDF to JPG and PDF to PNG; Extract images' JPGs, including CMYK and Adobe JPGs; and 1-bit, palette and 16-bit PNGs. If any kind is refused, stop and say so, so the change can be updated before task 1.1.
 - [ ] 0.3 Measure the baseline. Run `npm ci`, `npm run build` and `npm run weigh`. Record in design "Page weight" each tool page's weight and the gzip sizes of the workspace chunk and its stylesheet, for the stop points in task 4.5.
 
 ## 1. Registry entries
 
 - [ ] 1.1 Add `nextSteps: CatalogueSlug[]` to `Tool` in `src/tools/registry.ts`, with a comment naming this change. Fill each of the 25 published tools' lists from design decision 4 (drafts for the owner), and add `nextSteps: []` to every harness tool in `src/harness/tools.ts`. Verify `npm run check` passes.
-- [ ] 1.2 Add the per-page registry checks of design decision 6 to `tests/unit/registry.test.ts`. Show each check failing first on a changed copy of the registry: a fourth step, a repeat, an own page, a step a page's output cannot reach (for example a JPG-only step on `/pdf-to-png`), and a PDF page with no published step. Verify `npm test -- registry` passes.
+- [ ] 1.2 Add the per-page registry checks of design decision 6 to `tests/unit/registry.test.ts`. Show each check failing first on a changed copy of the registry: a fourth step, a repeat, an own page, a step a page's output cannot reach (for example a JPG-only step on `/pdf-to-png`), a PDF page with no published step, and a picture page that does not name Image to PDF. Verify `npm test -- registry` passes.
 
 ## 2. The rule, the result's extension and the query (no engine changes)
 
@@ -46,7 +48,7 @@ Questions 2, 3, 4, 5 and 7 have defaults and do not block the build.
   - "for example through the address";
   - noreferrer would not stop linking by IP address and timing;
   - nothing of the file goes with it;
-  - the picture guard;
+  - the single-picture sentence (one picture on PDF to JPG and PNG means one page; on Extract images, exactly one picture this tool copies; the same link for a JPG and a PNG), present while either tool names a step;
   - the paragraph removed when no tool names next steps.
 
   Each guard also checks for no absolute claim and no banned word. Verify `npm test -- privacy-page` and `npm run check:seo` pass.
@@ -59,7 +61,8 @@ Questions 2, 3, 4, 5 and 7 have defaults and do not block the build.
 - [ ] 5.1 Add `tests/e2e/plain-link.ts` with `expectPlainLink(page, link, { after })`, and move `tests/e2e/repair-link.ts` onto it with no change in what it checks. Verify every spec that calls `expectRepairLink` still passes.
 - [ ] 5.2 Add `tests/e2e/next-steps.ts` with `expectNextSteps(page, names)` and `expectNoNextSteps(page)`, as design decision 10 sets out. The checks include: the heading straight before the sentence and list, the gaps, focus kept, and no request while the pointer rests on each link. Verify it fails on a link given a query or a fragment, and on an extra element between the heading and the list.
 - [ ] 5.3 Call the helper in every tool's existing result test: all 25 tools, and each page of the multi-page tools at least once.
-  - Cases with none: Split's zip, a one-page PDF to JPG and PDF to PNG, Extract images with one picture and with several, PDF to text, and Compress PDF's no new file.
+  - Cases with none: Split's zip, PDF to JPG's zip, Extract images with several pictures, PDF to text, and Compress PDF's no new file.
+  - Single-picture cases, each listing Image to PDF: a one-page PDF to JPG and PDF to PNG, and Extract images with one picture.
   - Single-PDF cases: Split of a one-page file, and Compress to a target size over its target.
 
   Verify `npm run e2e -- --trace off` passes at 360px and 1280px.
@@ -77,7 +80,7 @@ Questions 2, 3, 4, 5 and 7 have defaults and do not block the build.
 
 ## 7. Screenshots and checks
 
-- [ ] 7.1 Take screenshots at 360px and 1280px of three results: Merge PDF with next steps (light and dark), PDF to JPG's single picture, and Split PDF's zip, both with none. Check each against "Banned patterns" in `SPEC.md` and the Tool workspace look, and attach them to the pull request.
+- [ ] 7.1 Take screenshots at 360px and 1280px of three results: Merge PDF with next steps (light and dark), PDF to JPG's single picture with Image to PDF, and Split PDF's zip with none. Check each against "Banned patterns" in `SPEC.md` and the Tool workspace look, and attach them to the pull request.
 - [ ] 7.2 Run these and verify every one passes, recording the real output in the pull request:
   - `npm run lint`, `npm run check`, `npm test`;
   - `npm run build`, `npm run weigh`;
@@ -92,6 +95,6 @@ Questions 2, 3, 4, 5 and 7 have defaults and do not block the build.
 
 ## Workflow follow-up
 
-- After the pull request is merged, archive the change with `/opsx:archive`. Add its entry to `CLAUDE.md` "Where the project stands", and remove "next steps after the result" from each tool's "Not yet done" list. Zips are excepted by the owner's 12 Nov 2026 decision, and single pictures by question 4's answer.
+- After the pull request is merged, archive the change with `/opsx:archive`. Add its entry to `CLAUDE.md` "Where the project stands", and remove "next steps after the result" from each tool's "Not yet done" list. Zips are excepted by the owner's 12 Nov 2026 decision. For PDF to JPG and PNG, also remove "next steps after a single picture".
 - In `CLAUDE.md`, remove question 11 from "Repair PDF defaults", which the owner answered on 7 Dec 2026, and note that the Privacy draft now covers next-step links and the reworded Repair paragraph.
 - The handover (`add-tool-handover`) stays a later shared change. Record it under "Left for later".
