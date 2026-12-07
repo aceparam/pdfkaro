@@ -81,8 +81,16 @@ describe('the steps of a tool', () => {
   });
 
   it('ignores progress that arrives after the job has ended', () => {
-    const done = play(add('a'), { type: 'started' }, { type: 'finished', result: { name: 'a-merged.pdf', size: 10 } });
+    const done = play(add('a'), { type: 'started' }, { type: 'finished', result: { name: 'a-merged.pdf', size: 10, extension: 'pdf' } });
     expect(reducer(done, { type: 'progressed', progress: { stage: 'writing', percent: 10 } })).toBe(done);
+  });
+
+  it('keeps the kind of file the job gave on the result, for its next steps, and forgets it on Start again', () => {
+    for (const extension of ['pdf', 'jpg', 'png', 'txt', 'zip'] as const) {
+      const done = play(add('a'), { type: 'started' }, { type: 'finished', result: { name: `a.${extension}`, size: 1, extension } });
+      expect(done.result).toEqual({ name: `a.${extension}`, size: 1, extension });
+      expect(reducer(done, { type: 'reset' }).result).toBeNull();
+    }
   });
 
   it('keeps the files when a job fails or is cancelled, so the visitor can try again', () => {
@@ -163,7 +171,7 @@ describe('a job that gives no new file', () => {
     expect(state.step).toBe('done');
     expect(isNoNewFile(state.result)).toBe(true);
     expect(state.fraction).toBe(1);
-    expect(isNoNewFile(play(add('a'), { type: 'started' }, { type: 'finished', result: { name: 'a.pdf', size: 1 } }).result)).toBe(false);
+    expect(isNoNewFile(play(add('a'), { type: 'started' }, { type: 'finished', result: { name: 'a.pdf', size: 1, extension: 'pdf' } }).result)).toBe(false);
     expect(isNoNewFile(null)).toBe(false);
   });
 
@@ -246,7 +254,7 @@ describe('what the options show', () => {
     expect(play(set('top-right')).choices).toEqual({});
     const working = play(add('a'), ready(), { type: 'started' });
     expect(reducer(working, set('top-right'))).toBe(working);
-    const done = reducer(working, { type: 'finished', result: { name: 'a.pdf', size: 1 } });
+    const done = reducer(working, { type: 'finished', result: { name: 'a.pdf', size: 1, extension: 'pdf' } });
     expect(reducer(done, set('top-right'))).toBe(done);
     const failed = reducer(working, { type: 'failed', failure: 'engine' });
     expect(reducer(failed, set('top-right'))).toBe(failed);
@@ -295,7 +303,7 @@ describe('what the options show', () => {
   it('forgets a text when the last file is removed and on Start again', () => {
     const typed = play(add('a'), ready(), set('Draft', 'text'));
     expect(reducer(typed, { type: 'removed', id: 'a' })).toBe(initialState);
-    const again = [{ type: 'started' } as Action, { type: 'finished', result: { name: 'a.pdf', size: 1 } } as Action, { type: 'reset' } as Action].reduce(reducer, typed);
+    const again = [{ type: 'started' } as Action, { type: 'finished', result: { name: 'a.pdf', size: 1, extension: 'pdf' } } as Action, { type: 'reset' } as Action].reduce(reducer, typed);
     expect(again.choices).toEqual({});
   });
 
@@ -310,14 +318,14 @@ describe('what the options show', () => {
   it('forgets the choice and both texts on Start again and when the last file is removed', () => {
     const both = play(add('a'), ready(), set('Signed', 'textA'), set('b', 'way'), set('Initials', 'textB'));
     expect(both.choices).toEqual({ textA: 'Signed', way: 'b', textB: 'Initials' });
-    const again = [{ type: 'started' } as Action, { type: 'finished', result: { name: 'a.pdf', size: 1 } } as Action, { type: 'reset' } as Action].reduce(reducer, both);
+    const again = [{ type: 'started' } as Action, { type: 'finished', result: { name: 'a.pdf', size: 1, extension: 'pdf' } } as Action, { type: 'reset' } as Action].reduce(reducer, both);
     expect(again.choices).toEqual({});
     expect(reducer(both, { type: 'removed', id: 'a' })).toBe(initialState);
     expect([add('b'), ready('b')].reduce(reducer, reducer(both, { type: 'removed', id: 'a' })).choices).toEqual({});
   });
 
   it('goes back to every option at its start on Start again', () => {
-    const state = play(add('a'), ready(), set('top-right'), { type: 'started' }, { type: 'finished', result: { name: 'a.pdf', size: 1 } }, { type: 'reset' });
+    const state = play(add('a'), ready(), set('top-right'), { type: 'started' }, { type: 'finished', result: { name: 'a.pdf', size: 1, extension: 'pdf' } }, { type: 'reset' });
     expect(state).toEqual(initialState);
     expect(state.choices).toEqual({});
   });
@@ -334,7 +342,7 @@ describe('a drawing in the state', () => {
     expect(play(draw(lines)).choices).toEqual({});
     const working = reducer(drawn, { type: 'started' });
     expect(reducer(working, draw([[1, 1]]))).toBe(working);
-    const done = reducer(working, { type: 'finished', result: { name: 'a.pdf', size: 1 } });
+    const done = reducer(working, { type: 'finished', result: { name: 'a.pdf', size: 1, extension: 'pdf' } });
     expect(reducer(done, draw([[1, 1]]))).toBe(done);
     // Clear: an empty drawing.
     expect(reducer(drawn, draw([])).choices).toEqual({ drawing: [] });
@@ -359,7 +367,7 @@ describe('a drawing in the state', () => {
   it('forgets a drawing when the last file is removed and on Start again', () => {
     const drawn = play(add('a'), ready(), draw(lines));
     expect(reducer(drawn, { type: 'removed', id: 'a' })).toBe(initialState);
-    const again = [{ type: 'started' } as Action, { type: 'finished', result: { name: 'a.pdf', size: 1 } } as Action, { type: 'reset' } as Action].reduce(reducer, drawn);
+    const again = [{ type: 'started' } as Action, { type: 'finished', result: { name: 'a.pdf', size: 1, extension: 'pdf' } } as Action, { type: 'reset' } as Action].reduce(reducer, drawn);
     expect(again.choices).toEqual({});
   });
 
@@ -515,7 +523,7 @@ describe('a form, its answers and its batches (add-form-fields)', () => {
       reducer(reducer(typed, { type: 'started' }), { type: 'back-to-files' }),
       reducer(reducer(typed, { type: 'started' }), { type: 'failed', failure: 'answer-refused' }),
       reducer(reducer(reducer(typed, { type: 'started' }), { type: 'failed', failure: 'answer-refused' }), { type: 'back-to-files' }),
-      reducer(reducer(typed, { type: 'started' }), { type: 'finished', result: { name: 'a-filled.pdf', size: 10 } }),
+      reducer(reducer(typed, { type: 'started' }), { type: 'finished', result: { name: 'a-filled.pdf', size: 10, extension: 'pdf' } }),
       reducer(reducer(typed, { type: 'started' }), { type: 'progressed', progress: { stage: 'writing', percent: 50 } }),
     ];
     for (const state of kept) {
@@ -591,7 +599,7 @@ describe('a placement in the state (add-page-placement)', () => {
     state = reducer(reducer(state, { type: 'started' }), { type: 'failed', failure: 'placement-refused' });
     expect(state.failure).toBe('placement-refused');
     expect(reducer(state, { type: 'back-to-files' }).choices).toEqual({ places });
-    state = reducer(reducer(placed(), { type: 'started' }), { type: 'finished', result: { name: 'a.txt', size: 3 } });
+    state = reducer(reducer(placed(), { type: 'started' }), { type: 'finished', result: { name: 'a.txt', size: 3, extension: 'txt' } });
     expect(reducer(state, { type: 'back-to-files' }).choices).toEqual({ places });
   });
 
@@ -664,7 +672,7 @@ describe('a placement with contents in the state (add-placement-contents)', () =
     expect(state.choices).toEqual({ places, items: contents });
     state = reducer(reducer(state, { type: 'started' }), { type: 'failed', failure: 'placement-refused' });
     expect(reducer(state, { type: 'back-to-files' }).choices).toEqual({ places, items: contents });
-    state = reducer(reducer(placed(), { type: 'started' }), { type: 'finished', result: { name: 'a.txt', size: 3 } });
+    state = reducer(reducer(placed(), { type: 'started' }), { type: 'finished', result: { name: 'a.txt', size: 3, extension: 'txt' } });
     expect(reducer(state, { type: 'back-to-files' }).choices).toEqual({ places, items: contents });
   });
 
@@ -799,7 +807,7 @@ describe('pictures for placed items in the state (add-placement-pictures)', () =
     expect(state.itemPictures).toEqual(ready.itemPictures);
     state = play2(state, { type: 'started' }, { type: 'failed', failure: 'picture-refused' }, { type: 'back-to-files' });
     expect(state.itemPictures).toEqual(ready.itemPictures);
-    state = play2(state, { type: 'started' }, { type: 'finished', result: { name: 'a.txt', size: 3 } }, { type: 'back-to-files' });
+    state = play2(state, { type: 'started' }, { type: 'finished', result: { name: 'a.txt', size: 3, extension: 'txt' } }, { type: 'back-to-files' });
     expect(state.itemPictures).toEqual(ready.itemPictures);
     state = play2(state, { type: 'password-again', ids: ['a'] }, { type: 'reading-again', id: 'a' }, { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 3 } });
     expect(state.itemPictures).toEqual(ready.itemPictures);

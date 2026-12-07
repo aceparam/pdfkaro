@@ -7,7 +7,7 @@ import { overSharedBudget } from './budget';
 import type { Answer } from './form-answers';
 import { prepareForm, type AnswerLengths, type Answers, type PreparedForm } from './form-fields';
 import { fieldBatch, isOneOf, turnedAwayReasons } from './form-limits';
-import { number, progressFraction } from './format';
+import { number, progressFraction, type OutputExtension } from './format';
 import type { HeldContent } from './held-content';
 import { pictureJobWorkLimit } from './item-limits';
 import type { Drawing, Place, PlacedContent } from './option-values';
@@ -117,7 +117,12 @@ export type ItemPictureEntry = {
  * `{ none: true }` is a job that ended with no new file, because the file could
  * not be improved (a tool with `noSmaller` words): it has no name, size or link.
  */
-export type ResultInfo = { name: string; size: number; pages?: number; parts?: number; was?: number } | NoNewFile;
+/**
+ * A finished job's file: its name, size, pages or parts, the size it was, and `extension`, the download's own kind (one
+ * of `outputExtensions`, or `zip`), set from the extension the download was named with, never read from the name. The
+ * result's next steps follow it (add-next-steps, `nextStepsFor` in next-steps.ts).
+ */
+export type ResultInfo = { name: string; size: number; pages?: number; parts?: number; was?: number; extension: OutputExtension | 'zip' } | NoNewFile;
 export type NoNewFile = { none: true };
 
 /** Whether a finished job gave no new file. */

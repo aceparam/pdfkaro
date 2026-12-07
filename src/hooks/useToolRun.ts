@@ -831,6 +831,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
           pages: zipped ? undefined : resultPageCount(),
           parts: zipped ? parts : undefined,
           was: words.resultWas ? inputSize : undefined,
+          extension: named,
         },
       });
     } catch (error) {
