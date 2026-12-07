@@ -60,13 +60,13 @@ Questions 2, 3, 5 and 7 have defaults and do not block the build.
 
 - [x] 5.1 Add `tests/e2e/plain-link.ts` with `expectPlainLink(page, link, { after })`, and move `tests/e2e/repair-link.ts` onto it with no change in what it checks. Verify every spec that calls `expectRepairLink` still passes.
 - [x] 5.2 Add `tests/e2e/next-steps.ts` with `expectNextSteps(page, names)` and `expectNoNextSteps(page)`, as design decision 10 sets out. The checks include: the heading straight before the sentence and list, the gaps, focus kept, and no request while the pointer rests on each link. Verify it fails on a link given a query or a fragment, and on an extra element between the heading and the list.
-- [ ] 5.3 Call the helper in every tool's existing result test: all 25 tools, and each page of the multi-page tools at least once.
+- [x] 5.3 Call the helper in every tool's existing result test: all 25 tools, and each page of the multi-page tools at least once.
   - Cases with none: Split's zip, PDF to JPG's zip, Extract images with several pictures, PDF to text, and Compress PDF's no new file.
   - Single-picture cases, each listing Image to PDF: a one-page PDF to JPG and PDF to PNG, and Extract images with one picture.
   - Single-PDF cases: Split of a one-page file, and Compress to a target size over its target.
 
   Verify `npm run e2e -- --trace off` passes at 360px and 1280px.
-- [ ] 5.4 Add the following test to `tests/e2e/merge-pdf.spec.ts`, as design decision 10 sets out:
+- [x] 5.4 Add the following test to `tests/e2e/merge-pdf.spec.ts`, as design decision 10 sets out:
   - Tab from Download to "Compress PDF" and press Enter.
   - The navigation request has no body, no query and no `Sec-Purpose` or `Purpose` header, and its `Referer` is Merge PDF's plain address.
   - The new page is empty at its plain address, with the marker in neither its title nor its HTML, and `expectNothingStored` passes.
@@ -76,12 +76,12 @@ Questions 2, 3, 5 and 7 have defaults and do not block the build.
 
 ## 6. No-upload test
 
-- [ ] 6.1 Extend Merge PDF's no-upload test through following "Compress PDF" with the watcher running. Judge it by `violations` against `toolFiles('merge-pdf').all` plus `pageFiles('compress-pdf')`, with the marker name as a secret. Add the helper's address check to every tool's no-upload result step. Verify that each tool's no-upload test and `no-upload.spec.ts` pass, and that `uniform-requests.spec.ts` passes unchanged.
+- [x] 6.1 Extend Merge PDF's no-upload test through following "Compress PDF" with the watcher running. Judge it by `violations` against `toolFiles('merge-pdf').all` plus `pageFiles('compress-pdf')`, with the marker name as a secret. Add the helper's address check to every tool's no-upload result step. Verify that each tool's no-upload test and `no-upload.spec.ts` pass, and that `uniform-requests.spec.ts` passes unchanged.
 
 ## 7. Screenshots and checks
 
 - [x] 7.1 Take screenshots at 360px and 1280px of three results: Merge PDF with next steps (light and dark), PDF to JPG's single picture with Image to PDF, and Split PDF's zip with none. Check each against "Banned patterns" in `SPEC.md` and the Tool workspace look, and attach them to the pull request.
-- [ ] 7.2 Run these and verify every one passes, recording the real output in the pull request:
+- [x] 7.2 Run these and verify every one passes, recording the real output in the pull request:
   - `npm run lint`, `npm run check`, `npm test`;
   - `npm run build`, `npm run weigh`;
   - `npm run check:worker`, `npm run check:csp`, `npm run check:seo`, `npm run check:base`, `npm run check:harness`;
