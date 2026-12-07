@@ -52,7 +52,7 @@ Questions 2, 3, 5 and 7 have defaults and do not block the build.
   - the paragraph removed when no tool names next steps.
 
   Each guard also checks for no absolute claim and no banned word. Verify `npm test -- privacy-page` and `npm run check:seo` pass.
-- [ ] 4.3 Bring `design/screens/merge-pdf-done.html` in line: the sentence under the heading, and the list inside the result box. Do not redraw the Tool workspace look, per `design/README.md`. Replace its 360px and 1280px screenshots, and verify the README's table still names the right spec requirements.
+- [x] 4.3 Bring `design/screens/merge-pdf-done.html` in line: the sentence under the heading, and the list inside the result box. Do not redraw the Tool workspace look, per `design/README.md`. Replace its 360px and 1280px screenshots, and verify the README's table still names the right spec requirements.
 - [ ] 4.4 Read the result with each tool's own words, and check the heading, sentence and links against "Banned patterns" and "How the words should read" in `SPEC.md`. Record in the pull request that the words are drafts for issue #7.
 - [ ] 4.5 Run `npm run build` and `npm run weigh` and compare with task 0.3. Stop and ask the owner if any page grows by more than 0.3 KB before a pick, the workspace chunk by more than 1.0 KB, or its stylesheet by more than 0.15 KB. Record the figures in design "Page weight".
 

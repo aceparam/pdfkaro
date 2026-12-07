@@ -29,7 +29,7 @@ Merge PDF stands in for every tool, because all tools share one page shell. Word
 | `merge-pdf-files.html` | The working area: files with thumbnails, Move up, Move down, Remove, and the main button | `tool-page`: Working area, Reordering without drag, One main button named after the result |
 | `merge-pdf-large.html` | The warning when the files are over 100 MB | `privacy`: No fixed size limit, with a warning |
 | `merge-pdf-working.html` | "Reading file 2 of 3", the progress bar and Cancel | `tool-page`: Working state |
-| `merge-pdf-done.html` | File name, size, Download and next steps | `tool-page`: Result block, Handover between tools |
+| `merge-pdf-done.html` | File name, size, Download and next steps (with the sentence to download first) inside the result | `tool-page`: Result block, Handover between tools, Next steps after the result, The words and place of the next steps |
 | `merge-pdf-password.html` | A password field with the note that the password stays in the browser | `tool-page`: Password needed state |
 | `merge-pdf-password-wrong.html` | The same field after a wrong password | `tool-page`: Password needed state |
 | `merge-pdf-damaged.html` | Which file is damaged, and Leave this file out. No link to Repair PDF until it is published | `tool-page`: Damaged file state |
