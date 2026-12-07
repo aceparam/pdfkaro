@@ -25,8 +25,8 @@ Questions 2, 3, 5 and 7 have defaults and do not block the build.
 - [x] 2.1 Add the private "published pages for slugs, in order" helper and `nextStepItems(tools, tool, base)` to `src/tools/queries.ts`, and move `relatedItems` onto the helper. Test in `tests/unit/queries.test.ts`: published pages only, every page of the tool left out, a sub-path base, order kept, and `relatedItems`' existing tests unchanged. Verify they pass.
 - [x] 2.2 Add `extension: OutputExtension | 'zip'` to `ResultInfo` in `src/widget/state.ts`, set from `named` in `useToolRun`, and update the state tests. Verify `npm run check` and `npm test -- state` pass.
 - [x] 2.3 Add `src/widget/next-steps.ts`: `nextStepsFor(steps, extension)` built on `outputType` from `format.ts`, plus the heading and sentence as exported draft constants. Add `tests/unit/next-steps.test.ts`: each of `outputExtensions` and `zip`, at most three, order kept, filtering by `accepts`. Verify they pass and that lint allows the file under `src/widget/`.
-- [ ] 2.4 Run the tool against every file in `tests/fixtures/`. This change touches no engine, so run the full unit suite (`npm test`), whose engine loops run every engine over every fixture. Record in design "Tests" that every engine's outputs are unchanged, and which result kind each tool gives (PDF, one picture, zip, text, no new file), matching decision 4.
-- [ ] 2.5 Confirm that no dependency is added (`package.json` and `package-lock.json` unchanged), so no `LICENSES.md` line is needed. Record it in the pull request.
+- [x] 2.4 Run the tool against every file in `tests/fixtures/`. This change touches no engine, so run the full unit suite (`npm test`), whose engine loops run every engine over every fixture. Record in design "Tests" that every engine's outputs are unchanged, and which result kind each tool gives (PDF, one picture, zip, text, no new file), matching decision 4.
+- [x] 2.5 Confirm that no dependency is added (`package.json` and `package-lock.json` unchanged), so no `LICENSES.md` line is needed. Record it in the pull request.
 
 ## 3. Wiring through the island (no worker changes)
 
@@ -35,12 +35,12 @@ Questions 2, 3, 5 and 7 have defaults and do not block the build.
 
 ## 4. The result and the page text
 
-- [ ] 4.1 Draw the next steps in `Result` as design decision 5 sets out: an `h3` at 1rem bold with no new colour, line or box; the sentence; a `ul role="list"` with no `aria-labelledby`; `a.tap` links. Place them after the notes and before "Go back to your file" and "Start again". Style from the tokens only, in `Result.module.css`. Verify at 360px (also with text at 200%) and at 1280px:
+- [x] 4.1 Draw the next steps in `Result` as design decision 5 sets out: an `h3` at 1rem bold with no new colour, line or box; the sentence; a `ul role="list"` with no `aria-labelledby`; `a.tap` links. Place them after the notes and before "Go back to your file" and "Start again". Style from the tokens only, in `Result.module.css`. Verify at 360px (also with text at 200%) and at 1280px:
   - nothing scrolls sideways;
   - each link is at least 44px tall;
   - adjacent links have a visible gap and do not overlap;
   - the first link stands at least 1rem clear of Download.
-- [ ] 4.2 Add the Privacy draft's next-steps paragraph (design decision 7) to `src/pages/privacy.astro` after the Repair paragraph, with a draft comment naming this change and its tests. Reword the Repair paragraph to say "for example through the address your browser sends", and that leaving the address out would not stop requests being linked by IP address and timing. Extend `tests/unit/privacy-page.test.ts` with one guard per statement:
+- [x] 4.2 Add the Privacy draft's next-steps paragraph (design decision 7) to `src/pages/privacy.astro` after the Repair paragraph, with a draft comment naming this change and its tests. Reword the Repair paragraph to say "for example through the address your browser sends", and that leaving the address out would not stop requests being linked by IP address and timing. Extend `tests/unit/privacy-page.test.ts` with one guard per statement:
   - only when a job gave one file, never a zip, text or no new file;
   - Split PDF's one page;
   - Compress to a target size's links shown whether or not the target was reached;
@@ -53,13 +53,13 @@ Questions 2, 3, 5 and 7 have defaults and do not block the build.
 
   Each guard also checks for no absolute claim and no banned word. Verify `npm test -- privacy-page` and `npm run check:seo` pass.
 - [x] 4.3 Bring `design/screens/merge-pdf-done.html` in line: the sentence under the heading, and the list inside the result box. Do not redraw the Tool workspace look, per `design/README.md`. Replace its 360px and 1280px screenshots, and verify the README's table still names the right spec requirements.
-- [ ] 4.4 Read the result with each tool's own words, and check the heading, sentence and links against "Banned patterns" and "How the words should read" in `SPEC.md`. Record in the pull request that the words are drafts for issue #7.
-- [ ] 4.5 Run `npm run build` and `npm run weigh` and compare with task 0.3. Stop and ask the owner if any page grows by more than 0.3 KB before a pick, the workspace chunk by more than 1.0 KB, or its stylesheet by more than 0.15 KB. Record the figures in design "Page weight".
+- [x] 4.4 Read the result with each tool's own words, and check the heading, sentence and links against "Banned patterns" and "How the words should read" in `SPEC.md`. Record in the pull request that the words are drafts for issue #7.
+- [x] 4.5 Run `npm run build` and `npm run weigh` and compare with task 0.3. Stop and ask the owner if any page grows by more than 0.3 KB before a pick, the workspace chunk by more than 1.0 KB, or its stylesheet by more than 0.15 KB. Record the figures in design "Page weight".
 
 ## 5. End-to-end tests
 
-- [ ] 5.1 Add `tests/e2e/plain-link.ts` with `expectPlainLink(page, link, { after })`, and move `tests/e2e/repair-link.ts` onto it with no change in what it checks. Verify every spec that calls `expectRepairLink` still passes.
-- [ ] 5.2 Add `tests/e2e/next-steps.ts` with `expectNextSteps(page, names)` and `expectNoNextSteps(page)`, as design decision 10 sets out. The checks include: the heading straight before the sentence and list, the gaps, focus kept, and no request while the pointer rests on each link. Verify it fails on a link given a query or a fragment, and on an extra element between the heading and the list.
+- [x] 5.1 Add `tests/e2e/plain-link.ts` with `expectPlainLink(page, link, { after })`, and move `tests/e2e/repair-link.ts` onto it with no change in what it checks. Verify every spec that calls `expectRepairLink` still passes.
+- [x] 5.2 Add `tests/e2e/next-steps.ts` with `expectNextSteps(page, names)` and `expectNoNextSteps(page)`, as design decision 10 sets out. The checks include: the heading straight before the sentence and list, the gaps, focus kept, and no request while the pointer rests on each link. Verify it fails on a link given a query or a fragment, and on an extra element between the heading and the list.
 - [ ] 5.3 Call the helper in every tool's existing result test: all 25 tools, and each page of the multi-page tools at least once.
   - Cases with none: Split's zip, PDF to JPG's zip, Extract images with several pictures, PDF to text, and Compress PDF's no new file.
   - Single-picture cases, each listing Image to PDF: a one-page PDF to JPG and PDF to PNG, and Extract images with one picture.
@@ -80,7 +80,7 @@ Questions 2, 3, 5 and 7 have defaults and do not block the build.
 
 ## 7. Screenshots and checks
 
-- [ ] 7.1 Take screenshots at 360px and 1280px of three results: Merge PDF with next steps (light and dark), PDF to JPG's single picture with Image to PDF, and Split PDF's zip with none. Check each against "Banned patterns" in `SPEC.md` and the Tool workspace look, and attach them to the pull request.
+- [x] 7.1 Take screenshots at 360px and 1280px of three results: Merge PDF with next steps (light and dark), PDF to JPG's single picture with Image to PDF, and Split PDF's zip with none. Check each against "Banned patterns" in `SPEC.md` and the Tool workspace look, and attach them to the pull request.
 - [ ] 7.2 Run these and verify every one passes, recording the real output in the pull request:
   - `npm run lint`, `npm run check`, `npm test`;
   - `npm run build`, `npm run weigh`;
