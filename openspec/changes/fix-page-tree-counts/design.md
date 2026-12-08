@@ -228,7 +228,7 @@ Against the ceilings (1.19 GB Node, 1.36 GB Chromium): every new peak is under t
 No built file is added, moved or removed (70 files). Gzip, level 9, `main` → this branch:
 
 - `inspect-*.js` 447 → 2,396 B (+1,949): the page-tree check and the dictionary reader now live with the shared reading; `plain-*.js` 4,001 → 3,531 B (−470), as the dictionary reader left it.
-- `tool.worker-*.js` 8,186 → 8,706 B (+520): the comparison with PDF.js, the walks kept, the new message and the reason's string. The plan said the worker would grow only by the reason's string; the comparison (decision 5) is worker code.
+- `tool.worker-*.js` 8,186 → 8,700 B (+514): the comparison with PDF.js, the walks kept, the new message and the reason's string. The plan said the worker would grow only by the reason's string; the comparison (decision 5) is worker code.
 - `ToolWorkspace-*.js` 38,854 → 39,167 B (+313): the notice and row words and the tree-mismatch handling.
 - `pdf.worker.min-*.mjs` 371,886 → 371,519 B (−367): the linearization reader is no longer reached.
 - Engines: `repair-pdf` +294, `pdf-to-images` +75, `pdf-to-text` +47, `crop-pdf` +21, `fill-pdf-form` +13; `thumbnail` +69, `pages` +62, `fields` +36, `stamp` +20; the rest within ±10 B.
@@ -260,7 +260,7 @@ Still open (defaults used; none blocks the build):
 4. **PDF.js's recovery reading:** when a file's cross-reference table is broken, PDF.js rebuilds it by scanning and can read an object differently from qpdf. The comparisons at reading and while drawing still catch a different page object; a different non-page object (one picture or font) is the remaining gap (Risks). Switching recovery off would change which files get previews, so it is not done here (Left for later). Default: leave it for later.
 
 5. **Repeated page listings** (as built, departure 1): any page object listed twice is damaged with the Repair link, as PDF.js can count or show other pages; more than 1,000 extra listings stay too many parts to check. Default as built.
-6. **Weight after a pick**: about +2.0 to +2.6 KB on every PDF page and +520 B in the tool worker, against "well under 1 KB" planned (As built, Weight). Default accept.
+6. **Weight after a pick**: about +2.0 to +2.6 KB on every PDF page and +514 B in the tool worker, against "well under 1 KB" planned (As built, Weight). Default accept.
 7. **Drawings in a fresh reading worker are not compared** (departure 2), and each PDF is opened once more by PDF.js at reading (departure 3). Default accept for now.
 8. **The words below Compress PDF and other tools** still say "There is no fixed limit" on size, which stays true for a file's size; the too-many-parts limit is on its internal listing (page text review). Default leave as is.
 
