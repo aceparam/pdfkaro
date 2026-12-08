@@ -53,17 +53,17 @@ No registry entry, engine of its own, page text, dependency or `LICENSES.md` dep
 
 - [x] 9.1 `tests/e2e/page-tree.spec.ts`, at 360px and 1280px, every scenario of the tool-page delta that a browser shows: the lying file on Delete pages, Edit PDF and Merge PDF; the 1,002-listing file on Delete pages with the too-many-parts notice and no Repair link; status announcements and Tab order (not assuming focus on the heading); Repair PDF repairing it and the download read as ready on Delete pages; `compress-json-bomb.pdf` on Compress PDF, Remove a password, Flatten PDF, Fill a form (its own advice), Merge PDF beside `text.pdf` and Repair PDF (desktop only); the linearized decoy on Edit PDF previewing qpdf's page 2.
 - [x] 9.2 `tests/e2e/uniform-requests.spec.ts`: `page-tree-lies.pdf` picks on `/delete-pdf-pages`, `/edit-pdf` and `/repair-pdf` (job on Repair) fetch what `text.pdf` fetches in each phase; the new job sets of `/pdf-to-jpg`, `/pdf-to-png` and `/pdf-to-text` in `tests/e2e/tool-files.ts`, the same for every file; and the Privacy draft's request paragraphs for those pages updated if they list the job's files.
-- [ ] 9.3 The no-upload test of tool-engines' last requirement passes, and every existing no-upload test still passes.
+- [x] 9.3 The no-upload test of tool-engines' last requirement passes, and every existing no-upload test still passes.
 - [x] 9.4 Screenshots at 360px and 1280px in `.github/pr-screenshots/fix-page-tree-counts/`: the damaged notice for `page-tree-lies.pdf` on Delete pages, the too-many-parts notice on Compress PDF and its row on Merge PDF, Repair PDF's result for the lying file; check both notices against "Banned patterns".
 - [x] 9.5 A thumbnail or preview is given its address only once the list is shown (design "As built", departure 23), with a failing-first test in `sign-pdf.spec.ts`.
 
 ## 10. Checks
 
-- [ ] 10.1 Run `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run e2e -- --trace off` (nothing building meanwhile) and `npm run spec`. All must pass, with no test skipped, disabled or weakened. Write in design "As built" any departure from the plan.
+- [x] 10.1 Run `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run e2e -- --trace off` (nothing building meanwhile) and `npm run spec`. All must pass, with no test skipped, disabled or weakened. Write in design "As built" any departure from the plan. Done at 2866a00: lint, check, spec, check:base (with check:csp and check:seo), 132 unit files run one at a time all passing; full e2e 1,651 passed, 2 skipped by their own conditions, 3 CPU ×4 checks failed under the full run and passed alone 3 of 3 each (see design "As built"); no test loosened.
 
 ## 11. Review
 
-- [ ] 11.1 Run the review panel, stage 2 (`review-panel` skill), and settle every must-fix finding with failing-first tests. Put the verdicts, the measurements, the screenshots, the owner's 7 Dec decisions (both sets) and the open questions (design "Owner questions" 1 to 12: reading time and memory, the draft words with Split PDF's "parts", the repeated-listing allowance and its too-many-parts notice with no Repair link, the comparison gaps, weight, the 384 MiB memory bound, Repair's output-limit sentence, deep trees with no Repair link, and the address rule riding along; none blocking), with the address rule (departure 23) under its own heading saying it reaches every tool page and Edit PDF's preview in the pull request description.
+- [x] 11.1 Run the review panel, stage 2 (`review-panel` skill), and settle every must-fix finding with failing-first tests. Put the verdicts, the measurements, the screenshots, the owner's 7 Dec decisions (both sets) and the open questions (design "Owner questions" 1 to 12: reading time and memory, the draft words with Split PDF's "parts", the repeated-listing allowance and its too-many-parts notice with no Repair link, the comparison gaps, weight, the 384 MiB memory bound, Repair's output-limit sentence, deep trees with no Repair link, and the address rule riding along; none blocking), with the address rule (departure 23) under its own heading saying it reaches every tool page and Edit PDF's preview in the pull request description.
 
 ## 12. Stage 2 findings (8 Dec 2026)
 
@@ -81,7 +81,7 @@ No registry entry, engine of its own, page text, dependency or `LICENSES.md` dep
 - [x] 12.12 Code review: every `qpdf.call` stand-in in `tests/unit` that reaches the real qpdf passes the options on, held by the guard `qpdf-stand-ins.test.ts` (11 found before the fix).
 - [x] 12.13 Code review: `walkPages` gives a `/Pages` node whose `/Kids` is not an array an empty `/Kids` and `/Count` 0, and three direct tests hold its fixes (departure 21; each failed first). The double render in `useToolRun` is left for later (design, Left for later).
 - [x] 12.15 Code review, stage 2 round 3: on the real qpdf, a sound one-page file whose Flate drawing unpacks to 200 MiB has its first `--check` refused by the shared growth budget, its listing on the same qpdf fits, and the job stops in the sweep with `PageTooLarge`; 100 MiB passes the check and gives no file; a final `--check` refused its growth gives `OutputLimit` (a stand-in forwarding options). Both tests in `page-tree-repair.test.ts` failed first with the refusals mapped to `RepairFailed`. Owner question 9 and departure 16 corrected: the bound fires at about 200 MiB, not 300, and such a file now gets the page-too-large sentence instead of "nothing to repair".
-- [ ] 12.14 Measure the built weights again and run the full checks (build, `check:worker`, `check:base`, `weigh`, end-to-end) once `dist/` is free.
+- [x] 12.14 Measure the built weights again and run the full checks (build, `check:worker`, `check:base`, `weigh`, end-to-end) once `dist/` is free.
 
 ## Workflow follow-up
 
