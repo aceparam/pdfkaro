@@ -443,7 +443,6 @@ test.describe('files that are not filled', () => {
     const cases: [Given, string][] = [
       [asFile('xfa-only.pdf', await xfaOnly()), "It is a form made with Adobe's XFA alone, which this tool cannot read. Open it in Adobe Acrobat Reader to fill it in."],
       [asFile('many.pdf', await manyFields(2001)), 'It has more than 2,000 fields, more than this tool can list. Open it in a PDF reader to fill it in.'],
-      ['compress-json-bomb.pdf', 'This form is too large for this tool to check. Open it in a PDF reader to fill it in.'],
     ];
     for (const [file, advice] of cases) {
       await openPage(page);
@@ -452,6 +451,13 @@ test.describe('files that are not filled', () => {
       await expect(page.locator('p:not([role=status])', { hasText: advice }).first()).toBeVisible();
       await expect(page.getByRole('button', { name: 'Choose another file' }).first()).toBeVisible();
     }
+    // A file whose listing passes the cap is turned away by the shared reading first (fix-page-tree-counts): the shared
+    // heading, with this tool's own advice.
+    await openPage(page);
+    await pick(page, 'compress-json-bomb.pdf');
+    await expect(page.getByRole('heading', { name: 'compress-json-bomb.pdf has too many parts inside for this tool to check.' })).toBeVisible({ timeout: 60000 });
+    await expect(page.locator('p:not([role=status])', { hasText: 'Open it in a PDF reader to fill it in.' }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose another file' }).first()).toBeVisible();
   });
 
   test('a field drawing that unpacks to 1 GiB: that field is left as it is, and the other is filled (fix-field-drawing-reads)', async ({ page }) => {

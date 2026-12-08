@@ -21,15 +21,16 @@
 // document is opened afresh every 2,000 pages, so PDF.js lets go of the pages it
 // has read. The PDF is only read, never changed.
 
-import { inspectPdf } from '../inspect';
+import { inspectPdf, readPdf } from '../inspect';
 import { openDocument, type TextPiece } from '../thumbnail';
+import { expectWalkedPage } from '../page-tree';
 import type { Engine, EngineModule, Inspector } from '../types';
 import { chunkWork, documentRunPages, heldLineBytes, heldLinePieces, maxTextBytes, maxTextWork, pageCost, pieceWork, tidyEvery } from '../../widget/text-limits';
 import { OutputTooLarge } from '../../widget/zip-limits';
 import { markUnnamed } from '../../widget/marks';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
-export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['pdfjs'] };
+export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['qpdf', 'pdfjs'] };
 
 /** The limits a text file keeps to; tests pass small ones. */
 export type TextLimits = { maxBytes: number; maxWork: number; heldPieces: number; heldBytes: number };
@@ -380,12 +381,18 @@ export function makeRun(limits: Partial<TextLimits> = {}, every = tidyEvery, run
     const file = files[0];
     if (!file || files.length !== 1) throw new Error('This tool takes one file.');
     const password = passwordOf(options);
+    // qpdf lists and walks the page tree first (fix-page-tree-counts, design decision 5), keeping only the page ids: its
+    // qpdf and the listing are let go inside readPdf, before PDF.js opens the file.
+    const { pageIds: ids } = await readPdf(file, password, tools);
+    if (!ids) throw new Error('The pages could not be read.');
     // qpdf has read the file before the job and asked for any password; PDF.js opens it with the same one. PDF.js takes
     // over the bytes it is given, so the first run gets the file itself, with no copy.
     let doc = await openDocument(file, password, tools);
     try {
       const out = new TextFile(limits);
       const pages = doc.pages;
+      // PDF.js must count the walk's pages and find each page read as the walk found it.
+      if (pages !== ids.length) throw new Error('The pages could not be read.');
       // A file of more pages than a run is asked back from PDF.js once, for the later runs: each gets a copy, the last one
       // the bytes themselves.
       let bytes = pages > runPages ? await doc.data() : undefined;
@@ -403,6 +410,7 @@ export function makeRun(limits: Partial<TextLimits> = {}, every = tidyEvery, run
           if (doc.pages !== pages) throw new Error('The pages could not be read.');
         }
         onProgress({ stage: 'working', unit: 'page', done: page, total: pages });
+        await expectWalkedPage(doc, page, ids);
         out.startPage(page);
         const { refused } = await doc.text(page, (pieces) => out.add(pieces));
         refusedOnce ||= refused;

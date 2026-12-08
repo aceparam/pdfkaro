@@ -90,7 +90,7 @@ describe('what one zip can hold', () => {
       qpdf: async () => {
         const qpdf = await counting.qpdf!();
         const call = (qpdf as Qpdf).call.bind(qpdf);
-        (qpdf as Qpdf).call = (args) => (args.includes('--show-npages') ? { code: 0, out: '70000\n', printed: '70000\n' } : call(args));
+        (qpdf as Qpdf).call = (args, options) => (args.includes('--show-npages') ? { code: 0, out: '70000\n', printed: '70000\n' } : call(args, options));
         return qpdf;
       },
     };

@@ -61,6 +61,8 @@ export type PdfjsModule = {
         getAnnotations?(options: { intent: string }): Promise<{ subtype?: unknown; rect?: unknown; annotationFlags?: unknown }[]>;
         /** The page's text, in chunks of items, as PDF.js reads it from the drawing. Reading text needs it; the tests' stand-ins may leave it out. */
         streamTextContent?(): ReadableStream<{ items?: unknown }>;
+        /** The page's object number and generation, as PDF.js found it. The page-tree comparison needs it; the tests' stand-ins may leave it out. */
+        ref?: { num: number; gen: number } | null;
       }>;
       /** Clears PDF.js's document-wide cache of fonts and other shared objects (`tidy`). The tests' stand-ins may leave it out. */
       cleanup?(): Promise<void>;
@@ -204,6 +206,11 @@ export type OpenDocument = {
    * was given (PDF to text's runs of pages).
    */
   data(): Promise<Uint8Array>;
+  /**
+   * Page `page` (1-based)'s object as PDF.js found it, `N G R` with its generation, so the worker can compare it with
+   * the page qpdf's walk found for that number (fix-page-tree-counts, design decision 5). Throws when PDF.js gives none.
+   */
+  pageRef(page: number): Promise<string>;
   /** Closes the document and lets go of its copy of the file. Safe to call twice. */
   close(): Promise<void>;
 };
@@ -725,6 +732,12 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
         const scale = Math.min(box.width / natural.width, box.height / natural.height);
         // Thumbnails keep the way PDF.js draws annotations by default.
         return (await drawPage(pdfPage, scale, { maxPixels: maxImagePixels, format: 'png', annotationMode: pdfjs.AnnotationMode.ENABLE })).bytes;
+      }),
+    pageRef: (page) =>
+      bounded(page, async () => {
+        const ref = (await pageOf(page)).ref;
+        if (!ref || !Number.isSafeInteger(ref.num) || !Number.isSafeInteger(ref.gen) || ref.num < 1 || ref.gen < 0) throw new Error('The page has no object.');
+        return `${ref.num} ${ref.gen} R`;
       }),
     async size(page) {
       const known = sizes.get(page);

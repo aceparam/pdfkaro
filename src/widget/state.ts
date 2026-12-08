@@ -6,7 +6,7 @@ import type { FileCost, InspectOutcome, PictureOutcome, Progress, TurnedAwayReas
 import { overSharedBudget } from './budget';
 import type { Answer } from './form-answers';
 import { prepareForm, type AnswerLengths, type Answers, type PreparedForm } from './form-fields';
-import { fieldBatch, isOneOf, turnedAwayReasons } from './form-limits';
+import { fieldBatch, isOneOf, treeReasons, turnedAwayReasons } from './form-limits';
 import { number, progressFraction, type OutputExtension } from './format';
 import type { HeldContent } from './held-content';
 import { pictureJobWorkLimit } from './item-limits';
@@ -49,6 +49,8 @@ export type FileEntry = {
   shared?: true;
   /** For an `unsupported` file a form tool turned away: why (add-form-fields), so the notice gives that reason's advice. */
   turnedAway?: TurnedAwayReason;
+  /** For an `unsupported` PDF too large inside to check its page tree (fix-page-tree-counts): the shared words, no Repair link. */
+  tooManyParts?: true;
 };
 
 export type Step = 'empty' | 'listing' | 'working' | 'done' | 'failed';
@@ -348,7 +350,7 @@ function step(state: State, action: Action): State {
       const files = state.files.map((file): FileEntry => {
         if (file.id !== action.id) return file;
         return {
-          ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', ...(outcome.kind === 'wrong-password' ? [] : (['askedAgain'] as const))]),
+          ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', 'tooManyParts', ...(outcome.kind === 'wrong-password' ? [] : (['askedAgain'] as const))]),
           status: statusFor[outcome.kind],
           checking: false,
           pages: outcome.kind === 'ready' ? outcome.pages : file.pages,
@@ -357,6 +359,7 @@ function step(state: State, action: Action): State {
           ...(outcome.kind === 'too-large' ? { tooLarge: tooLargeOf(outcome) } : {}),
           ...(outcome.kind === 'unsupported' && outcome.reason === 'browser' ? { browser: true as const } : {}),
           ...(turnedAway ? { turnedAway } : {}),
+          ...(outcome.kind === 'unsupported' && isOneOf(treeReasons, outcome.reason) ? { tooManyParts: true as const } : {}),
         };
       });
       // The same form read again (its password typed again after a result): its answers and the batch shown are kept.
@@ -437,7 +440,7 @@ function step(state: State, action: Action): State {
       const at = action.file - 1;
       // A number that does not name a listed file: the failure sentence instead.
       if (!Number.isSafeInteger(action.file) || at < 0 || at >= state.files.length) return { ...state, step: 'failed', progress: null, failure: 'file-damaged' };
-      const files = state.files.map((file, index): FileEntry => (index === at ? { ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway']), status: 'damaged', checking: false } : file));
+      const files = state.files.map((file, index): FileEntry => (index === at ? { ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', 'tooManyParts']), status: 'damaged', checking: false } : file));
       return { ...state, step: 'listing', progress: null, fraction: 0, failure: null, failedPage: null, failedLimit: null, result: null, files: withBudget(files) };
     }
     case 'back-to-files':

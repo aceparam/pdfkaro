@@ -50,6 +50,7 @@ import { qpdfOn, recordingTools } from './stamp-helpers';
 import { predictorForm } from './flatten-files';
 import type { Qpdf } from '../../src/engines/qpdf';
 import type { EngineTools } from '../../src/engines/types';
+import { splitWalked } from '../../src/workers/worker-core';
 
 // ---------------------------------------------------------------------------
 // Turning a file away, timed against a reference timed in the same test (the follow-up of CLAUDE.md entries 50 and
@@ -481,9 +482,9 @@ describe('full field names qpdf builds, counted before flattening (fix-flatten-f
       qpdf: async () => {
         const qpdf = (await tools.qpdf!()) as Qpdf;
         const call = qpdf.call.bind(qpdf);
-        qpdf.call = (args: string[]) => {
+        qpdf.call = (args: string[], options?: Parameters<Qpdf['call']>[1]) => {
           if (args.some((arg) => arg.startsWith('--flatten-annotations'))) flattening.push(args);
-          return call(args);
+          return call(args, options);
         };
         return qpdf;
       },
@@ -615,9 +616,9 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
       qpdf: async () => {
         const qpdf = (await tools.qpdf!()) as Qpdf;
         const call = qpdf.call.bind(qpdf);
-        qpdf.call = (args: string[]) => {
+        qpdf.call = (args: string[], options?: Parameters<Qpdf['call']>[1]) => {
           if (args.some((arg) => arg.startsWith('--flatten-annotations'))) flattening.push(args);
-          return call(args);
+          return call(args, options);
         };
         return qpdf;
       },
@@ -853,9 +854,17 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
   });
 
   it('turns away page resources found past the page-tree depth limit, and charges them exactly above it (stage 2 round 4)', async () => {
-    // qpdf climbs a page tree of any depth; the plan climbs 64 levels and turns away a page it could not finish.
+    // qpdf climbs a page tree of any depth; the plan climbs 64 levels and turns away a page it could not finish. Since
+    // fix-page-tree-counts the shared reading turns a tree deeper than 64 levels away as too many parts to check first
+    // (damaged before its stage 2, which Repair PDF could not fix), and the page reading the plan and the job are made
+    // from stops on the same check, so such a tree never reaches the plan's own cut.
     for (const kind of ['array', 'xobject'] as const) {
-      await turnedAwayAs(deepTreeForm(1000, 70, kind, 100_000), `${kind} at depth 70`, 'page-copies');
+      const bytes = deepTreeForm(1000, 70, kind, 100_000);
+      const { counting, flattening } = watched();
+      await expect(planOf(bytes), kind).rejects.toThrow('The pages could not be read.');
+      expect(splitWalked(await makeInspect()(bytes, undefined, counting)).outcome, kind).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
+      await expect(makeRun()([bytes], { passwords: [] }, () => {}, counting), kind).rejects.toThrow('The pages could not be read.');
+      expect(flattening, kind).toEqual([]);
     }
     // At 63 levels the root's /Resources is found: an array of 100 zeros (101) copied onto 9 later pages, each less 64;
     // or << /XObject 3 0 R >> (3, under the allowance) whose /XObject (103) is copied for 9 later pages, each less 64.

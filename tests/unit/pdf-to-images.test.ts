@@ -19,6 +19,7 @@ import { maxOutputBytes, TooBigForZip, TooManyPictures } from '../../src/widget/
 import { createPdfjsLoader, type NestedWorker } from '../../src/workers/pdfjs-loader';
 import { failureKind } from '../../src/workers/worker-core';
 import { createRequire } from 'node:module';
+import { manyPages, qpdfPages, refOf } from './page-tree-helpers';
 import { box, fixture, nestedWorker, tools } from './thumbnail-helpers';
 
 const require = createRequire(import.meta.url);
@@ -103,7 +104,6 @@ describe('every file in the shared test set', () => {
     ['compress-bomb-attachment.pdf', undefined, [a4]],
     ['compress-flate-bomb.pdf', undefined, [{ width: 150, height: 150 }]],
     ['compress-jpeg-mismatch.pdf', undefined, [{ width: 75, height: 75 }, { width: 75, height: 75 }]],
-    ['compress-json-bomb.pdf', undefined, [{ width: 150, height: 150 }]],
     ['compress-password.pdf', 'open-sesame', [{ width: 600, height: 600 }]],
     // Chromium's A4 of 594.96 by 841.92 points, one pixel narrower than a4 here.
     ['multilingual.pdf', undefined, Array.from({ length: 5 }, () => ({ width: 1239, height: 1754 }))],
@@ -135,7 +135,7 @@ describe('every file in the shared test set', () => {
   ];
 
   it('names every PDF in the folder here or below, so a new fixture is not forgotten', () => {
-    const named = new Set([...readable.map(([name]) => name), 'pages-500.pdf', 'damaged-xref.pdf', 'damaged-cut.pdf', 'not-a-pdf.pdf']);
+    const named = new Set([...readable.map(([name]) => name), 'pages-500.pdf', 'damaged-xref.pdf', 'damaged-cut.pdf', 'not-a-pdf.pdf', 'page-tree-lies.pdf', 'compress-json-bomb.pdf']);
     const present = readdirSync(join(__dirname, '../fixtures')).filter((name) => name.endsWith('.pdf'));
     expect(present.filter((name) => !named.has(name))).toEqual([]);
   });
@@ -217,9 +217,19 @@ describe('every file in the shared test set', () => {
       expect(failed, name).toBeInstanceOf(Error);
       expect(failureKind(failed)).toBe('engine');
     }
-    // PDF.js repairs damaged-xref.pdf, which qpdf cannot read; the page never runs the job, as qpdf reads it as damaged first.
-    expect((await convert(fixture('damaged-xref.pdf'), 'png')).outputs.length).toBeGreaterThan(0);
+    // PDF.js repairs damaged-xref.pdf, which qpdf cannot read; the page never runs the job, as qpdf reads it as damaged
+    // first, and the job's own walk of the page tree (fix-page-tree-counts) stops it before PDF.js opens it.
+    await expect(convert(fixture('damaged-xref.pdf'), 'png')).rejects.toThrow('The pages could not be read.');
   });
+
+  it('stops a file whose page tree fails the check, or whose listing passes the cap, before PDF.js opens it (fix-page-tree-counts)', async () => {
+    for (const name of ['page-tree-lies.pdf', 'compress-json-bomb.pdf']) {
+      let opened = 0;
+      const counting: EngineTools = { ...tools, pdfjs: async () => (opened++, tools.pdfjs!()) };
+      await expect(convert(fixture(name), 'png', undefined, run, counting), name).rejects.toThrow('The pages could not be read.');
+      expect(opened, name).toBe(0);
+    }
+  }, 60000);
 
   it('refuses a format that is not JPG or PNG, and more than one file', async () => {
     await expect(run([fixture('text.pdf')], { format: 'gif' }, () => {}, tools)).rejects.toThrow(/format/);
@@ -358,7 +368,8 @@ describe('limits on what one job holds', () => {
         destroy: async () => {},
       }),
     };
-    const failed = await run([fixture('text.pdf')], { format: 'png' }, () => {}, { ...tools, pdfjs: async () => claiming }).catch((error: unknown) => error);
+    // A real file of 70,000 pages, so the page-tree walk the job makes first counts what PDF.js claims.
+    const failed = await run([manyPages(70_000)], { format: 'png' }, () => {}, { ...tools, pdfjs: async () => claiming }).catch((error: unknown) => error);
     expect(failed).toBeInstanceOf(TooBigForZip);
     expect(failureKind(failed)).toBe('too-many-files');
     expect(drawn).toBe(0);
@@ -391,6 +402,7 @@ describe('per page', () => {
             getPage: async (number: number) => {
               const page = await doc.getPage(number);
               return {
+                ref: page.ref,
                 getViewport: (given: { scale: number }) => page.getViewport(given),
                 render: (given: Record<string, unknown>) => {
                   seen.modes.push(given.annotationMode);
@@ -432,13 +444,16 @@ describe('a PDF.js worker that stops', () => {
     const never = new Promise<never>(() => {});
     let rendering!: () => void;
     const started = new Promise<void>((resolve) => (rendering = resolve));
+    // Its pages are text.pdf's objects, as the page-tree walk the job makes first finds them.
+    const ids = (await qpdfPages(fixture('text.pdf')))!;
     const stalled: PdfjsModule & { GlobalWorkerOptions: { workerPort: unknown } } = {
       GlobalWorkerOptions: { workerPort: null },
       AnnotationMode: { ENABLE: 1, ENABLE_STORAGE: 3 },
       getDocument: () => ({
         promise: Promise.resolve({
           numPages: 3,
-          getPage: async () => ({
+          getPage: async (number: number) => ({
+            ref: refOf(ids[number - 1]!),
             getViewport: ({ scale }: { scale: number }) => ({ width: 100 * scale, height: 100 * scale }),
             render: () => {
               rendering();

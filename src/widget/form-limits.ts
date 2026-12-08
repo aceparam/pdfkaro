@@ -2,6 +2,10 @@
 // (src/workers/messages.ts), the page's rules (form-fields.ts, form-answers.ts), the character rules
 // (option-values.ts) and a form tool's engine. A plain module with no imports, so the message check never needs
 // option-values.ts.
+//
+// It also holds `treeReasons` (fix-page-tree-counts, design decision 6), the one reason every PDF tool may turn a file
+// away for after checking its page tree: not a form rule, but this is the one no-import file the worker's message
+// guard already reads at run time for `unsupported` reasons, so the tool worker gains only the reason's string.
 
 /** The most fields a form's reading may list. */
 export const maxFields = 2000;
@@ -40,6 +44,17 @@ export type LeftReason = (typeof leftReasons)[number];
  */
 export const turnedAwayReasons = ['xfa-only', 'too-many-fields', 'too-large-to-check'] as const;
 export type TurnedAwayReason = (typeof turnedAwayReasons)[number];
+
+/**
+ * Why any tool that reads PDFs turns a whole file away after checking its page tree (`unsupported` with this reason,
+ * fix-page-tree-counts): its listing of dictionaries passes the 64 MB cap, or its page objects are listed more than
+ * 1,000 times beyond the distinct pages, so the tree cannot be checked or qpdf would copy every listing. Kept here,
+ * beside `turnedAwayReasons`, because this is the no-import file the worker's message guard reads at run time; kept
+ * apart from that list because that list is form-only (only an engine declaring `'form-fields'` may give one, and the
+ * registry asks each form tool for words for each). Only an engine whose reading loads qpdf may give it (worker-core.ts).
+ */
+export const treeReasons = ['too-many-parts'] as const;
+export type TreeReason = (typeof treeReasons)[number];
 
 /** Whether `value` is one of `list`, compared as a string, so a name such as `toString` is never one. */
 export function isOneOf<T extends string>(list: readonly T[], value: unknown): value is T {

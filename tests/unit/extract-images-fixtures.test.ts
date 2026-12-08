@@ -168,6 +168,9 @@ describe('every fixture through the real qpdf', () => {
       'mixed.pdf': 'no file',
       'multilingual.pdf': 'no file',
       'not-a-pdf.pdf': 'failed (Error)',
+      // Its page tree's counts lie: read as damaged; given straight to the job, the page reading refuses it
+      // (fix-page-tree-counts), which this tool says as for any page reading it cannot do.
+      'page-tree-lies.pdf': 'failed (OutputTooLarge)',
       'pages-500.pdf': 'no file',
       'password.pdf': 'no file',
       'restricted.pdf': 'no file',

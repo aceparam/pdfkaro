@@ -480,10 +480,13 @@ describe('watermarking the shared test set', { timeout: 60_000 }, () => {
       'flatten-kinds.pdf',
       'grey-only.pdf',
       'multilingual.pdf',
+      'page-tree-lies.pdf',
     ]);
     for (const name of others) {
       const input = fixture(name);
-      if (name === 'compress-json-bomb.pdf') {
+      // Its listing passes the cap, or its page tree's counts lie (fix-page-tree-counts): read as too many parts or
+      // damaged before the job, and the job's own page reading refuses it.
+      if (name === 'compress-json-bomb.pdf' || name === 'page-tree-lies.pdf') {
         // Its JSON of dictionaries passes 64 MB, so its pages cannot be read: the engine's failure.
         await expect(watermark(input), name).rejects.toThrow('The pages could not be read.');
         continue;

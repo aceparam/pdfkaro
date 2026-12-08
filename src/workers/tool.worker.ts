@@ -152,8 +152,16 @@ const handle = createHandler({
     // The guard comes through `tools`, as it does for an engine: opening, drawing and closing are all raced.
     const { openDocument } = await import('../engines/thumbnail');
     const doc = await openDocument(file, password, given);
-    // A placement's preview (add-page-placement) reads the page's size and draws it larger through the same document.
-    return { render: (page, box) => doc.render(page, box), size: (page) => doc.size(page), preview: (page, box) => doc.preview(page, box), close: () => doc.close() };
+    // A placement's preview (add-page-placement) reads the page's size and draws it larger through the same document; the
+    // page count and each page's object are compared with the page-tree check's walk (fix-page-tree-counts).
+    return {
+      pages: doc.pages,
+      pageRef: (page) => doc.pageRef(page),
+      render: (page, box) => doc.render(page, box),
+      size: (page) => doc.size(page),
+      preview: (page, box) => doc.preview(page, box),
+      close: () => doc.close(),
+    };
   },
 });
 

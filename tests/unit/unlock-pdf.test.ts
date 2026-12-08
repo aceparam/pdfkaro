@@ -14,6 +14,7 @@ import { inspect, isEncrypted, run, unprotectArgs, unprotectedBytes } from '../.
 import type { EngineTools, Progress } from '../../src/engines/types';
 import { sharedStepCode, withSilentConsole } from './rewrite-helpers';
 import { certificatePdf } from './unlock-helpers';
+import { splitWalked } from '../../src/workers/worker-core';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
@@ -139,7 +140,7 @@ function spied() {
       instances.push(calls);
       return {
         ...real,
-        call: (args: string[]) => (calls.push([...args]), real.call(args)),
+        call: (args: string[], options?: Parameters<Qpdf['call']>[1]) => (calls.push([...args]), real.call(args, options)),
         set onLine(listener: Qpdf['onLine']) {
           real.onLine = listener;
         },
@@ -315,7 +316,7 @@ describe('older and other encryption', () => {
   it('a file with only a password for permissions (256-bit AES, printing and changes refused): no password needed', async () => {
     const file = await encrypted(['--user-password=', `--owner-password=${O}`, '--bits=256', '--print=none', '--modify=none']);
     expect(Object.values((await encryptionOf(file)).capabilities as Record<string, boolean>)).toContain(false);
-    expect(await inspect(file, undefined, tools)).toEqual({ kind: 'ready', pages: 3 });
+    expect(splitWalked(await inspect(file, undefined, tools)).outcome).toEqual({ kind: 'ready', pages: 3 });
     const { output } = await unprotect(file);
     await expectUnprotected(output);
     expect(Object.values((await encryptionOf(output!)).capabilities as Record<string, boolean>).every(Boolean)).toBe(true);
@@ -360,7 +361,7 @@ function stillEncryptedWriter(): EngineTools {
       const real = await makeQpdf();
       return {
         ...real,
-        call: (args: string[]) => real.call(args.filter((arg) => arg !== '--decrypt')),
+        call: (args: string[], options?: Parameters<Qpdf['call']>[1]) => real.call(args.filter((arg) => arg !== '--decrypt'), options),
         set onLine(listener: Qpdf['onLine']) {
           real.onLine = listener;
         },
@@ -427,10 +428,11 @@ describe('only the typed password', () => {
 describe('the inspector, and the shared readPdf', () => {
   it('password.pdf with none, the right and a wrong password: needs-password, ready and wrong-password', async () => {
     expect(await inspect(fixture('password.pdf'), undefined, tools)).toEqual({ kind: 'needs-password' });
-    expect(await inspect(fixture('password.pdf'), open, tools)).toEqual({ kind: 'ready', pages: 3 });
-    expect(await inspect(fixture('password.pdf'), ownerSecret, tools)).toEqual({ kind: 'ready', pages: 3 });
+    // The posted outcomes: the walked page ids stay in the worker (fix-page-tree-counts).
+    expect(splitWalked(await inspect(fixture('password.pdf'), open, tools)).outcome).toEqual({ kind: 'ready', pages: 3 });
+    expect(splitWalked(await inspect(fixture('password.pdf'), ownerSecret, tools)).outcome).toEqual({ kind: 'ready', pages: 3 });
     expect(await inspect(fixture('password.pdf'), 'open-sesam', tools)).toEqual({ kind: 'wrong-password' });
-    expect(await inspect(fixture('restricted.pdf'), undefined, tools)).toEqual({ kind: 'ready', pages: 3 });
+    expect(splitWalked(await inspect(fixture('restricted.pdf'), undefined, tools)).outcome).toEqual({ kind: 'ready', pages: 3 });
   });
 
   it('a file encrypted with a certificate filter is unsupported, read with one qpdf call; other tools still call it damaged', async () => {
@@ -457,7 +459,9 @@ describe('the inspector, and the shared readPdf', () => {
       if (read.outcome.kind === 'ready') expect(read.printed).toContain(String(read.outcome.pages));
       // The engine's inspector gives the same outcome for every file in the set: none has a certificate.
       expect(await inspect(fixture(name), password, tools)).toEqual(read.outcome);
-    });
+      // Each reading now lists the file once more (fix-page-tree-counts): compress-json-bomb.pdf's listing runs to the
+      // 64 MB cap, about 7 s a reading in Node, three readings here.
+    }, 60_000);
   }
 });
 

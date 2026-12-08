@@ -11,6 +11,7 @@ import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
 import { mergeArgs, run } from '../../src/engines/tools/merge-pdf';
 import type { EngineTools, Progress } from '../../src/engines/types';
 import { progressLine } from '../../src/widget/format';
+import { splitWalked } from '../../src/workers/worker-core';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
@@ -48,13 +49,18 @@ describe('reading a file before the job', () => {
     ['damaged-xref.pdf', undefined, { kind: 'damaged' }],
     ['damaged-cut.pdf', undefined, { kind: 'damaged' }],
     ['not-a-pdf.pdf', undefined, { kind: 'damaged' }],
+    // Its page tree's counts lie, and its listing passes the cap (fix-page-tree-counts).
+    ['page-tree-lies.pdf', undefined, { kind: 'damaged' }],
+    ['compress-json-bomb.pdf', undefined, { kind: 'unsupported', reason: 'too-many-parts' }],
     ['form.pdf', undefined, { kind: 'ready', pages: 1 }],
     ['mixed.pdf', undefined, { kind: 'ready', pages: 4 }],
     ['rich.pdf', undefined, { kind: 'ready', pages: 2 }],
   ];
   it.each(expected)('%s with password %s', async (name, password, outcome) => {
-    await expect(inspectPdf(fixture(name), password, tools)).resolves.toEqual(outcome);
-  });
+    // The posted outcome: the walked page ids stay in the worker (fix-page-tree-counts).
+    expect(splitWalked(await inspectPdf(fixture(name), password, tools)).outcome).toEqual(outcome);
+    // compress-json-bomb.pdf's listing runs to the 64 MB cap, several seconds in Node.
+  }, 60_000);
 
   it('takes a password that starts with @ or holds odd characters as it is, never as a file to read', async () => {
     await expect(inspectPdf(fixture('password.pdf'), '@/in.pdf', tools)).resolves.toEqual({ kind: 'wrong-password' });

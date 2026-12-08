@@ -442,7 +442,7 @@ describe('the Privacy page', () => {
     it('says what the number of requests for the PDF program can tell, and what starting a job tells', () => {
       const paragraph = section('Who serves the site').paragraphs.find((each) => each.startsWith('On the Fill a form page'));
       expect(paragraph).toBeDefined();
-      for (const words of ['whether your file was damaged or waiting for its password when you chose it', 'It does not depend on how many form fields your file has', 'Starting a job tells GitHub that your file had a field to fill and that you changed one', 'During a job, the number of requests can also tell GitHub whether the file was turned away before the new file was written', 'Nothing of your file or your answers is sent'])
+      for (const words of ['whether your file was damaged, waiting for its password or too large inside to check when you chose it', 'It does not depend on how many form fields your file has', 'Starting a job tells GitHub that your file had a field to fill and that you changed one', 'During a job, the number of requests can also tell GitHub whether the file was turned away before the new file was written', 'Nothing of your file or your answers is sent'])
         expect(paragraph).toContain(words);
     });
   });

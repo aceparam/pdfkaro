@@ -360,13 +360,14 @@ test.describe('problems with the file', () => {
 });
 
 test.describe('a file too large to check', () => {
-  test('compress-json-bomb.pdf is turned away with the same words, which claim nothing about fields or comments', async ({ page }) => {
+  test('compress-json-bomb.pdf is turned away by the shared reading as too many parts, which claims nothing about fields or comments', async ({ page }) => {
     test.setTimeout(120_000);
     await openPage(page);
     await pick(page, 'compress-json-bomb.pdf');
-    await expect(page.getByRole('heading', { name: 'compress-json-bomb.pdf cannot be flattened by this tool.' })).toBeVisible({ timeout: 90000 });
-    await expect(page.locator('astro-island')).toContainText('Cannot be flattened by this tool');
-    await expect(page.locator('p:not([role=status])', { hasText: awayAdvice })).toBeVisible();
+    // Its listing passes the cap, so every tool's reading turns it away first (fix-page-tree-counts).
+    await expect(page.getByRole('heading', { name: 'compress-json-bomb.pdf has too many parts inside for this tool to check.' })).toBeVisible({ timeout: 90000 });
+    await expect(page.locator('astro-island')).toContainText('Too many parts to check');
+    await expect(page.locator('p:not([role=status])', { hasText: 'Open it in a PDF reader, print it to a new PDF, and choose the new file.' })).toBeVisible();
     await expect(mainButton(page)).toHaveCount(0);
   });
 });

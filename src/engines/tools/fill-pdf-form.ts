@@ -51,7 +51,7 @@ import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { oneFileLimit, OutputLimit } from '../qpdf';
 import { isDict, isRef, type Dict } from '../qpdf-json';
 import { codesOf, daParts, fontWidths, layoutAnswer, textPart, type Box, type DaParts, type Shape, type Widths } from '../text-box';
-import type { DeclaredOutcome, Engine, EngineModule, EngineTools, FormField, InspectOutcome, Inspector, LeftReason, TurnedAwayReason } from '../types';
+import type { DeclaredOutcome, Engine, EngineModule, EngineTools, FormField, InspectOutcome, Inspector, LeftReason, TurnedAwayReason, WalkedPages } from '../types';
 import { acceptedAnswers, AnswerRefused, formKeyOf, type AcceptedAnswer } from '../../widget/form-answers';
 import { hasRefusedCharacter, maxAllChoices, maxAlsoOn, maxAnswer, maxChoices, maxFields, maxLabel, withinCodePoints, type FieldCharacterRule } from '../../widget/form-limits';
 import { outOfMemory } from '../../widget/memory';
@@ -1300,7 +1300,7 @@ export const run: Engine<Options> = makeRun();
 
 /** Reads the file and lists its fields with the job's own plan, so the page and the job agree. */
 export function makeInspect(bounds: Limits = limits): Inspector {
-  return async (file, password, tools: EngineTools): Promise<InspectOutcome> => {
+  return async (file, password, tools: EngineTools): Promise<InspectOutcome & WalkedPages> => {
     const { outcome } = await readPdf(file, password, tools);
     if (outcome.kind !== 'ready') return outcome;
     let plain: Uint8Array;
@@ -1323,7 +1323,8 @@ export function makeInspect(bounds: Limits = limits): Inspector {
     }
     const { plan } = await formOf(tools, plain, read, bounds);
     if (plan.kind === 'turned-away') return { kind: 'unsupported', reason: plan.reason };
-    return { kind: 'ready', pages: plan.pages, fields: plan.fields.map((field) => field.description), formKey: plan.formKey };
+    // The walked page ids go on beside the outcome (fix-page-tree-counts), for the worker's comparison with PDF.js.
+    return { kind: 'ready', pages: plan.pages, fields: plan.fields.map((field) => field.description), formKey: plan.formKey, walkedPages: outcome.walkedPages };
   };
 }
 

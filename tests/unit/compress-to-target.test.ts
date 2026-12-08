@@ -36,6 +36,7 @@ import { fixture, makeQpdf, pageStreams, password, qpdfOn, texts } from './stamp
 import { strictPdf } from './strict-flate';
 import { countingLossless, countingStandIns, flatJpeg, frameOnlyJpeg, losslessData, paddedJpeg, photoJpeg, picturePdf, rawPdf, streamObject, type Placed } from './target-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
+import { splitWalked } from '../../src/workers/worker-core';
 
 // ---------------------------------------------------------------------------
 // Tools: qpdf with its whole-file writes counted, and everything else as the worker gives it.
@@ -131,7 +132,7 @@ describe('what it declares and refuses', () => {
 
   it('reads files as the other PDF tools do', async () => {
     await expect(inspect(fixture('password.pdf'), undefined, tools)).resolves.toEqual({ kind: 'needs-password' });
-    await expect(inspect(fixture('compress-scans.pdf'), undefined, tools)).resolves.toEqual({ kind: 'ready', pages: 3 });
+    expect(splitWalked(await inspect(fixture('compress-scans.pdf'), undefined, tools)).outcome).toEqual({ kind: 'ready', pages: 3 });
   });
 
   it('refuses a missing or unknown target before reading the file, with a fixed sentence', async () => {
