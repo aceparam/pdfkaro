@@ -2,7 +2,7 @@
 // bytes, never fetch, and never touch the page. What they need from outside,
 // such as a PDF library that has to be loaded, comes in through `tools`.
 
-import type { FieldCharacterRule, LeftReason, TurnedAwayReason } from '../widget/form-limits';
+import type { FieldCharacterRule, LeftReason, TreeReason, TurnedAwayReason } from '../widget/form-limits';
 
 /**
  * How far a job has got, in real units. A reading of `done: 0, total: 1` says one
@@ -43,7 +43,7 @@ export type Engine<Options = Record<string, never>> = (
 ) => Promise<Uint8Array[]>;
 
 /** Why a field is left as it is, and why a file is turned away: the lists and their sentences' rules are in form-limits.ts. */
-export type { LeftReason, TurnedAwayReason };
+export type { LeftReason, TreeReason, TurnedAwayReason };
 
 /**
  * What every form field description has: its label (never empty), its page (from 1, in page order), optionally the later
@@ -85,9 +85,10 @@ export type InspectOutcome =
    * Not damaged, but saved in a way the tool cannot read, such as a JPG with arithmetic coding. With `reason:
    * 'browser'`, readable but not decodable by this browser's worker; only an engine that declares
    * `'unsupported-browser'` in `outcomes` may give it. With a `TurnedAwayReason`, a form tool turns the file away; only
-   * an engine that declares `'form-fields'` may give one.
+   * an engine that declares `'form-fields'` may give one. With a `TreeReason`, a PDF's page tree is too large inside to
+   * check (fix-page-tree-counts); only an engine whose reading loads qpdf may give it.
    */
-  | { kind: 'unsupported'; reason?: 'browser' | TurnedAwayReason }
+  | { kind: 'unsupported'; reason?: 'browser' | TurnedAwayReason | TreeReason }
   /** Too large to convert, found from headers before any decoding; only an engine that declares `'too-large'` may give it. */
   | TooLargeOutcome;
 
@@ -108,8 +109,18 @@ export type FileCost = { work: number; decodes: number };
  */
 export type DeclaredOutcome = 'too-large' | 'unsupported-browser' | 'shared-budget' | 'form-fields';
 
-/** Reads one file before a job, so the page can show its page count or a problem. */
-export type Inspector = (file: Uint8Array, password: string | undefined, tools: EngineTools) => Promise<InspectOutcome>;
+/**
+ * The key of the one internal field a PDF tool's reading adds beside a ready outcome (fix-page-tree-counts, design
+ * decision 5): the page ids the page-tree check walked, in order, which the worker compares with PDF.js's view and
+ * removes before it checks and posts the outcome, so they never reach the page. A type only, written as its literal
+ * where it is used: as a value it made the reading's built file import the tool worker's for one string.
+ */
+export type WalkedPagesKey = 'walkedPages';
+/** The walked page ids under `WalkedPagesKey`, beside an outcome: object ids `N G R`, one for each page, in order. */
+export type WalkedPages = { [key in WalkedPagesKey]?: readonly string[] };
+
+/** Reads one file before a job, so the page can show its page count or a problem; a PDF tool's ready outcome may carry `WalkedPages`. */
+export type Inspector = (file: Uint8Array, password: string | undefined, tools: EngineTools) => Promise<InspectOutcome & WalkedPages>;
 
 /**
  * What reading a picture chosen for an option tells the page (`pictureOutcome` in picture.ts): ready, with

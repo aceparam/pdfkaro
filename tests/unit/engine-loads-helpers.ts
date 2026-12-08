@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { EngineModule, EngineTools, InspectOutcome, LibraryName } from '../../src/engines/types';
 import { libraryOf, libraryOrder } from '../../src/workers/libraries';
 import { isInspectOutcome } from '../../src/workers/messages';
-import { declared } from '../../src/workers/worker-core';
+import { declared, splitWalked } from '../../src/workers/worker-core';
 import { makeQpdf } from './stamp-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
 
@@ -129,7 +129,9 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
     let readOutcome: InspectOutcome | undefined;
     // Every reading outcome passes the worker's own check before it would be posted (add-form-fields, task 2.2): its
     // exact shape within the limits, and declared by the engine. A tool with no reader posts ready with 0 pages.
-    const passesCheck = (outcome: InspectOutcome, input: string) => {
+    // The walked page ids (fix-page-tree-counts) are taken off first, as the worker takes them off before its check.
+    const passesCheck = (read: InspectOutcome, input: string) => {
+      const { outcome } = splitWalked(read);
       if (!isInspectOutcome(outcome) || !declared(engine, outcome)) problems.push(`${id} inspect ${input}: the worker's check refuses ${JSON.stringify(outcome)}`);
     };
     if (engine.inspect) {

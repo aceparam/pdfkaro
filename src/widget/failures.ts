@@ -280,10 +280,37 @@ export const repairSentence = 'Repair PDF may be able to recover it. On that pag
 export const repairLinkLabel = 'Go to Repair PDF';
 
 /**
+ * The draft words for a PDF too large inside to check its page tree (fix-page-tree-counts, design decision 6), for the
+ * owner's text review: the heading after the file's name, the shared advice, and the file row. A form tool gives its own
+ * advice instead (`formFields.treeAdvice`), as printing to a new PDF removes the fields it is there to fill. They give
+ * no limit and no size (owner, 7 Dec 2026, "Accept").
+ */
+export const treeHeading = 'has too many parts inside for this tool to check.';
+export const treeAdvice = 'Open it in a PDF reader, print it to a new PDF, and choose the new file.';
+export const treeRow = 'Too many parts to check';
+
+/** A tool's `unsupportedHeading` ("has form fields … flatten.") as a row's words: capitalised, with no full stop. */
+const rowWords = (heading: string) => `${heading.charAt(0).toUpperCase()}${heading.slice(1).replace(/\.$/, '')}`;
+
+/**
+ * What an unreadable file's row says beside its name when the tool cannot read it (status `unsupported`): the shared
+ * words for a PDF too large inside to check its page tree (fix-page-tree-counts), in place of the tool's own; a
+ * browser that cannot decode it, in the tool's words; a tool that reads such a file but will not work on it, its
+ * heading's words as a row (Flatten PDF); otherwise the shared words.
+ */
+export function unsupportedRow(file: { tooManyParts?: true; browser?: true }, own: { unsupportedHeading?: string; browserCannot?: string }): string {
+  if (file.tooManyParts) return treeRow;
+  if (file.browser && own.browserCannot) return own.browserCannot;
+  return own.unsupportedHeading ? rowWords(own.unsupportedHeading) : 'Saved in a way this tool cannot read';
+}
+
+/**
  * The heading, the one thing to try, and the words a screen reader hears, for a file that cannot be read:
  * damaged, or saved in a way the tool cannot read. The advice is the tool's own, from the registry; a tool
  * with none (the PDF tools) says the heading alone, as it always did. `repair` is true when the notice links to
- * Repair PDF (a damaged file, on a tool given its address): the sentence before the link is said last.
+ * Repair PDF (a damaged file, on a tool given its address): the sentence before the link is said last. `tree` is true
+ * for a PDF too large inside to check (the `too-many-parts` reason): the shared heading and advice replace the tool's
+ * own unsupported words, a form tool's `treeAdvice` replaces the advice, and there is no Repair link.
  */
 export function unreadableNotice(
   name: string,
@@ -291,7 +318,13 @@ export function unreadableNotice(
   words: Pick<ToolWidgetWords, 'damagedAdvice' | 'unsupportedAdvice' | 'unsupportedHeading' | 'formFields'>,
   repair = false,
   turnedAway?: TurnedAwayReason,
+  tree = false,
 ): { heading: string; advice?: string; repair?: string; announcement: string } {
+  if (status === 'unsupported' && tree) {
+    const treeHeadingText = `${name} ${treeHeading}`;
+    const advice = words.formFields?.treeAdvice ?? treeAdvice;
+    return { heading: treeHeadingText, advice, announcement: `${treeHeadingText} ${advice}` };
+  }
   const heading =
     status === 'damaged' ? `${name} is damaged and cannot be read.` : `${name} ${words.unsupportedHeading ?? 'is saved in a way this tool cannot read.'}`;
   // A form tool that turned the file away for a named reason gives that reason's own advice (add-form-fields).

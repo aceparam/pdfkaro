@@ -137,6 +137,8 @@ const expected: Record<string, { a4: [number, number] | 'none' | 'fails'; letter
   'mixed.pdf': { a4: [2, 4], letter: [3, 4] },
   'multilingual.pdf': { a4: 'none', letter: [5, 5] },
   'not-a-pdf.pdf': { a4: 'fails', letter: 'fails' },
+  // Its page tree's counts lie: read as damaged, and the job's page reading refuses it (fix-page-tree-counts).
+  'page-tree-lies.pdf': { a4: 'fails', letter: 'fails' },
   'pages-500.pdf': { a4: 'none', letter: [500, 500] },
   'password.pdf': { a4: 'none', letter: [3, 3] },
   'restricted.pdf': { a4: 'none', letter: [3, 3] },

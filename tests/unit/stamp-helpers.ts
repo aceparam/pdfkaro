@@ -36,9 +36,10 @@ export function recordingTools(): { tools: EngineTools; made: () => number; call
         calls.push(own);
         const call = qpdf.call.bind(qpdf);
         // An argument file (`@/args`) is recorded as the arguments it holds.
-        qpdf.call = (args: string[]) => {
+        // Options (such as the listing's bound on qpdf's memory) are passed on as given.
+        qpdf.call = (args: string[], options?: Parameters<typeof call>[1]) => {
           own.push(args.flatMap((arg) => (arg.startsWith('@') ? new TextDecoder().decode(qpdf.read(arg.slice(1))).split('\n').filter(Boolean) : [arg])));
-          return call(args);
+          return options === undefined ? call(args) : call(args, options);
         };
         const capFile = qpdf.capFile.bind(qpdf);
         qpdf.capFile = (path: string, limit: number) => {

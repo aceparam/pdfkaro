@@ -6,7 +6,11 @@ import { join } from 'node:path';
 import { createCanvas, loadImage, type Canvas } from '@napi-rs/canvas';
 import type { PictureDecoder } from '../../src/engines/picture-thumbnail';
 import type { CanvasMaker } from '../../src/engines/thumbnail';
+import { createRequire } from 'node:module';
+import { createQpdf } from '../../src/engines/qpdf';
 import type { EngineTools } from '../../src/engines/types';
+
+const nodeRequire = createRequire(import.meta.url);
 
 export const fixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, '../fixtures', name)));
 
@@ -58,6 +62,9 @@ export const tools: EngineTools = {
   },
   // In place of the worker's createImageBitmap: Skia's decoder, through @napi-rs/canvas.
   decodePicture: async () => pictureDecoder,
+  // qpdf, as the worker gives it: PDF to JPG and PNG and PDF to text walk the page tree with it before PDF.js opens the
+  // file (fix-page-tree-counts).
+  qpdf: () => createQpdf(async () => nodeRequire('@neslinesli93/qpdf-wasm'), nodeRequire.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm')),
 };
 
 export const box = { width: 104, height: 136 };

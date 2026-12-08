@@ -9,7 +9,10 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { changedFileNotice, defaultBounds, guardPdfjsWorker, occurrences, pdfjsVersion, places } from '../../scripts/pdfjs-guard.mjs';
+import { toolsWith } from './guarded-pdfjs';
+import { linearized, pdfjsPages, qpdfPages } from './page-tree-helpers';
 import * as bombs from './pdfjs-bombs';
+import { tools as guardedTools } from './thumbnail-helpers';
 
 type Place = { name: string; find: string; replace: string; count: number };
 type Bounds = Record<string, number>;
@@ -85,6 +88,7 @@ const order = [
   'document',
   'drawing end',
   'annotations end',
+  'linearization ignored',
 ];
 
 /** The source as written to a file of its own: without its source-map comment, whose map is not beside it. */
@@ -122,9 +126,9 @@ function helpers(bounds: Bounds = { ...defaultBounds }) {
 }
 
 describe('the places', () => {
-  it('are the 61 places of the design, in order, with 62 matches', () => {
+  it('are the 61 places of the design and the linearization place (fix-page-tree-counts), in order, with 63 matches', () => {
     expect(all.map((place) => place.name)).toEqual(order);
-    expect(all.reduce((sum, place) => sum + place.count, 0)).toBe(62);
+    expect(all.reduce((sum, place) => sum + place.count, 0)).toBe(63);
   });
 
   it.each(Object.entries(sources))('are each found their expected number of times, in order, in the %s build', (_build, source) => {
@@ -392,5 +396,23 @@ describe('kept promises', () => {
     settle();
     await flush();
     expect(Object.hasOwn(obj, 'value')).toBe(true);
+  });
+});
+
+describe('linearization ignored (fix-page-tree-counts, task 3.1)', () => {
+  const four = ['one', 'two', 'three', 'four'];
+  it.each(['decoy-first', 'two-pages', 'decoy-catalog'] as const)('the guarded worker finds qpdf\'s four pages in a file whose linearization dictionary lies (%s)', async (variant) => {
+    const file = linearized(variant);
+    const qpdf = await qpdfPages(file);
+    expect(qpdf).toEqual(['4 0 R', '6 0 R', '8 0 R', '10 0 R']);
+    const shown = await pdfjsPages(file, guardedTools);
+    expect(shown).toEqual({ count: 4, pages: qpdf!.map((ref, at) => ({ ref, word: four[at] })) });
+  });
+
+  it("PDF.js's own worker shows the decoy page, two pages, or the decoy catalog: the reason for the place", async () => {
+    const own = await toolsWith(null);
+    expect(await pdfjsPages(linearized('decoy-first'), own)).toMatchObject({ count: 4, pages: [{ word: 'one' }, { ref: '20 0 R', word: 'DECOY' }, { word: 'three' }, { word: 'four' }] });
+    expect(await pdfjsPages(linearized('two-pages'), own)).toMatchObject({ count: 2, pages: [{ word: 'three' }, { word: 'two' }] });
+    expect(await pdfjsPages(linearized('decoy-catalog'), own)).toMatchObject({ count: 2, pages: [{ word: 'DECOY' }, { ref: 'error' }] });
   });
 });

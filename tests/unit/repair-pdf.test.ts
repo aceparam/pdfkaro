@@ -74,7 +74,8 @@ describe('what the engine declares', () => {
     const { readFileSync } = await import('node:fs');
     const source = readFileSync(join(__dirname, '../../src/engines/tools/repair-pdf.ts'), 'utf8');
     const imports = [...source.matchAll(/^import (?:type )?.* from '([^']+)';$/gm)].map((match) => match[1]);
-    expect(imports.sort()).toEqual(['../content', '../inspect', '../plain', '../qpdf', '../qpdf-json', '../rebuild', '../types', '../zlib', '@cantoo/pdf-lib'].sort());
+    // The page-tree check (fix-page-tree-counts) reads and repairs a tree that fails.
+    expect(imports.sort()).toEqual(['../content', '../inspect', '../page-tree', '../plain', '../qpdf', '../qpdf-json', '../rebuild', '../types', '../zlib', '@cantoo/pdf-lib'].sort());
     expect(source).toMatch(/import type \* as PdfLib from '@cantoo\/pdf-lib';/);
     // Never pdf-lib's recursive page walks, and never qpdf's decoded data on standard output.
     expect(source).not.toMatch(/\.getPageCount\(|\.getPages\(|\.getForm\(/);
@@ -118,7 +119,8 @@ describe('fidelity: sound files forced through the pdf-lib route', () => {
   // Two crafted Compress PDF files are left out: compress-json-bomb.pdf, whose 70 MB of object-stream text the decode
   // budget refuses (as it should, so it is checked below), and compress-bomb-attachment.pdf, whose 1 GB attachment
   // qpdf's own JSON reading, used here to compare, cannot hold.
-  const left = new Set(['damaged-xref.pdf', 'damaged-cut.pdf', 'not-a-pdf.pdf', 'compress-json-bomb.pdf', 'compress-bomb-attachment.pdf']);
+  // page-tree-lies.pdf is not sound: its page tree fails the check, and its repair is tested below (fix-page-tree-counts).
+  const left = new Set(['damaged-xref.pdf', 'damaged-cut.pdf', 'not-a-pdf.pdf', 'compress-json-bomb.pdf', 'compress-bomb-attachment.pdf', 'page-tree-lies.pdf']);
   const sound = readdirSync(join(__dirname, '../fixtures')).filter((name) => name.endsWith('.pdf') && !left.has(name)).sort();
   const forced = makeRun(limits, { route: 'pdflib' });
 

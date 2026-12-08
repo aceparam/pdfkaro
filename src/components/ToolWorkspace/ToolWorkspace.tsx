@@ -7,7 +7,7 @@ import { createToolWorker } from '../../hooks/tool-worker';
 import { useFileDrop } from '../../hooks/useFileDrop';
 import { useToolRun } from '../../hooks/useToolRun';
 import { fileCount, formatSize, number, pageCount, progressLine, resultDetail, showMoreLabel, shownAnnouncement } from '../../widget/format';
-import { browserNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, workingLine } from '../../widget/failures';
+import { browserNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, unsupportedRow, workingLine } from '../../widget/failures';
 import { gridItems, pageOf } from '../../widget/items';
 import { nextStepsFor } from '../../widget/next-steps';
 import {
@@ -171,14 +171,9 @@ function detailFor(file: FileEntry, listPages: boolean | 'when-several' = true, 
     case 'damaged':
       return 'Damaged and cannot be read';
     case 'unsupported':
-      if (file.browser && own.browserCannot) return own.browserCannot;
-      // A tool that reads such a file but will not work on it says its own words (Flatten PDF): its heading's, as a row.
-      return own.unsupportedHeading ? rowWords(own.unsupportedHeading) : 'Saved in a way this tool cannot read';
+      return unsupportedRow(file, own);
   }
 }
-
-/** A tool's `unsupportedHeading` ("has form fields … flatten.") as a row's words: capitalised, with no full stop. */
-const rowWords = (heading: string) => `${heading.charAt(0).toUpperCase()}${heading.slice(1).replace(/\.$/, '')}`;
 
 /** Everything after the first pick: the list, problems, progress, the result. */
 /**
@@ -338,7 +333,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         : problem.status === 'unsupported' && problem.browser
           ? browserNotice(problem.name, words)
           : problem.status === 'damaged' || problem.status === 'unsupported'
-            ? unreadableNotice(problem.name, problem.status, words, repairHref !== undefined, problem.turnedAway)
+            ? unreadableNotice(problem.name, problem.status, words, repairHref !== undefined, problem.turnedAway, problem.tooManyParts === true)
             : undefined;
   const unreadableSaid = unreadableWords?.announcement;
   const previousProblem = useRef('');

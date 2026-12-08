@@ -52,6 +52,7 @@ The encrypted files (`password.pdf`, `restricted.pdf`, `compress-password.pdf`) 
 | `compress-jpeg-mismatch.pdf` | Two JPGs whose own header disagrees with their dictionary: 100 by 100 RGB over a whole JPG of 400 by 300, and 200 by 100 RGB over `cmyk.jpg` (four colours). A JPG frame of 20,000 by 20,000 under a 100 by 100 dictionary is made in the unit test instead, as qpdf's own check refuses it | 2 |
 | `compress-json-bomb.pdf` | 5,000 objects, each a string of 14,000 characters, packed by qpdf into a file of 140 KB whose JSON of dictionaries is about 70 MB; and a 400 by 400 picture it would make smaller if it read that JSON | 1 |
 | `compress-password.pdf` | A 1200 by 1200 photo (JPG) on a page of 288 by 288 points, in a file that needs the password `open-sesame`, printing at low quality only. Its encryption comes out different on each run | 1 |
+| `page-tree-lies.pdf` | Four pages drawing "one" to "four" whose page tree's counts lie: the root's `/Count` is right (4), the first inner node says 1 over two pages and the second 2 over one. qpdf walks `/Kids` and finds "one, two, three, four"; PDF.js skips subtrees by their `/Count` and shows "one, three, four, four"; `qpdf --check` passes it. Written byte by byte by `make.mjs`, section 22 (fix-page-tree-counts) | 4 by qpdf's walk |
 
 ## The pictures, in `pictures/`
 
@@ -231,6 +232,24 @@ The files over each of Compress to a target size's targets are made by `tests/e2
 | `multilingual.pdf` | Ready, 5 pages |
 | `chinese-unembedded.pdf` | Ready, 1 page |
 | `grey-only.pdf` | Ready, 2 pages |
+| `page-tree-lies.pdf` | Damaged: its page tree's inner counts lie, so the page-tree check refuses it (fix-page-tree-counts); with the link to Repair PDF on the page |
+| `compress-json-bomb.pdf` | Too many parts to check (`unsupported`, `too-many-parts`): its listing of dictionaries passes the 64 MB cap, so the tree cannot be checked (fix-page-tree-counts). It was ready, 1 page, before |
+
+Every file not named above reads as it did before the page-tree check, with the same page count.
+
+### The page-tree check on every tool (fix-page-tree-counts)
+
+Every tool that reads PDFs now walks the page tree when it reads a file. The rows for `compress-json-bomb.pdf` in the sections below record what each engine does when its job is given the file straight; on the page, every tool turns it away at reading, and no job starts. Recorded on 8 Dec 2026 by running every engine on every fixture (every other outcome and output byte for byte as before, with `Date.now` fixed and the trailer `/ID` aside).
+
+| Tool | `page-tree-lies.pdf` read | `page-tree-lies.pdf` given straight to the job | `compress-json-bomb.pdf` read |
+| --- | --- | --- | --- |
+| Merge PDF, Split PDF, Extract pages, Delete pages, Reorder pages, Rotate PDF, Compress PDF, Protect with a password | Damaged, with the Repair link | Written as qpdf reads it ("one, two, three, four"), keeping the lying counts; never reached from the page | Too many parts to check |
+| Compress to a target size | Damaged, with the Repair link | No smaller file (it is under every target) | Too many parts to check |
+| Remove a password | Damaged, with the Repair link | No new file (nothing to remove) | Too many parts to check |
+| Add page numbers, Watermark, Sign PDF, Edit PDF, Crop PDF, Resize pages, Grayscale PDF, Flatten PDF, Fill a form | Damaged, with the Repair link | "The pages could not be read.": the shared page reading checks the tree on the plain copy | Too many parts to check (Fill a form gives its own advice) |
+| Extract images | Damaged, with the Repair link | Stops as `output-too-large`, as for any page reading it cannot do | Too many parts to check |
+| PDF to JPG and PNG, PDF to text | Damaged, with the Repair link | "The pages could not be read.": the job walks the file with qpdf before PDF.js opens it. `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` and `compress-json-bomb.pdf` given straight stop the same way (PDF.js used to repair `damaged-xref.pdf` and draw it) | Too many parts to check |
+| Repair PDF | Ready, 4 pages; repaired with counts 2, 1 and 4 and its pages "one, two, three, four", passing the check (1,110 bytes) | The same | Too many parts to check; its job given the file straight stops as too damaged, never saying there is no damage |
 
 ### Merge PDF (`src/engines/tools/merge-pdf.ts`)
 

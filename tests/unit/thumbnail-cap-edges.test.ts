@@ -51,7 +51,11 @@ async function openingRefused(file: Uint8Array, given: EngineTools): Promise<boo
   }
 }
 
-/** Each case: the file, the bound and its count, and whether the count is the drawing's or the opening's. */
+/**
+ * Each case: the file, the bound and its count, and whether the count is the drawing's or the opening's. The opening
+ * counts are 40 units fewer since PDF.js no longer reads a file's first object as a linearization dictionary
+ * (fix-page-tree-counts, the guard's `linearization ignored` place), measured again the same way.
+ */
 const cases: [string, () => Promise<Uint8Array>, string, number, 'draw' | 'open'][] = [
   ['unpacked bytes (1 MiB of spaces through the inflater, twice each piece)', () => bombs.onePage(bombs.pageDrawing(M)), 'unpacked', 2_097_152, 'draw'],
   ['pictures (a 100 by 100 picture, 4 bytes a pixel)', () => bombs.onePage(bombs.pictureData(100, 100, 30000)), 'pictures', 40_000, 'draw'],
@@ -61,10 +65,10 @@ const cases: [string, () => Promise<Uint8Array>, string, number, 'draw' | 'open'
   ['reading units: characters (a 50,000-character string)', () => bombs.onePage(bombs.longString(50000)), 'readingUnits', 50_124, 'draw'],
   ['form units drawn (a form drawn 1,000 times)', () => bombs.onePage(bombs.formDrawnMany(1000)), 'readingUnits', 588_114, 'draw'],
   ['annotations (1,000 in one object stream)', () => bombs.onePage(bombs.annotations(1000)), 'readingUnits', 674_083, 'draw'],
-  ['object-stream entries and a page dictionary while opening (10,000 dictionaries)', () => bombs.onePage(bombs.objectStreamPage(10000)), 'readingUnits', 170_399, 'open'],
-  ['cross-reference entries: a table', () => bombs.onePage(bombs.plainPage()), 'readingUnits', 279, 'open'],
-  ['cross-reference entries: a stream of 10,000', () => bombs.crossReferenceEntries(10000), 'readingUnits', 80_352, 'open'],
-  ['cross-reference entries: a table PDF.js rebuilds', rebuiltTable, 'readingUnits', 190, 'open'],
+  ['object-stream entries and a page dictionary while opening (10,000 dictionaries)', () => bombs.onePage(bombs.objectStreamPage(10000)), 'readingUnits', 170_359, 'open'],
+  ['cross-reference entries: a table', () => bombs.onePage(bombs.plainPage()), 'readingUnits', 239, 'open'],
+  ['cross-reference entries: a stream of 10,000', () => bombs.crossReferenceEntries(10000), 'readingUnits', 80_312, 'open'],
+  ['cross-reference entries: a table PDF.js rebuilds', rebuiltTable, 'readingUnits', 150, 'open'],
   ['PostScript tokens (a 10 KB program)', () => bombs.onePage(bombs.postScript(0.01)), 'readingUnits', 895_429, 'draw'],
   ['character-map entries: a range of 5,000, unpacked', () => bombs.onePage(bombs.characterMaps(1, 5000)), 'unpacked', 320_000, 'draw'],
   ['character-map entries: a range of 5,000, kept', () => bombs.onePage(bombs.characterMaps(1, 5000)), 'keptUnits', 10_642, 'draw'],
@@ -136,8 +140,8 @@ describe("each of PDF.js's bounds at its edge", () => {
 
   it('opening uses the same bounds whatever the file size: the page dictionary behind 20 MB of padding', async () => {
     const file = await bombs.paddedObjectStreamPage(10000, 20);
-    expect(await openingRefused(file, await toolsWith({ readingUnits: 170_399 }))).toBe(false);
-    expect(await openingRefused(file, await toolsWith({ readingUnits: 170_398 }))).toBe(true);
+    expect(await openingRefused(file, await toolsWith({ readingUnits: 170_359 }))).toBe(false);
+    expect(await openingRefused(file, await toolsWith({ readingUnits: 170_358 }))).toBe(true);
   }, 60000);
 });
 

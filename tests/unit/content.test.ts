@@ -920,6 +920,7 @@ const fixtureCounts: Record<string, Counts | string> = {
   'mixed.pdf': { pages: 4, forms: 0, streams: 4, unchanged: 4 },
   'multilingual.pdf': { pages: 5, forms: 0, streams: 5, edited: 5 },
   'not-a-pdf.pdf': 'qpdf could not read the file.',
+  'page-tree-lies.pdf': { pages: 4, forms: 0, streams: 4, unchanged: 4 },
   'pages-500.pdf': { pages: 500, forms: 0, streams: 500, unchanged: 500 },
   'password.pdf': { pages: 3, forms: 0, streams: 3, unchanged: 3 },
   'restricted.pdf': { pages: 3, forms: 0, streams: 3, unchanged: 3 },

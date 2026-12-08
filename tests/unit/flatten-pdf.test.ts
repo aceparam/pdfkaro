@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { flattenFlags, inspect, limits, makeInspect, makeRun, refusedSentence, type Limits } from '../../src/engines/tools/flatten-pdf';
 import { daFont } from '../../src/engines/fields';
 import { OutputLimit } from '../../src/engines/qpdf';
-import { failureKind } from '../../src/workers/worker-core';
+import { failureKind, splitWalked } from '../../src/workers/worker-core';
 import { pdf, stream, picture, redPixels, watchFetch, dictionaries } from './resize-helpers';
 import { jsonOf, makeQpdf, qpdfOn, texts } from './stamp-helpers';
 import { decodedText, fixture, flatten, fontObjects, fontPlaceCases, fontPlaceForm, form, holds, look, planOf, repeatedSquare, sharedList, textWidget, tools, utf16Zoe } from './flatten-helpers';
@@ -197,10 +197,13 @@ describe('the engine on the shared test set', { timeout: 300_000 }, () => {
     'flatten-cannot-draw.pdf': 'unsupported',
     'fill-kinds.pdf': 'unsupported',
     'fill-xfa.pdf': 'file',
+    // Its listing passes the cap: too many parts to check, at the shared reading (fix-page-tree-counts).
     'compress-json-bomb.pdf': 'unsupported',
     'damaged-cut.pdf': 'damaged',
     'damaged-xref.pdf': 'damaged',
     'not-a-pdf.pdf': 'damaged',
+    // Its page tree's counts lie (fix-page-tree-counts).
+    'page-tree-lies.pdf': 'damaged',
   };
   const names = readdirSync(join(__dirname, '../fixtures')).filter((name) => name.endsWith('.pdf'));
 
@@ -381,7 +384,7 @@ describe('what goes into an error', { timeout: 120_000 }, () => {
   it('turns away at read time what the job would turn away, with smaller bounds too', async () => {
     const small = makeInspect(smaller({ perPage: 10 }));
     expect(await small(repeatedSquare(11), undefined, tools)).toEqual({ kind: 'unsupported' });
-    expect(await small(repeatedSquare(10), undefined, tools)).toEqual({ kind: 'ready', pages: 1 });
+    expect(splitWalked(await small(repeatedSquare(10), undefined, tools)).outcome).toEqual({ kind: 'ready', pages: 1 });
   });
 });
 
@@ -483,5 +486,28 @@ describe('where qpdf finds a field\'s font (fix-flatten-font-lookup)', { timeout
       O: ['/DrHelvetica'],
     };
     for (const [name, options] of Object.entries(cases)) expect(await drawnWith(fontPlaceForm(options)), name).toEqual(expected[name as keyof typeof cases]);
+  });
+});
+
+describe('qpdf instances at read time (fix-page-tree-counts, privacy)', { timeout: 120_000 }, () => {
+  it('starts five for a readable form, and one for a file the shared reading turns away or calls damaged', async () => {
+    const counting = () => {
+      let made = 0;
+      return { tools: { ...tools, qpdf: async () => ((made += 1), tools.qpdf!()) }, made: () => made };
+    };
+    const ready = counting();
+    expect(splitWalked(await inspect(fixture('form.pdf'), undefined, ready.tools)).outcome).toMatchObject({ kind: 'ready' });
+    expect(ready.made()).toBe(5);
+    // Too large inside to check (past the listing's bounds), a page tree that lies, and a damaged file: the shared reading
+    // decides on its one qpdf, before Flatten's own bounds are checked on four more.
+    for (const [name, expected] of [['compress-json-bomb.pdf', { kind: 'unsupported', reason: 'too-many-parts' }], ['page-tree-lies.pdf', { kind: 'damaged' }], ['damaged-xref.pdf', { kind: 'damaged' }]] as const) {
+      const count = counting();
+      expect(await inspect(fixture(name), undefined, count.tools), name).toEqual(expected);
+      expect(count.made(), name).toBe(1);
+    }
+    // Too large for Flatten's own bounds (no entry a page allowed): turned away after its own four.
+    const own = counting();
+    expect(await makeInspect({ ...limits, perPage: 0 } as Limits)(fixture('form.pdf'), undefined, own.tools)).toEqual({ kind: 'unsupported' });
+    expect(own.made()).toBe(5);
   });
 });

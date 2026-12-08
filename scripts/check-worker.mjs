@@ -45,6 +45,9 @@ const lateSources = [
   { what: "the page engines' shared steps (plain.ts)", path: join('src', 'engines', 'plain.ts') },
   { what: "the page engines' shared steps (outline.ts)", path: join('src', 'engines', 'outline.ts') },
   { what: "the shared qpdf JSON steps (qpdf-json.ts)", path: join('src', 'engines', 'qpdf-json.ts') },
+  // The dictionary reader holds no sentence only it holds; the qpdf option only it writes stands in (fix-page-tree-counts).
+  { what: 'the dictionary reader (qpdf-dicts.ts)', path: join('src', 'engines', 'qpdf-dicts.ts'), markers: ['--json-stream-data=none'] },
+  { what: 'the page-tree check (page-tree.ts)', path: join('src', 'engines', 'page-tree.ts') },
   { what: 'the picture resampling (resample.ts)', path: join('src', 'engines', 'resample.ts') },
   { what: 'the page drawing and its canvas budget (thumbnail.ts)', path: join('src', 'engines', 'thumbnail.ts') },
   { what: 'the drawing step that draws on pages (stamp.ts)', path: join('src', 'engines', 'stamp.ts') },
@@ -263,6 +266,16 @@ for (const specifier of decodeImports) {
   if (runtime.length === 0) problems.push('No run-time import was found in src/engines/decode.ts, so the rule that it imports only the zlib steps found nothing to check.');
   for (const specifier of runtime) {
     if (!specifier.startsWith('.') || targetOf(path, specifier) !== join(enginesDir, 'zlib')) problems.push(`src/engines/decode.ts imports ${specifier} at run time; the decoder may bring only the shared zlib steps (./zlib).`);
+  }
+}
+// The page-tree check (page-tree.ts) brings only the dictionary reader at run time (fix-page-tree-counts, task 2.1), so
+// every PDF tool's reading fetches no update-writing step, library or other engine code with it.
+{
+  const path = join(enginesDir, 'page-tree.ts');
+  const runtime = [...readFileSync(path, 'utf8').matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+  if (runtime.length === 0) problems.push('No run-time import was found in src/engines/page-tree.ts, so the rule that it imports only the dictionary reader found nothing to check.');
+  for (const specifier of runtime) {
+    if (!specifier.startsWith('.') || targetOf(path, specifier) !== join(enginesDir, 'qpdf-dicts')) problems.push(`src/engines/page-tree.ts imports ${specifier} at run time; the page-tree check may bring only the dictionary reader (./qpdf-dicts).`);
   }
 }
 /** Every engine source that imports `module` (a path under src/engines/, without extension), by file. */
@@ -484,9 +497,28 @@ for (const id of engineIds) {
   }
 }
 
-// PDF to text (add-pdf-to-text) reads text with PDF.js alone in its job: its engine file holds its own sentence, and
-// neither it nor anything it imports statically holds the qpdf library (only the qpdf wrapper, through inspect, for the
-// read at the pick), pdf-lib or fflate. Its file is found by name; the qpdf library by the script loader it carries.
+// Every PDF tool's reading (inspect.ts) brings the page-tree check and the dictionary reader, never qpdf's update-writing
+// steps (fix-page-tree-counts, design decision 7): its built file holds the page-tree check's own sentence and neither
+// of the options only those steps write.
+{
+  const inspectFiles = files.filter((name) => /^inspect-[A-Za-z0-9_-]{8}\.js$/.test(name));
+  const treeSentence = 'The page tree was given something other than a listing.';
+  if (!readFileSync(join('src', 'engines', 'page-tree.ts'), 'utf8').includes(treeSentence)) problems.push(`src/engines/page-tree.ts no longer holds "${treeSentence}", so this check would find nothing.`);
+  if (inspectFiles.length !== 1) problems.push(`Expected the shared reading (inspect.ts) as one file of its own, inspect-[hash].js, found ${inspectFiles.length}.`);
+  for (const name of inspectFiles) {
+    const text = readFileSync(join(assets, name), 'utf8');
+    if (!text.includes(treeSentence)) problems.push(`${name} does not hold the page-tree check ("${treeSentence}").`);
+    for (const option of ['--update-from-json=', '--json-stream-prefix=']) if (text.includes(option)) problems.push(`${name}, the shared reading, holds qpdf's update-writing steps ("${option}").`);
+    // Nothing from the tool worker's own file (stage 2, architect: a run-time key in types.ts made it import the
+    // worker's file for one string).
+    if (/["'`]\.\/tool\.worker-[A-Za-z0-9_-]+\.js["'`]/.test(text)) problems.push(`${name}, the shared reading, imports from the tool worker's file.`);
+  }
+}
+
+// PDF to text (add-pdf-to-text) reads text with PDF.js in its job, and since fix-page-tree-counts its job loads qpdf
+// through `tools` to walk the page tree first: its engine file holds its own sentence, and neither it nor anything it
+// imports statically holds the qpdf library (only the qpdf wrapper, through inspect), pdf-lib or fflate. Its file is
+// found by name; the qpdf library by the script loader it carries.
 const textEngine = files.find((name) => /^pdf-to-text-[A-Za-z0-9_-]{8}\.js$/.test(name));
 const textSentence = 'The text did not take the bytes it was counted at.';
 if (!textEngine) problems.push('PDF to text has no engine file of its own.');
@@ -498,7 +530,7 @@ else {
   const brought = [...staticClosure(textEngine)].filter((name) => name !== workers[0] && !workerLoads.has(name));
   for (const name of brought) {
     const text = readFileSync(join(assets, name), 'utf8');
-    if (qpdfLibrary.includes(name)) problems.push(`${textEngine} imports the qpdf library (${name}); its job reads with PDF.js alone.`);
+    if (qpdfLibrary.includes(name)) problems.push(`${textEngine} imports the qpdf library (${name}); its job may reach qpdf only through tools.`);
     if (fflate.includes(name) || text.includes('[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]')) problems.push(`${textEngine} brings fflate's code (${name}).`);
     if (pdflib.includes(name) || text.includes(pdflibSentence)) problems.push(`${textEngine} brings pdf-lib's code (${name}).`);
   }
@@ -737,5 +769,5 @@ for (const name of workspaceFiles) {
 
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js${guardedNote}; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; decode.ts never imports content.ts and brings only the zlib steps, in decode-[hash].js of its own, which Flatten PDF reaches without the tokenizer; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library, pdf-lib or fflate; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts; Edit PDF's engine its own file, importing the drawing step's file, holding the placement checks and no other engine; the page placer its own file, importing only React and the JSX runtime and nothing from the engines; no placement check in option-values-[hash].js and none of the placer's sentences in the workspace's chunk; places.ts brings no picture code, item-pictures.ts only option-values' types, Edit PDF's engine no picture file, and the picture tools' files none of the item-picture checks; the item picture field its own file, importing only React, the JSX runtime and the file picker, with its words out of the workspace's chunk.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js${guardedNote}; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts; fields.ts never imports content.ts; decode.ts never imports content.ts and brings only the zlib steps, in decode-[hash].js of its own, which Flatten PDF reaches without the tokenizer; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library (reached through tools only), pdf-lib or fflate; the shared reading (inspect-[hash].js) holding the page-tree check, no update-writing step and nothing from the tool worker's file; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts; Edit PDF's engine its own file, importing the drawing step's file, holding the placement checks and no other engine; the page placer its own file, importing only React and the JSX runtime and nothing from the engines; no placement check in option-values-[hash].js and none of the placer's sentences in the workspace's chunk; places.ts brings no picture code, item-pictures.ts only option-values' types, Edit PDF's engine no picture file, and the picture tools' files none of the item-picture checks; the item picture field its own file, importing only React, the JSX runtime and the file picker, with its words out of the workspace's chunk.`,
 );

@@ -85,8 +85,14 @@ const pdfJobs: Input[] = [
   { label: 'rich.pdf', files: ['rich.pdf'], job: true },
   { label: 'password.pdf with its password', files: ['password.pdf'], password, job: true },
 ];
-/** A file read as ready whose job fails in the browser, on the pages where one does (the drawing step's JSON cap). */
-const failingJob: Input = { label: 'compress-json-bomb.pdf (the job fails)', files: ['compress-json-bomb.pdf'], job: true };
+/**
+ * compress-json-bomb.pdf, whose listing of dictionaries passes the cap: since fix-page-tree-counts every tool turns it
+ * away at reading as too many parts to check (it used to read as ready and fail in the job, the drawing step's JSON cap),
+ * so it is a pick with no job, fetching what every pick fetches.
+ */
+const failingJob: Input = { label: 'compress-json-bomb.pdf (too many parts to check)', files: ['compress-json-bomb.pdf'], job: false };
+/** page-tree-lies.pdf, whose page tree's counts lie: damaged at reading on every tool but Repair PDF (fix-page-tree-counts). */
+const lyingTree: Input = { label: 'page-tree-lies.pdf (damaged: its page tree lies)', files: ['page-tree-lies.pdf'], job: false };
 const asPicks = (inputs: Input[]) => inputs.map((input) => ({ ...input, job: false }));
 /**
  * Repair PDF's failing job: a damaged file read as ready (one page) whose catalog's /Metadata unpacks to 1 GB, so the
@@ -135,7 +141,8 @@ async function targetInputs(key: SizeTargetKey): Promise<Input[]> {
     { label: `a photo and an attachment, still over ${key} at the floor`, files: [files.over], job: true, expect: 'over' },
     { label: `a packed text-only file over ${key} (no new file)`, files: [files.packed], job: true, expect: 'no-file' },
     { label: `a protected photo over ${key}, with its password`, files: [files.protectedFits], password: targetPassword, job: true, expect: 'done' },
-    { label: `compress-json-bomb.pdf, padded over ${key}`, files: [files.failing], job: true },
+    // Padded over the target, its listing still passes the cap: turned away at reading (fix-page-tree-counts).
+    { label: `compress-json-bomb.pdf, padded over ${key} (too many parts to check)`, files: [files.failing], job: false },
   ];
 }
 const targetPages = Object.fromEntries(
@@ -157,7 +164,7 @@ const inputs: Record<string, Input[]> = {
   ],
   '/split-pdf': [...pdfPicks, ...pdfJobs],
   '/extract-pdf-pages': [...pdfPicks, ...pdfJobs],
-  '/delete-pdf-pages': [...pdfPicks, ...pdfJobs],
+  '/delete-pdf-pages': [...pdfPicks, lyingTree, ...pdfJobs],
   '/rearrange-pdf-pages': [...pdfPicks, ...pdfJobs],
   '/rotate-pdf': [...pdfPicks, ...pdfJobs],
   // Crop draws every page in its job: a form with values, every script, a character map asked for and refused (the
@@ -201,6 +208,8 @@ const inputs: Record<string, Input[]> = {
   '/repair-pdf': [
     ...pdfPicks,
     { label: 'damaged-xref.pdf', files: ['damaged-xref.pdf'], job: true, expect: 'done' },
+    // Read as ready with qpdf's four pages and repaired (fix-page-tree-counts).
+    { label: 'page-tree-lies.pdf (its page tree repaired)', files: ['page-tree-lies.pdf'], job: true, expect: 'done' },
     { label: 'damaged-cut.pdf (no thumbnail: PDF.js cannot open it)', files: ['damaged-cut.pdf'], job: true, expect: 'done', noThumbnail: true },
     { label: 'text.pdf (no damage found; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
     { label: 'rich.pdf (no damage found; no new file)', files: ['rich.pdf'], job: true, expect: 'no-file' },
@@ -282,8 +291,8 @@ const inputs: Record<string, Input[]> = {
     { label: 'images.pdf (JPEG 2000 left out; no new file)', files: ['images.pdf'], job: true, expect: 'no-file' },
     failingJob,
   ],
-  // compress-json-bomb.pdf reads as ready, and its job fails once the pages are read: before this change pdf-lib was
-  // then never fetched, so the host could tell (engine-loads report, task 2.4).
+  // compress-json-bomb.pdf used to read as ready and fail in the job once the pages were read (before add-uniform-requests
+  // pdf-lib was then never fetched, engine-loads report, task 2.4); since fix-page-tree-counts it is turned away at reading.
   '/add-page-numbers-to-pdf': [...pdfPicks, ...pdfJobs, failingJob],
   '/watermark-pdf': [...pdfPicks, ...pdfJobs, failingJob],
   '/sign-pdf': [
@@ -298,6 +307,7 @@ const inputs: Record<string, Input[]> = {
   // the kinds and how many items (add-edit-pdf, task 5.3): one whiteout, or 100 items of every kind on five pages.
   '/edit-pdf': [
     ...pdfPicks,
+    lyingTree,
     ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })),
     failingJob,
     { label: 'pages-500.pdf, 100 items of every kind on five pages', files: ['pages-500.pdf'], job: true, items: 'many', expect: 'done' },
@@ -440,7 +450,7 @@ function asPicked(name: string): { name: string; mimeType: string; buffer: Buffe
 const pickShown = (page: Page) =>
   page
     .locator('astro-island img')
-    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool|Cannot be filled in by this tool|Too large to convert|Cannot be read in this browser/))
+    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool|Cannot be filled in by this tool|Too large to convert|Cannot be read in this browser|Too many parts to check/))
     .or(page.getByLabel(/^Password for /))
     .or(page.getByRole('status').filter({ hasText: /is not a|is a HEIC photo/ }))
     .or(page.locator('p:not([role=status])', { hasText: /is already .+ or smaller, so there is nothing to do here/ }))
