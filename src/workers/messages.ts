@@ -60,6 +60,11 @@ export type ToWorker =
   /** Closes the document kept open for thumbnails, such as when its file is removed. */
   | { type: 'close'; requestId: number; toolId: string }
   /**
+   * Forgets the page ids the page-tree check walked for the file the page names by its own id (fix-page-tree-counts),
+   * when the page lets the file go (removed, replaced, or found damaged while drawing). Carries no file and no password.
+   */
+  | { type: 'forget'; requestId: number; toolId: string; documentKey: string }
+  /**
    * Loads the tool's pick set (its engine, its reading libraries, then its thumbnail code) and nothing else.
    * Sent on every pick, before the page looks at the files, so a pick that takes no file loads the same set.
    * Carries no file and no password.
@@ -205,6 +210,7 @@ export function isToWorker(value: unknown): value is ToWorker {
   if (value.type === 'close') return true;
   // Nothing but the type, the request id and the tool: never a file or a password.
   if (value.type === 'prepare' || value.type === 'drop-thumbnail') return hasOnly(value, ['type', 'requestId', 'toolId']);
+  if (value.type === 'forget') return hasOnly(value, ['type', 'requestId', 'toolId', 'documentKey']) && isDocumentKey(value.documentKey);
   if (value.type === 'inspect') return isBlob(value.file) && isOptionalString(value.password) && (value.documentKey === undefined || isDocumentKey(value.documentKey));
   if (value.type === 'inspect-picture') return isKey(value.key) && isBlob(value.file) && (value.kind === undefined || isKey(value.kind));
   if (value.type === 'run') {

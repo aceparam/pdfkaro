@@ -314,6 +314,14 @@ export class ToolClient {
     }
   }
 
+  /**
+   * Asks the worker to forget the page-tree check's walk for the file the page names `documentKey` (fix-page-tree-counts).
+   * Nothing happens when no worker is running.
+   */
+  forgetDocument(documentKey: string): void {
+    this.worker?.postMessage({ type: 'forget', requestId: this.nextId++, toolId: this.toolId, documentKey });
+  }
+
   /** Asks the worker to close the document it keeps open for thumbnails. Nothing happens when no worker is running. */
   closeDocument(): void {
     this.worker?.postMessage({ type: 'close', requestId: this.nextId++, toolId: this.toolId });

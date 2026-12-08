@@ -210,3 +210,33 @@ describe('the new reason', () => {
     expect(splitWalked({ kind: 'ready', pages: 1 })).toEqual({ outcome: { kind: 'ready', pages: 1 }, walked: undefined });
   });
 });
+
+describe('forgetting a file', () => {
+  it('drops its walk, so a later drawing is compared with nothing, and leaves other files alone', async () => {
+    const refs = [...walked];
+    const { handle, read, seen } = worker({ refs });
+    await read();
+    await handle({ type: 'inspect', requestId: 5, toolId: 'delete-pdf-pages', file: blob('x'), documentKey: 'f2' });
+    expect(seen.posted.filter((message) => message.type === 'inspected')).toHaveLength(2);
+    // The documents drawn from now on find another page 2: a page neither walk found.
+    refs[1] = '7 0 R';
+    seen.posted.length = 0;
+    await handle({ type: 'forget', requestId: 6, toolId: 'delete-pdf-pages', documentKey: 'f1' });
+    expect(seen.posted).toEqual([]);
+    await handle({ type: 'thumbnail', requestId: 7, toolId: 'delete-pdf-pages', file: blob('x'), page: 2, box, documentKey: 'f1' });
+    await handle({ type: 'thumbnail', requestId: 8, toolId: 'delete-pdf-pages', file: blob('x'), page: 2, box, documentKey: 'f2' });
+    expect(seen.posted.filter((message) => message.type !== 'prepared')).toEqual([
+      { type: 'thumbnail', requestId: 7, image: new Uint8Array([7]) },
+      { type: 'tree-mismatch', requestId: 8, documentKey: 'f2' },
+      { type: 'thumbnail', requestId: 8, image: null },
+    ]);
+  });
+
+  it('the worker takes forget only with the file id, and nothing else', async () => {
+    const { isToWorker } = await import('../../src/workers/messages');
+    expect(isToWorker({ type: 'forget', requestId: 1, toolId: 'delete-pdf-pages', documentKey: 'f1' })).toBe(true);
+    expect(isToWorker({ type: 'forget', requestId: 1, toolId: 'delete-pdf-pages' })).toBe(false);
+    expect(isToWorker({ type: 'forget', requestId: 1, toolId: 'delete-pdf-pages', documentKey: '4 0 R' })).toBe(false);
+    expect(isToWorker({ type: 'forget', requestId: 1, toolId: 'delete-pdf-pages', documentKey: 'f1', file: blob('x') })).toBe(false);
+  });
+});

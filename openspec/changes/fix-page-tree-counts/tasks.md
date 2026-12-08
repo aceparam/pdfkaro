@@ -55,6 +55,7 @@ No registry entry, engine of its own, page text, dependency or `LICENSES.md` dep
 - [x] 9.2 `tests/e2e/uniform-requests.spec.ts`: `page-tree-lies.pdf` picks on `/delete-pdf-pages`, `/edit-pdf` and `/repair-pdf` (job on Repair) fetch what `text.pdf` fetches in each phase; the new job sets of `/pdf-to-jpg`, `/pdf-to-png` and `/pdf-to-text` in `tests/e2e/tool-files.ts`, the same for every file; and the Privacy draft's request paragraphs for those pages updated if they list the job's files.
 - [ ] 9.3 The no-upload test of tool-engines' last requirement passes, and every existing no-upload test still passes.
 - [x] 9.4 Screenshots at 360px and 1280px in `.github/pr-screenshots/fix-page-tree-counts/`: the damaged notice for `page-tree-lies.pdf` on Delete pages, the too-many-parts notice on Compress PDF and its row on Merge PDF, Repair PDF's result for the lying file; check both notices against "Banned patterns".
+- [x] 9.5 A thumbnail or preview is given its address only once the list is shown (design "As built", departure 23), with a failing-first test in `sign-pdf.spec.ts`.
 
 ## 10. Checks
 

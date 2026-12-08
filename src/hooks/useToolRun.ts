@@ -482,6 +482,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       if (!files.current.has(id)) return;
       inspectTickets.current.set(id, (inspectTickets.current.get(id) ?? 0) + 1);
       forgetThumbnails(id);
+      client.current?.forgetDocument(id);
       dispatch({ type: 'inspected', id, outcome: { kind: 'damaged' } });
     };
   }, [forgetThumbnails]);
@@ -520,7 +521,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         pictures.current.clear();
         forgetNewPasswords();
         client.current?.end();
-      }
+      } else client.current?.forgetDocument(id);
       forgetThumbnails(id);
       dispatch({ type: 'removed', id });
     },
