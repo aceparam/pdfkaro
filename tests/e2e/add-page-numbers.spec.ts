@@ -471,8 +471,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7report.pdf', 'qz7report', password, 'top-left', 'Top left'];
     await headersRead(seen);
-    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-    await expectNextStepAddresses(page, secrets);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Compress PDF', 'Protect with a password', 'Sign PDF']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // The engine, the drawing step (in one file, shared with Watermark) and pdf-lib were fetched, and nothing of another tool's.

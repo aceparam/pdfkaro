@@ -344,8 +344,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7scans.pdf', 'qz7scans', 'SECRET-CAMERA-MAKE', 'SECRET-CAMERA-MODEL', 'SECRET-GPS-PLACE', 'Three scans to compress'];
     await headersRead(seen);
-    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-    await expectNextStepAddresses(page, secrets);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Merge PDF', 'Split PDF', 'Protect with a password']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // The engine, fflate and the picture reader were fetched; resampling and the qpdf JSON steps ran from what was fetched.

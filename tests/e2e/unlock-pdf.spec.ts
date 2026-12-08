@@ -670,8 +670,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = withEncoded(['qz7report.pdf', 'qz7report', marked, 'Qz7', 'pw#%@', 'Kv4', text, ...pageLines(text)]);
     await headersRead(seen);
-    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-    await expectNextStepAddresses(page, secrets);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Compress PDF', 'Merge PDF', 'Split PDF']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // The engine was fetched, and nothing of the option values, drawing step, pdf-lib, fflate or another tool.

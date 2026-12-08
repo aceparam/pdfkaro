@@ -995,8 +995,8 @@ test.describe('nothing is uploaded', () => {
       expect((await qpdfOn(bytes, ['--check'])).code).toBe(0);
       expect(Buffer.from(bytes).toString('latin1')).not.toContain(marker);
       await headersRead(seen);
-      // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-      await expectNextStepAddresses(page, secrets);
+      // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+      await expectNextStepAddresses(page, secrets, ['Compress PDF', 'Protect with a password', 'Merge PDF']);
       expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick()), how).toEqual([]);
       // No request had a body, not even after the drawing.
       expect(seen.filter((request) => request.body !== null && request.body !== ''), how).toEqual([]);

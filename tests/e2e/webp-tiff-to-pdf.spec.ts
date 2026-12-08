@@ -329,8 +329,8 @@ test.describe('nothing is uploaded', () => {
     expect(name).toBe('zx9scan.pdf');
     const secrets = ['qz7holiday.webp', 'qz7holiday', 'zx9scan.tif', 'zx9scan', 'qz7phone.heic', 'qz7phone', 'SECRET-EXIF', 'SECRET-GPS', 'SECRET-XMP', 'SECRET-UNKNOWN', 'SECRET-AFTER-RIFF'];
     await headersRead(seen);
-    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-    await expectNextStepAddresses(page, secrets);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Compress PDF', 'Merge PDF', 'Add page numbers']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = paths(seen);
     for (const wanted of [/\/webp-tiff-to-pdf-/, /\/picture-[A-Za-z0-9_-]{8}\.js$/, /\/picture-pages-/, /\/picture-thumbnail-/, /\/pdflib-/, /\/fflate-/]) {

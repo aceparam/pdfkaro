@@ -9,8 +9,6 @@ import { tools } from '../../src/tools/registry';
 import { nextStepsHeading, nextStepsSentence } from '../../src/widget/next-steps';
 import { expectPlainAddress, expectPlainLink } from './plain-link';
 
-export { nextStepsHeading, nextStepsSentence };
-
 const heading = (page: Page) => page.getByRole('heading', { name: nextStepsHeading, level: 3 });
 const download = (page: Page) => page.getByRole('link', { name: 'Download' });
 /** The result's own heading: the `h2` of the section holding the next steps, which takes focus when the result appears. */
@@ -24,14 +22,18 @@ function pathOf(name: string): RegExp {
 }
 
 /** The next steps' links, in order: the links of the list straight after the heading's sentence. */
-export const nextStepLinks = (page: Page) => heading(page).locator('xpath=following-sibling::ul[1]').getByRole('link');
+const nextStepLinks = (page: Page) => heading(page).locator('xpath=following-sibling::ul[1]').getByRole('link');
 
 /**
- * Every next step's address is a plain page address on the site's own origin, holding no part of the file or its name
- * (`secrets`): the no-upload tests' check at the result (task 6.1). Passes with no next steps.
+ * The result lists exactly `names` (none for a zip or a text file), and every next step's address is a plain page address
+ * on the site's own origin, holding no part of the file or its name (`secrets`): the no-upload tests' check at the result
+ * (task 6.1). Naming the links means a result that draws none where some are due fails here.
  */
-export async function expectNextStepAddresses(page: Page, secrets: readonly string[]): Promise<void> {
+export async function expectNextStepAddresses(page: Page, secrets: readonly string[], names: readonly string[]): Promise<void> {
+  if (names.length === 0) await expect(heading(page)).toHaveCount(0);
+  await expect(nextStepLinks(page)).toHaveText([...names]);
   const links = await nextStepLinks(page).all();
+  expect(links).toHaveLength(names.length);
   for (const link of links) {
     const address = await expectPlainAddress(page, link);
     const href = (await link.getAttribute('href'))!;

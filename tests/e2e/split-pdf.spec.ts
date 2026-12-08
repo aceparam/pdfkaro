@@ -356,8 +356,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7report.pdf', 'qz7report', password];
     await headersRead(seen);
-    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-    await expectNextStepAddresses(page, secrets);
+    // The result is a zip or a text file, so it shows no next steps (add-next-steps).
+    await expectNextStepAddresses(page, secrets, []);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     expect(paths(seen).has(fflatePath())).toBe(true);
     expect([...paths(seen)].some((path) => /\/split-pdf-/.test(path))).toBe(true);

@@ -569,6 +569,10 @@ test.describe('nothing is uploaded', () => {
         return (post as (...args: unknown[]) => void).call(this, message, ...rest);
       };
     });
+    const secrets = withEncoded([
+      'qz7form.pdf', 'qz7form', 'qz7none.pdf', 'qz7none', 'qz7xfa.pdf', 'qz7xfa', marked, 'Qz7', 'pw#%@', 'Kv4',
+      'SECRET-q-name', 'SECRET-q-tooltip', 'SECRET-q-value', 'SECRET-q-box', 'SECRET-q-radio', 'SECRET-choice-a', 'SECRET-choice-b', 'SECRET-q-drop', 'SECRET-option-a', 'SECRET-option-b', 'SECRET-ANSWER', 'SECRET-xfa-only',
+    ]);
     await openPage(page);
     const seen = watch(context, page);
     await pickForm(page, asFile('qz7form.pdf', file), marked);
@@ -578,6 +582,8 @@ test.describe('nothing is uploaded', () => {
     await page.getByLabel('SECRET-q-drop').selectOption({ label: 'SECRET-option-b' });
     const { download, bytes } = await fillAndDownload(page);
     expect(download.suggestedFilename()).toBe('qz7form-filled.pdf');
+    // At the result, the next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Sign PDF', 'Flatten PDF', 'Compress PDF']);
     expect((await readBack(bytes)).encrypted).toBe(false);
     const sent = await page.evaluate(() => (window as unknown as { sentToWorkers: string[] }).sentToWorkers);
     // The answer goes once, in the run message, and in no message to PDF.js's worker or any other.
@@ -591,13 +597,9 @@ test.describe('nothing is uploaded', () => {
     await pick(page, asFile('qz7xfa.pdf', await xfaOnly()));
     await expect(page.getByRole('heading', { name: 'qz7xfa.pdf cannot be filled in by this tool.' })).toBeVisible({ timeout: 60000 });
 
-    const secrets = withEncoded([
-      'qz7form.pdf', 'qz7form', 'qz7none.pdf', 'qz7none', 'qz7xfa.pdf', 'qz7xfa', marked, 'Qz7', 'pw#%@', 'Kv4',
-      'SECRET-q-name', 'SECRET-q-tooltip', 'SECRET-q-value', 'SECRET-q-box', 'SECRET-q-radio', 'SECRET-choice-a', 'SECRET-choice-b', 'SECRET-q-drop', 'SECRET-option-a', 'SECRET-option-b', 'SECRET-ANSWER', 'SECRET-xfa-only',
-    ]);
     await headersRead(seen);
-    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-    await expectNextStepAddresses(page, secrets);
+    // A file turned away shows no next steps (add-next-steps).
+    await expectNextStepAddresses(page, secrets, []);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     for (const name of [/\/fill-pdf-form-/, /\/qpdf-/, /\/inspect-/, /\/plain-/, /\/pages-[A-Za-z0-9_-]{8}\.js$/, /\/content-/, /\/fflate-/, /\/zlib-/, /\/decode-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);

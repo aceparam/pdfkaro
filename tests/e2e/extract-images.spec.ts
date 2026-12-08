@@ -419,8 +419,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7scans.pdf', 'qz7scans', 'qz7photo.pdf', 'qz7photo', password, ...markers];
     await headersRead(seen);
-    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-    await expectNextStepAddresses(page, secrets);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Image to PDF']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // qpdf (pick and job), PDF.js with its worker and data (pick), fflate, the engine and its static imports were fetched; pdf-lib was not.

@@ -544,8 +544,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = withEncoded(['qz7report.pdf', 'qz7report', marked, 'Qz7', 'pw#%@', 'Kv4', 'SECRET-text', 'SECRET-uri', 'https://example.invalid/SECRET-uri', 'SECRET-dest', 'SECRET-bookmark', 'SECRET-field']);
     await headersRead(seen);
-    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-    await expectNextStepAddresses(page, secrets);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Compress PDF', 'Merge PDF', 'Protect with a password']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // The engine was fetched with qpdf, fflate, the content reader (its own file since Repair PDF imports it too), the

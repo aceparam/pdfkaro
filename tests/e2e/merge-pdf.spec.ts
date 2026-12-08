@@ -311,7 +311,8 @@ async function followCompress(browser: Browser, baseURL: string, viewport: { wid
 
 test.describe('following a next step', () => {
   test('Tab from Download to Compress PDF and Enter: a plain GET, only its page files, nothing stored, and after Back nothing of the result, with the back-forward cache disabled @desktop', async ({ browser, browserName, playwright, baseURL }, testInfo) => {
-    // Playwright starts Chromium with the cache off; Firefox is started here with it off.
+    // Playwright starts Chromium with the cache off; Firefox is started here with it off. CI's firefox project does not
+    // run this spec (playwright.config.ts testMatch), so the Firefox arm is checked by hand (design.md, As built).
     const off = browserName === 'firefox' ? await playwright.firefox.launch({ firefoxUserPrefs: { 'browser.sessionhistory.max_total_viewers': 0 } }) : browser;
     try {
       const restored = await followCompress(off, baseURL!, testInfo.project.use.viewport ?? null);
@@ -323,7 +324,8 @@ test.describe('following a next step', () => {
 
   test('the same with the back-forward cache allowed @desktop', async ({ browser, browserName, playwright, baseURL }, testInfo) => {
     // Chromium is started here without Playwright's switch that turns the cache off, as the full browser (the headless
-    // shell keeps no page in that cache), so Merge PDF is restored from it on Back; Firefox has it on by default.
+    // shell keeps no page in that cache), so Merge PDF is restored from it on Back; Firefox has it on by default. CI's
+    // firefox project does not run this spec, so the Firefox arm is checked by hand (design.md, As built).
     const on = browserName === 'chromium' ? await playwright.chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] }) : browser;
     try {
       const restored = await followCompress(on, baseURL!, testInfo.project.use.viewport ?? null);
@@ -552,7 +554,7 @@ test.describe('nothing is uploaded', () => {
     // Then the first next step is followed with the watcher still running (add-next-steps, task 6.1): only the
     // Compress PDF page's own files are added, and no request carries the files' names or the password.
     const named = [...secrets, 'text-merged.pdf', 'text-merged'];
-    await expectNextStepAddresses(page, named);
+    await expectNextStepAddresses(page, named, ['Compress PDF', 'Add page numbers', 'Protect with a password']);
     await page.locator('astro-island').getByRole('link', { name: 'Compress PDF' }).click();
     await page.waitForURL(/\/compress-pdf$/);
     await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });

@@ -759,8 +759,8 @@ test.describe('nothing is uploaded', () => {
     expect((await texts(bytes))[0]).toContain('Jq5word Vx2edit');
     await headersRead(seen);
     const secrets = ['qz7letter.pdf', 'qz7letter', password, 'Jq5word', 'Vx2edit'];
-    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-    await expectNextStepAddresses(page, secrets);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Sign PDF', 'Compress PDF', 'Protect with a password']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     for (const name of [/\/edit-pdf-/, /\/stamp-/, /\/pdflib-/, /\/PagePlacer\.[A-Za-z0-9_-]{8}\.js$/, /\/PagePlacer\.[A-Za-z0-9_-]{8}\.css$/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);

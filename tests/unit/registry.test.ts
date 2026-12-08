@@ -31,6 +31,7 @@ import { toggleRules } from '../../src/widget/toggles';
 import { turnRules } from '../../src/widget/turns';
 import { acceptsFor, allPages, hubPages, pageWords, relatedItems } from '../../src/tools/queries';
 import { outputType, type OutputExtension } from '../../src/widget/format';
+import { maxNextSteps } from '../../src/widget/next-steps';
 import { harnessTools } from '../../src/harness/tools';
 
 const sitePageNames = ['about', 'privacy', 'changes', 'known-problems', 'contact', '404', 'index'];
@@ -2932,14 +2933,14 @@ describe('placement pictures (add-placement-pictures)', async () => {
  * page's own check, the page. For the tool: at most three steps, none twice, none a page of its own. For each page,
  * judged by its own output extension (a PDF by default; `'picture'` is a JPG or a PNG; a zip is never counted, as it
  * gets no next steps): every published step accepts a kind of file the page can give; a page that can give a PDF has a
- * published step; a page that can give a picture names Image to PDF. Run on every tool, and on copies made wrong on
+ * published step; a page that can give a picture names Image to PDF, and that page is published. Run on every tool, and on copies made wrong on
  * purpose so each check is seen to fail.
  */
 function nextStepProblems(tool: Tool, all: readonly Tool[]): string[] {
   const problems: string[] = [];
   const steps = tool.nextSteps;
   const own = new Set(tool.pages.map((page) => page.slug));
-  if (steps.length > 3) problems.push(`${tool.id}: names ${steps.length} next steps, more than three`);
+  if (steps.length > maxNextSteps) problems.push(`${tool.id}: names ${steps.length} next steps, more than three`);
   if (new Set(steps).size !== steps.length) problems.push(`${tool.id}: names a next step twice`);
   for (const slug of steps) if (own.has(slug)) problems.push(`${tool.id}: names its own page ${slug} as a next step`);
   const published = new Map(allPages([...all]).map((entry) => [entry.page.slug, entry]));
@@ -2954,8 +2955,8 @@ function nextStepProblems(tool: Tool, all: readonly Tool[]): string[] {
       }
     }
     if (gives.includes('pdf') && shown.length === 0) problems.push(`${tool.id} ${page.slug}: gives a PDF but names no published next step`);
-    if (gives.some((extension) => extension === 'jpg' || extension === 'png') && !steps.includes('image-to-pdf')) {
-      problems.push(`${tool.id} ${page.slug}: gives a picture but does not name Image to PDF`);
+    if (gives.some((extension) => extension === 'jpg' || extension === 'png') && !shown.includes('image-to-pdf')) {
+      problems.push(`${tool.id} ${page.slug}: gives a picture but does not name a published Image to PDF`);
     }
   }
   return problems;
@@ -3048,11 +3049,16 @@ describe('next steps', () => {
 
   it('fail when a page that gives a picture does not name Image to PDF', () => {
     expect(problemsOf({ ...byId('pdf-to-images'), nextSteps: [] })).toEqual([
-      'pdf-to-images pdf-to-jpg: gives a picture but does not name Image to PDF',
-      'pdf-to-images pdf-to-png: gives a picture but does not name Image to PDF',
+      'pdf-to-images pdf-to-jpg: gives a picture but does not name a published Image to PDF',
+      'pdf-to-images pdf-to-png: gives a picture but does not name a published Image to PDF',
     ]);
     expect(problemsOf({ ...byId('extract-images'), nextSteps: ['jpg-to-pdf'] })).toEqual([
-      'extract-images extract-images-from-pdf: gives a picture but does not name Image to PDF',
+      'extract-images extract-images-from-pdf: gives a picture but does not name a published Image to PDF',
+    ]);
+    // Named but not published: the result would link nothing, so the rule still fails.
+    const unpublished = tools.map((each) => (each.id === 'images-to-pdf' ? { ...each, pages: each.pages.filter((page) => page.slug !== 'image-to-pdf') } : each));
+    expect(problemsOf(byId('extract-images'), unpublished)).toEqual([
+      'extract-images extract-images-from-pdf: gives a picture but does not name a published Image to PDF',
     ]);
   });
 });

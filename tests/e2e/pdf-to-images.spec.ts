@@ -521,8 +521,8 @@ test.describe('nothing is uploaded', () => {
 
       const secrets = ['qz7rich.pdf', 'qz7rich', 'qz7report.pdf', 'qz7report', password, ...richSecrets, ...taggedSecrets, ...fontSecrets];
       await headersRead(seen);
-      // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-      await expectNextStepAddresses(page, secrets);
+      // The result is a zip or a text file, so it shows no next steps (add-next-steps).
+      await expectNextStepAddresses(page, secrets, []);
       expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
       const fetched = fetchedPaths(seen);
       // The engine, PDF.js with its worker and data, and fflate were fetched; pdf-lib and the other engines were not.

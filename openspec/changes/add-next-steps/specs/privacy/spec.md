@@ -40,6 +40,11 @@ While it is a draft, the Privacy page SHALL say what following a next step or th
 - **WHEN** the unit tests read the paragraph while PDF to JPG and PNG and Extract images name Image to PDF
 - **THEN** it also says that one file there means one page, or exactly one picture this tool copies, and that Extract images uses the same link for a JPG and a PNG
 
+#### Scenario: Tools that give no new file when there is nothing to change
+
+- **WHEN** the unit tests read the paragraph while Compress PDF, Crop PDF, Resize pages, Grayscale PDF, Repair PDF, Flatten PDF or Remove a password names a next step
+- **THEN** it also says that on each of those pages a job gives a new file only when there was something to change, so following a link there can tell GitHub the file had something to change, and on Remove a password that it had a password or restrictions; a unit test fails if a tool with that outcome names a step and the sentence leaves its page out
+
 #### Scenario: How GitHub can tell
 
 - **WHEN** the unit tests read the next-steps and Repair paragraphs

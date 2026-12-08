@@ -216,7 +216,9 @@ import { draftSentence, footerPage, siteName } from '../site';
     page, like any link. GitHub can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file, and from the time of the request, roughly
     when the job finished. On Split PDF, one file means your file had one page. On PDF to JPG and PNG, one picture means your file had one page. On Extract images, it means your file held exactly
     one picture this tool copies; the link is the same for a JPG and a PNG. On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that
-    size, so following one says nothing about that. Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing. Nothing of your
+    size, so following one says nothing about that. On Compress PDF, Crop PDF, Resize pages to A4 or Letter, Grayscale PDF, Repair PDF, Flatten PDF and Remove a password, a job gives a new
+    file only when there was something to change, so following a link there can tell GitHub that your file had something to change; on Remove a password, that it had a password or restrictions.
+    Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing. Nothing of your
     file goes with it: not its contents, not its name and not a password. You choose the downloaded file again on the new page.
   </p>
   {/* Draft words for the owner (add-repair-pdf, design section 13): the qpdf instance count, under the uniform-requests question. */}

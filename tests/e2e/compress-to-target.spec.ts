@@ -499,8 +499,8 @@ test.describe('nothing is uploaded', () => {
     expect(download.suggestedFilename()).toBe('qz7report-compressed.pdf');
     const secrets = withEncoded(['qz7report.pdf', 'qz7report', targetPassword, 'open-', 'sesame', ...fileSecrets]);
     await headersRead(seen);
-    // The result's next steps, if any, are plain addresses holding nothing of the file (add-next-steps).
-    await expectNextStepAddresses(page, secrets);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, nextNames);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     for (const name of [engineFile, /\/shrink-/, /\/fflate-/, /\/plain-/, /\/inspect-/, /\/option-values-/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);
