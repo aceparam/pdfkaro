@@ -2,7 +2,7 @@
 
 ### Requirement: A PDF's page tree is checked when it is read
 
-Every tool that reads PDFs SHALL check a file's page tree once qpdf reads it as ready, before listing it, so PDF.js and qpdf find the same page for every page number. The page count given SHALL be the pages found; a tree that fails SHALL make the file damaged (Repair PDF reads it instead, repair-pdf); no qpdf instance SHALL be added. (SPEC.md: Privacy, limits and security; States every tool handles; CLAUDE.md: Owner decisions, 7 Dec 2026)
+Every tool that reads PDFs SHALL check a file's page tree once qpdf reads it as ready, before listing it, so PDF.js and qpdf find the same page for every page number. The page count given SHALL be the pages found; a tree that fails SHALL make the file damaged (Repair PDF reads it instead, repair-pdf), except past the repeat allowance (too many parts); no qpdf instance SHALL be added. (SPEC.md: Privacy, limits and security; States every tool handles; CLAUDE.md: Owner decisions, 7 Dec 2026)
 
 #### Scenario: A lying file is not listed as ready
 
@@ -26,7 +26,7 @@ Every tool that reads PDFs SHALL check a file's page tree once qpdf reads it as 
 
 ### Requirement: What a page tree must be to pass
 
-From the catalog's indirect `/Pages`, which has no `/Parent`, a tree SHALL pass only when: each node's `/Count` is a whole number equal to the pages below it; no node or indirect `/Kids` array is reached twice; each kid is an indirect dictionary whose `/Parent` is the node listing it; a kid with `/Kids` is not typed `/Page`, and every other kid is typed `/Page`; and no node is over 64 levels deep. (CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn them away too")
+From the catalog's indirect `/Pages`, with no `/Parent`, a tree SHALL pass only when: each node's `/Count` is a whole number equal to the pages below it; no node or indirect `/Kids` array is reached twice; each kid is an indirect dictionary whose `/Parent` is the node listing it; a kid with `/Kids` is not typed `/Page`, every other kid is; and no node is over 64 levels deep. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn them away too")
 
 #### Scenario: Counts that lie
 
@@ -71,26 +71,40 @@ From the catalog's indirect `/Pages`, which has no `/Parent`, a tree SHALL pass 
 #### Scenario: Every file the check passes reads alike
 
 - **WHEN** the check passes a fixture, a crafted shape above, or one of 300 seeded random files (random trees, counts right or wrong, repeated pages and nodes, shared arrays, lying `/Parent`s, null and missing-object `/Kids`, linearization dictionaries, a second cross-reference table, duplicate object numbers in an object stream's header, mismatched generation numbers)
-- **THEN** for every page number the guarded PDF.js and qpdf find the same page object, which draws the same text; and every random file the check refuses is reported with a problem code
+- **THEN** for every page number the guarded PDF.js and qpdf find the same page object, which draws the same text; every random file the check refuses is reported with a problem code; and for every random file the walk's count of page listings is at least the pages qpdf writes
 
 #### Scenario: Linear work on hostile trees
 
 - **WHEN** a tree of 20,000 nodes names one indirect `/Kids` array of 20,000 entries, a chain is 64 levels deep with 20,000 pages at the bottom, or the root holds 120,000 pages
 - **THEN** the walk enters each node and looks at each array entry at most once, and its time stays within `1.5 × the listing's own time + 200 ms`, timed in the same run
 
+### Requirement: The walk follows what qpdf follows
+
+A dictionary written in place inside a `/Kids` array SHALL fail the tree, but when it has its own `/Kids` the walk SHALL still enter it as a node, at any depth, in place inside another too, so every page listing qpdf would copy below it is counted. The walk SHALL stay linear. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: A node written in place with no repeats
+
+- **WHEN** a four-page file has an inner node written inside the root's `/Kids`, and its counts are right
+- **THEN** the reading outcome is damaged, and the walk counts the pages below that node
+
 ### Requirement: Repeated page listings are bounded
 
-A file whose page objects are listed, in all, more than 1,000 times beyond the number of distinct pages SHALL be refused on every tool before qpdf copies any page: damaged on every tool but Repair PDF, which turns it away as too many parts to check (repair-pdf). The listings SHALL be counted over every reachable `/Kids` entry whatever other fault the tree has, and this refusal SHALL win over any other fault. (SPEC.md: Privacy, limits and security)
+A file whose page objects are listed, in all, more than 1,000 times beyond the number of distinct pages SHALL be turned away on every tool, Repair PDF included, as too many parts to check (tool-page), with no link to Repair PDF, before qpdf copies any page. The listings SHALL be counted over every reachable `/Kids` entry, below nodes written in place too, whatever other fault the tree has, and this refusal SHALL win over any other fault. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: A page listed many times
 
 - **WHEN** a tool reads a file whose one page object is listed 1,002 times in one node with a right count, and another listed 1,001 times
-- **THEN** the first is damaged, before any job, and the second is ready with 1,001 pages
+- **THEN** the first is unsupported, too many parts to check, before any job and with no link to Repair PDF, and the second is ready with 1,001 pages
 
 #### Scenario: Repeats beside another fault
 
 - **WHEN** a file lists one page object 1,002 times and also has a lying `/Parent` on page 1, or a wrong `/Count` on a node met before the repeats, or a root with a `/Parent`, or its repeats more than 64 levels down
 - **THEN** the walk reports too many repeated listings, not the other fault, having looked at each reachable entry once
+
+#### Scenario: Repeats below a node written in place
+
+- **WHEN** a file lists one page object 1,002 times below a node written inside its parent's `/Kids`, and another file below a node written in place inside another node written in place
+- **THEN** each is turned away as too many parts to check, the walk having entered each node once
 
 ### Requirement: PDF.js finds pages as qpdf does
 
@@ -116,7 +130,6 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. At rea
 - **WHEN** PDF to JPG and PNG, PDF to text or Crop PDF find a page count or a page object other than the walk's
 - **THEN** the job stops with "The pages could not be read." and gives no file
 
-
 #### Scenario: A file PDF.js cannot open within its bounds
 
 - **WHEN** the thumbnail cap refuses to open a file whose tree passes
@@ -133,7 +146,7 @@ Wherever qpdf and PDF.js both read a file (the reading worker's comparison, and 
 
 ### Requirement: A page tree too large to check
 
-When a file's listing passes the 64 MB cap, every tool that reads PDFs, Repair PDF included for a file qpdf reads, SHALL turn it away before any job as unsupported, too large inside to check (tool-page). A listing qpdf could not write for a file it counted SHALL make the file damaged. This is a limit on a file's internal listing against hostile files, not on file size. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn away")
+When a file's listing passes the 64 MB cap, or its listings pass the repeat allowance, every tool that reads PDFs, Repair PDF included for a file qpdf reads, SHALL turn it away before any job as unsupported, too large inside to check (tool-page). A listing qpdf could not write for a file it counted SHALL make the file damaged. This limits a file's internal listing against hostile files, not its size. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn away")
 
 #### Scenario: Dictionaries past the listing cap
 

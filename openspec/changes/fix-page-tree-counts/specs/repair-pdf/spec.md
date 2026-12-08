@@ -58,11 +58,11 @@ A file whose page tree fails the shared check SHALL be read as ready, with the p
 #### Scenario: Many repeated listings
 
 - **WHEN** a file lists one page object more than 1,000 times beyond its distinct pages
-- **THEN** Repair PDF turns it away before the job with the shared too-many-parts words (tool-page) and no Repair link, never its own "No pages could be found" words, and qpdf copies no page
+- **THEN** Repair PDF turns it away before the job with the shared too-many-parts words (tool-page) and no Repair link, as every tool does, never its own "No pages could be found" words, and qpdf copies no page
 
 #### Scenario: Many repeated listings beside another fault
 
-- **WHEN** a file lists one page object 1,002 times and also has a lying `/Parent` on page 1, or separately a wrong `/Count` on an earlier node
+- **WHEN** a file lists one page object 1,002 times and also has a lying `/Parent` on page 1, or separately a wrong `/Count` on an earlier node, or separately has the repeats below a node written inside its parent's `/Kids`, or below a node written in place inside another
 - **THEN** Repair PDF turns it away before the job with the shared too-many-parts words, and the step that asks qpdf for the pages it will write is never run
 
 ### Requirement: Repair's result passes the page-tree check
