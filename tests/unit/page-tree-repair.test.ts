@@ -3,7 +3,9 @@
 // the cap are turned away before anything asks qpdf for its pages; "nothing to repair" needs the tree to pass; and the
 // result's tree is checked on the final qpdf before the file is given.
 
+import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { listBounded, maxListingGrowth } from '../../src/engines/qpdf-dicts';
 import { pageTree, pageTreeCounts } from '../../src/engines/page-tree';
 import { inspect, run, walkPages } from '../../src/engines/tools/repair-pdf';
 import type { PDFArray, PDFContext, PDFDict, PDFNumber } from '@cantoo/pdf-lib';
@@ -18,6 +20,7 @@ import {
   linearized,
   listingOf,
   lyingCounts,
+  makeQpdf,
   nestedFour,
   node,
   objectStreamBomb,
@@ -253,5 +256,83 @@ describe("Repair's job on an object-stream bomb", { timeout: 300_000 }, () => {
       expect((failed as Error).name, `in stream ${inStream}`).toBe('RepairFailed');
       expect(recording.made(), `in stream ${inStream}`).toBe(1);
     }
+  });
+});
+
+/** A sound one-page file whose one drawing is a Flate stream of `mib` MiB of spaces (about 1,000 times smaller packed). */
+function drawingBomb(mib: number): Uint8Array {
+  const data = deflateSync(Buffer.alloc(mib * 1024 * 1024, 0x20), { level: 9 });
+  const parts: Buffer[] = [];
+  const offsets: number[] = [];
+  let length = 0;
+  const push = (bytes: Buffer) => {
+    parts.push(bytes);
+    length += bytes.length;
+  };
+  const object = (num: number, body: Buffer) => {
+    offsets[num] = length;
+    push(Buffer.concat([Buffer.from(`${num} 0 obj\n`), body, Buffer.from('\nendobj\n')]));
+  };
+  push(Buffer.from('%PDF-1.7\n'));
+  object(1, Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'));
+  object(2, Buffer.from('<< /Type /Pages /Count 1 /Kids [3 0 R] >>'));
+  object(3, Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>'));
+  object(4, Buffer.concat([Buffer.from(`<< /Filter /FlateDecode /Length ${data.length} >>\nstream\n`), data, Buffer.from('\nendstream')]));
+  const xref = length;
+  let table = 'xref\n0 5\n0000000000 65535 f \n';
+  for (let num = 1; num <= 4; num++) table += `${String(offsets[num]).padStart(10, '0')} 00000 n \n`;
+  push(Buffer.from(`${table}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`));
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+// Stage 2 round 3 (departure 16, task 12.15), on the real qpdf: the check reads a page's drawing whole, the listing does
+// not. A sound file whose one drawing unpacks to about 200 MiB has its first check refused by the shared growth budget;
+// the listing on the same qpdf fits, so the job goes on and stops in the sweep naming the page, not as too damaged and
+// not as nothing to repair. About 100 MiB still passes the check, and the file has nothing to repair.
+describe("Repair's job on a drawing bomb", { timeout: 300_000 }, () => {
+  it('passes the check at 100 MiB, and at 200 MiB is refused there, listed within the budget and stopped in the sweep', async () => {
+    const small = drawingBomb(100);
+    const smallQpdf = await makeQpdf();
+    smallQpdf.write('/in.pdf', small);
+    expect(smallQpdf.call(['--check', '/in.pdf'], { growth: maxListingGrowth })).toMatchObject({ code: 0, refusedGrowth: false });
+    expect(await run([small], {}, () => undefined, tools)).toEqual([]);
+
+    const large = drawingBomb(200);
+    const largeQpdf = await makeQpdf();
+    largeQpdf.write('/in.pdf', large);
+    expect(largeQpdf.call(['--check', '/in.pdf'], { growth: maxListingGrowth }).refusedGrowth).toBe(true);
+    expect(typeof listBounded(largeQpdf, [])).not.toBe('string');
+    const failed = (await run([large], {}, () => undefined, tools).catch((error: unknown) => error)) as Error;
+    expect(failed.name).toBe('PageTooLarge');
+  });
+});
+
+// The final check (stage 2 round 3, task 12.15): a result whose check is refused its growth is the shared words for a
+// new file far larger than expected, not too damaged. A stand-in refuses the --check on every qpdf after the first, so
+// only the final one is met; every other call reaches the real qpdf with its options.
+describe("Repair's final check refused its growth", { timeout: 120_000 }, () => {
+  it('stops with OutputLimit, not RepairFailed', async () => {
+    let made = 0;
+    let refused = 0;
+    const standIn: EngineTools = {
+      ...tools,
+      qpdf: async () => {
+        const qpdf = await makeQpdf();
+        const instance = made++;
+        const call = qpdf.call.bind(qpdf);
+        qpdf.call = (args: string[], options?: Parameters<typeof call>[1]) => {
+          if (instance > 0 && args.includes('--check')) {
+            refused++;
+            return { code: 2, out: '', printed: '', refusedGrowth: true };
+          }
+          return call(args, options);
+        };
+        return qpdf;
+      },
+    };
+    const failed = (await run([fixture('warning.pdf')], { passwords: [undefined] }, () => undefined, standIn).catch((error: unknown) => error)) as Error;
+    expect(made).toBeGreaterThan(1);
+    expect(refused).toBe(1);
+    expect(failed.name).toBe('OutputLimit');
   });
 });
