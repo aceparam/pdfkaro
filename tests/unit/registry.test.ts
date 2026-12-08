@@ -2467,6 +2467,8 @@ function formProblems(tool: Pick<Tool, 'id' | 'widget'>): string[] {
     ['no-choice item', form.noChoice],
     ['no-fields heading', form.noFields?.heading],
     ['no-fields advice', form.noFields?.advice],
+    // A form tool's own advice for a PDF too large inside to check (fix-page-tree-counts): required on every form tool.
+    ['too-many-parts advice', form.treeAdvice],
   ];
   for (const [name, text] of single) if (!plain(text)) problems.push(`the ${name} is empty or not plain`);
   for (const reason of ['signature', 'script', 'read-only', 'cannot-fill-yet', 'cannot-check']) {
@@ -2512,6 +2514,7 @@ describe('form words (add-form-fields)', () => {
       'too-many-fields': 'This form has more fields than this tool can list.',
       'too-large-to-check': 'Parts of this form are too large to check.',
     },
+    treeAdvice: 'Open it in a PDF reader to fill it in.',
   };
   const entry = (changes: Partial<NonNullable<Tool['widget']>> = {}, words: Partial<typeof form> = {}): Tool => ({
     ...flatten,
@@ -2534,6 +2537,8 @@ describe('form words (add-form-fields)', () => {
     delete twoReasons['xfa-only'];
     expect(formProblems(entry({}, { turnedAway: twoReasons as typeof form.turnedAway }))).toContain('the xfa-only advice is missing, empty or not plain');
     expect(formProblems(entry({}, { noFields: { heading: 'has no fields.', advice: '' } }))).toContain('the no-fields advice is empty or not plain');
+    // A form tool with no advice of its own for a file too large inside to check (fix-page-tree-counts).
+    expect(formProblems(entry({}, { treeAdvice: undefined }))).toContain('the too-many-parts advice is empty or not plain');
   });
 
   it('fail with no turned-away heading, or a no-quotes sentence that does not name apostrophes', () => {

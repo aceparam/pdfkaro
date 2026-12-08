@@ -325,6 +325,12 @@ export type FormFieldsWords = {
   noFields: { heading: string; advice: string };
   /** The advice under the tool's `unsupportedHeading` for each reason a file is turned away. */
   turnedAway: Record<TurnedAwayReason, string>;
+  /**
+   * The advice for a PDF too large inside to check its page tree (fix-page-tree-counts), in place of the shared advice to
+   * print it to a new PDF, which would remove the fields. Optional in the type; the registry test requires it on every
+   * form tool.
+   */
+  treeAdvice?: string;
 };
 
 /** The kinds of per-page toggle. What each means is in src/widget/toggles.ts. */
@@ -1938,6 +1944,8 @@ export const tools: Tool[] = [
           'too-many-fields': 'It has more than 2,000 fields, more than this tool can list. Open it in a PDF reader to fill it in.',
           'too-large-to-check': 'This form is too large for this tool to check. Open it in a PDF reader to fill it in.',
         },
+        // A draft for the owner's text review (fix-page-tree-counts): printing to a new PDF would remove the fields.
+        treeAdvice: 'Open it in a PDF reader to fill it in.',
       },
       // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026), by default (question 2).
       resultNotes: [

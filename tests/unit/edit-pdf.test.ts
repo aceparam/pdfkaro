@@ -633,20 +633,19 @@ describe('crafted files', { timeout: 300_000 }, () => {
     }
   });
 
-  it('a page tree whose inner counts lie but whose total is right: records which page PDF.js shows as page 2 and which page qpdf draws on', async () => {
+  it('a page tree whose inner counts lie but whose total is right: refused at reading and in the job (fix-page-tree-counts)', async () => {
     const input = lyingCounts();
-    // PDF.js finds page 2 by skipping the first inner node by its /Count (1), so it shows "three" as page 2 (and "four" as page 3
-    // too); qpdf walks /Kids and counts "two" as page 2. Recorded, not fixed (design.md Threats): an item placed on the
-    // preview of page 2 is drawn on qpdf's page 2, "two".
+    // Why: PDF.js finds page 2 by skipping the first inner node by its /Count (1), so it shows "three" as page 2 (and "four"
+    // as page 3 too), while qpdf walks /Kids and counts "two" as page 2, so an item placed on the preview of page 2 would be
+    // drawn on "two", a page the preview never showed.
     const preview = await texts(input);
     expect(preview.map((words) => words[0])).toEqual(['one', 'three', 'four', 'four']);
-    const { output } = await edit(input, [{ kind: 'rectangle', page: 2, left: 1000, top: 1000, width: 5000, height: 3000 }]);
-    // qpdf keeps the tree and its counts: by qpdf's walk, page 2 of the new file is "two", and it carries the rectangle;
-    // PDF.js still shows "three" as page 2 of the new file, unchanged.
-    const streams = await pageStreams(output);
-    expect(streams.map((page) => /\((\w+)\) Tj/.exec(page.join('\n'))![1])).toEqual(['one', 'two', 'three', 'four']);
-    expect(streams.map((page) => page.length)).toEqual([1, 4, 1, 1]);
-    expect((await texts(output)).map((words) => words[0])).toEqual(['one', 'three', 'four', 'four']);
+    // The reading calls it damaged, so the page shows no preview and no item can be placed; given straight to the engine,
+    // the page reading stops the job before anything is drawn.
+    expect(await inspect(input, undefined, tools)).toEqual({ kind: 'damaged' });
+    const error = await failure(edit(input, [{ kind: 'rectangle', page: 2, left: 1000, top: 1000, width: 5000, height: 3000 }]));
+    expect((error as Error).message).toBe('The pages could not be read.');
+    expect(failureKind(error)).toBe('engine');
   });
 });
 
@@ -656,7 +655,8 @@ describe('every file in the shared test set', { timeout: 300_000 }, () => {
     const outcomes: Record<string, string> = {};
     for (const name of names) {
       const input = fixture(name);
-      if (['damaged-xref.pdf', 'damaged-cut.pdf', 'not-a-pdf.pdf'].includes(name)) {
+      // page-tree-lies.pdf: its page tree's counts lie, so it is damaged at reading (fix-page-tree-counts).
+      if (['damaged-xref.pdf', 'damaged-cut.pdf', 'not-a-pdf.pdf', 'page-tree-lies.pdf'].includes(name)) {
         expect((await inspect(input, undefined, tools)).kind, name).toBe('damaged');
         outcomes[name] = 'damaged';
         continue;
