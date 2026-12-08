@@ -68,6 +68,16 @@ export function next(
   )?.id;
 }
 
+/**
+ * Whether a picture drawn (a thumbnail or a page preview) may be given its address now: only once a render showing the
+ * list is committed, so an address is never made for a picture the page holds hidden, such as one that arrives as the
+ * job starts (fix-page-tree-counts, departure). While a job runs the list is held as it was, and after it the result
+ * stands in its place.
+ */
+export function addressesShown(step: State['step']): boolean {
+  return step === 'listing';
+}
+
 export function started(queue: ThumbnailQueue, id: string): ThumbnailQueue {
   return { ...queue, drawing: id };
 }

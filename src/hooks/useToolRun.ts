@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { PictureOutcome, Progress } from '../engines/types';
 import type { PlacementOption, ToolWidgetWords } from '../tools/registry';
 import { chooseFiles, isHeic, looksAccepted, sniffLength } from '../widget/accept';
@@ -14,7 +14,7 @@ import type { HeldContent } from '../widget/held-content';
 import { orderToSend } from '../widget/order';
 import { turnRules } from '../widget/turns';
 import { toggleRules } from '../widget/toggles';
-import { emptyQueue, finished, finishedPreview, forget, next, nextPreview, previewKey, started, startedPreview, stop, want, wantPreview, type PreviewAsk } from '../widget/thumbnails';
+import { addressesShown, emptyQueue, finished, finishedPreview, forget, next, nextPreview, previewKey, started, startedPreview, stop, want, wantPreview, type PreviewAsk } from '../widget/thumbnails';
 import { ToolClient, ToolError, type WorkerLike } from '../workers/client';
 import type { PagePoints } from '../workers/messages';
 import { settleHoldMs } from '../workers/messages';
@@ -214,6 +214,13 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const pumpRef = useRef<() => void>(() => {});
 
   const publishThumbnails = useCallback(() => setThumbnails(Object.fromEntries(thumbnailUrls.current)), []);
+  // Pictures drawn but not yet given an address (fix-page-tree-counts, departure): a picture's bytes wait here, with no
+  // address, until a render with the list shown has been committed; the address is then made and drawn in the same task
+  // (`useLayoutEffect` below), so no press of the main button can come between an address being made and its picture
+  // being shown. A picture that arrives as the job starts waits, held in memory only, and is given an address only if the
+  // list is shown again (Cancel, a failure, "Go back to your file"); "Start again", removing the file and leaving drop it.
+  const pendingThumbnails = useRef(new Map<string, { fileId: string; image: Uint8Array }>());
+  const [picturesDue, setPicturesDue] = useState(0);
 
   // The page preview (add-page-placement): one address at a time, revoked when replaced, when its file is forgotten, on
   // "Start again", on leaving the page and on unmount; each page's size once read, by file and page; and the ticket of the
@@ -222,9 +229,12 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const previewUrl = useRef<string | null>(null);
   const previewSizes = useRef(new Map<string, PagePoints>());
   const previewTicket = useRef(0);
+  // A preview drawn but not yet given an address, by the same rule as the thumbnails' (`pendingThumbnails`).
+  const pendingPreview = useRef<{ fileId: string; page: number; token: number; image: Uint8Array; key: string } | null>(null);
   const forgetPreviewUrl = useCallback(() => {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = null;
+    pendingPreview.current = null;
   }, []);
 
   // Forgets the thumbnails of a file: its own item, or every page of it.
@@ -235,6 +245,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         URL.revokeObjectURL(url);
         thumbnailUrls.current.delete(id);
       }
+      for (const [id, pending] of [...pendingThumbnails.current]) if (pending.fileId === fileId) pendingThumbnails.current.delete(id);
       for (const id of [...queue.current.wanted, ...queue.current.drawn, ...queue.current.failed]) {
         if (id === fileId || id.startsWith(`${fileId}:`)) queue.current = forget(queue.current, id);
       }
@@ -315,10 +326,10 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         const points = previewSizes.current.get(key);
         if (outcome.kind === 'drawn') {
           queue.current = finishedPreview(queue.current, ask, 'drawn');
+          // Given an address once a render with the list shown is committed (`pendingPreview`).
           if (latest()) {
-            forgetPreviewUrl();
-            previewUrl.current = URL.createObjectURL(new Blob([outcome.image as BlobPart], { type: 'image/png' }));
-            setPreview({ page: ask.page, status: 'drawn', url: previewUrl.current, ...(points ? { points } : {}) });
+            pendingPreview.current = { fileId: ask.fileId, page: ask.page, token: ask.token, image: outcome.image, key };
+            setPicturesDue((count) => count + 1);
           }
         } else {
           // Not drawn, or past the time limit: never asked again for this file; items can still be typed when its size is known.
@@ -327,7 +338,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         }
         pumpRef.current();
       });
-  }, [getClient, forgetPreviewUrl]);
+  }, [getClient]);
 
   const pump = useCallback(() => {
     // A page preview goes first, in the same one drawing slot (add-page-placement, design decision 5).
@@ -363,14 +374,15 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
           pumpRef.current();
           return;
         }
+        // Given an address once a render with the list shown is committed (`pendingThumbnails`).
         if (image) {
-          thumbnailUrls.current.set(id, URL.createObjectURL(new Blob([image as BlobPart], { type: 'image/png' })));
-          publishThumbnails();
+          pendingThumbnails.current.set(id, { fileId: item.fileId, image });
+          setPicturesDue((count) => count + 1);
         }
         queue.current = finished(queue.current, id, image ? 'drawn' : 'failed');
         pumpRef.current();
       });
-  }, [getClient, publishThumbnails, words.items, drawPreview]);
+  }, [getClient, words.items, drawPreview]);
 
   useEffect(() => {
     pumpRef.current = pump;
@@ -398,6 +410,31 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     },
     [preview?.page, forgetPreviewUrl],
   );
+
+  // After a render with the list shown is committed, and before the browser handles anything else, each picture waiting
+  // is given its address and drawn: the state set here is rendered at once, in this task (fix-page-tree-counts, departure).
+  useLayoutEffect(() => {
+    if (!addressesShown(state.step)) return;
+    let thumbnailsMade = false;
+    for (const [id, { fileId, image }] of pendingThumbnails.current) {
+      if (!files.current.has(fileId)) continue;
+      thumbnailUrls.current.set(id, URL.createObjectURL(new Blob([image as BlobPart], { type: 'image/png' })));
+      thumbnailsMade = true;
+    }
+    pendingThumbnails.current.clear();
+    if (thumbnailsMade) publishThumbnails();
+    const waiting = pendingPreview.current;
+    if (waiting) {
+      // Only the page asked for last, of a file still listed.
+      if (previewTicket.current === waiting.token && files.current.has(waiting.fileId)) {
+        forgetPreviewUrl();
+        const points = previewSizes.current.get(waiting.key);
+        previewUrl.current = URL.createObjectURL(new Blob([waiting.image as BlobPart], { type: 'image/png' }));
+        setPreview({ page: waiting.page, status: 'drawn', url: previewUrl.current, ...(points ? { points } : {}) });
+      }
+      pendingPreview.current = null;
+    }
+  }, [state.step, picturesDue, publishThumbnails, forgetPreviewUrl]);
 
   // Each change of step or of the list may let the next thumbnail be drawn.
   useEffect(() => {
@@ -934,6 +971,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     forgetNewPasswords();
     for (const url of thumbnailUrls.current.values()) URL.revokeObjectURL(url);
     thumbnailUrls.current.clear();
+    pendingThumbnails.current.clear();
     queue.current = emptyQueue;
     publishThumbnails();
     // The page preview's address and sizes go with the thumbnails' (add-page-placement): on "Start again", on leaving

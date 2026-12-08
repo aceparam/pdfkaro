@@ -1045,6 +1045,80 @@ test.describe('nothing is uploaded', () => {
     await expectNothingHeld(page, context, secrets, consoleText);
   });
 
+  // fix-page-tree-counts, departure (page-count-blob): a thumbnail whose bytes reached the page just before the main button
+  // was pressed, but before React drew it, was given an address the list, held hidden for the job, never showed; the
+  // result then took the list's place and "Start again" let the address go unshown. The thumbnail's reply is held here
+  // until the main button is ready; then it is let through and the press made after the page's own handling of it (a
+  // chain of microtasks, so after the reply's promise has settled) and before any later task, where React draws. Before
+  // the fix this failed every run on its first check, which shows the press lands after the reply was handled.
+  test('a thumbnail that arrives as the main button is pressed is never given an address the page does not show', async ({ page, context }) => {
+    test.setTimeout(120_000);
+    await watchPageScripts(context, marker);
+    await context.addInitScript(() => {
+      const scope = window as unknown as { heldThumbnails: (() => void)[]; holding: boolean; pressed: boolean };
+      scope.heldThumbnails = [];
+      scope.holding = true;
+      scope.pressed = false;
+      const descriptor = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')!;
+      Object.defineProperty(Worker.prototype, 'onmessage', {
+        ...descriptor,
+        set(this: Worker, handler: ((event: MessageEvent) => void) | null) {
+          const wrapped = handler && ((event: MessageEvent) => {
+            const data = event.data as { type?: string; image?: unknown } | null;
+            if (scope.holding && data && data.type === 'thumbnail' && data.image) scope.heldThumbnails.push(() => handler.call(this, event));
+            else handler.call(this, event);
+          });
+          descriptor.set!.call(this, wrapped);
+        },
+      });
+    });
+    await open(page);
+    await pickReady(page, 'text.pdf');
+    await field(page).fill('Jane Doe');
+    await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+    await expect.poll(() => page.evaluate(() => (window as unknown as { heldThumbnails: unknown[] }).heldThumbnails.length)).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      const scope = window as unknown as { heldThumbnails: (() => void)[]; holding: boolean; pressed: boolean };
+      scope.holding = false;
+      for (const release of scope.heldThumbnails.splice(0)) release();
+      let later = Promise.resolve();
+      for (let hop = 0; hop < 50; hop += 1) later = later.then(() => {});
+      void later.then(() => {
+        const button = [...document.querySelectorAll('button')].find((each) => each.textContent?.trim() === 'Sign and download');
+        if (button && button.getAttribute('aria-disabled') !== 'true') {
+          scope.pressed = true;
+          button.click();
+        }
+      });
+    });
+    await expect(resultHeading(page)).toBeFocused({ timeout: 90000 });
+    expect(await page.evaluate(() => (window as unknown as { pressed: boolean }).pressed)).toBe(true);
+    const { made, shown } = await pageRecords(page);
+    const before = made.filter((each) => each.type === 'image/png');
+    for (const entry of before) expect(shown, entry.url).toContain(entry.url);
+    await page.getByRole('button', { name: 'Start again' }).click();
+    // No address made before "Start again" still works after it (loaded as a picture: the policy allows blob: pictures only).
+    const loads = await page.evaluate(
+      (urls) => Promise.all(urls.map((url) => new Promise<boolean>((resolve) => {
+        const image = new Image();
+        image.onload = () => resolve(true);
+        image.onerror = () => resolve(false);
+        image.src = url;
+      }))),
+      made.map((entry) => entry.url).filter((url) => url.startsWith('blob:')),
+    );
+    expect(loads.every((loaded) => !loaded)).toBe(true);
+    await pickReady(page, 'text.pdf');
+    await expect(rows(page).locator('img')).toHaveCount(1, { timeout: 30000 });
+    const after = await pageRecords(page);
+    for (const entry of after.made) {
+      expect(entry.marked, entry.url).toBe(false);
+      if (entry.type === 'text/javascript' || entry.type === 'application/pdf') continue;
+      expect(entry.type, entry.url).toBe('image/png');
+      expect(after.shown, entry.url).toContain(entry.url);
+    }
+  });
+
   test('rich.pdf, tagged.pdf and form.pdf signed: no bookmark title, attachment name, document title, hidden text or field value leaves', async ({ page, context, baseURL }) => {
     test.setTimeout(120_000);
     const secrets = [

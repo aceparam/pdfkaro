@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FileEntry, State } from '../../src/widget/state';
 import { gridItems } from '../../src/widget/items';
-import { emptyQueue, finished, forget, next, started, stop, want, type ThumbnailQueue } from '../../src/widget/thumbnails';
+import { addressesShown, emptyQueue, finished, forget, next, started, stop, want, type ThumbnailQueue } from '../../src/widget/thumbnails';
 
 const file = (id: string, status: FileEntry['status'] = 'ready', checking = false): FileEntry => ({ id, name: `${id}.pdf`, size: 1, status, checking });
 const listing = (...files: FileEntry[]): Pick<State, 'step' | 'files'> => ({ step: 'listing', files });
@@ -168,5 +168,12 @@ describe('the preview slot (add-page-placement)', async () => {
     expect(nextPreview(queue, listing(file('a', 'reading')))).toBeUndefined();
     expect(nextPreview(queue, { step: 'working', files: [file('a')] })).toBeUndefined();
     expect(nextPreview(queue, listing(file('b')))).toBeUndefined();
+  });
+});
+
+describe('when a picture drawn may be given an address (fix-page-tree-counts, departure)', () => {
+  it('only while the list is shown: never while a job holds the list hidden, nor on the result, a failure or an empty page', () => {
+    expect(addressesShown('listing')).toBe(true);
+    for (const step of ['empty', 'working', 'done', 'failed'] as const) expect(addressesShown(step), step).toBe(false);
   });
 });
