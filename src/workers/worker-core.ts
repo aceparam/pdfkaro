@@ -348,16 +348,15 @@ export function createHandler(deps: WorkerDeps) {
   }
 
   /**
-   * At reading (fix-page-tree-counts, design decision 5): opens the file's PDF.js document, on the drawing chain, once the
-   * thumbnail code has settled (or the hold has passed), and compares its page count and its first and last pages with
-   * the walk. The document is closed again here, so the page's own record of the kept document stays true. Only a tool
-   * whose files PDF.js draws is compared; a document PDF.js cannot open, or a page it cannot find, has nothing to compare
-   * (no preview is shown for it), so the qpdf check alone decides.
+   * At reading (fix-page-tree-counts, design decision 5): opens the file's PDF.js document, on the drawing chain, and
+   * compares its page count and its first and last pages with the walk. The document is closed again here, so the page's
+   * own record of the kept document stays true. Only a tool whose files PDF.js draws is compared, and only once the
+   * thumbnail code has settled: a reading never waits for PDF.js (a slow link must not hold the main button), and the
+   * pages drawn later are each compared with the walk kept here. A document PDF.js cannot open, or a page it cannot
+   * find, has nothing to compare (no preview is shown for it), so the qpdf check alone decides.
    */
   async function pdfjsAgrees(data: { file: Blob; password?: string }, documentKey: string, engine: EngineModule): Promise<'same' | 'differs' | 'unknown'> {
-    if (!deps.openDocument || engine.drawThumbnail || engine.thumbnails !== undefined) return 'unknown';
-    await settledOrHeld();
-    if (!postedPrepared) return 'unknown';
+    if (!deps.openDocument || engine.drawThumbnail || engine.thumbnails !== undefined || !postedPrepared) return 'unknown';
     const { tools, refused } = gated([...engine.loads.read, ...drawSet(engine)]);
     return oneAtATime(async () => {
       await closeKept();

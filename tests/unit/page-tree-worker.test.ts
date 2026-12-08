@@ -112,6 +112,30 @@ describe('at reading', () => {
   });
 });
 
+describe('a reading never waits for PDF.js', () => {
+  it('posts the reading at once, compared with nothing, while the thumbnail code is still arriving', async () => {
+    const seen: string[] = [];
+    let arrive!: () => void;
+    const held = new Promise<void>((resolve) => (arrive = resolve));
+    const posted: FromWorker[] = [];
+    const handle = createHandler({
+      loadEngine: async () => ({ loads: { read: ['qpdf'], job: [] }, run: async () => [], inspect: async () => ({ kind: 'ready', pages: 3, [walkedPagesKey]: walked }) }) as EngineModule,
+      libraries: { qpdf: async () => ({}), pdfjs: () => held },
+      tools: {},
+      post: (message) => posted.push(message),
+      settleHoldMs: 60_000,
+      openDocument: async () => {
+        seen.push('opened');
+        throw new Error('not reached');
+      },
+    });
+    await handle({ type: 'inspect', requestId: 1, toolId: 'delete-pdf-pages', file: blob('x'), documentKey: 'f1' });
+    expect(posted).toEqual([{ type: 'inspected', requestId: 1, outcome: { kind: 'ready', pages: 3 } }]);
+    expect(seen).toEqual([]);
+    arrive();
+  });
+});
+
 describe('while drawing', () => {
   it('gives no thumbnail and says the file is damaged when a page is another object than the walk found', async () => {
     const { handle, read, seen } = worker({ refs: ['4 0 R', '6 0 R', '8 0 R'] });
