@@ -20,6 +20,12 @@ export type KeptDocument = {
   size?(page: number): Promise<{ width: number; height: number }>;
   /** A page drawn at a preview's size, with PDF.js's canvases held to four times the preview's pixels. Left out as `size` is. */
   preview?(page: number, box: ThumbnailBox): Promise<Uint8Array>;
+  /**
+   * A PDF's page count and each page's object (`N G R`), as PDF.js found them, compared with the page-tree check's walk
+   * (fix-page-tree-counts, design decision 5). Left out by a picture tool's document.
+   */
+  pages?: number;
+  pageRef?(page: number): Promise<string>;
   close(): Promise<void>;
 };
 

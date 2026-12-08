@@ -13,6 +13,7 @@
 // `OutputLimit` (qpdf.ts).
 
 import { cappedWrite, finished, OutputLimit, type Qpdf } from './qpdf';
+import { treeDepthLimit } from './page-tree';
 import { freshQpdf } from './plain';
 import { callWithArgumentFile, entryText, isDict, isRef, opening, readDictionaries, type Dict, type ObjectEntry } from './qpdf-json';
 import type { EngineTools } from './types';
@@ -21,8 +22,8 @@ import type { EngineTools } from './types';
 export const maxPagesJson = 64 * 1024 * 1024;
 /** The most pages handled in one run: layer pages drawn in one pdf-lib document (stamp.ts), pages measured from one PDF.js document (Crop PDF). */
 export const runPages = 2000;
-/** How deep the page tree is walked for an inherited value. */
-export const treeDepthLimit = 64;
+/** How deep the page tree is walked for an inherited value: defined beside the page-tree check (page-tree.ts). */
+export { treeDepthLimit };
 /** The smallest and largest side of a page as shown, in points. Outside them, the job stops. */
 export const smallestSide = 1;
 export const largestSide = 1e8;

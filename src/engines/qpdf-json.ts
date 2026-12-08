@@ -13,10 +13,24 @@
 // holds a line break. Document text never goes into an error message.
 
 import { cappedWrite, finished, type Qpdf } from './qpdf';
+import { callWithPassword, idOfKey, isDict, isRef, type Dict } from './qpdf-dicts';
 
-export type Dict = Record<string, unknown>;
-export const isRef = (value: unknown): value is string => typeof value === 'string' && /^\d+ \d+ R$/.test(value);
-export const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value);
+// The dictionary reader and its small helpers live in qpdf-dicts.ts, so a step that only reads dictionaries (the
+// page-tree check at reading) does not bring the update-writing steps below; they are re-exported here unchanged.
+export {
+  callWithPassword,
+  idOfKey,
+  isDict,
+  isRef,
+  listDictionaries,
+  longestNumber,
+  maxDictionaryJson,
+  readDictionaries,
+  type Dict,
+  type Dictionaries,
+  type ObjectEntry,
+} from './qpdf-dicts';
+
 
 // ---------------------------------------------------------------------------
 // The general helpers, moved here unchanged.
@@ -92,112 +106,7 @@ export function callWithArgumentFile(qpdf: Qpdf, args: readonly string[]): Retur
 /** qpdf's arguments for a password: none, or `--password=` with the password as it is. */
 export const passwordArgsFor = (password: string | undefined): string[] => (password === undefined ? [] : [`--password=${password}`]);
 
-/**
- * Runs qpdf with `args` in an argument file and the password before them. A
- * password goes in the argument file only when it holds no line break, as the
- * file holds one argument per line; otherwise it stays in the in-memory list.
- */
-export function callWithPassword(qpdf: Qpdf, passwordArgs: readonly string[], args: readonly string[]): ReturnType<Qpdf['call']> {
-  if (args.some((arg) => /[\r\n]/.test(arg))) throw new Error('An argument held a line break.');
-  const inFile = passwordArgs.every((arg) => !/[\r\n]/.test(arg));
-  const listed = inFile ? [...passwordArgs, ...args] : [...args];
-  qpdf.write('/args', new TextEncoder().encode(`${listed.join('\n')}\n`));
-  return qpdf.call(inFile ? ['@/args'] : [...passwordArgs, '@/args']);
-}
 
-/** An object key in qpdf's JSON, `obj:N G R`. Anything else is not an object this code reads or writes. */
-const objectKey = /^obj:(\d+) (\d+) R$/;
-
-/** The object id (`N G R`) of an `obj:N G R` key, or undefined for any other key. */
-export function idOfKey(key: string): string | undefined {
-  const match = objectKey.exec(key);
-  return match ? `${match[1]} ${match[2]} R` : undefined;
-}
-
-/** The largest JSON of dictionaries that is parsed. A larger one skips the step that needs it. */
-export const maxDictionaryJson = 64 * 1024 * 1024;
-
-/** One object as qpdf's JSON gives it, with no stream data: a value, or a stream's dictionary. */
-export type ObjectEntry = { value: unknown } | { stream: { dict: Dict } };
-
-export type Dictionaries = {
-  /** The file's highest object number. */
-  max: number;
-  /** Every object, by id (`N G R`). */
-  objects: Map<string, ObjectEntry>;
-  trailer: Dict | null;
-  /** Asked for with `numbers`: the most characters of any number in the JSON (JSON.parse keeps none of a long one's digits). */
-  longestNumber?: number;
-};
-
-/**
- * The most characters of any number token in a JSON text, outside its strings: one linear pass, so a tool that must
- * know what a number costs qpdf to copy (Flatten PDF) can charge it, as JSON.parse gives back no digits past a double's.
- */
-export function longestNumber(text: string): number {
-  let longest = 0;
-  let run = 0;
-  let inString = false;
-  for (let at = 0; at < text.length; at++) {
-    const code = text.charCodeAt(at);
-    if (inString) {
-      if (code === 92) at++;
-      else if (code === 34) inString = false;
-      continue;
-    }
-    if (code === 34) {
-      inString = true;
-      run = 0;
-    } else if ((code >= 48 && code <= 57) || code === 43 || code === 45 || code === 46 || code === 69 || code === 101) {
-      run++;
-      if (run > longest) longest = run;
-    } else run = 0;
-  }
-  return longest;
-}
-
-/**
- * Every object's dictionary, with no stream data, from a qpdf that holds the
- * file as /in.pdf. qpdf writes the JSON to a file in its own memory that
- * refuses writes past `limit`, so qpdf fails there and memory never holds more;
- * its length is also read before it is read, and a JSON over `limit` is not parsed. Gives null when it is
- * over the limit or cannot be read or parsed, so the caller skips the step that
- * needs it; nothing of the file goes into an error.
- */
-export function readDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], limit = maxDictionaryJson, numbers = false): Dictionaries | null {
-  try {
-    // qpdf writes into a file that refuses to grow past the limit, so it fails there; its size is still checked after.
-    qpdf.capFile('/dicts.json', limit);
-    const { code } = callWithPassword(qpdf, passwordArgs, ['--json=2', '--json-key=qpdf', '--json-stream-data=none', '/in.pdf', '/dicts.json']);
-    if (!finished(code)) return null;
-    const size = qpdf.size('/dicts.json');
-    if (size > limit) return null;
-    const text = new TextDecoder().decode(qpdf.read('/dicts.json'));
-    qpdf.remove('/dicts.json');
-    const longest = numbers ? longestNumber(text) : undefined;
-    const parsed: unknown = JSON.parse(text);
-    if (!isDict(parsed) || !Array.isArray(parsed.qpdf)) return null;
-    const [header, body] = parsed.qpdf as unknown[];
-    if (!isDict(header) || !isDict(body)) return null;
-    const max = Number.isInteger(header.maxobjectid) && (header.maxobjectid as number) > 0 ? (header.maxobjectid as number) : 0;
-    const found = new Map<string, ObjectEntry>();
-    let trailer: Dict | null = null;
-    for (const [key, entry] of Object.entries(body)) {
-      if (!isDict(entry)) continue;
-      if (key === 'trailer') {
-        trailer = isDict(entry.value) ? entry.value : null;
-        continue;
-      }
-      const id = idOfKey(key);
-      if (id === undefined) continue;
-      if (isDict(entry.stream) && isDict(entry.stream.dict)) found.set(id, { stream: { dict: entry.stream.dict } });
-      else if ('value' in entry) found.set(id, { value: entry.value });
-    }
-    return { max, objects: found, trailer, ...(longest !== undefined ? { longestNumber: longest } : {}) };
-  } catch {
-    return null;
-  }
-}
 
 /** The most raw stream data read in one batch. A stream larger than this is read alone. */
 export const maxBatchBytes = 32 * 1024 * 1024;

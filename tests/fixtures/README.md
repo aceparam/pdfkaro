@@ -52,6 +52,7 @@ The encrypted files (`password.pdf`, `restricted.pdf`, `compress-password.pdf`) 
 | `compress-jpeg-mismatch.pdf` | Two JPGs whose own header disagrees with their dictionary: 100 by 100 RGB over a whole JPG of 400 by 300, and 200 by 100 RGB over `cmyk.jpg` (four colours). A JPG frame of 20,000 by 20,000 under a 100 by 100 dictionary is made in the unit test instead, as qpdf's own check refuses it | 2 |
 | `compress-json-bomb.pdf` | 5,000 objects, each a string of 14,000 characters, packed by qpdf into a file of 140 KB whose JSON of dictionaries is about 70 MB; and a 400 by 400 picture it would make smaller if it read that JSON | 1 |
 | `compress-password.pdf` | A 1200 by 1200 photo (JPG) on a page of 288 by 288 points, in a file that needs the password `open-sesame`, printing at low quality only. Its encryption comes out different on each run | 1 |
+| `page-tree-lies.pdf` | Four pages drawing "one" to "four" whose page tree's counts lie: the root's `/Count` is right (4), the first inner node says 1 over two pages and the second 2 over one. qpdf walks `/Kids` and finds "one, two, three, four"; PDF.js skips subtrees by their `/Count` and shows "one, three, four, four"; `qpdf --check` passes it. Written byte by byte by `make.mjs`, section 22 (fix-page-tree-counts) | 4 by qpdf's walk |
 
 ## The pictures, in `pictures/`
 

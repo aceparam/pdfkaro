@@ -1,0 +1,181 @@
+// The page-tree check every tool that reads PDFs runs (fix-page-tree-counts, design decisions 3 and 4): one walk over a
+// file's listing of dictionaries (qpdf-dicts.ts), from the catalog's /Pages, that passes a tree only when PDF.js, which
+// finds page N by skipping subtrees by their /Count and inherits up /Parent, and qpdf, which walks /Kids and copies
+// values down from the root, must find the same page object for every page number.
+//
+// The walk mirrors what qpdf's own page walk follows: a kid that is a dictionary with /Kids is a node, any other
+// dictionary a page, a dictionary written inside a /Kids array is followed like any other (and is a fault), and any
+// other entry is not followed. It never stops at the first problem: it records it and carries on, entering each node
+// once and looking at each indirect /Kids array once, with an explicit stack, so the work is linear in the listing and
+// the count of repeated page listings (each a copy qpdf would make) covers every reachable entry whatever other fault
+// the tree has. Past the allowance, `repeats` wins over any other problem.
+//
+// Problem codes are fixed words; nothing of the file goes into them, an error or the console.
+
+import { isDict, isRef, type Dict, type Dictionaries } from './qpdf-dicts';
+
+/** How deep the page tree may go below its root, and how deep inherited values are followed (pages.ts imports it from here). */
+export const treeDepthLimit = 64;
+/** How many page listings beyond the distinct pages a tree may hold: qpdf copies a page once for each extra listing. */
+export const repeatAllowance = 1000;
+
+/**
+ * Why a tree fails: `catalog` (no catalog, or its /Pages not an indirect dictionary with no /Parent), `count` (a node's
+ * /Count is not a whole number equal to the pages below it), `repeat` (a node or an indirect /Kids array reached
+ * twice), `kid` (a /Kids that is not an array, or an entry that is not an indirect dictionary), `parent` (a kid's
+ * /Parent is not the node listing it, or a page listed by two nodes), `shape` (a page not typed /Page, or a node typed
+ * /Page), `depth` (more than 64 levels below the root) and `repeats` (more page listings beyond the distinct pages
+ * than the allowance).
+ */
+export type TreeProblem = 'catalog' | 'count' | 'repeat' | 'kid' | 'parent' | 'shape' | 'depth' | 'repeats';
+
+/** What the walk found: the page ids in order (repeats kept) when the tree passes, or its problem. */
+export type PageTree = { pages: string[] } | { problem: TreeProblem };
+
+/**
+ * The same walk, for Repair PDF: the problem if any, and for every indirect node the pages found below it and for
+ * every indirect kid the indirect node that listed it first, so a repair can set each /Count and /Parent.
+ */
+export type PageTreeCounts = { problem: TreeProblem | undefined; counts: Map<string, number>; parents: Map<string, string>; pages: number };
+
+type Frame = {
+  /** The node's id, or null for a node written in place. */
+  id: string | null;
+  /** A token for the node listing a kid: its id, or a token of its own for a node written in place. */
+  token: string;
+  dict: Dict;
+  kids: readonly unknown[];
+  index: number;
+  found: number;
+  depth: number;
+};
+
+function walk(listing: Dictionaries): { problem: TreeProblem | undefined; pages: (string | null)[]; counts: Map<string, number>; parents: Map<string, string> } {
+  if (!(listing.objects instanceof Map)) throw new Error('The page tree was given something other than a listing.');
+  const { objects } = listing;
+  const pages: (string | null)[] = [];
+  const counts = new Map<string, number>();
+  const parents = new Map<string, string>();
+  let problem: TreeProblem | undefined;
+  let repeats = 0;
+  const note = (found: TreeProblem) => {
+    problem ??= found;
+  };
+  const finish = () => ({ problem: repeats > repeatAllowance ? ('repeats' as const) : problem, pages, counts, parents });
+
+  const dictOf = (id: unknown): Dict | undefined => {
+    if (!isRef(id)) return undefined;
+    const entry = objects.get(id);
+    return entry && 'value' in entry && isDict(entry.value) ? entry.value : undefined;
+  };
+  const catalog = dictOf(listing.trailer?.['/Root']);
+  const rootId = catalog?.['/Pages'];
+  const root = dictOf(rootId);
+  if (!catalog || !root || !isRef(rootId)) {
+    note('catalog');
+    return finish();
+  }
+  if (Object.hasOwn(root, '/Parent')) note('catalog');
+  if (root['/Type'] === '/Page') note('shape');
+
+  // Nodes entered, indirect /Kids arrays looked at, and each page's first listing node, so nothing is walked twice.
+  const entered = new Set<string>([rootId]);
+  const arrays = new Set<string>();
+  const listedBy = new Map<string, string>();
+  let inPlace = 0;
+
+  /** A node's /Kids as an array to walk once: an indirect array is looked at only the first time it is reached. */
+  const kidsOf = (dict: Dict): readonly unknown[] => {
+    const value: unknown = dict['/Kids'];
+    if (Array.isArray(value)) return value;
+    if (isRef(value)) {
+      if (arrays.has(value)) {
+        note('repeat');
+        return [];
+      }
+      arrays.add(value);
+      const entry = objects.get(value);
+      if (entry && 'value' in entry && Array.isArray(entry.value)) return entry.value as unknown[];
+    }
+    note('kid');
+    return [];
+  };
+  const stack: Frame[] = [{ id: rootId, token: rootId, dict: root, kids: kidsOf(root), index: 0, found: 0, depth: 0 }];
+
+  const enter = (id: string | null, dict: Dict, parent: Frame) => {
+    const depth = parent.depth + 1;
+    if (depth > treeDepthLimit) note('depth');
+    stack.push({ id, token: id ?? `in place ${inPlace++}`, dict, kids: kidsOf(dict), index: 0, found: 0, depth });
+  };
+  const listPage = (id: string | null, dict: Dict, parent: Frame) => {
+    if (dict['/Type'] !== '/Page') note('shape');
+    if (parent.depth + 1 > treeDepthLimit) note('depth');
+    parent.found += 1;
+    pages.push(id);
+    if (id === null) return;
+    const first = listedBy.get(id);
+    if (first === undefined) {
+      listedBy.set(id, parent.token);
+      if (parent.id !== null) parents.set(id, parent.id);
+    } else {
+      repeats += 1;
+      if (first !== parent.token) note('parent');
+    }
+  };
+
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1]!;
+    if (frame.index >= frame.kids.length) {
+      stack.pop();
+      const stated = frame.dict['/Count'];
+      const count = isRef(stated) ? objects.get(stated) : undefined;
+      const value = count && 'value' in count ? count.value : stated;
+      if (!(typeof value === 'number' && Number.isInteger(value) && value === frame.found)) note('count');
+      if (frame.id !== null) counts.set(frame.id, frame.found);
+      const above = stack[stack.length - 1];
+      if (above) above.found += frame.found;
+      continue;
+    }
+    const entry = frame.kids[frame.index++];
+    if (isRef(entry)) {
+      const dict = dictOf(entry);
+      if (!dict) {
+        note('kid');
+        continue;
+      }
+      if (dict['/Parent'] !== frame.id) note('parent');
+      if (Object.hasOwn(dict, '/Kids')) {
+        if (dict['/Type'] === '/Page') note('shape');
+        if (entered.has(entry)) {
+          note('repeat');
+          continue;
+        }
+        entered.add(entry);
+        if (frame.id !== null) parents.set(entry, frame.id);
+        enter(entry, dict, frame);
+      } else {
+        listPage(entry, dict, frame);
+      }
+    } else if (isDict(entry)) {
+      // Written in place inside the array: a fault, but followed as qpdf follows it, so the listings below are counted.
+      note('kid');
+      if (Object.hasOwn(entry, '/Kids')) enter(null, entry, frame);
+      else listPage(null, entry, frame);
+    } else {
+      note('kid');
+    }
+  }
+  return finish();
+}
+
+/** The page ids in order when the tree passes, or why it fails. */
+export function pageTree(listing: Dictionaries): PageTree {
+  const { problem, pages } = walk(listing);
+  return problem === undefined ? { pages: pages as string[] } : { problem };
+}
+
+/** The same walk for Repair PDF: each indirect node's pages and each indirect kid's listing node, with the problem if any. */
+export function pageTreeCounts(listing: Dictionaries): PageTreeCounts {
+  const { problem, pages, counts, parents } = walk(listing);
+  return { problem, counts, parents, pages: pages.length };
+}

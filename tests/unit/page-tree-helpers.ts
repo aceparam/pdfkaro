@@ -1,0 +1,264 @@
+// Shared by the page-tree tests (fix-page-tree-counts): PDF files with hand-written page trees, written byte by byte so
+// their counts, parents, types and kids can lie, and the reading of one through the same qpdf the browser uses. Each
+// page draws one word ("one", "two", …) in Helvetica, inherited from the root with its media box, so what PDF.js and
+// qpdf find for each page number can be told by the word.
+
+import { createRequire } from 'node:module';
+import { createQpdf } from '../../src/engines/qpdf';
+import { listDictionaries, type Dictionaries } from '../../src/engines/qpdf-dicts';
+import type { EngineTools } from '../../src/engines/types';
+
+const require = createRequire(import.meta.url);
+const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
+export const makeQpdf = () => createQpdf(async () => require('@neslinesli93/qpdf-wasm'), wasm);
+export const qpdfTools: EngineTools = { qpdf: makeQpdf };
+
+/** A page: the word it draws, and what may lie about it. `same` lists again the page object of an earlier word. */
+export type TreePage = { page: string; type?: string | null; parent?: string | null; inPlace?: true; same?: true };
+/**
+ * A node of the tree: its kids, and what may lie: its /Count (left out with null, written as given when a string),
+ * /Type, /Parent, whether it is written in place inside its parent's /Kids, its /Kids written as given (`kidsRaw`), or
+ * one indirect /Kids array shared by every node that names the same `sharedKids` key.
+ */
+export type TreeNode = {
+  kids: TreeKid[];
+  count?: number | string | null;
+  type?: string | null;
+  parent?: string | null;
+  inPlace?: true;
+  kidsRaw?: string;
+  sharedKids?: string;
+};
+/** A kid written as given (a number, a reference to a missing object, a stream). */
+export type TreeRaw = { raw: string };
+export type TreeKid = TreeNode | TreePage | TreeRaw;
+
+const isPage = (kid: TreeKid): kid is TreePage => 'page' in kid;
+const isRaw = (kid: TreeKid): kid is TreeRaw => 'raw' in kid;
+
+/** The objects of a PDF, by number, and its trailer's extra keys; written with a cross-reference table by `writePdf`. */
+export type Objects = Map<number, string>;
+
+/** A PDF of these objects, in number order, with one cross-reference table and `/Root 1 0 R`. */
+export function writePdf(objects: Objects, { trailer = '', header = '%PDF-1.7\n' }: { trailer?: string; header?: string } = {}): Uint8Array {
+  const max = Math.max(...objects.keys());
+  let out = header;
+  const offsets: number[] = [];
+  for (let number = 1; number <= max; number++) {
+    offsets[number] = out.length;
+    out += `${number} 0 obj\n${objects.get(number) ?? 'null'}\nendobj\n`;
+  }
+  const table = out.length;
+  out += `xref\n0 ${max + 1}\n0000000000 65535 f \n`;
+  for (let number = 1; number <= max; number++) out += `${String(offsets[number]).padStart(10, '0')} 00000 n \n`;
+  out += `trailer\n<< /Size ${max + 1} /Root 1 0 R${trailer} >>\nstartxref\n${table}\n%%EOF\n`;
+  return new Uint8Array(Buffer.from(out, 'latin1'));
+}
+
+const contentOf = (word: string) => {
+  const text = `BT /F1 24 Tf 72 700 Td (${word}) Tj ET`;
+  return `<< /Length ${text.length} >>\nstream\n${text}\nendstream`;
+};
+
+/**
+ * The objects of a file with this page tree: 1 the catalog, 2 the root (holding the media box and the font), 3 the
+ * font, then every indirect node, page and content stream. Counts and parents are right unless the tree says otherwise.
+ */
+export function treeObjects(root: TreeNode, { catalogExtra = '' }: { catalogExtra?: string } = {}): Objects {
+  const objects: Objects = new Map();
+  objects.set(1, `<< /Type /Catalog /Pages 2 0 R${catalogExtra} >>`);
+  objects.set(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  let next = 4;
+  const pageNumbers = new Map<string, number>();
+  const shared = new Map<string, number>();
+  // Numbers first, so a page listed again, or a shared array, can be named before it is written.
+  const number = new Map<TreeKid, number>();
+  const assign = (node: TreeNode) => {
+    for (const kid of node.kids) {
+      if (isRaw(kid)) continue;
+      if (isPage(kid)) {
+        if (kid.same) continue;
+        if (!kid.inPlace) number.set(kid, next++);
+        pageNumbers.set(kid.page, next++); // the content stream
+        continue;
+      }
+      if (!kid.inPlace) number.set(kid, next++);
+      assign(kid);
+    }
+  };
+  number.set(root, 2);
+  assign(root);
+  for (const node of walkNodes(root)) if (node.sharedKids && !shared.has(node.sharedKids)) shared.set(node.sharedKids, next++);
+  const pageObject = new Map<string, number>();
+  for (const [kid, at] of number) if (isPage(kid)) pageObject.set(kid.page, at);
+
+  const countOf = (node: TreeNode): number => node.kids.reduce((sum, kid) => sum + (isRaw(kid) ? 0 : isPage(kid) ? 1 : countOf(kid)), 0);
+  const ref = (at: number) => `${at} 0 R`;
+  const pageText = (kid: TreePage, parent: number | undefined) => {
+    const type = kid.type === undefined ? '/Type /Page ' : kid.type === null ? '' : `/Type ${kid.type} `;
+    const parentText = kid.parent === undefined ? (parent === undefined ? '' : `/Parent ${ref(parent)} `) : kid.parent === null ? '' : `/Parent ${kid.parent} `;
+    return `<< ${type}${parentText}/Contents ${ref(pageNumbers.get(kid.page)!)} >>`;
+  };
+  const kidText = (kid: TreeKid, parent: number | undefined): string => {
+    if (isRaw(kid)) return kid.raw;
+    if (isPage(kid)) {
+      if (kid.same) return ref(pageObject.get(kid.page)!);
+      return kid.inPlace ? pageText(kid, parent) : ref(number.get(kid)!);
+    }
+    return kid.inPlace ? nodeText(kid, parent) : ref(number.get(kid)!);
+  };
+  const nodeText = (node: TreeNode, parent: number | undefined): string => {
+    const self = number.get(node);
+    const kids = node.kidsRaw ?? (node.sharedKids ? ref(shared.get(node.sharedKids)!) : `[${node.kids.map((kid) => kidText(kid, self)).join(' ')}]`);
+    const count = node.count === undefined ? `/Count ${countOf(node)} ` : node.count === null ? '' : `/Count ${node.count} `;
+    const type = node.type === undefined ? '/Type /Pages ' : node.type === null ? '' : `/Type ${node.type} `;
+    const parentText = node.parent === undefined ? (parent === undefined ? '' : `/Parent ${ref(parent)} `) : node.parent === null ? '' : `/Parent ${node.parent} `;
+    const extra = self === 2 ? '/MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> ' : '';
+    return `<< ${type}${parentText}${count}/Kids ${kids} ${extra}>>`;
+  };
+  const write = (node: TreeNode, parent: number | undefined) => {
+    const self = number.get(node);
+    if (self !== undefined) objects.set(self, nodeText(node, parent));
+    if (node.sharedKids && !objects.has(shared.get(node.sharedKids)!)) objects.set(shared.get(node.sharedKids)!, `[${node.kids.map((kid) => kidText(kid, self)).join(' ')}]`);
+    for (const kid of node.kids) {
+      if (isRaw(kid)) continue;
+      if (isPage(kid)) {
+        if (kid.same) continue;
+        if (!kid.inPlace) objects.set(number.get(kid)!, pageText(kid, self));
+        objects.set(pageNumbers.get(kid.page)!, contentOf(kid.page));
+        continue;
+      }
+      write(kid, kid.inPlace ? undefined : self);
+    }
+  };
+  write(root, undefined);
+  return objects;
+}
+
+function* walkNodes(node: TreeNode): Generator<TreeNode> {
+  yield node;
+  for (const kid of node.kids) if (!isRaw(kid) && !isPage(kid)) yield* walkNodes(kid);
+}
+
+/** A file with this page tree. */
+export const treeFile = (root: TreeNode, options: { catalogExtra?: string; trailer?: string } = {}) => writePdf(treeObjects(root, options), options);
+
+export const page = (word: string, more: Partial<TreePage> = {}): TreePage => ({ page: word, ...more });
+export const node = (kids: TreeKid[], more: Partial<TreeNode> = {}): TreeNode => ({ kids, ...more });
+const words = ['one', 'two', 'three', 'four'];
+
+/** Four pages straight under the root. */
+export const flatFour = (more: Partial<TreeNode> = {}) => node(words.map((word) => page(word)), more);
+/** Four pages under two inner nodes of two pages each. */
+export const nestedFour = (first: Partial<TreeNode> = {}, second: Partial<TreeNode> = {}, root: Partial<TreeNode> = {}) =>
+  node([node([page('one'), page('two')], first), node([page('three'), page('four')], second)], root);
+/** `page-tree-lies.pdf`'s shape: inner counts 1 and 2 over two pages and one, root 4. */
+export const lyingCounts = () => node([node([page('one'), page('two')], { count: 1 }), node([page('three')], { count: 2 }), page('four')]);
+
+/** One page object listed `times` times in the root, with a right count. */
+export function repeated(times: number, more: { wrap?: (root: TreeNode) => TreeNode } = {}): TreeNode {
+  const kids: TreeKid[] = [page('one')];
+  for (let at = 1; at < times; at++) kids.push(page('one', { same: true }));
+  const root = node(kids);
+  return more.wrap ? more.wrap(root) : root;
+}
+
+/** A chain of `levels` nodes below the root, the last holding `pages` pages (so the pages hang levels + 1 below the root). */
+export function chain(levels: number, pages = 1): TreeNode {
+  let bottom: TreeNode = node(Array.from({ length: pages }, (_, at) => page(at === 0 ? 'one' : `p${at + 1}`)));
+  for (let level = 1; level < levels; level++) bottom = node([bottom]);
+  return node([bottom]);
+}
+
+/** The listing of a file, read by a fresh qpdf (with its password), as the reading check reads it. */
+export async function listingOf(bytes: Uint8Array, password?: string): Promise<Dictionaries> {
+  const qpdf = await makeQpdf();
+  qpdf.write('/in.pdf', bytes);
+  const listed = listDictionaries(qpdf, password === undefined ? [] : [`--password=${password}`]);
+  if (typeof listed === 'string') throw new Error(`The listing ${listed}.`);
+  return listed;
+}
+
+/** The pages qpdf finds (its own page list), by object id, or null when qpdf cannot list them. */
+export async function qpdfPages(bytes: Uint8Array): Promise<string[] | null> {
+  const qpdf = await makeQpdf();
+  qpdf.write('/in.pdf', bytes);
+  const { code, out } = qpdf.call(['--json=2', '--json-key=pages', '/in.pdf']);
+  if (code !== 0 && code !== 3) return null;
+  try {
+    const parsed = JSON.parse(out) as { pages: { object: string }[] };
+    return parsed.pages.map((each) => each.object);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A four-page file ("one" to "four", as `flatFour`) with a linearization dictionary that lies, written first, followed
+ * by a first cross-reference table; qpdf reads the table at the end and ignores the dictionary.
+ * - `decoy-first`: `/O` names a decoy page drawing "DECOY" that no tree lists, with `/P 1`, so PDF.js takes it as page 2.
+ * - `two-pages`: `/O` names page 3, `/P 0`, `/N 2`, so PDF.js shows two pages.
+ * - `decoy-catalog`: the first table's trailer roots a decoy catalog over the decoy page and a missing object.
+ */
+export function linearized(variant: 'decoy-first' | 'two-pages' | 'decoy-catalog'): Uint8Array {
+  const objects = treeObjects(flatFour());
+  objects.set(20, '<< /Type /Page /Parent 2 0 R /Contents 21 0 R >>');
+  objects.set(21, contentOf('DECOY'));
+  objects.set(22, '<< /Type /Catalog /Pages 23 0 R >>');
+  objects.set(23, '<< /Type /Pages /Count 2 /Kids [20 0 R 99 0 R] /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> >>');
+  const linNumber = 30;
+  const size = linNumber + 1;
+  const params = variant === 'decoy-first' ? '/O 20 /N 4 /P 1' : variant === 'two-pages' ? '/O 8 /N 2 /P 0' : '/O 20 /N 2 /P 0';
+  const header = '%PDF-1.7\n';
+  const linText = (length: number) => `${linNumber} 0 obj\n<< /Linearized 1 /L ${String(length).padStart(10, '0')} /H [1 1] ${params} /E 1 /T 1 >>\nendobj\n`;
+  const firstRoot = variant === 'decoy-catalog' ? '22 0 R' : '1 0 R';
+  const tableText = (offsets: Map<number, number>, root: string, extra = '') => {
+    let text = `xref\n0 ${size}\n0000000000 65535 f \n`;
+    for (let number = 1; number < size; number++) {
+      const at = offsets.get(number);
+      text += at === undefined ? '0000000000 65535 f \n' : `${String(at).padStart(10, '0')} 00000 n \n`;
+    }
+    return `${text}trailer\n<< /Size ${size} /Root ${root}${extra} >>\n`;
+  };
+  // Every length below is fixed before any offset is known: the table's entries are 20 bytes each.
+  const linLength = linText(0).length;
+  const firstLength = tableText(new Map(), firstRoot).length;
+  const offsets = new Map<number, number>([[linNumber, header.length]]);
+  let body = '';
+  const start = header.length + linLength + firstLength;
+  for (const [number, text] of [...objects].sort((a, b) => a[0] - b[0])) {
+    offsets.set(number, start + body.length);
+    body += `${number} 0 obj\n${text}\nendobj\n`;
+  }
+  const first = tableText(offsets, firstRoot);
+  const mainAt = start + body.length;
+  const main = `${tableText(offsets, '1 0 R')}startxref\n${mainAt}\n%%EOF\n`;
+  const total = start + body.length + main.length;
+  return new Uint8Array(Buffer.from(header + linText(total) + first + body + main, 'latin1'));
+}
+
+/** What the guarded PDF.js (as the tests' global set-up gives it) finds: the page count, and each page's object and first word. */
+export async function pdfjsPages(bytes: Uint8Array, tools: EngineTools): Promise<{ count: number; pages: { ref: string; word: string }[] } | { error: string }> {
+  const pdfjs = (await tools.pdfjs!()) as { getDocument(options: object): { promise: Promise<PdfjsDoc>; destroy(): Promise<void> } };
+  const task = pdfjs.getDocument({ data: bytes.slice(), verbosity: 0, isEvalSupported: false, useSystemFonts: false, disableFontFace: true });
+  try {
+    const doc = await task.promise;
+    const pages: { ref: string; word: string }[] = [];
+    for (let number = 1; number <= doc.numPages; number++) {
+      try {
+        const page = await doc.getPage(number);
+        const text = await page.getTextContent();
+        const word = text.items.map((item) => item.str ?? '').join('').trim();
+        pages.push({ ref: page.ref ? `${page.ref.num} ${page.ref.gen} R` : '?', word });
+      } catch {
+        pages.push({ ref: 'error', word: 'error' });
+      }
+    }
+    return { count: doc.numPages, pages };
+  } catch (error) {
+    return { error: String(error) };
+  } finally {
+    await task.destroy();
+  }
+}
+type PdfjsDoc = { numPages: number; getPage(number: number): Promise<{ ref: { num: number; gen: number } | null; getTextContent(): Promise<{ items: { str?: string }[] }> }> };

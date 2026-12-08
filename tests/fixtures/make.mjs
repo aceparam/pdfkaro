@@ -1575,3 +1575,42 @@ save('compress-packed.pdf', qpdfRun(textBytes, ['--deterministic-id', '--object-
   doc.catalog.set(PDFName.of('AcroForm'), context.obj({ Fields: [widget], DR: { Font: { Helv: helv } }, XFA: xfa }));
   save('fill-xfa.pdf', await doc.save({ useObjectStreams: false, updateFieldAppearances: false }));
 }
+
+// ---------------------------------------------------------------------------
+// 22. A page tree whose counts lie (fix-page-tree-counts, design decision 11): four pages drawing "one" to "four",
+// the root's /Count right (4), the first inner node's /Count 1 over two pages and the second's 2 over one. qpdf walks
+// /Kids and finds "one, two, three, four"; PDF.js skips subtrees by their /Count and shows "one, three, four, four";
+// qpdf --check passes it. Written byte by byte, as pdf-lib would set the counts right.
+{
+  const parts = ['%PDF-1.7\n'];
+  const offsets = [];
+  let size = parts[0].length;
+  const object = (number, body) => {
+    offsets[number] = size;
+    const text = `${number} 0 obj\n${body}\nendobj\n`;
+    parts.push(text);
+    size += text.length;
+  };
+  const content = (word) => {
+    const text = `BT /F1 24 Tf 72 700 Td (${word}) Tj ET`;
+    return `<< /Length ${text.length} >>\nstream\n${text}\nendstream`;
+  };
+  object(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  object(2, '<< /Type /Pages /Count 4 /Kids [3 0 R 4 0 R 9 0 R] /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> >>');
+  object(3, '<< /Type /Pages /Parent 2 0 R /Count 1 /Kids [6 0 R 7 0 R] >>');
+  object(4, '<< /Type /Pages /Parent 2 0 R /Count 2 /Kids [8 0 R] >>');
+  object(5, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  object(6, '<< /Type /Page /Parent 3 0 R /Contents 10 0 R >>');
+  object(7, '<< /Type /Page /Parent 3 0 R /Contents 11 0 R >>');
+  object(8, '<< /Type /Page /Parent 4 0 R /Contents 12 0 R >>');
+  object(9, '<< /Type /Page /Parent 2 0 R /Contents 13 0 R >>');
+  object(10, content('one'));
+  object(11, content('two'));
+  object(12, content('three'));
+  object(13, content('four'));
+  const count = 14;
+  let table = `xref\n0 ${count}\n0000000000 65535 f \n`;
+  for (let n = 1; n < count; n++) table += `${String(offsets[n]).padStart(10, '0')} 00000 n \n`;
+  parts.push(table, `trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${size}\n%%EOF\n`);
+  save('page-tree-lies.pdf', Buffer.from(parts.join(''), 'latin1'));
+}

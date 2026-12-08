@@ -45,6 +45,9 @@ const lateSources = [
   { what: "the page engines' shared steps (plain.ts)", path: join('src', 'engines', 'plain.ts') },
   { what: "the page engines' shared steps (outline.ts)", path: join('src', 'engines', 'outline.ts') },
   { what: "the shared qpdf JSON steps (qpdf-json.ts)", path: join('src', 'engines', 'qpdf-json.ts') },
+  // The dictionary reader holds no sentence only it holds; the qpdf option only it writes stands in (fix-page-tree-counts).
+  { what: 'the dictionary reader (qpdf-dicts.ts)', path: join('src', 'engines', 'qpdf-dicts.ts'), markers: ['--json-stream-data=none'] },
+  { what: 'the page-tree check (page-tree.ts)', path: join('src', 'engines', 'page-tree.ts') },
   { what: 'the picture resampling (resample.ts)', path: join('src', 'engines', 'resample.ts') },
   { what: 'the page drawing and its canvas budget (thumbnail.ts)', path: join('src', 'engines', 'thumbnail.ts') },
   { what: 'the drawing step that draws on pages (stamp.ts)', path: join('src', 'engines', 'stamp.ts') },
@@ -263,6 +266,16 @@ for (const specifier of decodeImports) {
   if (runtime.length === 0) problems.push('No run-time import was found in src/engines/decode.ts, so the rule that it imports only the zlib steps found nothing to check.');
   for (const specifier of runtime) {
     if (!specifier.startsWith('.') || targetOf(path, specifier) !== join(enginesDir, 'zlib')) problems.push(`src/engines/decode.ts imports ${specifier} at run time; the decoder may bring only the shared zlib steps (./zlib).`);
+  }
+}
+// The page-tree check (page-tree.ts) brings only the dictionary reader at run time (fix-page-tree-counts, task 2.1), so
+// every PDF tool's reading fetches no update-writing step, library or other engine code with it.
+{
+  const path = join(enginesDir, 'page-tree.ts');
+  const runtime = [...readFileSync(path, 'utf8').matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+  if (runtime.length === 0) problems.push('No run-time import was found in src/engines/page-tree.ts, so the rule that it imports only the dictionary reader found nothing to check.');
+  for (const specifier of runtime) {
+    if (!specifier.startsWith('.') || targetOf(path, specifier) !== join(enginesDir, 'qpdf-dicts')) problems.push(`src/engines/page-tree.ts imports ${specifier} at run time; the page-tree check may bring only the dictionary reader (./qpdf-dicts).`);
   }
 }
 /** Every engine source that imports `module` (a path under src/engines/, without extension), by file. */

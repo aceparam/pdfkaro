@@ -24,6 +24,11 @@
 // a page's annotations and any value PDF.js keeps once (`shadow`) are worked out again by the next drawing, a refused
 // picture is not marked as failed, and a refused colour profile or layer list is refused rather than replaced.
 //
+// One place is not a bound: `linearization ignored` (fix-page-tree-counts, owner's "Yes, ignore it", 7 Dec 2026) makes
+// PDF.js ignore a file's linearization dictionary, so it finds pages as qpdf does: the cross-reference table at the end,
+// the page count from the catalog, and no page taken from the dictionary's /O. The page-tree check every PDF tool runs
+// at reading (src/engines/page-tree.ts) relies on it.
+//
 // Upgrade procedure, when `pdfjs-dist` changes:
 // 1. Run `npx vitest run tests/unit/pdfjs-guard.test.ts`. It names every place that is no longer found the expected
 //    number of times, in order, in `build/pdf.worker.mjs` and `legacy/build/pdf.worker.mjs`, and checks the version.
@@ -37,6 +42,9 @@
 // 4. Run the crafted-file tests (tests/unit/thumbnail-cap.test.ts, tests/unit/thumbnail-cap-edges.test.ts,
 //    tests/unit/thumbnail-cap-caches.test.ts) and the fixture comparisons (tests/unit/thumbnail-cap-fixtures.test.ts and
 //    the fixture loops of every PDF.js tool) again before merging, and the end-to-end specs in Chromium and Firefox.
+// 5. Run the page-tree agreement test (tests/unit/page-tree-agreement.test.ts): for every file the page-tree check
+//    passes, PDF.js and qpdf must find the same page object for every page number. A failure there means PDF.js now
+//    finds pages differently (linearization, counts, /Parent), a design question for the page-tree check.
 
 /** The `pdfjs-dist` version these places were written for. */
 export const pdfjsVersion = '6.5.438';
@@ -82,7 +90,8 @@ const limitKeys = ['unpacked', 'pictures', 'readingUnits', 'nameUnits', 'keptUni
 /** Said at the top of the shipped file, and in the guarded source: the file is changed (Apache-2.0 §4(b)). */
 export const changedFileNotice = `/*
  * This file was changed by PDFkaro: bounds on PDF.js's work for one drawing and one document were added to PDF.js
- * ${pdfjsVersion} at build time (scripts/pdfjs-guard.mjs), and the result was minified again.
+ * ${pdfjsVersion} at build time (scripts/pdfjs-guard.mjs), a file's linearization dictionary is ignored, and the
+ * result was minified again.
  */`;
 
 /** Checks the bounds: exactly the known keys, each a number, a bound at least 1 (or Infinity), a weight finite and at least 1. */
@@ -765,6 +774,14 @@ function __pkJbig2(a) {
       `        const pkData = await page.getAnnotationsData(handler, task, intent);
         if (__pk.over) throw new PdfkaroLimit();
         return pkData;`,
+    ],
+    [
+      // Not a bound (fix-page-tree-counts, owner's "Yes, ignore it", 7 Dec 2026): a file's linearization dictionary is
+      // never read, so PDF.js reads the cross-reference table at the end, takes its page count from the catalog and never
+      // takes /O as a page, as qpdf does. The site always gives PDF.js the whole file.
+      'linearization ignored',
+      `      linearization = Linearization.create(this.stream);`,
+      `      linearization = null;`,
     ],
   ];
   return list.map(([name, find, replace, count = 1]) => ({ name: String(name), find: String(find), replace: String(replace), count: Number(count) }));
