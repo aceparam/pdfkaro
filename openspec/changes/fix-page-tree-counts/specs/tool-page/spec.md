@@ -31,7 +31,7 @@ When a PDF's page tree fails the shared check, or PDF.js finds other pages than 
 
 ### Requirement: A file too large inside to check
 
-When a PDF passes the 64 MB listing cap or the repeat allowance (tool-engines), every PDF tool SHALL turn the file away before the job with "<name> has too many parts inside for this tool to check." and "Open it in a PDF reader, print it to a new PDF, and choose the new file." (form tools: their own), row "Too many parts to check", in place of the tool's own words, with no Repair link, limit or size. (SPEC.md: States every tool handles, Too large; CLAUDE.md: Owner decisions, 7 Dec 2026)
+When a PDF is too large inside to check (tool-engines), every PDF tool SHALL turn the file away before the job with "<name> has too many parts inside for this tool to check." and "Open it in a PDF reader, print it to a new PDF, and choose the new file." (form tools: their own), row "Too many parts to check", in place of the tool's own words, with no Repair link, limit or size. (SPEC.md: States every tool handles, Too large; CLAUDE.md: Owner decisions, 7 Dec 2026)
 
 #### Scenario: A file of huge listing
 

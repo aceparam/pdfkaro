@@ -855,13 +855,14 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
 
   it('turns away page resources found past the page-tree depth limit, and charges them exactly above it (stage 2 round 4)', async () => {
     // qpdf climbs a page tree of any depth; the plan climbs 64 levels and turns away a page it could not finish. Since
-    // fix-page-tree-counts the shared reading calls a tree deeper than 64 levels damaged first, and the page reading the
-    // plan and the job are made from stops on the same check, so such a tree never reaches the plan's own cut.
+    // fix-page-tree-counts the shared reading turns a tree deeper than 64 levels away as too many parts to check first
+    // (damaged before its stage 2, which Repair PDF could not fix), and the page reading the plan and the job are made
+    // from stops on the same check, so such a tree never reaches the plan's own cut.
     for (const kind of ['array', 'xobject'] as const) {
       const bytes = deepTreeForm(1000, 70, kind, 100_000);
       const { counting, flattening } = watched();
       await expect(planOf(bytes), kind).rejects.toThrow('The pages could not be read.');
-      expect(splitWalked(await makeInspect()(bytes, undefined, counting)).outcome, kind).toEqual({ kind: 'damaged' });
+      expect(splitWalked(await makeInspect()(bytes, undefined, counting)).outcome, kind).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
       await expect(makeRun()([bytes], { passwords: [] }, () => {}, counting), kind).rejects.toThrow('The pages could not be read.');
       expect(flattening, kind).toEqual([]);
     }

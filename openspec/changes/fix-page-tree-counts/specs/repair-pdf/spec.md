@@ -28,7 +28,7 @@ When qpdf reads the file with no warning, `qpdf --check` passes, the file starts
 
 ### Requirement: Page trees are repaired
 
-A file whose page tree fails the shared check SHALL be read as ready, with the pages qpdf will write. Its repair SHALL set every node's `/Count` to the pages below it and every kid's `/Parent` to the node listing it, keeping qpdf's page order and all else a repair keeps. No qpdf instance SHALL be added. (SPEC.md: States every tool handles; CLAUDE.md: Owner decisions, 7 Dec 2026)
+A file whose page tree fails the shared check SHALL be read as ready, with the pages qpdf will write (a file qpdf counts but cannot list, the repair way), and its repair SHALL make the tree pass: counts, types and parents set, the root's `/Parent` removed, `/Kids` entries that are not indirect dictionaries dropped, keeping qpdf's page order and all else a repair keeps. No qpdf instance SHALL be added. (SPEC.md: States every tool handles; CLAUDE.md: Owner decisions, 7 Dec 2026)
 
 #### Scenario: Counts that lie
 
@@ -42,8 +42,18 @@ A file whose page tree fails the shared check SHALL be read as ready, with the p
 
 #### Scenario: Parents and shapes
 
-- **WHEN** a file with a lying `/Parent`, a page dictionary written in place, a page with no `/Type`, a dictionary typed `/Page` that has `/Kids`, or a page listed twice is repaired
-- **THEN** the new file's tree passes the check, every page qpdf found is kept in its order, and every page inherits from the nodes above it in the new tree
+- **WHEN** a file with a lying `/Parent`, a page dictionary written in place, a page with no `/Type`, a dictionary typed `/Page` that has `/Kids`, a page listed twice, a root with a `/Parent`, a `/Kids` entry naming a missing object, an inner node whose `/Kids` is not an array (`/Kids 7`), or a node whose `/Type` is an indirect reference (to `/Pages`, or to `/Page` beside a drawing of its own) is repaired
+- **THEN** the new file's tree passes the check, every page qpdf (or, where qpdf cannot write the file, Repair's own walk) found is kept in its order, and every page inherits from the nodes above it in the new tree
+
+#### Scenario: A tree deeper than 64 levels
+
+- **WHEN** a visitor chooses a file whose page hangs 66 levels below the root on Repair PDF
+- **THEN** it is turned away before the job with the shared too-many-parts words and no Repair link, as on every tool, since a repair would have to change what its pages inherit
+
+#### Scenario: A listing qpdf could not write
+
+- **WHEN** qpdf counts a file's pages at reading but writes no listing of it
+- **THEN** Repair PDF reads it the repair way, and never asks qpdf for the pages it will write
 
 #### Scenario: Nodes and arrays listed twice
 
@@ -67,7 +77,7 @@ A file whose page tree fails the shared check SHALL be read as ready, with the p
 
 ### Requirement: Repair's result passes the page-tree check
 
-Before a file is given, its page tree SHALL pass the shared check on the qpdf instance that runs the final `qpdf --check`; a result that fails SHALL not be given, and the job SHALL say the file is too damaged. (SPEC.md: Definition of done, Each tool)
+Before a file is given, its page tree SHALL pass the shared check on the qpdf instance that runs the final `qpdf --check`; a result that fails SHALL not be given, and the job SHALL say the file is too damaged. A result too large inside to list within the reading's bounds SHALL not be given either, with the shared words for a new file far larger than expected, never "too damaged". (SPEC.md: Definition of done, Each tool)
 
 #### Scenario: Every result passes the check
 

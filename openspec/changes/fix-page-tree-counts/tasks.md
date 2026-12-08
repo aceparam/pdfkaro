@@ -64,6 +64,19 @@ No registry entry, engine of its own, page text, dependency or `LICENSES.md` dep
 
 - [ ] 11.1 Run the review panel, stage 2 (`review-panel` skill), and settle every must-fix finding with failing-first tests. Put the verdicts, the measurements, the screenshots, the owner's 7 Dec decisions (both sets) and the open questions (design "Owner questions": reading time and memory, the draft words with Split PDF's "parts", the repeated-listing allowance and its too-many-parts notice with no Repair link; none blocking) in the pull request description.
 
+## 12. Stage 2 findings (8 Dec 2026)
+
+- [x] 12.1 Security M1: a `/Type` that is not a direct name fails the tree on nodes, the root and pages; Repair's sweep sets every node's `/Type` to `/Pages`; indirect `/Type`s in the agreement test's random files and crafted shapes (departure 19). Failing first: two page-tree tests and the crafted agreement shape.
+- [x] 12.2 Code review: Repair fixes a root with a `/Parent`, a missing-object kid and a `/Kids` that is not an array (sweep and `walkPages`); a tree deeper than 64 levels is too many parts on every tool (departures 20 and 21). Failing first: "repairs every shape" and Repair's reading of the 66-level file.
+- [x] 12.3 Program manager: the tool-engines requirement "PDF.js finds pages as qpdf does" and the proposal name the two gaps (departures 2 and 3).
+- [x] 12.4 Security S1: qpdf's memory held to 384 MiB while it lists a file's own bytes (`listBounded`, departure 16), at reading, in Repair's checks; the bomb shape in the tests, the Threats and the measurements. Failing first: three `qpdf-dicts` tests.
+- [x] 12.5 Code review: running out of memory while listing is thrown (departure 17). Failing first: one `qpdf-dicts` test.
+- [x] 12.6 Architect: the walked-pages key a type only; `check:worker` refuses a `tool.worker` import in `inspect-*.js` (departure 18).
+- [x] 12.7 Security L1: Repair reads a file qpdf could not list the repair way, never asking qpdf for its pages (departure 22). Failing first: one Repair test.
+- [x] 12.8 Privacy: Flatten PDF's read-time instance count (test and the Privacy draft's comment); the page-tree no-upload tests check the title and address, and the PDF to JPG and PDF to text job tests check storage and the console.
+- [x] 12.9 Code review: a smaller page-dictionary file under the cap in `thumbnail-cap.spec.ts`; Repair's final `'over'` gives the output-limit sentence (departure 15).
+- [x] 12.10 Program manager: the worst-listing scenario and owner question 1 brought to the built figures; departure 14 (worker +514 B); departures renumbered; Left for later (Repair's thumbnails of a lying file; the reading comparison best effort).
+
 ## Workflow follow-up
 
 - After the pull request is merged, run `/opsx:archive`.

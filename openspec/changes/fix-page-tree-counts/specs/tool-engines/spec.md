@@ -2,7 +2,7 @@
 
 ### Requirement: A PDF's page tree is checked when it is read
 
-Every tool that reads PDFs SHALL check a file's page tree once qpdf reads it as ready, before listing it, so PDF.js and qpdf find the same page for every page number. The page count given SHALL be the pages found; a tree that fails SHALL make the file damaged (Repair PDF reads it instead, repair-pdf), except past the repeat allowance (too many parts); no qpdf instance SHALL be added. (SPEC.md: Privacy, limits and security; States every tool handles; CLAUDE.md: Owner decisions, 7 Dec 2026)
+Every tool that reads PDFs SHALL check a file's page tree once qpdf reads it as ready, so PDF.js and qpdf find the same page for every page number. The page count given SHALL be the pages found; a tree that fails SHALL make the file damaged (Repair PDF reads it instead), except where Repair could not fix it (too many parts, below); no qpdf instance SHALL be added. (SPEC.md: Privacy, limits and security; States every tool handles; CLAUDE.md: Owner decisions, 7 Dec 2026)
 
 #### Scenario: A lying file is not listed as ready
 
@@ -26,7 +26,7 @@ Every tool that reads PDFs SHALL check a file's page tree once qpdf reads it as 
 
 ### Requirement: What a page tree must be to pass
 
-From the catalog's indirect `/Pages`, with no `/Parent`, a tree SHALL pass only when: each node's `/Count` is a whole number equal to the pages below it; no node, indirect `/Kids` array or page object is reached twice; each kid is an indirect dictionary whose `/Parent` is the node listing it; a kid with `/Kids` is not typed `/Page`, every other kid is; and no node is over 64 levels deep. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn them away too")
+From the catalog's indirect `/Pages`, with no `/Parent`, a tree SHALL pass only when: each node's `/Count` equals the pages below it; nothing is reached twice; each kid is an indirect dictionary whose `/Parent` is the node listing it; nodes and the root have no `/Type` or a direct name other than `/Page`, and every page the direct name `/Page`; and no node is over 64 levels deep. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn them away too")
 
 #### Scenario: Counts that lie
 
@@ -48,6 +48,11 @@ From the catalog's indirect `/Pages`, with no `/Parent`, a tree SHALL pass only 
 - **WHEN** a kid is a dictionary written in place, a reference to a missing object or a number, a dictionary typed `/Page` that also has `/Kids`, a dictionary with no `/Kids` that is not typed `/Page` (including `/Type /Pages` with `/Kids null` or `/Kids` pointing to a missing object), or `/Kids` is not an array
 - **THEN** the reading outcome is damaged
 
+#### Scenario: A `/Type` that is not a direct name
+
+- **WHEN** a node, the root or a page has a `/Type` that is an indirect reference (to the name `/Page` or `/Pages`) or a string; among them a node over two pages whose `/Type` refers to `/Page` and that has a drawing of its own, which PDF.js 6.5.438 would show as a page in place of those two
+- **THEN** the reading outcome is damaged, with the link to Repair PDF; a node or root with no `/Type` or another direct name still passes
+
 #### Scenario: Malformed shapes both programs read alike
 
 - **WHEN** a four-page file has a page with no `/Type`, a page dictionary written inside its parent's `/Kids`, or one page object listed by two different nodes, and its counts are right
@@ -65,12 +70,17 @@ From the catalog's indirect `/Pages`, with no `/Parent`, a tree SHALL pass only 
 
 #### Scenario: A tree deeper than 64 levels
 
-- **WHEN** a file's only page hangs 65 levels below the root, and another file's 64 levels below
-- **THEN** the first is damaged and the second ready with 1 page
+- **WHEN** a file's only page hangs 65 levels below the root (or 66), and another file's 64 levels below
+- **THEN** the first is unsupported, too many parts to check, with no link to Repair PDF (Repair PDF could not fix it without changing what its pages inherit), and the second ready with 1 page
+
+#### Scenario: Depth beside another fault
+
+- **WHEN** a tree deeper than 64 levels also has a wrong root `/Count` or a lying `/Parent` met before the depth
+- **THEN** the walk reports the depth, not the other fault; only too many repeated listings wins over it
 
 #### Scenario: Every file the check passes reads alike
 
-- **WHEN** the check passes a fixture, a crafted shape above, or one of 300 seeded random files (random trees, counts right or wrong, repeated pages and nodes, shared arrays, lying `/Parent`s, null and missing-object `/Kids`, linearization dictionaries, a second cross-reference table, duplicate object numbers in an object stream's header, mismatched generation numbers)
+- **WHEN** the check passes a fixture, a crafted shape above, or one of 300 seeded random files (random trees, counts right or wrong, repeated pages and nodes, shared arrays, lying `/Parent`s, null and missing-object `/Kids`, indirect `/Type`s, linearization dictionaries, a second cross-reference table, duplicate object numbers in an object stream's header, mismatched generation numbers)
 - **THEN** for every page number the guarded PDF.js and qpdf find the same page object, which draws the same text; every random file the check refuses is reported with a problem code; and for every random file the walk's count of page listings is at least the pages qpdf writes
 
 #### Scenario: Linear work on hostile trees
@@ -108,7 +118,7 @@ A file whose page objects are listed, in all, more than 1,000 times beyond the n
 
 ### Requirement: PDF.js finds pages as qpdf does
 
-The shipped PDF.js worker SHALL ignore a file's linearization dictionary. At reading, PDF.js's page count and first and last pages SHALL be the walked ones, and every page PDF.js draws SHALL be the walked page of its number; a difference SHALL make the file damaged, or stop a job with "The pages could not be read.". (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 2 Dec 2026, "Yes, modify it"; 7 Dec 2026, "Yes, ignore it")
+The shipped PDF.js worker SHALL ignore a file's linearization dictionary. When PDF.js is ready at reading, its page count and first and last pages SHALL be the walked ones, and every page PDF.js draws in the worker that read the file, or in a job, SHALL be the walked page of its number; a difference SHALL make the file damaged, or stop a job with "The pages could not be read.". (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 2 and 7 Dec 2026)
 
 #### Scenario: A linearization dictionary that lies
 
@@ -117,13 +127,23 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. At rea
 
 #### Scenario: PDF.js counts other pages at reading
 
-- **WHEN** a stand-in PDF.js document reports a page count, or a first or last page object, other than the walk's
+- **WHEN** PDF.js is ready at reading and a stand-in PDF.js document reports a page count, or a first or last page object, other than the walk's
 - **THEN** the reading outcome is damaged, and the walked ids never reach the page
+
+#### Scenario: PDF.js not yet ready at reading
+
+- **WHEN** a file is read before PDF.js has settled (a first pick over a slow link)
+- **THEN** the reading does not wait for it and is decided by the qpdf check, and each page drawn later in that worker is compared
 
 #### Scenario: A page drawn differently
 
-- **WHEN** a thumbnail or the preview of page N finds an object other than walked id N
+- **WHEN** a thumbnail or the preview of page N, drawn in the worker that read the file, finds an object other than walked id N
 - **THEN** no picture is given, and the page shows that file's damaged notice
+
+#### Scenario: A reading worker started afresh
+
+- **WHEN** a reading worker is started again (after a job, a thumbnail's time limit or Cancel) and draws a file another worker read
+- **THEN** it has no walk for that file and its drawings are not compared; the comparison at reading has already been made for that file
 
 #### Scenario: Jobs that draw with PDF.js
 
@@ -146,7 +166,7 @@ Wherever qpdf and PDF.js both read a file (the reading worker's comparison, and 
 
 ### Requirement: A page tree too large to check
 
-When a file's listing passes the 64 MB cap, or its listings pass the repeat allowance, every tool that reads PDFs, Repair PDF included for a file qpdf reads, SHALL turn it away before any job as unsupported, too large inside to check (tool-page). A listing qpdf could not write for a file it counted SHALL make the file damaged. This limits a file's internal listing against hostile files, not its size. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn away")
+When a file's listing passes the 64 MB cap or would grow qpdf's memory past 384 MiB, its listings pass the repeat allowance, or its tree is deeper than 64 levels, every tool that reads PDFs (Repair PDF included) SHALL turn it away before any job as too large inside to check (tool-page). A listing qpdf could not write SHALL make the file damaged. This limits a file's internal listing, not its size. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn away")
 
 #### Scenario: Dictionaries past the listing cap
 
@@ -163,9 +183,19 @@ When a file's listing passes the 64 MB cap, or its listings pass the repeat allo
 - **WHEN** qpdf's write into the capped listing is refused and qpdf still exits 0, or says no space was left
 - **THEN** the reading outcome is unsupported, too large inside to check, not damaged
 
+#### Scenario: An object stream that unpacks past the bound
+
+- **WHEN** a tool reads a file of about 0.5 MB whose catalog names one object stored in an object stream that unpacks to 480 MiB (qpdf unpacks a whole object stream into its memory to read any object in it)
+- **THEN** the reading outcome is unsupported, too large inside to check, on the reading's one qpdf instance, and qpdf's memory grows by no more than 384 MiB while it lists
+
+#### Scenario: Running out of memory while listing
+
+- **WHEN** the browser runs out of memory while qpdf lists a file or its listing is read
+- **THEN** the failure is passed on as running out of memory, not as a damaged file
+
 #### Scenario: The worst listing under the cap
 
-- **WHEN** a tool reads a 4.7 MB file of 600,000 small dictionaries in object streams, whose listing is just under 64 MB, and Merge PDF reads three such files one after another
+- **WHEN** a tool reads a 4.4 MB file of 585,000 small dictionaries in object streams, whose listing is 66,740,226 bytes (99.45% of the 64 MiB cap), and Merge PDF reads three such files one after another
 - **THEN** the file reads as ready, and the reading's peak memory in Node and in Chromium stays within the shared ceilings, as recorded in the design
 
 ### Requirement: Page reading checks the tree again in the job
@@ -188,5 +218,5 @@ Checking a page tree and comparing it with PDF.js SHALL happen in the tool worke
 
 #### Scenario: The no-upload test
 
-- **WHEN** the no-upload test picks `page-tree-lies.pdf` and a ready file on Delete pages and on Edit PDF, and runs a PDF to JPG job
-- **THEN** no request carries the file, its name or a password, as the shared watch records
+- **WHEN** the no-upload test picks `page-tree-lies.pdf` and a ready file on Delete pages and on Edit PDF, and runs a PDF to JPG job and a PDF to text job
+- **THEN** no request carries the file, its name or a password, as the shared watch records; nothing is stored; and neither the page's title, its address nor its console holds the file's name
