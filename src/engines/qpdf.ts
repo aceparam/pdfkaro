@@ -2,12 +2,22 @@
 // command, on files kept in qpdf's own memory, and catches what qpdf prints so
 // that nothing reaches the console. No page, no network: the caller says where
 // the WebAssembly file is, and the worker or a Node test passes that in.
+//
+// On a qpdf upgrade, check what this file relies on in the Emscripten glue (`@neslinesli93/qpdf-wasm`'s qpdf.js):
+// - `capFile` finds the file system's error and a file's own write step by what they do, as their names are shortened;
+// - the memory bound (`call`'s `growth`) relies on the glue growing qpdf's memory only through
+//   `WebAssembly.Memory.prototype.grow` (its `emscripten_resize_heap` calls `wasmMemory.grow`), on qpdf running
+//   synchronously inside `callMain`, and on the module's `HEAP8` view following the memory, read for its size before
+//   a bounded call (`tests/unit/qpdf-growth.test.ts` holds a stand-in to the rule; `page-tree-reading.test.ts` the real
+//   glue). A glue that grew memory any other way would leave the bound silently off.
 
 import type { EngineTools } from './types';
 
 /** The parts of the Emscripten module that are used here. */
 type QpdfModule = {
   callMain(args: string[]): number;
+  /** qpdf's memory as bytes; the glue makes a new view on each growth, so its buffer is the memory's size now. */
+  HEAP8?: Int8Array;
   FS: {
     init(input: null, output: (code: number | null) => void, error: (code: number | null) => void): void;
     mkdir(path: string): void;
@@ -56,10 +66,13 @@ export type Qpdf = {
    * answer (`out`, standard output) and everything it printed (`printed`,
    * standard output and its warnings and errors together).
    *
-   * With `growth`, qpdf's own memory may grow by at most that many bytes during the call: a larger growth is refused,
-   * as the browser refuses memory it does not have, so qpdf stops (its allocation fails) and `refusedGrowth` is true.
-   * For a step whose memory a crafted file could otherwise take far past what any genuine file needs (the listing
-   * of dictionaries: qpdf unpacks every object stream whole, with no limit of its own).
+   * With `growth`, qpdf's own memory may grow by at most that many bytes over its size when the first call with
+   * `growth` on this qpdf started: one budget for the whole instance, not one per call, as WebAssembly memory never
+   * shrinks (an earlier call's growth is reused by a later one) and two calls each bounded alone would together allow
+   * twice the bound. A larger growth is refused, as the browser refuses memory it does not have, so qpdf stops (its
+   * allocation fails) and `refusedGrowth` is true. For every step that reads a file's own bytes, which a crafted file
+   * could otherwise make take far more memory than any genuine file needs (qpdf unpacks a whole object stream to read
+   * any object in it, with no limit of its own): counting its pages and listing its dictionaries.
    */
   call(args: string[], options?: { growth?: number }): { code: number; out: string; printed: string; refusedGrowth?: boolean };
   /** Called with each line qpdf prints while it runs, such as write progress. */
@@ -190,6 +203,8 @@ export async function createQpdf(load: () => Promise<unknown>, wasm: string): Pr
   let printed = '';
   // The capped files that have refused a write.
   const refusals = new Set<string>();
+  // The memory's size when this qpdf's first bounded call started: every bounded call is held against it.
+  const bound: { start?: number } = {};
   const qpdf: Qpdf = {
     onLine: null,
     mkdir: (path) => module.FS.mkdir(path),
@@ -253,6 +268,8 @@ export async function createQpdf(load: () => Promise<unknown>, wasm: string): Pr
       lines.out = [];
       lines.err = [];
       let code: number;
+      // The instance's one budget starts at the memory's size when its first bounded call starts.
+      if (growth !== undefined) bound.start ??= module.HEAP8?.buffer.byteLength;
       const held = growth === undefined ? undefined : holdGrowth(growth);
       try {
         code = module.callMain(args);
@@ -273,18 +290,18 @@ export async function createQpdf(load: () => Promise<unknown>, wasm: string): Pr
   };
 
   /**
-   * Refuses any growth of WebAssembly memory past `growth` bytes over its size when it first grows, until released.
-   * qpdf runs synchronously inside `callMain`, so the only memory that grows meanwhile on this thread is this qpdf's;
-   * the browser's own `grow` is put back when the call ends, whatever happens. Emscripten tries a refused growth
-   * again with smaller steps and then reports the allocation as failed.
+   * Refuses any growth of WebAssembly memory past `growth` bytes over the instance's start (`bound.start`, its size
+   * when the first bounded call started; or, with a glue that shows no `HEAP8`, its size when a bounded call first
+   * grew it), until released. qpdf runs synchronously inside `callMain`, so the only memory that grows meanwhile on
+   * this thread is this qpdf's; the browser's own `grow` is put back when the call ends, whatever happens. Emscripten
+   * tries a refused growth again with smaller steps and then reports the allocation as failed.
    */
   function holdGrowth(growth: number): { refused(): boolean; release(): void } {
     const proto = WebAssembly.Memory.prototype;
     const grow = proto.grow;
-    let start: number | undefined;
     let refused = false;
     proto.grow = function (this: WebAssembly.Memory, delta: number) {
-      start ??= this.buffer.byteLength;
+      const start = (bound.start ??= this.buffer.byteLength);
       if (this.buffer.byteLength + delta * 65536 - start > growth) {
         refused = true;
         throw new RangeError('WebAssembly.Memory.grow(): Maximum memory size exceeded');

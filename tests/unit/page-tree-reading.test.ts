@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { inspectPdf, readPdf } from '../../src/engines/inspect';
 import { maxDictionaryJson } from '../../src/engines/qpdf-dicts';
+import type { Qpdf } from '../../src/engines/qpdf';
 import type { EngineModule, Inspector } from '../../src/engines/types';
 import { splitWalked } from '../../src/workers/worker-core';
 import { craftedTrees, objectStreamBomb, protectedCopy, qpdfPages } from './page-tree-helpers';
@@ -59,9 +60,9 @@ describe('readPdf', { timeout: 120_000 }, () => {
     const failing = recordingTools();
     const make = failing.tools.qpdf!;
     failing.tools.qpdf = async () => {
-      const qpdf = (await make()) as { call(args: string[]): { code: number; out: string; printed: string } };
+      const qpdf = (await make()) as Qpdf;
       const call = qpdf.call.bind(qpdf);
-      qpdf.call = (args) => (args.includes('--show-npages') ? call(args) : { code: 2, out: '', printed: '' });
+      qpdf.call = (args, options) => (args.includes('--show-npages') ? call(args, options) : { code: 2, out: '', printed: '' });
       return qpdf;
     };
     expect(await readPdf(fixture('text.pdf'), undefined, failing.tools)).toMatchObject({ outcome: { kind: 'damaged' }, tree: 'unlisted' });
@@ -79,14 +80,27 @@ describe('readPdf', { timeout: 120_000 }, () => {
     expect(recording.made()).toBe(1);
   }, 60_000);
 
+  it('turns away a page tree stored in such a stream while counting the pages, before any listing (stage 2 round 2)', async () => {
+    // A control: the same shape with no padding reads as ready.
+    expect((await readPdf(await objectStreamBomb(0, { inStream: true }), undefined, recordingTools().tools)).outcome).toMatchObject({ kind: 'ready', pages: 1 });
+    for (const padding of [480, 1024]) {
+      const recording = recordingTools();
+      const read = await readPdf(await objectStreamBomb(padding, { inStream: true }), undefined, recording.tools);
+      expect(read, `${padding} MiB`).toMatchObject({ outcome: { kind: 'unsupported', reason: 'too-many-parts' }, tree: 'over' });
+      // Turned away at the page count: no listing was made.
+      expect(recording.calls[0]!.some((args) => args.includes('--json=2')), `${padding} MiB`).toBe(false);
+      expect(recording.made()).toBe(1);
+    }
+  }, 120_000);
+
   it('lets running out of memory while listing through, for the worker to say so', async () => {
     const failing = recordingTools();
     const make = failing.tools.qpdf!;
     failing.tools.qpdf = async () => {
-      const qpdf = (await make()) as { call(args: string[]): { code: number; out: string; printed: string } };
+      const qpdf = (await make()) as Qpdf;
       const call = qpdf.call.bind(qpdf);
-      qpdf.call = (args) => {
-        if (args.includes('--show-npages')) return call(args);
+      qpdf.call = (args, options) => {
+        if (args.includes('--show-npages')) return call(args, options);
         throw new RangeError('Array buffer allocation failed');
       };
       return qpdf;

@@ -388,9 +388,9 @@ describe('forms written by hand', { timeout: 120_000 }, () => {
       qpdf: async () => {
         const qpdf = (await tools.qpdf!()) as Qpdf;
         const call = qpdf.call.bind(qpdf);
-        qpdf.call = (args: string[]) => {
+        qpdf.call = (args: string[], options?: Parameters<Qpdf['call']>[1]) => {
           if (args.includes('--generate-appearances')) drawing.push(args);
-          return call(args);
+          return call(args, options);
         };
         return qpdf;
       },
@@ -1164,10 +1164,10 @@ describe('qpdf\'s copies of a shared font list, counted before qpdf draws', { ti
       qpdf: async () => {
         const qpdf = await makeQpdf();
         const call = qpdf.call.bind(qpdf);
-        qpdf.call = (args: string[]) => {
+        qpdf.call = (args: string[], options?: Parameters<Qpdf['call']>[1]) => {
           const all = args.flatMap((arg) => (arg.startsWith('@') ? new TextDecoder().decode(qpdf.read(arg.slice(1))).split('\n') : [arg]));
           if (all.includes('--generate-appearances')) throw reachedDrawing;
-          return call(args);
+          return call(args, options);
         };
         return qpdf;
       },

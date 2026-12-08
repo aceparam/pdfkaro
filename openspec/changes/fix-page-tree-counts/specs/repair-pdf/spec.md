@@ -77,7 +77,7 @@ A file whose page tree fails the shared check SHALL be read as ready, with the p
 
 ### Requirement: Repair's result passes the page-tree check
 
-Before a file is given, its page tree SHALL pass the shared check on the qpdf instance that runs the final `qpdf --check`; a result that fails SHALL not be given, and the job SHALL say the file is too damaged. A result too large inside to list within the reading's bounds SHALL not be given either, with the shared words for a new file far larger than expected, never "too damaged". (SPEC.md: Definition of done, Each tool)
+Before a file is given, its page tree SHALL pass the shared check on the qpdf instance that runs the final `qpdf --check`; a result that fails SHALL not be given, and the job SHALL say the file is too damaged. A result too large inside to check or list within the reading's bounds SHALL not be given either, with the shared words for a new file far larger than expected, never "too damaged". (SPEC.md: Definition of done, Each tool)
 
 #### Scenario: Every result passes the check
 

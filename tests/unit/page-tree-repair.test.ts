@@ -5,7 +5,9 @@
 
 import { describe, expect, it } from 'vitest';
 import { pageTree, pageTreeCounts } from '../../src/engines/page-tree';
-import { inspect, run } from '../../src/engines/tools/repair-pdf';
+import { inspect, run, walkPages } from '../../src/engines/tools/repair-pdf';
+import type { PDFArray, PDFContext, PDFDict, PDFNumber } from '@cantoo/pdf-lib';
+import * as pdflib from '../../src/workers/pdflib';
 import type { EngineTools } from '../../src/engines/types';
 import { splitWalked } from '../../src/workers/worker-core';
 import {
@@ -18,6 +20,7 @@ import {
   lyingCounts,
   nestedFour,
   node,
+  objectStreamBomb,
   page,
   pdfjsPages,
   qpdfPageWords,
@@ -192,5 +195,63 @@ describe('every result passes the check (task 7.3)', { timeout: 600_000 }, () =>
       }
     }
     expect(given).toBeGreaterThan(36);
+  });
+});
+
+// The pdf-lib route's own walk, alone (stage 2 round 2, departure 21): the sweep after it also fixes these shapes, so a
+// test through the whole job would pass without the walk's lines; these hold the walk itself to them.
+describe('walkPages on a pdf-lib context', () => {
+  const lib = pdflib as unknown as typeof import('@cantoo/pdf-lib');
+  const { PDFContext: Context, PDFDict: Dict, PDFName } = lib;
+  /** A context whose catalog's /Pages is the dictionary `root` makes; `extra` objects are registered first. */
+  const contextWith = (make: (context: PDFContext) => Record<string, unknown>) => {
+    const context = Context.create();
+    const root = context.register(context.obj(make(context) as never));
+    context.trailerInfo.Root = context.register(context.obj({ Type: 'Catalog', Pages: root }));
+    return { context, root: context.lookup(root, Dict) };
+  };
+  const page = (context: PDFContext) => context.register(context.obj({ Type: 'Page' }));
+  const count = (node: PDFDict) => (node.get(PDFName.of('Count')) as PDFNumber).asNumber();
+
+  it("removes the root's /Parent", () => {
+    const { context, root } = contextWith((context) => {
+      const kid = page(context);
+      return { Type: 'Pages', Count: 1, Kids: [kid], Parent: context.register(context.obj({})) };
+    });
+    expect(walkPages(lib, context)).toBe(1);
+    expect(root.has(PDFName.of('Parent'))).toBe(false);
+  });
+
+  it('drops /Kids entries that are not dictionaries: a number and a reference to a missing object', () => {
+    const { context, root } = contextWith((context) => ({ Type: 'Pages', Count: 3, Kids: [page(context), 7, context.nextRef()] }));
+    expect(walkPages(lib, context)).toBe(1);
+    expect((root.get(PDFName.of('Kids')) as PDFArray).size()).toBe(1);
+    expect(count(root)).toBe(1);
+  });
+
+  it('gives a /Pages node whose /Kids is not an array an empty /Kids and /Count 0, as the sweep does', () => {
+    const { context, root } = contextWith((context) => {
+      const broken = context.register(context.obj({ Type: 'Pages', Count: 5, Kids: 12 }));
+      return { Type: 'Pages', Count: 6, Kids: [page(context), broken] };
+    });
+    expect(walkPages(lib, context)).toBe(1);
+    expect(count(root)).toBe(1);
+    const broken = context.lookup((root.get(PDFName.of('Kids')) as PDFArray).get(1), Dict);
+    expect((broken.get(PDFName.of('Kids')) as PDFArray).size()).toBe(0);
+    expect(count(broken)).toBe(0);
+  });
+});
+
+// Stage 2 round 2 (departure 16): Repair's first check shares the qpdf's one memory budget. An object-stream bomb sent
+// straight to a job stops before any plain copy whether its catalog is in the stream or not (a refused check is listed
+// to tell it from a drawing bomb, which goes on to the sweep), on the checker's one qpdf.
+describe("Repair's job on an object-stream bomb", { timeout: 300_000 }, () => {
+  it('stops with too damaged on the first qpdf, with no plain copy, both shapes', async () => {
+    for (const inStream of [false, true]) {
+      const recording = recordingTools();
+      const failed = await run([await objectStreamBomb(1024, { inStream })], {}, () => undefined, recording.tools).catch((error: unknown) => error);
+      expect((failed as Error).name, `in stream ${inStream}`).toBe('RepairFailed');
+      expect(recording.made(), `in stream ${inStream}`).toBe(1);
+    }
   });
 });

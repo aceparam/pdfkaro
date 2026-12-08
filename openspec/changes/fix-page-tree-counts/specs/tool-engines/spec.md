@@ -166,7 +166,7 @@ Wherever qpdf and PDF.js both read a file (the reading worker's comparison, and 
 
 ### Requirement: A page tree too large to check
 
-When a file's listing passes the 64 MB cap or would grow qpdf's memory past 384 MiB, its listings pass the repeat allowance, or its tree is deeper than 64 levels, every tool that reads PDFs (Repair PDF included) SHALL turn it away before any job as too large inside to check (tool-page). A listing qpdf could not write SHALL make the file damaged. This limits a file's internal listing, not its size. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn away")
+When a file's listing passes the 64 MB cap, reading it would grow qpdf's memory past 384 MiB, its listings pass the repeat allowance, or its tree is deeper than 64 levels, every PDF tool, Repair PDF included, SHALL turn it away before any job as too large inside to check (tool-page). A listing qpdf could not write SHALL make the file damaged. This limits a file's internal listing, not its size. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn away")
 
 #### Scenario: Dictionaries past the listing cap
 
@@ -187,6 +187,11 @@ When a file's listing passes the 64 MB cap or would grow qpdf's memory past 384 
 
 - **WHEN** a tool reads a file of about 0.5 MB whose catalog names one object stored in an object stream that unpacks to 480 MiB (qpdf unpacks a whole object stream into its memory to read any object in it)
 - **THEN** the reading outcome is unsupported, too large inside to check, on the reading's one qpdf instance, and qpdf's memory grows by no more than 384 MiB while it lists
+
+#### Scenario: A page tree stored in an object stream that unpacks past the bound
+
+- **WHEN** a tool reads a file of 0.5 to 2 MB whose catalog, page tree and page are stored in one object stream that unpacks to 480 MiB to 2 GiB, which qpdf unpacks to count the pages
+- **THEN** the reading outcome is unsupported, too large inside to check, from the page count, with no listing made, and the count and any listing on that qpdf together grow its memory by no more than 384 MiB
 
 #### Scenario: Running out of memory while listing
 

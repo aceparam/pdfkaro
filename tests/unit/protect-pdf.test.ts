@@ -184,7 +184,7 @@ describe('the arguments', () => {
           calls.push(made);
           return {
             ...real,
-            call: (args: string[]) => (made.push([...args]), real.call(args)),
+            call: (args: string[], options?: Parameters<Qpdf['call']>[1]) => (made.push([...args]), real.call(args, options)),
             set onLine(listener: Qpdf['onLine']) {
               real.onLine = listener;
             },

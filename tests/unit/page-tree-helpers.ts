@@ -491,11 +491,27 @@ export function manyPages(pages: number): Uint8Array {
  * `padding` MiB of spaces after it (made by `scratchpad/sec/mkbomb.mjs` in the review). qpdf unpacks the whole stream
  * into its memory to list the object, so without a bound a file of about 1 MB grows its memory by about 2 GB. The data
  * is packed a MiB at a time, so the test never holds the unpacked data.
+ *
+ * With `inStream` (stage 2 round 2), the catalog, the page tree and the page themselves are in the padded stream, so
+ * qpdf must unpack it to count the pages (`--show-npages`), before any listing.
  */
-export async function objectStreamBomb(padding: number): Promise<Uint8Array> {
+export async function objectStreamBomb(padding: number, { inStream = false }: { inStream?: boolean } = {}): Promise<Uint8Array> {
   const { createDeflate } = await import('node:zlib');
-  const head = '5 0 ';
-  const object = '<< /A 1 >>';
+  // Object number and text of each object stored in the stream (object 4 is the stream, 6 the cross-reference stream).
+  const stored: [number, string][] = inStream
+    ? [
+        [1, '<< /Type /Catalog /Pages 2 0 R /X 5 0 R >>'],
+        [2, '<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 595 842] >>'],
+        [3, '<< /Type /Page /Parent 2 0 R >>'],
+        [5, '<< /A 1 >>'],
+      ]
+    : [[5, '<< /A 1 >>']];
+  let body = '';
+  let head = '';
+  for (const [number, text] of stored) {
+    head += `${number} ${body.length} `;
+    body += `${text} `;
+  }
   const deflate = createDeflate({ level: 9 });
   const parts: Buffer[] = [];
   deflate.on('data', (chunk: Buffer) => parts.push(chunk));
@@ -503,7 +519,7 @@ export async function objectStreamBomb(padding: number): Promise<Uint8Array> {
     deflate.on('end', resolve);
     deflate.on('error', reject);
   });
-  deflate.write(Buffer.from(head + object, 'latin1'));
+  deflate.write(Buffer.from(head + body, 'latin1'));
   const spaces = Buffer.alloc(1024 * 1024, 0x20);
   for (let at = 0; at < padding; at++) if (!deflate.write(spaces)) await new Promise((resolve) => deflate.once('drain', resolve));
   deflate.end();
@@ -515,11 +531,13 @@ export async function objectStreamBomb(padding: number): Promise<Uint8Array> {
     offsets[number] = out.length;
     out = Buffer.concat([out, Buffer.from(`${number} 0 obj\n`, 'latin1'), body, Buffer.from('\nendobj\n', 'latin1')]);
   };
-  add(1, Buffer.from('<< /Type /Catalog /Pages 2 0 R /X 5 0 R >>', 'latin1'));
-  add(2, Buffer.from('<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 595 842] >>', 'latin1'));
-  add(3, Buffer.from('<< /Type /Page /Parent 2 0 R >>', 'latin1'));
-  add(4, Buffer.concat([Buffer.from(`<< /Type /ObjStm /N 1 /First ${head.length} /Filter /FlateDecode /Length ${packed.length} >>\nstream\n`, 'latin1'), packed, Buffer.from('\nendstream', 'latin1')]));
-  // A cross-reference stream, object 6: object 5 is entry 0 of the object stream 4.
+  if (!inStream) {
+    add(1, Buffer.from('<< /Type /Catalog /Pages 2 0 R /X 5 0 R >>', 'latin1'));
+    add(2, Buffer.from('<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 595 842] >>', 'latin1'));
+    add(3, Buffer.from('<< /Type /Page /Parent 2 0 R >>', 'latin1'));
+  }
+  add(4, Buffer.concat([Buffer.from(`<< /Type /ObjStm /N ${stored.length} /First ${head.length} /Filter /FlateDecode /Length ${packed.length} >>\nstream\n`, 'latin1'), packed, Buffer.from('\nendstream', 'latin1')]));
+  // A cross-reference stream, object 6: each stored object is its entry in the object stream 4.
   const rows: Buffer[] = [];
   const row = (type: number, a: number, b: number) => {
     const entry = Buffer.alloc(7);
@@ -529,8 +547,11 @@ export async function objectStreamBomb(padding: number): Promise<Uint8Array> {
     rows.push(entry);
   };
   row(0, 0, 65535);
-  for (const number of [1, 2, 3, 4]) row(1, offsets[number]!, 0);
-  row(2, 4, 0);
+  for (const number of [1, 2, 3, 4, 5]) {
+    const index = stored.findIndex(([each]) => each === number);
+    if (index >= 0) row(2, 4, index);
+    else row(1, offsets[number]!, 0);
+  }
   const tableAt = out.length;
   row(1, tableAt, 0);
   const data = Buffer.concat(rows);

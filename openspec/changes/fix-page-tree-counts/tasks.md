@@ -77,6 +77,10 @@ No registry entry, engine of its own, page text, dependency or `LICENSES.md` dep
 - [x] 12.8 Privacy: Flatten PDF's read-time instance count (test and the Privacy draft's comment); the page-tree no-upload tests check the title and address, and the PDF to JPG and PDF to text job tests check storage and the console.
 - [x] 12.9 Code review: a smaller page-dictionary file under the cap in `thumbnail-cap.spec.ts`; Repair's final `'over'` gives the output-limit sentence (departure 15).
 - [x] 12.10 Program manager: the worst-listing scenario and owner question 1 brought to the built figures; departure 14 (worker +514 B); departures renumbered; Left for later (Repair's thumbnails of a lying file; the reading comparison best effort).
+- [x] 12.11 Stage 2 round 2, architect, security and code review: qpdf's memory bound is one budget per qpdf instance, recorded when its first bounded call starts, and carried by every call that reads the file's own bytes: `readPdf`'s page count and listing, Repair's `--check`, listing and page-count fallback, and its final `--check` and listing (departure 16); `qpdf.ts`'s header names what a qpdf upgrade must re-check. A refused first check in Repair is listed to tell an object-stream bomb (stops) from a drawing bomb (goes on to the sweep). Failing first: the root-in-stream bomb read as ready at 480 MiB; Repair's job on the catalog-outside bomb without the listing; three of the four `qpdf-growth` tests against the per-call bound, and two without the `HEAP8` start.
+- [x] 12.12 Code review: every `qpdf.call` stand-in in `tests/unit` that reaches the real qpdf passes the options on, held by the guard `qpdf-stand-ins.test.ts` (11 found before the fix).
+- [x] 12.13 Code review: `walkPages` gives a `/Pages` node whose `/Kids` is not an array an empty `/Kids` and `/Count` 0, and three direct tests hold its fixes (departure 21; each failed first). The double render in `useToolRun` is left for later (design, Left for later).
+- [ ] 12.14 Measure the built weights again and run the full checks (build, `check:worker`, `check:base`, `weigh`, end-to-end) once `dist/` is free.
 
 ## Workflow follow-up
 

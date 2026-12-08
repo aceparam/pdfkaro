@@ -482,9 +482,9 @@ describe('full field names qpdf builds, counted before flattening (fix-flatten-f
       qpdf: async () => {
         const qpdf = (await tools.qpdf!()) as Qpdf;
         const call = qpdf.call.bind(qpdf);
-        qpdf.call = (args: string[]) => {
+        qpdf.call = (args: string[], options?: Parameters<Qpdf['call']>[1]) => {
           if (args.some((arg) => arg.startsWith('--flatten-annotations'))) flattening.push(args);
-          return call(args);
+          return call(args, options);
         };
         return qpdf;
       },
@@ -616,9 +616,9 @@ describe('drawing resources qpdf copies for each flattened widget (fix-flatten-f
       qpdf: async () => {
         const qpdf = (await tools.qpdf!()) as Qpdf;
         const call = qpdf.call.bind(qpdf);
-        qpdf.call = (args: string[]) => {
+        qpdf.call = (args: string[], options?: Parameters<Qpdf['call']>[1]) => {
           if (args.some((arg) => arg.startsWith('--flatten-annotations'))) flattening.push(args);
-          return call(args);
+          return call(args, options);
         };
         return qpdf;
       },

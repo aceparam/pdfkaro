@@ -140,7 +140,7 @@ function spied() {
       instances.push(calls);
       return {
         ...real,
-        call: (args: string[]) => (calls.push([...args]), real.call(args)),
+        call: (args: string[], options?: Parameters<Qpdf['call']>[1]) => (calls.push([...args]), real.call(args, options)),
         set onLine(listener: Qpdf['onLine']) {
           real.onLine = listener;
         },
@@ -361,7 +361,7 @@ function stillEncryptedWriter(): EngineTools {
       const real = await makeQpdf();
       return {
         ...real,
-        call: (args: string[]) => real.call(args.filter((arg) => arg !== '--decrypt')),
+        call: (args: string[], options?: Parameters<Qpdf['call']>[1]) => real.call(args.filter((arg) => arg !== '--decrypt'), options),
         set onLine(listener: Qpdf['onLine']) {
           real.onLine = listener;
         },

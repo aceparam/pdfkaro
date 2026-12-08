@@ -26,6 +26,7 @@ export {
   listDictionaries,
   longestNumber,
   maxDictionaryJson,
+  maxListingGrowth,
   readDictionaries,
   type Dict,
   type Dictionaries,

@@ -5,13 +5,13 @@
 
 import { pageTree } from './page-tree';
 import { finished, qpdfFrom, saidInvalidPassword } from './qpdf';
-import { listBounded } from './qpdf-dicts';
+import { listBounded, maxListingGrowth } from './qpdf-dicts';
 import type { EngineTools, InspectOutcome, Inspector, WalkedPages } from './types';
 
 /**
  * The page tree's state after reading: `sound` (it passed), `fails` (it failed the check), `unlisted` (qpdf counted the
  * pages but could not list the file, so its repeated listings are not known), `repeats` (too many repeated page listings), `deep` (pages more than 64 levels below the root), `over`
- * (its listing passed the cap, or grew qpdf's memory past its bound), or undefined when qpdf
+ * (its listing passed the cap, or counting or listing grew qpdf's memory past its bound), or undefined when qpdf
  * did not read the file as ready. Repair PDF reads the file by it; every other tool by `outcome`.
  */
 export type TreeState = 'sound' | 'fails' | 'unlisted' | 'repeats' | 'deep' | 'over' | undefined;
@@ -32,14 +32,18 @@ export async function readPdf(
   qpdf.write('/in.pdf', file);
   // A password goes only inside --password=, where qpdf takes it as it is.
   const args = password === undefined ? [] : [`--password=${password}`];
-  const { code, out, printed } = qpdf.call([...args, '--show-npages', '/in.pdf']);
+  // Counting the pages already reads the file's own objects (an object stream holding the catalog or the page tree is
+  // unpacked whole), so it is held to the same one memory budget as the listing after it, on this same qpdf: past it,
+  // too many parts to check, never damaged.
+  const { code, out, printed, refusedGrowth } = qpdf.call([...args, '--show-npages', '/in.pdf'], { growth: maxListingGrowth });
+  if (refusedGrowth) return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'over', pageIds: undefined };
   if (finished(code)) {
     // The answer is the one line of digits qpdf writes to standard output; warnings go elsewhere.
     const answer = out.split('\n').find((line) => /^\d+$/.test(line.trim()));
     const pages = answer === undefined ? Number.NaN : Number(answer.trim());
     if (!(Number.isInteger(pages) && pages > 0)) return { outcome: { kind: 'damaged' }, printed, tree: undefined, pageIds: undefined };
     // --show-npages writes no file, so this qpdf may still write its one JSON.
-    // Its memory held to a bound while it lists (`listBounded`): past it, as past the cap, too many parts to check.
+    // Its memory held to the same bound while it lists (`listBounded`): past it, as past the cap, too many parts to check.
     const listing = listBounded(qpdf, args);
     if (listing === 'over') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'over', pageIds: undefined };
     // qpdf counted the pages but could not list the file, or wrote something else: damaged, with the Repair link.

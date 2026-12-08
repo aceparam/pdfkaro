@@ -151,19 +151,22 @@ export function listDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], li
 }
 
 /**
- * How much qpdf's own memory may grow while it lists a file's own bytes (`listBounded`): qpdf unpacks a whole object
- * stream into its memory to read any object in it, with no limit of its own (`--json-stream-data=none` does not stop
- * it), so without a bound a 1 MB file grows it by a gigabyte before the cap on the JSON is reached. Set from what the
- * listing grows qpdf's memory by on the largest files measured: 214 MiB for the worst listing under the cap (585,000
- * dictionaries in object streams), 124 MiB for 120,000 pages, nothing for the 110 MB file (design "As built"); this is
- * about 1.8 times the largest.
+ * How much qpdf's own memory may grow while it reads a file's own bytes (`listBounded`, and the page count before it):
+ * qpdf unpacks a whole object stream into its memory to read any object in it, with no limit of its own
+ * (`--json-stream-data=none` does not stop it, and counting the pages unpacks a stream holding the catalog or the page
+ * tree), so without a bound a 1 MB file grows it by a gigabyte. One budget per qpdf instance (`Qpdf.call`). Set from
+ * what the listing grows qpdf's memory by on the largest files measured: 214 MiB for the worst listing under the cap
+ * (585,000 dictionaries in object streams), 124 MiB for 120,000 pages, nothing for the 110 MB file (design "As
+ * built"); this is about 1.8 times the largest.
  */
 export const maxListingGrowth = 384 * 1024 * 1024;
 
 /**
  * `listDictionaries` for a file's own bytes (the reading every PDF tool makes, the PDF to JPG and PNG and PDF to text
- * jobs through it, and Repair PDF's checks): qpdf's memory may grow by at most `maxListingGrowth` while it lists, and a
- * listing that would grow it further is `'over'`, as one past the cap is.
+ * jobs through it, and Repair PDF's checks): qpdf's memory may grow by at most `maxListingGrowth`, and a listing that
+ * would grow it further is `'over'`, as one past the cap is. The bound is the qpdf instance's one budget (`Qpdf.call`),
+ * shared with every other call on that qpdf that reads the file's own bytes with `growth: maxListingGrowth` (the page
+ * count before it, Repair's checks), so together they never grow it by more.
  */
 export function listBounded(qpdf: Qpdf, passwordArgs: readonly string[], limit = maxDictionaryJson): Dictionaries | ListingFailure {
   return listDictionaries(qpdf, passwordArgs, limit, false, maxListingGrowth);

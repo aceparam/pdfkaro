@@ -32,7 +32,7 @@ import { certificateEncrypted, readPdf } from '../inspect';
 import { pageTree, pageTreeCounts } from '../page-tree';
 import { freshQpdf, passwordFrom } from '../plain';
 import { cappedWrite, finished, oneFileLimit, OutputLimit, rewrite, type Qpdf } from '../qpdf';
-import { callWithArgumentFile, entryText, isDict, isRef, listBounded, maxDictionaryJson, opening, passwordArgsFor, rawBatches, readDictionaries, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
+import { callWithArgumentFile, entryText, isDict, isRef, listBounded, maxDictionaryJson, maxListingGrowth, opening, passwordArgsFor, rawBatches, readDictionaries, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
 import { rebuild } from '../rebuild';
 import type { Engine, EngineModule, EngineTools, InspectOutcome, Inspector } from '../types';
 import { inflateReadable, isZlib, type Fflate } from '../zlib';
@@ -467,7 +467,8 @@ export async function readWithPdflib(
  * Each node is entered once and each /Kids entry looked at once (the visited sets), so the walk takes time in
  * proportion to the objects and their /Kids arrays, which are part of the file; no step budget can cut it short and
  * lose pages. A leaf with /Type /Page, or with no /Kids, counts. A /Kids entry that is not a dictionary (a number, a
- * reference to a missing object) is dropped, and the root's /Parent removed, as qpdf refuses to write either
+ * reference to a missing object) is dropped, and the root's /Parent removed, as qpdf refuses to write either; a
+ * /Pages node whose /Kids is missing or not an array gets an empty /Kids and /Count 0, as the sweep does
  * (fix-page-tree-counts, stage 2).
  * pdf-lib's own walks are recursive with no visited set, so they are never called.
  */
@@ -505,7 +506,13 @@ export function walkPages(lib: typeof PdfLib, context: PdfLib.PDFContext): numbe
     const kidsValue = node.get(kidsName);
     const kids = kidsValue instanceof PDFRef ? context.lookup(kidsValue) : kidsValue;
     const type = node.get(typeName);
-    if (type === pageName || !(kids instanceof PDFArray)) return type === pagesName ? 0 : 1;
+    if (type === pageName || !(kids instanceof PDFArray)) {
+      if (type !== pagesName) return 1;
+      // A /Pages node whose /Kids is missing or not an array holds no pages: an empty /Kids and /Count 0, as the sweep.
+      node.set(kidsName, context.obj([]));
+      node.set(countName, PDFNumber.of(0));
+      return 0;
+    }
     // A /Kids array another node already named is not walked again, which would be quadratic when many nodes name one
     // long array: its kids belong to the first node, and this one gets an empty array of its own and /Count 0.
     if (kidsValue instanceof PDFRef) {
@@ -949,8 +956,16 @@ async function sweep(
  * (turned away at reading), stops the job with `RepairFailed` before any plain copy.
  */
 function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly string[]): 'sound' | 'yes' | 'no' {
-  const checked = checker.call([...passwordArgs, '--check', '/in.pdf']);
-  if (checked.code === 0 && onlyCheckLines(checked.printed) && startsWithHeader(file) && endsWithEof(file)) {
+  // Every call here reads the file's own bytes, so all of them share this qpdf's one memory budget (`maxListingGrowth`,
+  // as at reading). A count or listing refused its growth is a file the reading turned away as too many parts; a job
+  // sent one anyway stops before any plain copy. The check also reads every page's drawing whole, which the reading
+  // does not, so a check refused its growth is listed, within the same budget, to tell the two apart: a listing refused
+  // too is such a file; otherwise the check did not finish, so the file is not clean and goes on as before, to the
+  // count (a drawing past 64 MiB then stops in the sweep, naming its page).
+  const bounded = { growth: maxListingGrowth };
+  const checked = checker.call([...passwordArgs, '--check', '/in.pdf'], bounded);
+  if (checked.refusedGrowth && listBounded(checker, passwordArgs) === 'over') throw new RepairFailed();
+  if (!checked.refusedGrowth && checked.code === 0 && onlyCheckLines(checked.printed) && startsWithHeader(file) && endsWithEof(file)) {
     // Nothing to repair also needs the page tree to pass (fix-page-tree-counts), listed on this same qpdf after its check.
     const listed = listBounded(checker, passwordArgs);
     // Turned away at reading as too many parts; a job sent one anyway stops before qpdf copies any page.
@@ -962,8 +977,9 @@ function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly strin
     }
     return 'yes';
   }
-  if (finished(checked.code)) return 'yes';
-  const counted = checker.call([...passwordArgs, '--show-npages', '/in.pdf']);
+  if (!checked.refusedGrowth && finished(checked.code)) return 'yes';
+  const counted = checker.call([...passwordArgs, '--show-npages', '/in.pdf'], bounded);
+  if (counted.refusedGrowth) throw new RepairFailed();
   const pages = Number(counted.out.split('\n').find((line) => /^\d+$/.test(line.trim())));
   return finished(counted.code) && Number.isInteger(pages) && pages > 0 ? 'yes' : 'no';
 }
@@ -1044,10 +1060,13 @@ export function makeRun(given: Limits = limits, { route }: { route?: 'pdflib' } 
     delete held.swept;
     onProgress({ stage: 'writing', percent: 55 });
     const final = await fresh(out);
-    if (!finished(final.call(['--check', '/in.pdf']).code)) throw new RepairFailed();
-    // The result's page tree must pass the shared check, listed on the same qpdf (fix-page-tree-counts). A result too
-    // large inside to list within the bounds is not called too damaged: the shared words for a new file far larger
-    // than expected (a job has no too-many-parts words; design departure 15).
+    // The check and the listing after it share this qpdf's one memory budget (`maxListingGrowth`). A result that would
+    // grow qpdf past it, at either, or whose listing passes the cap, is not called too damaged: the shared words for a
+    // new file far larger than expected (a job has no too-many-parts words; design departure 15).
+    const checked = final.call(['--check', '/in.pdf'], { growth: maxListingGrowth });
+    if (checked.refusedGrowth) throw new OutputLimit();
+    if (!finished(checked.code)) throw new RepairFailed();
+    // The result's page tree must pass the shared check, listed on the same qpdf (fix-page-tree-counts).
     const listed = listBounded(final, []);
     if (listed === 'over') throw new OutputLimit();
     if (typeof listed === 'string' || !('pages' in pageTree(listed))) throw new RepairFailed();

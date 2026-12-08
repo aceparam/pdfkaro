@@ -80,9 +80,9 @@ describe('the update', { timeout: 60_000 }, () => {
       qpdf.write('/update.json', new TextEncoder().encode(empty));
       const calls: string[][] = [];
       const call = qpdf.call.bind(qpdf);
-      qpdf.call = (args) => {
+      qpdf.call = (args, options) => {
         calls.push(args[0] === '@/args' ? new TextDecoder().decode(qpdf.read('/args')).trim().split('\n') : [...args]);
-        return call(args);
+        return call(args, options);
       };
       return { bytes: writePageUpdate(qpdf, 1e8, undefined, options), calls };
     };
