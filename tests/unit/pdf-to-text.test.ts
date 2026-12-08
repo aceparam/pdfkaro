@@ -14,6 +14,7 @@ import { markUnnamed } from '../../src/widget/marks';
 import { chunkWork, maxTextBytes, OutputTooLarge, pieceWork } from '../../src/widget/text-limits';
 import { PDFName, PDFString } from '@cantoo/pdf-lib';
 import { inspect, run } from '../../src/engines/tools/pdf-to-text';
+import { splitWalked } from '../../src/workers/worker-core';
 import { fixture, tools } from './thumbnail-helpers';
 import { checkFile, chinese, convert, craft, decode, lines } from './text-helpers';
 
@@ -308,7 +309,8 @@ const expected: Record<string, { outcome: 'text' | 'none' | 'fails'; pages?: num
   'compress-bomb-attachment.pdf': { outcome: 'text', pages: 1 },
   'compress-flate-bomb.pdf': { outcome: 'none' },
   'compress-jpeg-mismatch.pdf': { outcome: 'none' },
-  'compress-json-bomb.pdf': { outcome: 'none' },
+  // Its listing passes the cap: the reading turns it away, and the job's own walk of the page tree stops it (fix-page-tree-counts).
+  'compress-json-bomb.pdf': { outcome: 'fails' },
   'compress-kinds.pdf': { outcome: 'none' },
   'compress-lossless.pdf': { outcome: 'none' },
   'compress-packed.pdf': { outcome: 'text', pages: 3 },
@@ -316,8 +318,9 @@ const expected: Record<string, { outcome: 'text' | 'none' | 'fails'; pages?: num
   'compress-scans.pdf': { outcome: 'none' },
   'compress-small-jpg.pdf': { outcome: 'text', pages: 1 },
   'compress-text.pdf': { outcome: 'text', pages: 3 },
-  // PDF.js alone repairs it; the page never runs it, as qpdf cannot read it (inspect below).
-  'damaged-xref.pdf': { outcome: 'text', pages: 3 },
+  // PDF.js alone repairs it; the page never runs it, as qpdf cannot read it (inspect below), and the job's own walk of the
+  // page tree stops it before PDF.js opens it (fix-page-tree-counts).
+  'damaged-xref.pdf': { outcome: 'fails' },
   'damaged-cut.pdf': { outcome: 'fails' },
   'extract-kinds.pdf': { outcome: 'none' },
   'fill-kinds.pdf': { outcome: 'text', pages: 2 },
@@ -330,6 +333,7 @@ const expected: Record<string, { outcome: 'text' | 'none' | 'fails'; pages?: num
   'mixed.pdf': { outcome: 'text', pages: 4 },
   'multilingual.pdf': { outcome: 'text', pages: 5 },
   'not-a-pdf.pdf': { outcome: 'fails' },
+  'page-tree-lies.pdf': { outcome: 'fails' },
   'pages-500.pdf': { outcome: 'text', pages: 500 },
   'password.pdf': { outcome: 'text', pages: 3, password: 'open-sesame' },
   'restricted.pdf': { outcome: 'text', pages: 3 },
@@ -446,7 +450,8 @@ describe('the engine on every file of the shared test set (task 3.2)', () => {
   it('refuses the three damaged files when reading them before the job', async () => {
     for (const name of ['damaged-xref.pdf', 'damaged-cut.pdf', 'not-a-pdf.pdf']) expect((await inspect(fixture(name), undefined, qpdfTools)).kind, name).toBe('damaged');
     expect(await inspect(fixture('password.pdf'), undefined, qpdfTools)).toEqual({ kind: 'needs-password' });
-    expect(await inspect(fixture('restricted.pdf'), undefined, qpdfTools)).toEqual({ kind: 'ready', pages: 3 });
+    // The posted outcome, without the walked page ids that stay in the worker (fix-page-tree-counts).
+    expect(splitWalked(await inspect(fixture('restricted.pdf'), undefined, qpdfTools)).outcome).toEqual({ kind: 'ready', pages: 3 });
   });
 });
 

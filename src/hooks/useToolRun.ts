@@ -186,8 +186,14 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     stateRef.current = state;
   }, [state]);
 
+  // What to do when the worker finds a page PDF.js drew is not the page the page-tree check walked (fix-page-tree-counts):
+  // set below, once the steps it uses are made.
+  const treeMismatch = useRef<(id: string) => void>(() => {});
   const getClient = useCallback(() => {
-    client.current ??= new ToolClient(toolId, createWorker);
+    if (!client.current) {
+      client.current = new ToolClient(toolId, createWorker);
+      client.current.onTreeMismatch = (id) => treeMismatch.current(id);
+    }
     return client.current;
   }, [toolId, createWorker]);
 
@@ -419,7 +425,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       const latest = () => files.current.has(id) && inspectTickets.current.get(id) === ticket;
       await stopThumbnail();
       try {
-        const outcome = await getClient().inspect(file, password);
+        const outcome = await getClient().inspect(file, password, id);
         const shown = outcome.kind === 'needs-password' && password !== undefined ? { kind: 'wrong-password' as const } : outcome;
         // A form is worked out in slices before it is dispatched, so a long form never blocks the page (Fill a form's task 6.3).
         const form = shown.kind === 'ready' && shown.fields ? await runInSlices(prepareFormSteps(id, shown.fields, shown.formKey), browserPace, latest) : undefined;
@@ -431,6 +437,17 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     },
     [getClient, stopThumbnail],
   );
+
+  // A page PDF.js drew differently from the page-tree check's walk: the file is shown as damaged, with the Repair link, as
+  // a reading that found it damaged would show it, and its thumbnails are forgotten.
+  useEffect(() => {
+    treeMismatch.current = (id: string) => {
+      if (!files.current.has(id)) return;
+      inspectTickets.current.set(id, (inspectTickets.current.get(id) ?? 0) + 1);
+      forgetThumbnails(id);
+      dispatch({ type: 'inspected', id, outcome: { kind: 'damaged' } });
+    };
+  }, [forgetThumbnails]);
 
   // Which job is the page's and whether it has made its file, changed at once by start, Cancel, Start again and unmount.
   const jobTurn = useRef(new JobTurn());

@@ -884,10 +884,13 @@ describe('signing the shared test set with a typed name on the last page', { tim
       'flatten-kinds.pdf',
       'grey-only.pdf',
       'multilingual.pdf',
+      'page-tree-lies.pdf',
     ]);
     for (const name of others) {
       const input = fixture(name);
-      if (name === 'compress-json-bomb.pdf') {
+      // Its listing passes the cap, or its page tree's counts lie (fix-page-tree-counts): read as too many parts or
+      // damaged before the job, and the job's own page reading refuses it.
+      if (name === 'compress-json-bomb.pdf' || name === 'page-tree-lies.pdf') {
         await expect(sign(input, typed()), name).rejects.toThrow('The pages could not be read.');
         continue;
       }

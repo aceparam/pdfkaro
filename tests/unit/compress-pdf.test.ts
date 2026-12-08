@@ -23,6 +23,7 @@ import type { EngineTools, Progress } from '../../src/engines/types';
 import { progressFraction, progressLine } from '../../src/widget/format';
 import { strictPdf } from './strict-flate';
 import { jpegCanvasMaker, pictureDecoder, tools as drawingTools } from './thumbnail-helpers';
+import { splitWalked } from '../../src/workers/worker-core';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
@@ -381,7 +382,7 @@ describe('compressing every file in the test set', () => {
 
   it('reads files as the other PDF tools do', async () => {
     await expect(inspect(fixture('password.pdf'), undefined, tools)).resolves.toEqual({ kind: 'needs-password' });
-    await expect(inspect(fixture('compress-scans.pdf'), undefined, tools)).resolves.toEqual({ kind: 'ready', pages: 3 });
+    expect(splitWalked(await inspect(fixture('compress-scans.pdf'), undefined, tools)).outcome).toEqual({ kind: 'ready', pages: 3 });
   });
 });
 

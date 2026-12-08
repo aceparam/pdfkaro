@@ -26,6 +26,7 @@ import { passwordFrom, freshQpdf, plainCopy } from '../plain';
 import { callWithArgumentFile, isRef, objectArg, objectsPerCall, updateJson, type Dict } from '../qpdf-json';
 import { finished, OutputLimit } from '../qpdf';
 import { readPages, runPages, sizeLimit, writePageUpdate, type PagePlace, type PlainSource } from '../pages';
+import { expectWalkedPage } from '../page-tree';
 import { boxFrom, intersect, maxImagePixels, openDocument, PageTooLarge, type Box, type Measured, type OpenDocument } from '../thumbnail';
 import type { Engine, EngineModule, EngineTools, Inspector } from '../types';
 import { outOfMemory } from '../../widget/memory';
@@ -150,6 +151,7 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
       pages: read.pages.map(({ id, dict, place, largestPicture }) => ({ id, dict, place, largestPicture: largestPicture ?? 0 })),
     }));
     const total = pages.length;
+    const ids = pages.map((page) => page.id);
     const progress = (done: number) => onProgress({ stage: 'working', unit: 'page', done, total, writesAfter: true });
 
     const cuts = new Map<number, Box>();
@@ -180,6 +182,11 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
             progress(index + 1);
             continue;
           }
+          // PDF.js must find the page as readPages found it on the same plain copy (fix-page-tree-counts); a page past
+          // PDF.js's bounds goes on to be measured, which leaves it as it is.
+          await expectWalkedPage(doc, index + 1, ids).catch((error: unknown) => {
+            if (!(error instanceof PageTooLarge)) throw error;
+          });
           const measured = await doc.measure(index + 1);
           if (measured.kind === 'unsafe' && measured.error !== undefined && endsTheJob(measured.error)) throw measured.error;
           if (measured.kind === 'unsafe' && measured.refused) {

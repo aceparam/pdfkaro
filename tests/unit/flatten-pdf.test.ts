@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { flattenFlags, inspect, limits, makeInspect, makeRun, refusedSentence, type Limits } from '../../src/engines/tools/flatten-pdf';
 import { daFont } from '../../src/engines/fields';
 import { OutputLimit } from '../../src/engines/qpdf';
-import { failureKind } from '../../src/workers/worker-core';
+import { failureKind, splitWalked } from '../../src/workers/worker-core';
 import { pdf, stream, picture, redPixels, watchFetch, dictionaries } from './resize-helpers';
 import { jsonOf, makeQpdf, qpdfOn, texts } from './stamp-helpers';
 import { decodedText, fixture, flatten, fontObjects, fontPlaceCases, fontPlaceForm, form, holds, look, planOf, repeatedSquare, sharedList, textWidget, tools, utf16Zoe } from './flatten-helpers';
@@ -197,10 +197,13 @@ describe('the engine on the shared test set', { timeout: 300_000 }, () => {
     'flatten-cannot-draw.pdf': 'unsupported',
     'fill-kinds.pdf': 'unsupported',
     'fill-xfa.pdf': 'file',
+    // Its listing passes the cap: too many parts to check, at the shared reading (fix-page-tree-counts).
     'compress-json-bomb.pdf': 'unsupported',
     'damaged-cut.pdf': 'damaged',
     'damaged-xref.pdf': 'damaged',
     'not-a-pdf.pdf': 'damaged',
+    // Its page tree's counts lie (fix-page-tree-counts).
+    'page-tree-lies.pdf': 'damaged',
   };
   const names = readdirSync(join(__dirname, '../fixtures')).filter((name) => name.endsWith('.pdf'));
 
@@ -381,7 +384,7 @@ describe('what goes into an error', { timeout: 120_000 }, () => {
   it('turns away at read time what the job would turn away, with smaller bounds too', async () => {
     const small = makeInspect(smaller({ perPage: 10 }));
     expect(await small(repeatedSquare(11), undefined, tools)).toEqual({ kind: 'unsupported' });
-    expect(await small(repeatedSquare(10), undefined, tools)).toEqual({ kind: 'ready', pages: 1 });
+    expect(splitWalked(await small(repeatedSquare(10), undefined, tools)).outcome).toEqual({ kind: 'ready', pages: 1 });
   });
 });
 

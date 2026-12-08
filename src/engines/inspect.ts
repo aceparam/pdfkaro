@@ -1,15 +1,32 @@
-// Reads one PDF before a job: how many pages it has, or why it cannot be read.
-// Shared by every tool that takes PDFs and uses qpdf.
+// Reads one PDF before a job: how many pages it has, or why it cannot be read. Shared by every tool that takes PDFs
+// and uses qpdf. Once qpdf counts the pages, the same qpdf lists every dictionary once and the page-tree check
+// (page-tree.ts, fix-page-tree-counts) walks the tree, so a file PDF.js and qpdf would read as different pages is
+// never listed as ready. It imports only the dictionary reader, never qpdf's update-writing steps.
 
+import { pageTree } from './page-tree';
 import { finished, qpdfFrom, saidInvalidPassword } from './qpdf';
-import type { EngineTools, InspectOutcome, Inspector } from './types';
+import { listDictionaries } from './qpdf-dicts';
+import { walkedPagesKey, type EngineTools, type InspectOutcome, type Inspector, type WalkedPages } from './types';
 
 /**
- * Reads one PDF with qpdf: the outcome, and what qpdf printed, for an engine that needs to tell kinds of failure
- * apart (Remove a password tells a certificate from damage). The printed text stays in the worker: the worker's
- * answer to the page carries the outcome only.
+ * The page tree's state after reading: `sound` (it passed), `fails` (it failed the check, or qpdf could not list a file
+ * it counted), `repeats` (too many repeated page listings), `over` (its listing passed the cap), or undefined when qpdf
+ * did not read the file as ready. Repair PDF reads the file by it; every other tool by `outcome`.
  */
-export async function readPdf(file: Uint8Array, password: string | undefined, tools: EngineTools): Promise<{ outcome: InspectOutcome; printed: string }> {
+export type TreeState = 'sound' | 'fails' | 'repeats' | 'over' | undefined;
+
+/**
+ * Reads one PDF with qpdf: the outcome, what qpdf printed (for an engine that tells kinds of failure apart: Remove a
+ * password tells a certificate from damage), the page tree's state, and the walked page ids when it passed. A sound
+ * ready outcome carries the ids under `walkedPagesKey`, for the worker's comparison with PDF.js; the worker removes them
+ * before posting. The printed text, the tree and the ids stay in the worker. The listing goes into a capped file in
+ * qpdf's memory, never to standard output, and is let go before this returns: only the ids are kept.
+ */
+export async function readPdf(
+  file: Uint8Array,
+  password: string | undefined,
+  tools: EngineTools,
+): Promise<{ outcome: InspectOutcome & WalkedPages; printed: string; tree: TreeState; pageIds: readonly string[] | undefined }> {
   const qpdf = await qpdfFrom(tools);
   qpdf.write('/in.pdf', file);
   // A password goes only inside --password=, where qpdf takes it as it is.
@@ -19,10 +36,23 @@ export async function readPdf(file: Uint8Array, password: string | undefined, to
     // The answer is the one line of digits qpdf writes to standard output; warnings go elsewhere.
     const answer = out.split('\n').find((line) => /^\d+$/.test(line.trim()));
     const pages = answer === undefined ? Number.NaN : Number(answer.trim());
-    return { outcome: Number.isInteger(pages) && pages > 0 ? { kind: 'ready', pages } : { kind: 'damaged' }, printed };
+    if (!(Number.isInteger(pages) && pages > 0)) return { outcome: { kind: 'damaged' }, printed, tree: undefined, pageIds: undefined };
+    // --show-npages writes no file, so this qpdf may still write its one JSON.
+    const listing = listDictionaries(qpdf, args);
+    if (listing === 'over') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'over', pageIds: undefined };
+    // qpdf counted the pages but could not list the file, or wrote something else: damaged, with the Repair link.
+    if (listing === 'failed') return { outcome: { kind: 'damaged' }, printed, tree: 'fails', pageIds: undefined };
+    const tree = pageTree(listing);
+    if ('problem' in tree) {
+      if (tree.problem === 'repeats') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'repeats', pageIds: undefined };
+      return { outcome: { kind: 'damaged' }, printed, tree: 'fails', pageIds: undefined };
+    }
+    if (tree.pages.length === 0) return { outcome: { kind: 'damaged' }, printed, tree: 'fails', pageIds: undefined };
+    // The page count given is the pages found (equal to qpdf's count, as the root's /Count passed the check).
+    return { outcome: { kind: 'ready', pages: tree.pages.length, [walkedPagesKey]: tree.pages }, printed, tree: 'sound', pageIds: tree.pages };
   }
-  if (saidInvalidPassword(printed)) return { outcome: password === undefined ? { kind: 'needs-password' } : { kind: 'wrong-password' }, printed };
-  return { outcome: { kind: 'damaged' }, printed };
+  if (saidInvalidPassword(printed)) return { outcome: password === undefined ? { kind: 'needs-password' } : { kind: 'wrong-password' }, printed, tree: undefined, pageIds: undefined };
+  return { outcome: { kind: 'damaged' }, printed, tree: undefined, pageIds: undefined };
 }
 
 export const inspectPdf: Inspector = async (file, password, tools) => (await readPdf(file, password, tools)).outcome;

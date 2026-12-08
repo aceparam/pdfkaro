@@ -17,13 +17,18 @@ import {
   maxChoices,
   maxFields,
   maxLabel,
+  treeReasons,
   turnedAwayReasons,
 } from '../widget/form-limits';
 import { maxPlacedItems, pictureWorkLimit } from '../widget/item-limits';
 import type { FailureKind } from '../widget/state';
 
 export type ToWorker =
-  | { type: 'inspect'; requestId: number; toolId: string; file: Blob; password?: string }
+  /**
+   * `documentKey`: the page's own id for the file (as a thumbnail's), so the worker can remember the page ids the page-tree
+   * check walked for it and compare every page PDF.js later draws (fix-page-tree-counts, design decision 5).
+   */
+  | { type: 'inspect'; requestId: number; toolId: string; file: Blob; password?: string; documentKey?: string }
   /**
    * Reads a picture chosen for the tool's picture option `key`, before the job; or, with `kind`, one chosen for a placed
    * item of that kind in the placement `key` (add-placement-pictures).
@@ -119,12 +124,20 @@ export type FromWorker =
   /** A preview: PNG bytes or null, and the page's size as shown in points, or null when its size could not be read. */
   | { type: 'preview'; requestId: number; image: Uint8Array | null; points: PagePoints | null }
   /**
+   * A page PDF.js was asked to draw (a thumbnail's or a preview's, by `requestId`) is not the page the page-tree check
+   * walked for that number (fix-page-tree-counts, design decision 5): the file `documentKey` names (the page's own id
+   * for it, nothing of the file) is to be shown as damaged. The drawing's own reply follows, with no picture.
+   */
+  | { type: 'tree-mismatch'; requestId: number; documentKey: string }
+  /**
    * The worker's pick set has settled: its thumbnail code has loaded or failed (or its reading set failed).
    * Posted once per worker, with request id 0. Until then the page ends the worker only for the visitor's own actions.
    */
   | { type: 'prepared'; requestId: number };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+/** The page's own id for a file, `f` and up to nine digits: nothing of the file. */
+const isDocumentKey = (value: unknown): value is string => typeof value === 'string' && /^f[0-9]{1,9}$/.test(value);
 const hasOnly = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).every((key) => keys.includes(key));
 const isBlob = (value: unknown): value is Blob => typeof Blob !== 'undefined' && value instanceof Blob;
 const isOptionalString = (value: unknown) => value === undefined || typeof value === 'string';
@@ -192,7 +205,7 @@ export function isToWorker(value: unknown): value is ToWorker {
   if (value.type === 'close') return true;
   // Nothing but the type, the request id and the tool: never a file or a password.
   if (value.type === 'prepare' || value.type === 'drop-thumbnail') return hasOnly(value, ['type', 'requestId', 'toolId']);
-  if (value.type === 'inspect') return isBlob(value.file) && isOptionalString(value.password);
+  if (value.type === 'inspect') return isBlob(value.file) && isOptionalString(value.password) && (value.documentKey === undefined || isDocumentKey(value.documentKey));
   if (value.type === 'inspect-picture') return isKey(value.key) && isBlob(value.file) && (value.kind === undefined || isKey(value.kind));
   if (value.type === 'run') {
     return (
@@ -398,7 +411,7 @@ export function isInspectOutcome(value: unknown, form: 'full' | 'shape' = 'full'
     case 'unsupported':
       return (
         hasOnly(value, ['kind', 'reason']) &&
-        (value.reason === undefined || value.reason === 'browser' || isOneOf(turnedAwayReasons, value.reason))
+        (value.reason === undefined || value.reason === 'browser' || isOneOf(turnedAwayReasons, value.reason) || isOneOf(treeReasons, value.reason))
       );
     case 'too-large':
       if (value.reason === 'page') {
@@ -509,6 +522,8 @@ export function isFromWorker(value: unknown): value is FromWorker {
       return hasOnly(value, ['type', 'requestId', 'image', 'points']) && (value.image === null || value.image instanceof Uint8Array) && (value.points === null || isPagePoints(value.points));
     case 'prepared':
       return hasOnly(value, ['type', 'requestId']);
+    case 'tree-mismatch':
+      return hasOnly(value, ['type', 'requestId', 'documentKey']) && isDocumentKey(value.documentKey);
     default:
       return false;
   }

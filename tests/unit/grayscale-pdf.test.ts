@@ -108,6 +108,8 @@ const expected: Record<string, 'grey' | 'none' | 'fails'> = {
   'mixed.pdf': 'grey',
   'multilingual.pdf': 'grey',
   'not-a-pdf.pdf': 'fails',
+  // Its page tree's counts lie: read as damaged, and the job's page reading refuses it (fix-page-tree-counts).
+  'page-tree-lies.pdf': 'fails',
   'pages-500.pdf': 'grey',
   'password.pdf': 'grey',
   'restricted.pdf': 'grey',

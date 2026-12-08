@@ -261,7 +261,8 @@ describe('the shared test set', { timeout: 120_000 }, () => {
   });
 
   it('turns away a file whose parts are too large to check, and says a damaged file is damaged', async () => {
-    expect((await fieldsOf(fixture('compress-json-bomb.pdf'))).outcome).toEqual({ kind: 'unsupported', reason: 'too-large-to-check' });
+    // Its listing passes the cap, so the shared reading turns it away first, as every PDF tool does (fix-page-tree-counts).
+    expect((await fieldsOf(fixture('compress-json-bomb.pdf'))).outcome).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
     expect((await fieldsOf(fixture('damaged-xref.pdf'))).outcome.kind).toBe('damaged');
     expect((await fieldsOf(fixture('password.pdf'))).outcome.kind).toBe('needs-password');
     expect((await fieldsOf(fixture('restricted.pdf'))).outcome.kind).toBe('ready');
@@ -620,12 +621,18 @@ describe('qpdf instances', { timeout: 120_000 }, () => {
       ['XFA alone', formPdf([stream('<xdp:xdp/>')], { annots: [''], fields: '', acro: '/XFA 6 0 R' })],
       ['2,001 fields', onePage(Array.from({ length: 2001 }, (_, at) => textField(`f${at}`)))],
       ['past the entries bound', fixture('fill-kinds.pdf'), smaller({ entries: 5 })],
-      ['past the reading caps', fixture('compress-json-bomb.pdf')],
     ];
     for (const [name, bytes, bounds] of reads) {
       const counting = countingTools();
       await makeInspect(bounds)(bytes, undefined, counting.tools);
       expect(counting.made(), name).toBe(5);
+    }
+    // A file whose listing passes the cap, or whose page tree fails, is turned away by the shared reading on its one qpdf,
+    // as a damaged file is (fix-page-tree-counts).
+    for (const [name, bytes] of [['past the reading caps', fixture('compress-json-bomb.pdf')], ['a page tree that lies', fixture('page-tree-lies.pdf')]] as const) {
+      const counting = countingTools();
+      await makeInspect()(bytes, undefined, counting.tools);
+      expect(counting.made(), name).toBe(1);
     }
     const { fields, formKey } = await fieldsOf(fixture('fill-kinds.pdf'));
     for (const answers of [[[15, true]], [[0, 'One'], [32, 'Two'], [5, 'Both']]] as [number, unknown][][]) {

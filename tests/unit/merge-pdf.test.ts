@@ -11,6 +11,7 @@ import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
 import { mergeArgs, run } from '../../src/engines/tools/merge-pdf';
 import type { EngineTools, Progress } from '../../src/engines/types';
 import { progressLine } from '../../src/widget/format';
+import { splitWalked } from '../../src/workers/worker-core';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
@@ -53,7 +54,8 @@ describe('reading a file before the job', () => {
     ['rich.pdf', undefined, { kind: 'ready', pages: 2 }],
   ];
   it.each(expected)('%s with password %s', async (name, password, outcome) => {
-    await expect(inspectPdf(fixture(name), password, tools)).resolves.toEqual(outcome);
+    // The posted outcome: the walked page ids stay in the worker (fix-page-tree-counts).
+    expect(splitWalked(await inspectPdf(fixture(name), password, tools)).outcome).toEqual(outcome);
   });
 
   it('takes a password that starts with @ or holds odd characters as it is, never as a file to read', async () => {

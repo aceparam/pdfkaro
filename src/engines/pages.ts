@@ -13,7 +13,7 @@
 // `OutputLimit` (qpdf.ts).
 
 import { cappedWrite, finished, OutputLimit, type Qpdf } from './qpdf';
-import { treeDepthLimit } from './page-tree';
+import { pageTree, treeDepthLimit } from './page-tree';
 import { freshQpdf } from './plain';
 import { callWithArgumentFile, entryText, isDict, isRef, opening, readDictionaries, type Dict, type ObjectEntry } from './qpdf-json';
 import type { EngineTools } from './types';
@@ -189,6 +189,12 @@ export async function readPages(tools: EngineTools, plain: Uint8Array, options: 
   // The reading qpdf lives only inside readJson, so it is let go before the pages are worked out.
   const { order, dictionaries } = await readJson(tools, plain, options.numbers === true);
   if (!order || !dictionaries || order.length === 0) throw new Error('The pages could not be read.');
+  // The page-tree check again (fix-page-tree-counts, design decision 10), on the listing already held: the walk must
+  // pass and find qpdf's pages in qpdf's order. This sees qpdf's tidied plain copy only (repeated pages copied, kids
+  // written in place made objects), so it is a second line: the protection is the check at reading and the comparison
+  // with PDF.js there and while drawing.
+  const walked = pageTree(dictionaries);
+  if (!('pages' in walked) || walked.pages.length !== order.length || walked.pages.some((id, at) => id !== order[at]!.id)) throw new Error('The pages could not be read.');
   const objects: ReadonlyMap<string, ObjectEntry> = dictionaries.objects;
   const resolve = (value: unknown): unknown => {
     if (!isRef(value)) return value;

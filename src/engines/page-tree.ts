@@ -182,3 +182,17 @@ export function pageTreeCounts(listing: Dictionaries): PageTreeCounts {
   const { problem, pages, counts, parents } = walk(listing);
   return { problem, counts, parents, pages: pages.length };
 }
+
+/**
+ * In a job that draws with PDF.js (Crop PDF, PDF to JPG and PNG, PDF to text): stops with "The pages could not be read."
+ * unless PDF.js finds page `page` (from 1) as the object the walk found for that number. A page past PDF.js's bounds
+ * (`PageTooLarge`, known by its name) goes on as it is, for the tool to handle as it handles any such page.
+ */
+export async function expectWalkedPage(doc: { pageRef(page: number): Promise<string> }, page: number, ids: readonly string[]): Promise<void> {
+  // Any other failure to find the page is no page at all: nothing of PDF.js's error is kept.
+  const found = await doc.pageRef(page).catch((error: unknown) => {
+    if (error instanceof Error && error.name === 'PageTooLarge') throw error;
+    return null;
+  });
+  if (found === null || found !== ids[page - 1]) throw new Error('The pages could not be read.');
+}

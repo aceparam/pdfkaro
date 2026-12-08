@@ -201,10 +201,19 @@ export class ToolClient {
     });
   }
 
-  /** Reads one file, with a password if one was typed. */
-  inspect(file: Blob, password?: string): Promise<InspectOutcome> {
-    return this.send<InspectOutcome>({ type: 'inspect', requestId: 0, toolId: this.toolId, file, password });
+  /**
+   * Reads one file, with a password if one was typed. `documentKey` is the page's own id for the file, the one its
+   * thumbnails carry, so the worker can compare each page PDF.js draws with the page-tree check's walk.
+   */
+  inspect(file: Blob, password?: string, documentKey?: string): Promise<InspectOutcome> {
+    return this.send<InspectOutcome>({ type: 'inspect', requestId: 0, toolId: this.toolId, file, password, ...(documentKey === undefined ? {} : { documentKey }) });
   }
+
+  /**
+   * Called with the page's own id for a file when the worker finds a page PDF.js drew is not the page the page-tree
+   * check walked (fix-page-tree-counts): the page shows that file's damaged notice.
+   */
+  onTreeMismatch: ((documentKey: string) => void) | null = null;
 
   /** Reads a picture chosen for the tool's picture option `key`, or, with `kind`, for a placed item of that kind in the placement `key`. */
   inspectPicture(file: Blob, key: string, kind?: string): Promise<PictureOutcome> {
@@ -428,6 +437,11 @@ export class ToolClient {
         watch.resolve('too-late');
       }
       for (const waiter of [...this.settleWaiters]) waiter('settled');
+      return;
+    }
+    // Said beside a drawing's own reply, which follows with no picture.
+    if (data.type === 'tree-mismatch') {
+      this.onTreeMismatch?.(data.documentKey);
       return;
     }
     const request = this.pending.get(data.requestId);

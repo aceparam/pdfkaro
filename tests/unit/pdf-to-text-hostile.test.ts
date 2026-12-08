@@ -10,6 +10,7 @@ import type { EngineTools } from '../../src/engines/types';
 import { failureKind } from '../../src/workers/worker-core';
 import { chunkWork, heldLinePieces, maxTextWork, OutputTooLarge, pieceWork } from '../../src/widget/text-limits';
 import { chinese, convert, craft, decode, fanOut, lines } from './text-helpers';
+import { manyPages } from './page-tree-helpers';
 import { tools } from './thumbnail-helpers';
 
 type Seen = { streams: number; cancelled: number; pageCleanups: number; documentCleanups: number; pieces: number; opened: number; destroyed: number; dataAsked: number; given: unknown[] };
@@ -47,6 +48,8 @@ function watched(wanted: { pagesAfterReopen?: number } = {}): { given: EngineToo
                 const page = await doc.getPage(number);
                 return {
                   ...page,
+                  // A getter on PDF.js's page, which spreading leaves out: the job compares it with the page-tree walk.
+                  ref: page.ref,
                   getViewport: page.getViewport.bind(page),
                   render: page.render.bind(page),
                   cleanup: () => {
@@ -135,13 +138,18 @@ describe('text bombs', () => {
   }, 60_000);
 });
 
-/** A stand-in PDF.js whose every page streams `make(n)` pieces from `chunk(n)`, for the shapes real PDF.js does not give. */
+/**
+ * A stand-in PDF.js whose every page streams `make(n)` pieces from `chunk(n)`, for the shapes real PDF.js does not give.
+ * Its pages are the objects of `manyPages(pages)`, which the job is given, so the page-tree walk the job makes first
+ * (fix-page-tree-counts) finds the same pages.
+ */
 function endless(chunk: () => unknown[], options: { pages?: number } = {}): EngineTools {
   const pdfjs: PdfjsModule = {
     getDocument: () => ({
       promise: Promise.resolve({
         numPages: options.pages ?? 1,
-        getPage: async () => ({
+        getPage: async (number: number) => ({
+          ref: { num: 4 + number, gen: 0 },
           getViewport: () => ({ width: 1, height: 1 }),
           render: () => ({ promise: Promise.resolve() }),
           cleanup: () => true,
@@ -165,7 +173,7 @@ describe('spaces and empty lines without end', () => {
     ['spaces', spaces],
     ['empty lines', emptyLines],
   ])('stops endless %s by the work count, with no size named, though tidying keeps the output tiny', async (_, make) => {
-    const error = await makeRun({ maxWork: 8 * 1024 * 1024 })([new Uint8Array([1])], {}, () => {}, endless(make)).catch((caught: unknown) => caught);
+    const error = await makeRun({ maxWork: 8 * 1024 * 1024 })([manyPages(1)], {}, () => {}, endless(make)).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(OutputTooLarge);
     expect((error as OutputTooLarge).limit).toBeUndefined();
     expect(failureKind(error)).toBe('output-too-large');
@@ -173,7 +181,7 @@ describe('spaces and empty lines without end', () => {
 
   it('stops spaces at the real work limit too, by the work count alone (time recorded)', async () => {
     const started = performance.now();
-    const error = await makeRun()([new Uint8Array([1])], {}, () => {}, endless(spaces)).catch((caught: unknown) => caught);
+    const error = await makeRun()([manyPages(1)], {}, () => {}, endless(spaces)).catch((caught: unknown) => caught);
     const took = performance.now() - started;
     expect(error).toBeInstanceOf(OutputTooLarge);
     expect((error as OutputTooLarge).limit).toBeUndefined();
@@ -291,7 +299,8 @@ describe('PDF.js stopping or missing', () => {
         getDocument: () => ({
           promise: Promise.resolve({
             numPages: 3,
-            getPage: async () => ({
+            getPage: async (number: number) => ({
+              ref: { num: 4 + number, gen: 0 },
               getViewport: () => ({ width: 1, height: 1 }),
               render: () => ({ promise: Promise.resolve() }),
               cleanup: () => true,
@@ -303,7 +312,7 @@ describe('PDF.js stopping or missing', () => {
       }),
     };
     const progress: unknown[] = [];
-    const job = makeRun()([new Uint8Array([1])], {}, (step) => progress.push(step), given);
+    const job = makeRun()([manyPages(3)], {}, (step) => progress.push(step), given);
     await new Promise((resolve) => setTimeout(resolve, 20));
     stop(new Error('PDF.js stopped.'));
     await expect(job).rejects.toThrow('PDF.js stopped.');
@@ -318,12 +327,12 @@ describe('PDF.js stopping or missing', () => {
       pdfjs: async () => ({
         ...pdfjs,
         getDocument: () => ({
-          promise: Promise.resolve({ numPages: 1, getPage: async () => ({ getViewport: () => ({ width: 1, height: 1 }), render: () => ({ promise: Promise.resolve() }), cleanup: () => true }) }),
+          promise: Promise.resolve({ numPages: 1, getPage: async () => ({ ref: { num: 5, gen: 0 }, getViewport: () => ({ width: 1, height: 1 }), render: () => ({ promise: Promise.resolve() }), cleanup: () => true }) }),
           destroy: async () => {},
         }),
       }),
     };
-    await expect(makeRun()([new Uint8Array([1])], {}, () => {}, without)).rejects.toThrow('This PDF.js cannot read text.');
+    await expect(makeRun()([manyPages(1)], {}, () => {}, without)).rejects.toThrow('This PDF.js cannot read text.');
   });
 
   it('takes one file only', async () => {

@@ -400,3 +400,58 @@ export async function qpdfPageWords(bytes: Uint8Array): Promise<{ ref: string; w
     return null;
   }
 }
+
+/** A four-page file whose third page is typed /Pages with `/Kids null`: a page to qpdf (its listing drops the key), a node to PDF.js. */
+export function kidsNullLeaf(): Uint8Array {
+  const objects = treeObjects(flatFour());
+  objects.set(8, objects.get(8)!.replace('/Type /Page ', '/Type /Pages /Kids null '));
+  return writePdf(objects);
+}
+
+/** `bytes` protected by qpdf with AES-256, opening with `password`. */
+export async function protectedCopy(bytes: Uint8Array, password: string): Promise<Uint8Array> {
+  const qpdf = await makeQpdf();
+  qpdf.write('/in.pdf', bytes);
+  const { code } = qpdf.call(['--encrypt', `--user-password=${password}`, `--owner-password=${password}`, '--bits=256', '--', '/in.pdf', '/out.pdf']);
+  if (code !== 0 && code !== 3) throw new Error('qpdf could not protect the file.');
+  return qpdf.read('/out.pdf');
+}
+
+/**
+ * The crafted page-tree files every tool's reading is tried on (fix-page-tree-counts, tasks 4.4 and 9.1): those it
+ * calls damaged, those it turns away as too many parts to check, and the linearized decoy, which reads as ready with
+ * qpdf's four pages now that PDF.js ignores its linearization dictionary.
+ */
+export const craftedTrees = {
+  damaged: {
+    'root count 3': () => treeFile(flatFour({ count: 3 })),
+    'lying /Parent': () => treeFile(nestedFour({}, { kids: [page('three', { parent: '4 0 R' }), page('four')] })),
+    '/Kids null leaf': kidsNullLeaf,
+  },
+  tooManyParts: {
+    '1,002 listings': () => treeFile(repeated(1002)),
+    '1,002 listings below a node written in place': () => treeFile(node([node(repeated(1002).kids, { inPlace: true })])),
+  },
+  ready: {
+    'linearized decoy': () => linearized('decoy-first'),
+  },
+};
+
+/** An object id `N G R` as PDF.js gives a page's ref, for stand-in PDF.js pages that must match a walk. */
+export function refOf(id: string): { num: number; gen: number } {
+  const [num, gen] = id.split(' ').map(Number);
+  return { num: num!, gen: gen! };
+}
+
+/** A file of `pages` plain pages straight under the root, all drawing one shared stream (cheap for very many pages). */
+export function manyPages(pages: number): Uint8Array {
+  const content = 'BT /F1 24 Tf 72 700 Td (x) Tj ET';
+  const objects: Objects = new Map([
+    [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+    [2, `<< /Type /Pages /Count ${pages} /Kids [${Array.from({ length: pages }, (_, at) => `${5 + at} 0 R`).join(' ')}] /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> >>`],
+    [3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'],
+    [4, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`],
+  ]);
+  for (let at = 0; at < pages; at++) objects.set(5 + at, '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>');
+  return writePdf(objects);
+}

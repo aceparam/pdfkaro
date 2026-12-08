@@ -1,9 +1,10 @@
 // What the tool worker does with each message, kept apart from the worker's
 // own globals so that it can be tested in Node with a made-up engine.
 
-import type { EngineModule, EngineTools, InspectOutcome, LibraryName } from '../engines/types';
+import { walkedPagesKey, type EngineModule, type EngineTools, type InspectOutcome, type LibraryName } from '../engines/types';
 import type { FailureKind } from '../widget/state';
 import { partName, pictureExtension } from '../widget/format';
+import { isOneOf, treeReasons } from '../widget/form-limits';
 import { itemPicturesHoldLimit } from '../widget/item-limits';
 import { outOfMemory } from '../widget/memory';
 import { fitsInOneZip, TooBigForZip } from '../widget/zip-limits';
@@ -127,8 +128,11 @@ export function ownBuffers(outputs: Uint8Array[]): { outputs: Uint8Array[]; tran
  * declared. A form engine (`'form-fields'`) gives fields with every ready outcome, and only it may give fields or turn a
  * file away for a reason of its own (add-form-fields, design decision 3). Exported for the fixture loops' check.
  */
-export function declared(engine: Pick<EngineModule, 'outcomes'>, outcome: InspectOutcome): boolean {
+export function declared(engine: Pick<EngineModule, 'outcomes'> & Partial<Pick<EngineModule, 'loads'>>, outcome: InspectOutcome): boolean {
   const form = engine.outcomes?.includes('form-fields') === true;
+  // A file too large inside to check its page tree (fix-page-tree-counts): only from an engine whose reading loads qpdf,
+  // the one program that lists the tree. Not a form reason: the form gate below stays on `turnedAwayReasons`.
+  if (outcome.kind === 'unsupported' && isOneOf(treeReasons, outcome.reason)) return engine.loads?.read.includes('qpdf') === true;
   if (outcome.kind === 'ready' && Object.hasOwn(outcome, 'fields') !== form) return false;
   if (outcome.kind === 'too-large') return engine.outcomes?.includes('too-large') === true;
   if (outcome.kind === 'unsupported' && outcome.reason === 'browser') return engine.outcomes?.includes('unsupported-browser') === true;
@@ -136,6 +140,19 @@ export function declared(engine: Pick<EngineModule, 'outcomes'>, outcome: Inspec
   // A cost is added up by the page against the shared budget: only from an engine that declares it.
   if (outcome.kind === 'ready' && outcome.cost !== undefined) return engine.outcomes?.includes('shared-budget') === true;
   return true;
+}
+
+/**
+ * Takes the walked page ids (fix-page-tree-counts, design decision 5) off a reading outcome: the outcome without them,
+ * to check and post, and the ids, kept in the worker only when they are a list of object ids (`N G R`), one for each
+ * page of a ready outcome. Anything else under the key is dropped, and the outcome is checked as it is.
+ */
+export function splitWalked(value: unknown): { outcome: unknown; walked: readonly string[] | undefined } {
+  if (typeof value !== 'object' || value === null || !Object.hasOwn(value, walkedPagesKey)) return { outcome: value, walked: undefined };
+  const { [walkedPagesKey]: ids, ...outcome } = value as Record<string, unknown>;
+  const pages = (outcome as { kind?: unknown; pages?: unknown }).kind === 'ready' ? (outcome as { pages?: unknown }).pages : undefined;
+  const fine = Array.isArray(ids) && typeof pages === 'number' && ids.length === pages && ids.every((id) => typeof id === 'string' && /^\d+ \d+ R$/.test(id));
+  return { outcome, walked: fine ? (ids as string[]) : undefined };
 }
 
 async function bytesOf(blob: Blob): Promise<Uint8Array> {
@@ -263,6 +280,24 @@ export function createHandler(deps: WorkerDeps) {
   const previewRequests = new Set<number>();
   const droppedThumbnails = new Set<number>();
 
+  // The page ids the page-tree check walked for each file the page read, by the page's own id for it (fix-page-tree-counts,
+  // design decision 5): every page PDF.js draws is compared with them. Kept only in the worker, never posted.
+  const walkedFor = new Map<string, readonly string[]>();
+
+  /**
+   * Whether PDF.js finds page `page` of `doc` as the walk found it: `'same'`, `'differs'` (another object), or
+   * `'unknown'` when there is nothing to compare (no walk for this file, a document that gives no page objects, or a page
+   * PDF.js could not find, which then gives no picture as any failed drawing).
+   */
+  async function samePage(documentKey: string, doc: KeptDocument, page: number): Promise<'same' | 'differs' | 'unknown'> {
+    const ids = walkedFor.get(documentKey);
+    if (!ids || !doc.pageRef) return 'unknown';
+    if (doc.pages !== undefined && doc.pages !== ids.length) return 'differs';
+    const found = await doc.pageRef(page).catch(() => null);
+    if (found === null) return 'unknown';
+    return found === ids[page - 1] ? 'same' : 'differs';
+  }
+
   // At most one document is kept open, for drawing thumbnails of one file's pages.
   let kept: { key: string; doc: Promise<KeptDocument> } | null = null;
   // Messages are handled side by side, so every close goes on one chain, and whatever opens a
@@ -312,6 +347,39 @@ export function createHandler(deps: WorkerDeps) {
     return current ? await current.doc : null;
   }
 
+  /**
+   * At reading (fix-page-tree-counts, design decision 5): opens the file's PDF.js document, on the drawing chain, once the
+   * thumbnail code has settled (or the hold has passed), and compares its page count and its first and last pages with
+   * the walk. The document is closed again here, so the page's own record of the kept document stays true. Only a tool
+   * whose files PDF.js draws is compared; a document PDF.js cannot open, or a page it cannot find, has nothing to compare
+   * (no preview is shown for it), so the qpdf check alone decides.
+   */
+  async function pdfjsAgrees(data: { file: Blob; password?: string }, documentKey: string, engine: EngineModule): Promise<'same' | 'differs' | 'unknown'> {
+    if (!deps.openDocument || engine.drawThumbnail || engine.thumbnails !== undefined) return 'unknown';
+    await settledOrHeld();
+    if (!postedPrepared) return 'unknown';
+    const { tools, refused } = gated([...engine.loads.read, ...drawSet(engine)]);
+    return oneAtATime(async () => {
+      await closeKept();
+      let doc: KeptDocument;
+      try {
+        doc = await deps.openDocument!(await bytesOf(data.file), data.password, tools, engine.thumbnails);
+      } catch {
+        return 'unknown';
+      }
+      try {
+        const ids = walkedFor.get(documentKey);
+        if (!ids || refused()) return 'unknown';
+        if (doc.pages !== undefined && doc.pages !== ids.length) return 'differs';
+        const first = await samePage(documentKey, doc, 1);
+        const last = ids.length > 1 ? await samePage(documentKey, doc, ids.length) : first;
+        return first === 'differs' || last === 'differs' ? 'differs' : first === 'same' && last === 'same' ? 'same' : 'unknown';
+      } finally {
+        await doc.close().catch(() => {});
+      }
+    });
+  }
+
   return async function handle(data: unknown): Promise<void> {
     if (!isToWorker(data)) return;
     const { requestId } = data;
@@ -349,6 +417,10 @@ export function createHandler(deps: WorkerDeps) {
           await oneAtATime(async () => {
             const doc = await keptFor(data, tools, engine);
             if (!doc?.size || !doc.preview) return;
+            if ((await samePage(data.documentKey, doc, data.page)) === 'differs') {
+              deps.post({ type: 'tree-mismatch', requestId, documentKey: data.documentKey });
+              return;
+            }
             const size = await doc.size(data.page).catch(() => null);
             if (!size || refused()) return;
             const read = { width: size.width, height: size.height };
@@ -410,7 +482,13 @@ export function createHandler(deps: WorkerDeps) {
           // between closing the last document and keeping the new one.
           image = await oneAtATime(async () => {
             const doc = await keptFor(data, tools, engine);
-            return doc ? await doc.render(data.page, data.box) : null;
+            if (!doc) return null;
+            // A page PDF.js finds as another object than the walk's gives no picture, and the page shows the file as damaged.
+            if ((await samePage(data.documentKey, doc, data.page)) === 'differs') {
+              deps.post({ type: 'tree-mismatch', requestId, documentKey: data.documentKey });
+              return null;
+            }
+            return await doc.render(data.page, data.box);
           });
           if (refused()) image = null;
         }
@@ -460,11 +538,24 @@ export function createHandler(deps: WorkerDeps) {
       if (data.type === 'inspect') {
         const inspect = engine.inspect;
         // A tool with no reader of its own is ready with 0 pages; a form engine must read, so for it that is a failure below.
-        const outcome: unknown = inspect ? await guarded(async () => inspect(await bytesOf(data.file), data.password, tools)) : { kind: 'ready', pages: 0 };
+        const read: unknown = inspect ? await guarded(async () => inspect(await bytesOf(data.file), data.password, tools)) : { kind: 'ready', pages: 0 };
+        // The walked page ids are taken off before anything is checked or posted: they stay in this worker.
+        const { outcome: given, walked } = splitWalked(read);
+        if (data.documentKey !== undefined) walkedFor.delete(data.documentKey);
         // Only an outcome in its exact shape and within the limits, so the page never drops it and leaves the row on
         // "Getting ready"; and one beyond the shared ones only from an engine that declared it, so the page has words for it.
-        if (!isInspectOutcome(outcome)) throw new Error('The engine gave an outcome of the wrong shape.');
-        if (!declared(engine, outcome)) throw new Error('The engine gave an outcome it did not declare.');
+        if (!isInspectOutcome(given)) throw new Error('The engine gave an outcome of the wrong shape.');
+        if (!declared(engine, given)) throw new Error('The engine gave an outcome it did not declare.');
+        let outcome: InspectOutcome = given;
+        // A ready PDF whose walk was kept: PDF.js's own count and its first and last pages must be the walk's, or the file
+        // is damaged. The reading's qpdf has been let go (it lived inside the engine's reading); only the ids are kept.
+        if (outcome.kind === 'ready' && walked && data.documentKey !== undefined) {
+          walkedFor.set(data.documentKey, walked);
+          if ((await pdfjsAgrees(data, data.documentKey, engine)) === 'differs') {
+            walkedFor.delete(data.documentKey);
+            outcome = { kind: 'damaged' };
+          }
+        }
         // A form's fields go in messages of at most `fieldsPerMessage`, then the outcome with an empty list, so the page
         // never takes long to receive one message (Fill a form's task 6.3).
         if (outcome.kind === 'ready' && outcome.fields && outcome.fields.length > 0) {
