@@ -21,8 +21,8 @@ export const repeatAllowance = 1000;
 
 /**
  * Why a tree fails: `catalog` (no catalog, or its /Pages not an indirect dictionary with no /Parent), `count` (a node's
- * /Count is not a whole number equal to the pages below it), `repeat` (a node or an indirect /Kids array reached
- * twice), `kid` (a /Kids that is not an array, or an entry that is not an indirect dictionary), `parent` (a kid's
+ * /Count is not a whole number equal to the pages below it), `repeat` (a node, an indirect /Kids array or a page object
+ * reached twice), `kid` (a /Kids that is not an array, or an entry that is not an indirect dictionary), `parent` (a kid's
  * /Parent is not the node listing it, or a page listed by two nodes), `shape` (a page not typed /Page, or a node typed
  * /Page), `depth` (more than 64 levels below the root) and `repeats` (more page listings beyond the distinct pages
  * than the allowance).
@@ -118,8 +118,11 @@ function walk(listing: Dictionaries): { problem: TreeProblem | undefined; pages:
       listedBy.set(id, parent.token);
       if (parent.id !== null) parents.set(id, parent.id);
     } else {
+      // A page listed again: qpdf copies it, and PDF.js refuses it as a loop in some layouts and not others (its
+      // last-page check and its page lookup keep a set of objects met), so it is a fault wherever it is. Still counted,
+      // so past the allowance the file is turned away as too many parts.
       repeats += 1;
-      if (first !== parent.token) note('parent');
+      note(first === parent.token ? 'repeat' : 'parent');
     }
   };
 

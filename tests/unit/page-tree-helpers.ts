@@ -55,8 +55,8 @@ export function writePdf(objects: Objects, { trailer = '', header = '%PDF-1.7\n'
   return new Uint8Array(Buffer.from(out, 'latin1'));
 }
 
-const contentOf = (word: string) => {
-  const text = `BT /F1 24 Tf 72 700 Td (${word}) Tj ET`;
+const contentOf = (word: string, mark = false) => {
+  const text = `BT /F1 24 Tf 72 700 Td (${word}) Tj ET${mark ? ' /Mark Do' : ''}`;
   return `<< /Length ${text.length} >>\nstream\n${text}\nendstream`;
 };
 
@@ -64,7 +64,12 @@ const contentOf = (word: string) => {
  * The objects of a file with this page tree: 1 the catalog, 2 the root (holding the media box and the font), 3 the
  * font, then every indirect node, page and content stream. Counts and parents are right unless the tree says otherwise.
  */
-export function treeObjects(root: TreeNode, { catalogExtra = '' }: { catalogExtra?: string } = {}): Objects {
+/**
+ * With `marks`, every indirect node holds its own /Resources with a form XObject /Mark drawing `m` and the node's
+ * number, and every page draws /Mark after its word, so what a page draws depends on the node it inherits from: up
+ * its /Parent in PDF.js, down /Kids in qpdf.
+ */
+export function treeObjects(root: TreeNode, { catalogExtra = '', marks = false }: { catalogExtra?: string; marks?: boolean } = {}): Objects {
   const objects: Objects = new Map();
   objects.set(1, `<< /Type /Catalog /Pages 2 0 R${catalogExtra} >>`);
   objects.set(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
@@ -91,6 +96,9 @@ export function treeObjects(root: TreeNode, { catalogExtra = '' }: { catalogExtr
   for (const node of walkNodes(root)) if (node.sharedKids && !shared.has(node.sharedKids)) shared.set(node.sharedKids, next++);
   const pageObject = new Map<string, number>();
   for (const [kid, at] of number) if (isPage(kid)) pageObject.set(kid.page, at);
+  const markNumbers = new Map<number, number>();
+  if (marks) for (const [kid, at] of number) if (!isPage(kid) && !isRaw(kid)) markNumbers.set(at, next++);
+  const markOf = (nodeNumber: number) => markNumbers.get(nodeNumber)!;
 
   const countOf = (node: TreeNode): number => node.kids.reduce((sum, kid) => sum + (isRaw(kid) ? 0 : isPage(kid) ? 1 : countOf(kid)), 0);
   const ref = (at: number) => `${at} 0 R`;
@@ -113,7 +121,9 @@ export function treeObjects(root: TreeNode, { catalogExtra = '' }: { catalogExtr
     const count = node.count === undefined ? `/Count ${countOf(node)} ` : node.count === null ? '' : `/Count ${node.count} `;
     const type = node.type === undefined ? '/Type /Pages ' : node.type === null ? '' : `/Type ${node.type} `;
     const parentText = node.parent === undefined ? (parent === undefined ? '' : `/Parent ${ref(parent)} `) : node.parent === null ? '' : `/Parent ${node.parent} `;
-    const extra = self === 2 ? '/MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> ' : '';
+    const box = self === 2 ? '/MediaBox [0 0 595 842] ' : '';
+    const resources = marks && self !== undefined ? `/Resources << /Font << /F1 3 0 R >> /XObject << /Mark ${ref(markOf(self))} >> >> ` : self === 2 ? '/Resources << /Font << /F1 3 0 R >> >> ' : '';
+    const extra = box + resources;
     return `<< ${type}${parentText}${count}/Kids ${kids} ${extra}>>`;
   };
   const write = (node: TreeNode, parent: number | undefined) => {
@@ -125,13 +135,17 @@ export function treeObjects(root: TreeNode, { catalogExtra = '' }: { catalogExtr
       if (isPage(kid)) {
         if (kid.same) continue;
         if (!kid.inPlace) objects.set(number.get(kid)!, pageText(kid, self));
-        objects.set(pageNumbers.get(kid.page)!, contentOf(kid.page));
+        objects.set(pageNumbers.get(kid.page)!, contentOf(kid.page, marks));
         continue;
       }
       write(kid, kid.inPlace ? undefined : self);
     }
   };
   write(root, undefined);
+  for (const [nodeNumber, at] of markNumbers) {
+    const text = `BT /F1 24 Tf 72 600 Td (m${nodeNumber}) Tj ET`;
+    objects.set(at, `<< /Type /XObject /Subtype /Form /BBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Length ${text.length} >>\nstream\n${text}\nendstream`);
+  }
   return objects;
 }
 
@@ -141,7 +155,7 @@ function* walkNodes(node: TreeNode): Generator<TreeNode> {
 }
 
 /** A file with this page tree. */
-export const treeFile = (root: TreeNode, options: { catalogExtra?: string; trailer?: string } = {}) => writePdf(treeObjects(root, options), options);
+export const treeFile = (root: TreeNode, options: { catalogExtra?: string; trailer?: string; marks?: boolean } = {}) => writePdf(treeObjects(root, options), options);
 
 export const page = (word: string, more: Partial<TreePage> = {}): TreePage => ({ page: word, ...more });
 export const node = (kids: TreeKid[], more: Partial<TreeNode> = {}): TreeNode => ({ kids, ...more });
@@ -262,3 +276,127 @@ export async function pdfjsPages(bytes: Uint8Array, tools: EngineTools): Promise
   }
 }
 type PdfjsDoc = { numPages: number; getPage(number: number): Promise<{ ref: { num: number; gen: number } | null; getTextContent(): Promise<{ items: { str?: string }[] }> }> };
+
+/**
+ * A file whose objects are these, with a linearization dictionary written first (object `linNumber`, which the objects
+ * must not use) holding `params` (its /O, /N and /P), and a first cross-reference table right after it rooting
+ * `firstRoot`; qpdf reads the table at the end, which roots `1 0 R`.
+ */
+export function linearize(objects: Objects, params: string, firstRoot = '1 0 R'): Uint8Array {
+  const linNumber = Math.max(...objects.keys()) + 1;
+  const size = linNumber + 1;
+  const header = '%PDF-1.7\n';
+  const linText = (length: number) => `${linNumber} 0 obj\n<< /Linearized 1 /L ${String(length).padStart(10, '0')} /H [1 1] ${params} /E 1 /T 1 >>\nendobj\n`;
+  const tableText = (offsets: Map<number, number>, root: string) => {
+    let text = `xref\n0 ${size}\n0000000000 65535 f \n`;
+    for (let number = 1; number < size; number++) {
+      const at = offsets.get(number);
+      text += at === undefined ? '0000000000 65535 f \n' : `${String(at).padStart(10, '0')} 00000 n \n`;
+    }
+    return `${text}trailer\n<< /Size ${size} /Root ${root} >>\n`;
+  };
+  const start = header.length + linText(0).length + tableText(new Map(), firstRoot).length;
+  const offsets = new Map<number, number>([[linNumber, header.length]]);
+  let body = '';
+  for (const [number, text] of [...objects].sort((a, b) => a[0] - b[0])) {
+    offsets.set(number, start + body.length);
+    body += `${number} 0 obj\n${text}\nendobj\n`;
+  }
+  const first = tableText(offsets, firstRoot);
+  const main = `${tableText(offsets, '1 0 R')}startxref\n${start + body.length}\n%%EOF\n`;
+  return new Uint8Array(Buffer.from(header + linText(start + body.length + main.length) + first + body + main, 'latin1'));
+}
+
+/** `bytes` with an incremental update appended: the objects given, redefined in a second cross-reference table with /Prev. */
+export function withUpdate(bytes: Uint8Array, changed: Objects): Uint8Array {
+  const text = Buffer.from(bytes).toString('latin1');
+  const previous = Number(/startxref\s+(\d+)\s+%%EOF\s*$/.exec(text)![1]);
+  const size = Number(/\/Size (\d+)/.exec(text.slice(previous))![1]);
+  let update = '';
+  const offsets: [number, number][] = [];
+  for (const [number, body] of changed) {
+    offsets.push([number, text.length + update.length]);
+    update += `${number} 0 obj\n${body}\nendobj\n`;
+  }
+  const table = text.length + update.length;
+  update += 'xref\n';
+  for (const [number, at] of offsets) update += `${number} 1\n${String(at).padStart(10, '0')} 00000 n \n`;
+  update += `trailer\n<< /Size ${Math.max(size, ...changed.keys()) + 1} /Root 1 0 R /Prev ${previous} >>\nstartxref\n${table}\n%%EOF\n`;
+  return new Uint8Array(Buffer.from(text + update, 'latin1'));
+}
+
+/**
+ * `bytes` written by qpdf with its objects in one uncompressed object stream, then that stream's header changed so the
+ * entry at `index` names the object of entry `index - 1` (same digits kept, so every offset holds): an object number
+ * listed twice in an object stream's header. Null when the header has no such pair of the same width.
+ */
+export async function withDuplicateInObjectStream(bytes: Uint8Array, index: number): Promise<Uint8Array | null> {
+  const qpdf = await makeQpdf();
+  qpdf.write('/in.pdf', bytes);
+  const { code } = qpdf.call(['--object-streams=generate', '--compress-streams=n', '--decode-level=generalized', '/in.pdf', '/out.pdf']);
+  if (code !== 0 && code !== 3) return null;
+  const text = Buffer.from(qpdf.read('/out.pdf')).toString('latin1');
+  const found = /\/Type \/ObjStm[^]*?stream\r?\n([0-9 ]+)\n/.exec(text);
+  if (!found) return null;
+  const numbers = found[1]!.trim().split(' ');
+  const at = 2 * index;
+  if (index < 1 || at >= numbers.length || numbers[at]!.length !== numbers[at - 2]!.length) return null;
+  numbers[at] = numbers[at - 2]!;
+  const start = found.index + found[0].length - found[1]!.length - 1;
+  return new Uint8Array(Buffer.from(text.slice(0, start) + numbers.join(' ') + text.slice(start + found[1]!.trim().length), 'latin1'));
+}
+
+/**
+ * Each page qpdf finds, in order: its object, and the words it draws as qpdf writes it: the file is written again with
+ * `--pages . 1-z --`, which copies inherited values down onto each page as qpdf finds them, and each page's words are its
+ * content streams' `Tj` strings, with a `/Mark Do` read through the page's own resources. Null when qpdf cannot list or
+ * write them.
+ */
+export async function qpdfPageWords(bytes: Uint8Array): Promise<{ ref: string; word: string }[] | null> {
+  const refs = await qpdfPages(bytes);
+  if (!refs) return null;
+  const qpdf = await makeQpdf();
+  qpdf.write('/in.pdf', bytes);
+  const written = qpdf.call(['--pages', '.', '1-z', '--', '/in.pdf', '/out.pdf']);
+  if (written.code !== 0 && written.code !== 3) return null;
+  const listed = qpdf.call(['--json=2', '--json-key=pages', '/out.pdf']);
+  if (listed.code !== 0 && listed.code !== 3) return null;
+  try {
+    const pages = (JSON.parse(listed.out) as { pages: { object: string; contents: string[] }[] }).pages;
+    if (pages.length !== refs.length) return null;
+    type Entry = { value?: Record<string, unknown>; stream?: { data?: string; dict?: Record<string, unknown> } };
+    const objects: Record<string, Entry> = {};
+    const fetch = (ids: string[]) => {
+      for (let at = 0; at < ids.length; at += 200) {
+        const args = ids.slice(at, at + 200).map((id) => `--json-object=${id.split(' ')[0]},${id.split(' ')[1]}`);
+        const read = qpdf.call(['--json=2', '--json-key=qpdf', '--json-stream-data=inline', '--decode-level=all', ...args, '/out.pdf']);
+        Object.assign(objects, (JSON.parse(read.out) as { qpdf: [unknown, Record<string, Entry>] }).qpdf[1]);
+      }
+    };
+    fetch([...new Set(pages.flatMap((each) => [each.object, ...each.contents]))]);
+    const dataOf = (id: string) => Buffer.from(objects[`obj:${id}`]?.stream?.data ?? '', 'base64').toString('latin1');
+    const tjs = (text: string) => text.match(/\(([^)]*)\) Tj/g)?.map((tj) => tj.slice(1, -4)).join('') ?? '';
+    const resolve = (value: unknown): Record<string, unknown> | undefined => {
+      if (typeof value === 'string' && / R$/.test(value)) {
+        if (!objects[`obj:${value}`]) fetch([value]);
+        return objects[`obj:${value}`]?.value;
+      }
+      return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : undefined;
+    };
+    return pages.map((each, at) => {
+      const content = each.contents.map(dataOf).join('');
+      let word = tjs(content);
+      if (/\/Mark Do/.test(content)) {
+        const xobjects = resolve(resolve(objects[`obj:${each.object}`]?.value?.['/Resources'])?.['/XObject']);
+        const markId = xobjects?.['/Mark'];
+        if (typeof markId === 'string') {
+          if (!objects[`obj:${markId}`]) fetch([markId]);
+          word += tjs(dataOf(markId));
+        }
+      }
+      return { ref: refs[at]!, word };
+    });
+  } catch {
+    return null;
+  }
+}

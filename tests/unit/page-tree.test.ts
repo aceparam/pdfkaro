@@ -32,9 +32,9 @@ describe('a sound tree', () => {
     expect(pagesOf(await check(node([...flatFour().kids, node([], { count: 0 })])))).toBe(4);
   });
 
-  it('passes a page listed twice by the same node, keeping both listings', async () => {
-    const result = await check(node([page('one'), page('two'), page('one', { same: true }), page('three')]));
-    expect(result).toEqual({ pages: ['4 0 R', '6 0 R', '4 0 R', '8 0 R'] });
+  it('refuses a page listed twice by the same node (PDF.js refuses a page met twice as a loop in some layouts)', async () => {
+    expect(await check(node([page('one'), page('two'), page('one', { same: true }), page('three')]))).toEqual({ problem: 'repeat' });
+    expect(pageTreeCounts(await listingOf(treeFile(node([page('one'), page('two'), page('one', { same: true })]))))).toMatchObject({ problem: 'repeat', pages: 3 });
   });
 
   it('passes a root with no /Type (warning.pdf), and passes every readable fixture with its page count', async () => {
@@ -145,9 +145,9 @@ describe('the walk follows what qpdf follows', () => {
 });
 
 describe('repeated page listings', () => {
-  it('turns away 1,002 listings of one page object and passes 1,001', async () => {
+  it('turns away 1,002 listings of one page object as too many, and refuses 1,001 as a repeat', async () => {
     expect(await check(repeated(1002))).toEqual({ problem: 'repeats' });
-    expect(pagesOf(await check(repeated(1001)))).toBe(1001);
+    expect(await check(repeated(1001))).toEqual({ problem: 'repeat' });
   });
 
   it('reports too many repeats beside a lying /Parent on page 1, a wrong earlier /Count, a root /Parent, or below 65 levels', async () => {

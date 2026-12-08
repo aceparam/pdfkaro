@@ -26,7 +26,7 @@ Every tool that reads PDFs SHALL check a file's page tree once qpdf reads it as 
 
 ### Requirement: What a page tree must be to pass
 
-From the catalog's indirect `/Pages`, with no `/Parent`, a tree SHALL pass only when: each node's `/Count` is a whole number equal to the pages below it; no node or indirect `/Kids` array is reached twice; each kid is an indirect dictionary whose `/Parent` is the node listing it; a kid with `/Kids` is not typed `/Page`, every other kid is; and no node is over 64 levels deep. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn them away too")
+From the catalog's indirect `/Pages`, with no `/Parent`, a tree SHALL pass only when: each node's `/Count` is a whole number equal to the pages below it; no node, indirect `/Kids` array or page object is reached twice; each kid is an indirect dictionary whose `/Parent` is the node listing it; a kid with `/Kids` is not typed `/Page`, every other kid is; and no node is over 64 levels deep. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn them away too")
 
 #### Scenario: Counts that lie
 
@@ -61,7 +61,7 @@ From the catalog's indirect `/Pages`, with no `/Parent`, a tree SHALL pass only 
 #### Scenario: A page listed twice by the same node
 
 - **WHEN** a four-page file lists one page object twice in the same node and its counts say 4
-- **THEN** the reading outcome is ready with 4 pages, and PDF.js and qpdf show the same page for every page number (tested)
+- **THEN** the reading outcome is damaged, with the link to Repair PDF: qpdf copies the page, and PDF.js refuses a page met twice as a loop in some layouts (its last-page check and its page lookup keep a set of the objects met), so the two can count other pages (as built)
 
 #### Scenario: A tree deeper than 64 levels
 
@@ -94,7 +94,7 @@ A file whose page objects are listed, in all, more than 1,000 times beyond the n
 #### Scenario: A page listed many times
 
 - **WHEN** a tool reads a file whose one page object is listed 1,002 times in one node with a right count, and another listed 1,001 times
-- **THEN** the first is unsupported, too many parts to check, before any job and with no link to Repair PDF, and the second is ready with 1,001 pages
+- **THEN** the first is unsupported, too many parts to check, before any job and with no link to Repair PDF, and the second is damaged, with the link to Repair PDF (a page listed twice, above)
 
 #### Scenario: Repeats beside another fault
 
