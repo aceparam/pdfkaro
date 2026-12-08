@@ -2,7 +2,7 @@
 
 ### Requirement: A page tree that fails the check is a damaged file
 
-When a PDF's page tree fails the shared check, or PDF.js finds other pages than the walk (tool-engines), every tool that takes PDFs except Repair PDF SHALL show the existing damaged notice for that file (past the repeat allowance, the too-many-parts notice instead), with its existing words, buttons and link to Repair PDF, and no thumbnail, page count or main button for it. (SPEC.md: States every tool handles, Damaged file; CLAUDE.md: Owner decisions, 28 Nov 2026 and 7 Dec 2026)
+When a PDF's page tree fails the shared check, or PDF.js finds other pages than the walk (tool-engines), every tool that takes PDFs except Repair PDF SHALL, except past the repeat allowance (see below), show the existing damaged notice for that file, with its existing words, buttons and link to Repair PDF, and no thumbnail, page count or main button for it. (SPEC.md: States every tool handles, Damaged file; CLAUDE.md: Owner decisions, 28 Nov 2026 and 7 Dec 2026)
 
 #### Scenario: A lying file on a page tool
 
