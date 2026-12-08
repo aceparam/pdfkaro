@@ -26,7 +26,7 @@ Every tool that reads PDFs SHALL check a file's page tree once qpdf reads it as 
 
 ### Requirement: What a page tree must be to pass
 
-From the catalog's indirect `/Pages`, which has no `/Parent`, a tree SHALL pass only when: each node's `/Count` is a whole number equal to the pages below it; no node or indirect `/Kids` array is reached twice; each kid is an indirect dictionary whose `/Parent` is the node listing it; a kid with `/Kids` is not typed `/Page`, and every other kid is typed `/Page`; and no node is over 64 levels deep. (SPEC.md: Privacy, limits and security)
+From the catalog's indirect `/Pages`, which has no `/Parent`, a tree SHALL pass only when: each node's `/Count` is a whole number equal to the pages below it; no node or indirect `/Kids` array is reached twice; each kid is an indirect dictionary whose `/Parent` is the node listing it; a kid with `/Kids` is not typed `/Page`, and every other kid is typed `/Page`; and no node is over 64 levels deep. (CLAUDE.md: Owner decisions, 7 Dec 2026, "Turn them away too")
 
 #### Scenario: Counts that lie
 
@@ -47,6 +47,11 @@ From the catalog's indirect `/Pages`, which has no `/Parent`, a tree SHALL pass 
 
 - **WHEN** a kid is a dictionary written in place, a reference to a missing object or a number, a dictionary typed `/Page` that also has `/Kids`, a dictionary with no `/Kids` that is not typed `/Page` (including `/Type /Pages` with `/Kids null` or `/Kids` pointing to a missing object), or `/Kids` is not an array
 - **THEN** the reading outcome is damaged
+
+#### Scenario: Malformed shapes both programs read alike
+
+- **WHEN** a four-page file has a page with no `/Type`, a page dictionary written inside its parent's `/Kids`, or one page object listed by two different nodes, and its counts are right
+- **THEN** the reading outcome is damaged, with the link to Repair PDF
 
 #### Scenario: A `/Parent` that lies
 
@@ -75,16 +80,21 @@ From the catalog's indirect `/Pages`, which has no `/Parent`, a tree SHALL pass 
 
 ### Requirement: Repeated page listings are bounded
 
-A file whose page objects are listed, in all, more than 1,000 times beyond the number of distinct pages SHALL be damaged on every tool, Repair PDF included, before qpdf copies any page. (SPEC.md: Privacy, limits and security)
+A file whose page objects are listed, in all, more than 1,000 times beyond the number of distinct pages SHALL be refused on every tool before qpdf copies any page: damaged on every tool but Repair PDF, which turns it away as too many parts to check (repair-pdf). The listings SHALL be counted over every reachable `/Kids` entry whatever other fault the tree has, and this refusal SHALL win over any other fault. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: A page listed many times
 
 - **WHEN** a tool reads a file whose one page object is listed 1,002 times in one node with a right count, and another listed 1,001 times
 - **THEN** the first is damaged, before any job, and the second is ready with 1,001 pages
 
+#### Scenario: Repeats beside another fault
+
+- **WHEN** a file lists one page object 1,002 times and also has a lying `/Parent` on page 1, or a wrong `/Count` on a node met before the repeats, or a root with a `/Parent`, or its repeats more than 64 levels down
+- **THEN** the walk reports too many repeated listings, not the other fault, having looked at each reachable entry once
+
 ### Requirement: PDF.js finds pages as qpdf does
 
-The shipped PDF.js worker SHALL ignore a file's linearization dictionary. At reading, PDF.js's page count and first and last pages SHALL be the walked ones, and every page PDF.js draws SHALL be the walked page of its number; a difference SHALL make the file damaged, or stop a job with "The pages could not be read.". (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 2 Dec 2026, "Yes, modify it")
+The shipped PDF.js worker SHALL ignore a file's linearization dictionary. At reading, PDF.js's page count and first and last pages SHALL be the walked ones, and every page PDF.js draws SHALL be the walked page of its number; a difference SHALL make the file damaged, or stop a job with "The pages could not be read.". (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 2 Dec 2026, "Yes, modify it"; 7 Dec 2026, "Yes, ignore it")
 
 #### Scenario: A linearization dictionary that lies
 
@@ -106,10 +116,20 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. At rea
 - **WHEN** PDF to JPG and PNG, PDF to text or Crop PDF find a page count or a page object other than the walk's
 - **THEN** the job stops with "The pages could not be read." and gives no file
 
+
 #### Scenario: A file PDF.js cannot open within its bounds
 
 - **WHEN** the thumbnail cap refuses to open a file whose tree passes
 - **THEN** the reading outcome is decided by the qpdf check alone, as no preview is shown
+
+### Requirement: qpdf lets go before PDF.js opens
+
+Wherever qpdf and PDF.js both read a file (the reading worker's comparison, and PDF to JPG and PNG and PDF to text jobs, which load qpdf for this), qpdf SHALL list and walk the file first, keep only the page ids, and let the listing and its instance go before PDF.js opens the file or is asked about it. (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026, "Accept")
+
+#### Scenario: Order in a job and at reading
+
+- **WHEN** PDF to JPG and PNG or PDF to text runs a job, or the reading worker compares a file with its PDF.js document
+- **THEN** the qpdf instance that listed the file has been let go, with only the page ids kept, before PDF.js opens the file or is asked about it
 
 ### Requirement: A page tree too large to check
 
@@ -124,6 +144,11 @@ When a file's listing passes the 64 MB cap, every tool that reads PDFs, Repair P
 
 - **WHEN** qpdf counts a file's pages but writes no listing, or writes something other than its listing
 - **THEN** the reading outcome is damaged, with the link to Repair PDF
+
+#### Scenario: Past the cap is judged from the capped file
+
+- **WHEN** qpdf's write into the capped listing is refused and qpdf still exits 0, or says no space was left
+- **THEN** the reading outcome is unsupported, too large inside to check, not damaged
 
 #### Scenario: The worst listing under the cap
 
