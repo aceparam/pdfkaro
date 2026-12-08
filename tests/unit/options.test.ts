@@ -221,7 +221,7 @@ describe('when the options are shown, and where focus goes', () => {
     const working = play(add('a'), ready('a'), { type: 'started' });
     expect(optionsShown(working)).toBe(false);
     expect(optionsShown(reducer(working, { type: 'failed', failure: 'engine' }))).toBe(false);
-    expect(optionsShown(reducer(working, { type: 'finished', result: { name: 'a.pdf', size: 1 } }))).toBe(false);
+    expect(optionsShown(reducer(working, { type: 'finished', result: { name: 'a.pdf', size: 1, extension: 'pdf' } }))).toBe(false);
     expect(optionsShown(reducer(working, { type: 'back-to-files' }))).toBe(true);
   });
 

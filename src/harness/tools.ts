@@ -14,10 +14,11 @@ export const harnessSentinel = 'pdfkaro-harness-sentinel-tools';
 export type HarnessSlug = 'harness-placement' | 'harness-placement-shape' | 'harness-placement-kinds' | 'harness-placement-pictures';
 
 /** A harness tool: a registry tool whose slug is the harness's own, so the catalogue's slug type is never widened. */
-export type HarnessTool = Omit<Tool, 'id' | 'pages' | 'related'> & {
+export type HarnessTool = Omit<Tool, 'id' | 'pages' | 'related' | 'nextSteps'> & {
   id: HarnessSlug;
   pages: (Omit<ToolPage, 'slug'> & { slug: HarnessSlug })[];
   related: [];
+  nextSteps: [];
 };
 
 /** The placement both harness tools show. Test words. */
@@ -106,6 +107,7 @@ function harnessTool(id: HarnessSlug, heading: string, shown: PlacementOption = 
     phase: 2,
     accepts: ['application/pdf'],
     related: [],
+    nextSteps: [],
     pages: [
       {
         slug: id,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Group, Tool, ToolWidgetWords } from '../../src/tools/registry';
-import { acceptsFor, allPages, findPage, groupOf, groupsWithItems, hubLink, hubPages, pageWords, relatedItems, repairLink } from '../../src/tools/queries';
+import { acceptsFor, allPages, findPage, groupOf, groupsWithItems, hubLink, hubPages, nextStepItems, pageWords, relatedItems, repairLink } from '../../src/tools/queries';
 import { tools as registryTools } from '../../src/tools/registry';
 
 const group = (id: Group['id'], name: string, slug: Group['slug']): Group => ({
@@ -38,6 +38,7 @@ const tools = [
     phase: 1,
     accepts: ['application/pdf'],
     related: ['merge-pdf', 'split-pdf', 'rotate-pdf', 'repair-pdf'],
+    nextSteps: ['merge-pdf', 'split-pdf'],
     pages: [
       page('compress-pdf', 'Compress PDF'),
       { ...page('compress-pdf-to-100kb', 'Compress PDF to 100 KB'), preset: { targetKb: 100 } },
@@ -51,6 +52,7 @@ const tools = [
     phase: 1,
     accepts: ['application/pdf'],
     related: ['compress-pdf', 'compress-pdf-to-200kb', 'split-pdf', 'rotate-pdf'],
+    nextSteps: ['split-pdf', 'compress-pdf-to-200kb', 'compress-pdf'],
     pages: [page('merge-pdf', 'Merge PDF')],
   },
 ] as Tool[];
@@ -108,6 +110,48 @@ describe('queries', () => {
     const [first, second] = compress.pages;
     expect(relatedItems(tools, compress, '/', first).map((item) => item.href)).toEqual(['/compress-pdf-to-100kb', '/merge-pdf']);
     expect(relatedItems(tools, compress, '/', second).map((item) => item.href)).toEqual(['/compress-pdf', '/merge-pdf']);
+  });
+});
+
+describe('next steps', () => {
+  const [compress, merge] = tools as [Tool, Tool];
+
+  it('lists only published pages, in the order named, each with its name, address and accepted types', () => {
+    expect(nextStepItems(tools, merge, '/')).toEqual([
+      { name: 'Compress PDF to 200 KB', href: '/compress-pdf-to-200kb', accepts: ['application/pdf', 'image/jpeg'] },
+      { name: 'Compress PDF', href: '/compress-pdf', accepts: ['application/pdf'] },
+    ]);
+  });
+
+  it('keeps the order the tool names', () => {
+    const turned = { ...merge, nextSteps: ['compress-pdf', 'compress-pdf-to-200kb'] } as Tool;
+    expect(nextStepItems(tools, turned, '/').map((item) => item.href)).toEqual(['/compress-pdf', '/compress-pdf-to-200kb']);
+  });
+
+  it('never lists a page of the tool itself, whichever page is built', () => {
+    const own = { ...compress, nextSteps: ['compress-pdf-to-100kb', 'merge-pdf', 'compress-pdf'] } as Tool;
+    expect(nextStepItems(tools, own, '/').map((item) => item.href)).toEqual(['/merge-pdf']);
+  });
+
+  it('builds addresses under a sub-path base', () => {
+    expect(nextStepItems(tools, merge, '/pdfkaro/').map((item) => item.href)).toEqual(['/pdfkaro/compress-pdf-to-200kb', '/pdfkaro/compress-pdf']);
+    expect(nextStepItems(tools, compress, '/pdfkaro').map((item) => item.href)).toEqual(['/pdfkaro/merge-pdf']);
+  });
+
+  it('gives none when no step is published or none is named', () => {
+    expect(nextStepItems([merge], merge, '/')).toEqual([]);
+    expect(nextStepItems(tools, { ...merge, nextSteps: [] } as Tool, '/')).toEqual([]);
+  });
+
+  it('gives the registry\'s own lists: Merge PDF\'s three, and none for PDF to text', () => {
+    const real = (id: string) => registryTools.find((each) => each.id === id)!;
+    expect(nextStepItems(registryTools, real('merge-pdf'), '/').map((item) => [item.name, item.href])).toEqual([
+      ['Compress PDF', '/compress-pdf'],
+      ['Add page numbers', '/add-page-numbers-to-pdf'],
+      ['Protect with a password', '/protect-pdf'],
+    ]);
+    expect(nextStepItems(registryTools, real('pdf-to-text'), '/')).toEqual([]);
+    expect(nextStepItems(registryTools, real('pdf-to-images'), '/')).toEqual([{ name: 'Image to PDF', href: '/image-to-pdf', accepts: ['image/jpeg', 'image/png'] }]);
   });
 });
 

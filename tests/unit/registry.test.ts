@@ -29,7 +29,10 @@ import { passwordAdvice, ruleAdvice } from '../../src/widget/options';
 import { maxPlacedItems } from '../../src/widget/item-limits';
 import { toggleRules } from '../../src/widget/toggles';
 import { turnRules } from '../../src/widget/turns';
-import { allPages, hubPages, pageWords, relatedItems } from '../../src/tools/queries';
+import { acceptsFor, allPages, hubPages, pageWords, relatedItems } from '../../src/tools/queries';
+import { outputType, type OutputExtension } from '../../src/widget/format';
+import { maxNextSteps } from '../../src/widget/next-steps';
+import { harnessTools } from '../../src/harness/tools';
 
 const sitePageNames = ['about', 'privacy', 'changes', 'known-problems', 'contact', '404', 'index'];
 const pages = allPages(tools);
@@ -2927,5 +2930,140 @@ describe('placement pictures (add-placement-pictures)', async () => {
     expect(problems(entry([placement, second]), both)).toEqual([]);
     expect(problems(entry([placement, { ...second, picturesKey: 'pictures' }]), both)).toContain('pictures: the pictures key is used by another placement');
     expect(problems(entry([placement, { ...second, contentsKey: 'pictures' }]), both)).toContain('pictures: the pictures key is used by another placement');
+  });
+});
+
+/**
+ * What is wrong with a tool's next steps (add-next-steps, design decision 6), each problem naming the tool and, for a
+ * page's own check, the page. For the tool: at most three steps, none twice, none a page of its own. For each page,
+ * judged by its own output extension (a PDF by default; `'picture'` is a JPG or a PNG; a zip is never counted, as it
+ * gets no next steps): every published step accepts a kind of file the page can give; a page that can give a PDF has a
+ * published step; a page that can give a picture names Image to PDF, and that page is published. Run on every tool, and on copies made wrong on
+ * purpose so each check is seen to fail.
+ */
+function nextStepProblems(tool: Tool, all: readonly Tool[]): string[] {
+  const problems: string[] = [];
+  const steps = tool.nextSteps;
+  const own = new Set(tool.pages.map((page) => page.slug));
+  if (steps.length > maxNextSteps) problems.push(`${tool.id}: names ${steps.length} next steps, more than three`);
+  if (new Set(steps).size !== steps.length) problems.push(`${tool.id}: names a next step twice`);
+  for (const slug of steps) if (own.has(slug)) problems.push(`${tool.id}: names its own page ${slug} as a next step`);
+  const published = new Map(allPages([...all]).map((entry) => [entry.page.slug, entry]));
+  for (const page of tool.pages) {
+    const named = pageWords(tool, page)?.outputExtension ?? 'pdf';
+    const gives: OutputExtension[] = named === 'picture' ? ['jpg', 'png'] : [named];
+    const types = gives.map((extension) => outputType(extension));
+    const shown = steps.filter((slug) => published.has(slug) && !own.has(slug));
+    for (const slug of shown) {
+      if (!acceptsFor(published.get(slug)!).some((type) => types.includes(type))) {
+        problems.push(`${tool.id} ${page.slug}: next step ${slug} takes none of what the page gives (${gives.join(', ')})`);
+      }
+    }
+    if (gives.includes('pdf') && shown.length === 0) problems.push(`${tool.id} ${page.slug}: gives a PDF but names no published next step`);
+    if (gives.some((extension) => extension === 'jpg' || extension === 'png') && !shown.includes('image-to-pdf')) {
+      problems.push(`${tool.id} ${page.slug}: gives a picture but does not name a published Image to PDF`);
+    }
+  }
+  return problems;
+}
+
+describe('next steps', () => {
+  const byId = (id: string) => tools.find((each) => each.id === id)!;
+  const swap = (changed: Tool): Tool[] => tools.map((each) => (each.id === changed.id ? changed : each));
+  const problemsOf = (changed: Tool, all: Tool[] = swap(changed)) => nextStepProblems(changed, all);
+
+  it('are sound for every tool', () => {
+    for (const each of tools) expect(nextStepProblems(each, tools), each.id).toEqual([]);
+  });
+
+  it('are named by every published tool, as a list, and harness tools name none', () => {
+    for (const each of tools) expect(Array.isArray(each.nextSteps), each.id).toBe(true);
+    for (const each of harnessTools) expect(each.nextSteps).toEqual([]);
+  });
+
+  it('are the drafts of design decision 4', () => {
+    const lists = Object.fromEntries(tools.map((each) => [each.id, each.nextSteps]));
+    expect(lists).toEqual({
+      'merge-pdf': ['compress-pdf', 'add-page-numbers-to-pdf', 'protect-pdf'],
+      'split-pdf': ['compress-pdf', 'merge-pdf', 'rotate-pdf'],
+      'extract-pdf-pages': ['compress-pdf', 'merge-pdf', 'rotate-pdf'],
+      'delete-pdf-pages': ['compress-pdf', 'add-page-numbers-to-pdf', 'merge-pdf'],
+      'rearrange-pdf-pages': ['add-page-numbers-to-pdf', 'compress-pdf', 'merge-pdf'],
+      'rotate-pdf': ['compress-pdf', 'merge-pdf', 'rearrange-pdf-pages'],
+      'crop-pdf': ['resize-pdf', 'compress-pdf', 'merge-pdf'],
+      'resize-pdf': ['add-page-numbers-to-pdf', 'compress-pdf', 'merge-pdf'],
+      'images-to-pdf': ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
+      'compress-pdf': ['merge-pdf', 'split-pdf', 'protect-pdf'],
+      'compress-to-target': ['fill-pdf-form', 'sign-pdf', 'protect-pdf'],
+      'grayscale-pdf': ['compress-pdf', 'merge-pdf', 'protect-pdf'],
+      'repair-pdf': ['compress-pdf', 'merge-pdf', 'split-pdf'],
+      'flatten-pdf': ['compress-pdf', 'merge-pdf', 'protect-pdf'],
+      'webp-tiff-to-pdf': ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
+      'pdf-to-images': ['image-to-pdf'],
+      'pdf-to-text': [],
+      'extract-images': ['image-to-pdf'],
+      'add-page-numbers': ['compress-pdf', 'protect-pdf', 'sign-pdf'],
+      'watermark-pdf': ['compress-pdf', 'protect-pdf', 'add-page-numbers-to-pdf'],
+      'sign-pdf': ['compress-pdf', 'protect-pdf', 'merge-pdf'],
+      'fill-pdf-form': ['sign-pdf', 'flatten-pdf', 'compress-pdf'],
+      'edit-pdf': ['sign-pdf', 'compress-pdf', 'protect-pdf'],
+      'protect-pdf': ['compress-pdf'],
+      'unlock-pdf': ['compress-pdf', 'merge-pdf', 'split-pdf'],
+    });
+  });
+
+  it('fail on a fourth step, a repeat or one of the tool\'s own pages, naming the tool', () => {
+    const merge = byId('merge-pdf');
+    expect(problemsOf({ ...merge, nextSteps: ['compress-pdf', 'add-page-numbers-to-pdf', 'protect-pdf', 'split-pdf'] })).toEqual([
+      'merge-pdf: names 4 next steps, more than three',
+    ]);
+    expect(problemsOf({ ...merge, nextSteps: ['compress-pdf', 'compress-pdf'] })).toEqual(['merge-pdf: names a next step twice']);
+    expect(problemsOf({ ...merge, nextSteps: ['compress-pdf', 'merge-pdf'] })).toEqual(['merge-pdf: names its own page merge-pdf as a next step']);
+    const target = byId('compress-to-target');
+    expect(problemsOf({ ...target, nextSteps: ['sign-pdf', 'compress-pdf-to-1mb'] })).toEqual([
+      'compress-to-target: names its own page compress-pdf-to-1mb as a next step',
+    ]);
+  });
+
+  it('fail on a step a page\'s output cannot reach, judged page by page', () => {
+    // PDF to text gives text, which no published tool takes.
+    expect(problemsOf({ ...byId('pdf-to-text'), nextSteps: ['merge-pdf'] })).toEqual([
+      'pdf-to-text pdf-to-text: next step merge-pdf takes none of what the page gives (txt)',
+    ]);
+    // A step taking JPG only fails on /pdf-to-png and not on /pdf-to-jpg.
+    const images = byId('images-to-pdf');
+    const jpgOnly = { ...images, pages: images.pages.map((page) => (page.slug === 'jpg-to-pdf' ? { ...page, accepts: ['image/jpeg'] } : page)) };
+    const toImages = { ...byId('pdf-to-images'), nextSteps: ['image-to-pdf', 'jpg-to-pdf'] } as Tool;
+    const all = tools.map((each) => (each.id === images.id ? jpgOnly : each.id === toImages.id ? toImages : each));
+    expect(problemsOf(toImages, all)).toEqual(['pdf-to-images pdf-to-png: next step jpg-to-pdf takes none of what the page gives (png)']);
+    // A PDF tool naming a picture tool.
+    expect(problemsOf({ ...byId('merge-pdf'), nextSteps: ['compress-pdf', 'jpg-to-pdf'] })).toEqual([
+      'merge-pdf merge-pdf: next step jpg-to-pdf takes none of what the page gives (pdf)',
+    ]);
+  });
+
+  it('fail when a page that gives a PDF names no published step, and pass on an unpublished one alone for text', () => {
+    expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: [] })).toEqual(['rotate-pdf rotate-pdf: gives a PDF but names no published next step']);
+    // A catalogue page with no registry entry is never linked, so naming only such pages is naming none.
+    expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: ['ocr-pdf'] })).toEqual(['rotate-pdf rotate-pdf: gives a PDF but names no published next step']);
+    expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: ['ocr-pdf', 'compress-pdf'] })).toEqual([]);
+    expect(problemsOf({ ...byId('pdf-to-text'), nextSteps: [] })).toEqual([]);
+    const target = byId('compress-to-target');
+    expect(problemsOf({ ...target, nextSteps: [] })).toEqual(target.pages.map((page) => `compress-to-target ${page.slug}: gives a PDF but names no published next step`));
+  });
+
+  it('fail when a page that gives a picture does not name Image to PDF', () => {
+    expect(problemsOf({ ...byId('pdf-to-images'), nextSteps: [] })).toEqual([
+      'pdf-to-images pdf-to-jpg: gives a picture but does not name a published Image to PDF',
+      'pdf-to-images pdf-to-png: gives a picture but does not name a published Image to PDF',
+    ]);
+    expect(problemsOf({ ...byId('extract-images'), nextSteps: ['jpg-to-pdf'] })).toEqual([
+      'extract-images extract-images-from-pdf: gives a picture but does not name a published Image to PDF',
+    ]);
+    // Named but not published: the result would link nothing, so the rule still fails.
+    const unpublished = tools.map((each) => (each.id === 'images-to-pdf' ? { ...each, pages: each.pages.filter((page) => page.slug !== 'image-to-pdf') } : each));
+    expect(problemsOf(byId('extract-images'), unpublished)).toEqual([
+      'extract-images extract-images-from-pdf: gives a picture but does not name a published Image to PDF',
+    ]);
   });
 });

@@ -93,16 +93,42 @@ export function hubLink(group: Group, base: string): { name: string; href: strin
   return { name: group.name, href: withBase(base, `/${group.slug}`) };
 }
 
+/** The published pages for a list of slugs, in the order named; a slug with no page is left out. */
+function publishedPages(tools: Tool[], slugs: readonly ToolPage['slug'][]): PageWithTool[] {
+  const published = new Map(allPages(tools).map((entry) => [entry.page.slug, entry]));
+  return slugs.flatMap((slug) => {
+    const entry = published.get(slug);
+    return entry ? [entry] : [];
+  });
+}
+
 /**
  * The related tools of a tool that are published, in the order the tool names them. A tool with
  * several pages may name its own other pages; `current`, the page being built, is never linked.
  */
 export function relatedItems(tools: Tool[], tool: Tool, base: string, current: ToolPage): ListItem[] {
-  const published = new Map(allPages(tools).map(({ page }) => [page.slug, page]));
-  return tool.related.flatMap((slug) => {
-    const page = published.get(slug);
-    return page && slug !== current.slug ? [toListItem(page, base)] : [];
-  });
+  return publishedPages(tools, tool.related)
+    .filter(({ page }) => page.slug !== current.slug)
+    .map(({ page }) => toListItem(page, base));
+}
+
+/** A next step as a tool page is given it: the step's registry name, its plain address under the base, and what it accepts. */
+export type NextStepItem = {
+  name: string;
+  href: string;
+  accepts: string[];
+};
+
+/**
+ * The next steps a tool's result may offer (add-next-steps): its `nextSteps` that are published, in the order named,
+ * never a page of `tool` itself. Built at build time; the result shows those that take the file the job gave
+ * (`nextStepsFor` in src/widget/next-steps.ts).
+ */
+export function nextStepItems(tools: Tool[], tool: Tool, base: string): NextStepItem[] {
+  const own = new Set(tool.pages.map((page) => page.slug));
+  return publishedPages(tools, tool.nextSteps)
+    .filter(({ page }) => !own.has(page.slug))
+    .map((entry) => ({ name: entry.page.name, href: toListItem(entry.page, base).href, accepts: acceptsFor(entry) }));
 }
 
 /** The id of the tool every PDF tool's damaged notice links to, once it is published. */

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test, watchPolicy } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps, expectNoNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { unzipSync } from 'fflate';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
@@ -40,9 +41,10 @@ async function pick(page: Page, file: string | { name: string; mimeType: string;
   await picker(page).setInputFiles(typeof file === 'string' ? fixture(file) : file);
 }
 
-async function splitAndDownload(page: Page): Promise<Download> {
+async function splitAndDownload(page: Page, atResult?: () => Promise<void>): Promise<Download> {
   await mainButton(page).click();
   await expect(page.getByRole('heading', { name: 'Your files are ready' })).toBeFocused({ timeout: 60000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   return download;
@@ -182,7 +184,7 @@ test.describe('marking cuts and splitting', () => {
     await expect(cutLine(page)).toHaveText('Cuts after pages 3, 9 and 10. You will get 4 files.');
     await noSidewaysScroll(page);
 
-    const download = await splitAndDownload(page);
+    const download = await splitAndDownload(page, () => expectNoNextSteps(page));
     expect(download.suggestedFilename()).toBe('pages-500-split.zip');
     await expect(page.getByText('4 files,')).toBeVisible();
     const entries = await unzip(download);
@@ -203,7 +205,7 @@ test.describe('marking cuts and splitting', () => {
     await open(page);
     await pick(page, 'form.pdf');
     await expect(cutLine(page)).toHaveText('This file has one page. You will get it back as one file.');
-    const download = await splitAndDownload(page);
+    const download = await splitAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Rotate PDF']));
     expect(download.suggestedFilename()).toBe('form-split.pdf');
     await expect(page.getByText(/, 1 page$/)).toBeVisible();
   });
@@ -354,6 +356,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7report.pdf', 'qz7report', password];
     await headersRead(seen);
+    // The result is a zip or a text file, so it shows no next steps (add-next-steps).
+    await expectNextStepAddresses(page, secrets, []);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     expect(paths(seen).has(fflatePath())).toBe(true);
     expect([...paths(seen)].some((path) => /\/split-pdf-/.test(path))).toBe(true);

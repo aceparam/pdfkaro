@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
@@ -46,9 +47,10 @@ async function drop(page: Page, names: string[]) {
   }, files);
 }
 
-async function extractAndDownload(page: Page): Promise<Download> {
+async function extractAndDownload(page: Page, atResult?: () => Promise<void>): Promise<Download> {
   await mainButton(page).click();
   await expect(page.getByRole('heading', { name: 'Your new file is ready' })).toBeFocused({ timeout: 60000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   return download;
@@ -87,7 +89,7 @@ test.describe('choosing pages and extracting', () => {
     await expect(status(page)).toHaveText('Page 1 chosen, 2 in all.');
     await expect(chosenLine(page)).toHaveText('Pages 1 and 3 chosen.');
 
-    const download = await extractAndDownload(page);
+    const download = await extractAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Rotate PDF']));
     expect(download.suggestedFilename()).toBe('text-extracted.pdf');
     await expect(page.getByText(/2 pages/)).toBeVisible();
     expect(await pagesOf(download)).toBe(2);
@@ -207,6 +209,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7report.pdf', 'qz7report', password];
     await headersRead(seen);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Compress PDF', 'Merge PDF', 'Rotate PDF']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = paths(seen);
     expect(fetched.some((path) => /\/extract-pdf-pages-/.test(path))).toBe(true);

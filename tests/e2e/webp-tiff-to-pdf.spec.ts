@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { createQpdf } from '../../src/engines/qpdf';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
@@ -44,9 +45,10 @@ async function pick(page: Page, files: Given[]) {
   await expect(items(page).filter({ hasText: 'Getting ready' })).toHaveCount(0, { timeout: 20000 });
 }
 
-async function convertAndDownload(page: Page) {
+async function convertAndDownload(page: Page, atResult?: () => Promise<void>) {
   await mainButton(page).click();
   await expect(page.getByRole('heading', { name: 'Your PDF is ready' })).toBeVisible({ timeout: 30000 });
+  await atResult?.();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download' }).click()]);
   return { name: download.suggestedFilename(), bytes: new Uint8Array(readFileSync((await download.path())!)) };
 }
@@ -155,7 +157,7 @@ test.describe('converting', () => {
     await page.getByRole('button', { name: 'Move scan.tif up' }).focus();
     await page.keyboard.press('Enter');
     await expect(status(page)).toContainText('scan.tif moved to place 1 of 2.');
-    const { name, bytes } = await convertAndDownload(page);
+    const { name, bytes } = await convertAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Add page numbers']));
     expect(name).toBe('scan.pdf');
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(4);
     expect(await checked(bytes)).toBe(0);
@@ -175,7 +177,7 @@ test.describe('converting', () => {
   test('takes a JPG on the WebP page', async ({ page }) => {
     await open(page, '/webp-to-pdf');
     await pick(page, [named('photo.jpg', readFileSync(join(here, '../fixtures/pictures/tall.jpg')))]);
-    const { bytes } = await convertAndDownload(page);
+    const { bytes } = await convertAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Add page numbers']));
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
   });
 
@@ -327,6 +329,8 @@ test.describe('nothing is uploaded', () => {
     expect(name).toBe('zx9scan.pdf');
     const secrets = ['qz7holiday.webp', 'qz7holiday', 'zx9scan.tif', 'zx9scan', 'qz7phone.heic', 'qz7phone', 'SECRET-EXIF', 'SECRET-GPS', 'SECRET-XMP', 'SECRET-UNKNOWN', 'SECRET-AFTER-RIFF'];
     await headersRead(seen);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Compress PDF', 'Merge PDF', 'Add page numbers']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = paths(seen);
     for (const wanted of [/\/webp-tiff-to-pdf-/, /\/picture-[A-Za-z0-9_-]{8}\.js$/, /\/picture-pages-/, /\/picture-thumbnail-/, /\/pdflib-/, /\/fflate-/]) {

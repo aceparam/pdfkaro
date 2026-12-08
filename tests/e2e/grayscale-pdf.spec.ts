@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFArray, PDFDocument, PDFName, PDFString, StandardFonts, rgb } from '@cantoo/pdf-lib';
 import { type BrowserContext, type ConsoleMessage, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
@@ -91,9 +92,10 @@ async function drop(page: Page, names: string[]) {
 }
 
 /** Presses the main button and downloads the result. */
-async function convertAndDownload(page: Page): Promise<{ download: Download; bytes: Uint8Array }> {
+async function convertAndDownload(page: Page, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 120000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -278,7 +280,7 @@ test.describe('turning a file grey', () => {
     await openPage(page);
     await pickReady(page, asFile('report.pdf', original));
     await recordProgress(page);
-    const { download, bytes } = await convertAndDownload(page);
+    const { download, bytes } = await convertAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Protect with a password']));
     expect(download.suggestedFilename()).toBe('report-grayscale.pdf');
     await expect(page.locator('astro-island section')).toContainText(`${formatSize(bytes.length)}, 3 pages`);
     for (const each of resultNotes) await expect(page.getByText(each)).toBeVisible();
@@ -542,6 +544,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = withEncoded(['qz7report.pdf', 'qz7report', marked, 'Qz7', 'pw#%@', 'Kv4', 'SECRET-text', 'SECRET-uri', 'https://example.invalid/SECRET-uri', 'SECRET-dest', 'SECRET-bookmark', 'SECRET-field']);
     await headersRead(seen);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Compress PDF', 'Merge PDF', 'Protect with a password']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // The engine was fetched with qpdf, fflate, the content reader (its own file since Repair PDF imports it too), the

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
@@ -49,9 +50,10 @@ async function drop(page: Page, names: string[]) {
   }, files);
 }
 
-async function reorderAndDownload(page: Page): Promise<Download> {
+async function reorderAndDownload(page: Page, atResult?: () => Promise<void>): Promise<Download> {
   await mainButton(page).click();
   await expect(page.getByRole('heading', { name: 'Your new file is ready' })).toBeFocused({ timeout: 60000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   return download;
@@ -109,7 +111,7 @@ test.describe('moving pages and reordering', () => {
     await expect(later(page, 3)).toBeFocused();
     expect(await captions(page)).toEqual(['Page 3', 'Page 1', 'Page 2', 'Page 4']);
     await expect(orderLine(page)).toHaveText(changed);
-    const download = await reorderAndDownload(page);
+    const download = await reorderAndDownload(page, () => expectNextSteps(page, ['Add page numbers', 'Compress PDF', 'Merge PDF']));
     expect(download.suggestedFilename()).toBe('mixed-reordered.pdf');
     await expect(page.getByText(/4 pages/)).toBeVisible();
     expect(await shapesOf(download)).toEqual([
@@ -284,6 +286,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7report.pdf', 'qz7report', password];
     await headersRead(seen);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Add page numbers', 'Compress PDF', 'Merge PDF']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = paths(seen);
     expect(fetched.some((path) => /\/rearrange-pdf-pages-/.test(path))).toBe(true);

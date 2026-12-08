@@ -44,8 +44,8 @@ describe('list links under a sub-path', () => {
     sentence: `${name}. Files stay on your device.`,
   });
   const tools = [
-    { id: 'merge', group: 'organise', runsIn: 'browser', phase: 1, accepts: [], related: ['split-pdf'], pages: [page('merge-pdf', 'Merge PDF')] },
-    { id: 'split', group: 'organise', runsIn: 'browser', phase: 1, accepts: [], related: ['merge-pdf'], pages: [page('split-pdf', 'Split PDF')] },
+    { id: 'merge', group: 'organise', runsIn: 'browser', phase: 1, accepts: [], related: ['split-pdf'], nextSteps: [], pages: [page('merge-pdf', 'Merge PDF')] },
+    { id: 'split', group: 'organise', runsIn: 'browser', phase: 1, accepts: [], related: ['merge-pdf'], nextSteps: [], pages: [page('split-pdf', 'Split PDF')] },
   ] as Tool[];
   const groups: Group[] = [
     {

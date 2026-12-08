@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps, expectNoNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { unzipSync } from 'fflate';
 import { formatSize } from '../../src/widget/format';
@@ -80,7 +81,7 @@ async function drop(page: Page, names: string[]) {
   }, files);
 }
 
-async function convertAndDownload(page: Page, on: Shown): Promise<{ download: Download; bytes: Uint8Array; type: string }> {
+async function convertAndDownload(page: Page, on: Shown, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array; type: string }> {
   // The type the browser gives the download is the type of the result the page makes its address from.
   // It is noted as the address is made: the Content Security Policy refuses a fetch of a blob: address.
   await page.evaluate(() => {
@@ -95,6 +96,7 @@ async function convertAndDownload(page: Page, on: Shown): Promise<{ download: Do
   });
   await mainButton(page, on).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 90000 });
+  await atResult?.();
   const link = page.getByRole('link', { name: 'Download' });
   const type = await page.evaluate((href) => (window as unknown as { madeTypes: Map<string, string> }).madeTypes.get(href!) ?? 'no address made', await link.getAttribute('href'));
   const download = page.waitForEvent('download');
@@ -267,7 +269,7 @@ test.describe('converting', () => {
     await open(page, jpgPage);
     await pickReady(page, 'text.pdf');
     await recordProgress(page);
-    const { download, bytes, type } = await convertAndDownload(page, jpgPage);
+    const { download, bytes, type } = await convertAndDownload(page, jpgPage, () => expectNoNextSteps(page));
     expect(download.suggestedFilename()).toBe('text.zip');
     expect(type).toBe('application/zip');
     const entries = unzipSync(bytes);
@@ -290,7 +292,7 @@ test.describe('converting', () => {
   test('a one-page file to PNG: one picture named after the file, typed as a PNG, with its size alone', async ({ page }) => {
     await open(page, pngPage);
     await pickReady(page, 'form.pdf');
-    const { download, bytes, type } = await convertAndDownload(page, pngPage);
+    const { download, bytes, type } = await convertAndDownload(page, pngPage, () => expectNextSteps(page, ['Image to PDF']));
     expect(download.suggestedFilename()).toBe('form.png');
     expect(type).toBe('image/png');
     expect(isPng(bytes)).toBe(true);
@@ -350,6 +352,8 @@ test.describe('converting', () => {
     await expect(mainButton(page, jpgPage)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(resultHeading(page)).toBeFocused({ timeout: 30000 });
+    // One page, one JPG: Image to PDF is its next step.
+    await expectNextSteps(page, ['Image to PDF']);
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'Download' })).toBeFocused();
     const download = page.waitForEvent('download');
@@ -486,9 +490,10 @@ async function expectNothingHeld(page: Page, context: BrowserContext, secrets: s
 }
 
 /** A converted result's download, as the visitor would press it, without fetching it from the page. */
-async function downloadOnly(page: Page, on: Shown) {
+async function downloadOnly(page: Page, on: Shown, atResult?: () => Promise<void>) {
   await mainButton(page, on).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 90000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   return download;
@@ -516,6 +521,8 @@ test.describe('nothing is uploaded', () => {
 
       const secrets = ['qz7rich.pdf', 'qz7rich', 'qz7report.pdf', 'qz7report', password, ...richSecrets, ...taggedSecrets, ...fontSecrets];
       await headersRead(seen);
+      // The result is a zip or a text file, so it shows no next steps (add-next-steps).
+      await expectNextStepAddresses(page, secrets, []);
       expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
       const fetched = fetchedPaths(seen);
       // The engine, PDF.js with its worker and data, and fflate were fetched; pdf-lib and the other engines were not.

@@ -267,6 +267,8 @@ h2:has(a) { margin-top: 1.6875rem; margin-bottom: 0.0625rem; }
 .next-steps { margin: 0; padding: 0; list-style: none; }
 .next-steps a { display: block; padding: 0.625rem 0; }
 h2.small { font-size: 1.1875rem; }
+h3.small { margin: 0 0 0.25rem; font-size: 1rem; }
+.result .muted { margin: 0; }
 
 /* ToolShell: a problem the visitor has to act on (damaged, too large, failed, a warning).
    The border in the text colour is a proposal; SPEC.md gives #d9d6cc for borders. */

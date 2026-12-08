@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, type ConsoleMessage, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
@@ -90,9 +91,10 @@ async function drop(page: Page, names: string[]) {
 }
 
 /** Presses the main button and downloads the result. */
-async function resizeAndDownload(page: Page): Promise<{ download: Download; bytes: Uint8Array }> {
+async function resizeAndDownload(page: Page, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 120000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -375,7 +377,7 @@ test.describe('resizing', () => {
     await expect(a4(page)).toBeFocused({ timeout: 30000 });
     await expectNotInMarkup(page, open);
     await letter(page).check();
-    const { download, bytes } = await resizeAndDownload(page);
+    const { download, bytes } = await resizeAndDownload(page, () => expectNextSteps(page, ['Add page numbers', 'Compress PDF', 'Merge PDF']));
     expect(download.suggestedFilename()).toBe('password-resized.pdf');
     await expectPlain(bytes);
     expect(Buffer.from(bytes).toString('latin1')).not.toContain(open);
@@ -616,6 +618,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = withEncoded(['qz7report.pdf', 'qz7report', marked, 'Qz7', 'pw#%@', 'Kv4', text, 'SECRET-hidden', 'https://example.invalid/SECRET-uri', 'SECRET-uri', 'SECRET-dest', 'SECRET-bookmark', 'SECRET-field']);
     await headersRead(seen);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Add page numbers', 'Compress PDF', 'Merge PDF']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // The engine was fetched with the page reading and the option values, and nothing of the drawing step, pdf-lib, fflate or another tool.

@@ -10,6 +10,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, type FileChooser, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNoNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { formatSize } from '../../src/widget/format';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
@@ -81,10 +82,11 @@ async function noteTypes(page: Page) {
 }
 
 /** Converts, downloads and gives the file's name, bytes and the type the page gave it. */
-async function convertAndDownload(page: Page) {
+async function convertAndDownload(page: Page, atResult?: () => Promise<void>) {
   await noteTypes(page);
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 90000 });
+  await atResult?.();
   const link = page.getByRole('link', { name: 'Download' });
   const type = await page.evaluate((href) => (window as unknown as { madeTypes: Map<string, string> }).madeTypes.get(href!) ?? 'no address made', await link.getAttribute('href'));
   const download = page.waitForEvent('download');
@@ -231,7 +233,7 @@ test.describe('converting', () => {
     await open(page);
     await pickReady(page, 'text.pdf');
     await recordProgress(page);
-    const { name, bytes, type } = await convertAndDownload(page);
+    const { name, bytes, type } = await convertAndDownload(page, () => expectNoNextSteps(page));
     expect(name).toBe('text.txt');
     expect(type).toBe('text/plain;charset=utf-8');
     expect([bytes[0], bytes[1], bytes[2]]).not.toEqual([0xef, 0xbb, 0xbf]);
@@ -408,9 +410,10 @@ async function watchedRun(page: Page, given: Given, typed?: string) {
 }
 
 /** Converts, downloads, and gives the text file read back, without fetching anything from the page. */
-async function downloadText(page: Page) {
+async function downloadText(page: Page, atResult?: () => Promise<void>) {
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 90000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -461,6 +464,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7rich.pdf', 'qz7rich', 'qz7report.pdf', 'qz7report', password, ...textLines, ...richSecrets, ...taggedSecrets, ...fontSecrets];
     await headersRead(seen);
+    // The result is a zip or a text file, so it shows no next steps (add-next-steps).
+    await expectNextStepAddresses(page, secrets, []);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // qpdf (at the pick), PDF.js with its worker and data, the thumbnail step and the engine were fetched; fflate,
