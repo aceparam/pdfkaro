@@ -83,10 +83,10 @@ describe('jobs that draw with PDF.js compare its pages with the walk (task 5.2)'
     const given: EngineTools = {
       ...allTools,
       qpdf: async () => {
-        const qpdf = (await allTools.qpdf!()) as { call(args: string[]): unknown };
+        const qpdf = (await allTools.qpdf!()) as { call(args: string[], options?: { growth?: number }): unknown };
         events.push('qpdf made');
         const call = qpdf.call.bind(qpdf);
-        qpdf.call = (args: string[]) => (events.push('qpdf call'), call(args));
+        qpdf.call = (args: string[], options?: Parameters<typeof call>[1]) => (events.push('qpdf call'), options === undefined ? call(args) : call(args, options));
         return qpdf;
       },
       pdfjs: async () => {

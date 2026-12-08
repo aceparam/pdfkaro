@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { pageTree, pageTreeCounts, repeatAllowance, treeDepthLimit } from '../../src/engines/page-tree';
 import { treeDepthLimit as pagesDepthLimit } from '../../src/engines/pages';
 import type { Dictionaries } from '../../src/engines/qpdf-dicts';
-import { chain, flatFour, listingOf, lyingCounts, nestedFour, node, page, repeated, treeFile, writePdf, treeObjects, type TreeNode } from './page-tree-helpers';
+import { chain, flatFour, indirectTypeDecoy, listingOf, lyingCounts, nestedFour, node, page, repeated, treeFile, typeRef, withIndirectType, writePdf, treeObjects, type TreeNode } from './page-tree-helpers';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, '../fixtures', name)));
 const check = async (tree: TreeNode, options: { catalogExtra?: string } = {}) => pageTree(await listingOf(treeFile(tree, options)));
@@ -93,6 +93,19 @@ describe('kids the two programs read differently', () => {
     expect(await check(nestedFour({ type: '/Page' }))).toEqual({ problem: 'shape' });
   });
 
+  it('refuses a /Type that is not a direct name, on a node, the root or a page (security M1: PDF.js resolves it)', async () => {
+    const indirect = async (tree: TreeNode, name: string) => pageTree(await listingOf(writePdf(withIndirectType(tree, name))));
+    // PDF.js shows the node as a page drawing DECOY; qpdf walks it as a node.
+    expect(pageTree(await listingOf(indirectTypeDecoy()))).toEqual({ problem: 'shape' });
+    expect(await indirect(nestedFour({ type: typeRef }), '/Pages')).toEqual({ problem: 'shape' });
+    expect(await indirect(flatFour({ type: typeRef }), '/Pages')).toEqual({ problem: 'shape' });
+    expect(await indirect(node([page('one', { type: typeRef }), page('two'), page('three'), page('four')]), '/Page')).toEqual({ problem: 'shape' });
+    // A string, not a name.
+    expect(await check(nestedFour({ type: '(Pages)' }))).toEqual({ problem: 'shape' });
+    // A node or root with another direct name, or none, still passes.
+    expect(pagesOf(await check(nestedFour({ type: null }, { type: '/Foo' }, { type: null })))).toBe(4);
+  });
+
   it('refuses a dictionary with no /Kids that is not typed /Page, including a /Pages node whose /Kids is null or missing', async () => {
     expect(await check(node([page('one', { type: '/Pages' }), page('two'), page('three'), page('four')]))).toEqual({ problem: 'shape' });
     expect(await check(nestedFour({ kidsRaw: 'null', count: 0 }, {}, { count: 2 }))).toEqual({ problem: 'shape' });
@@ -132,6 +145,13 @@ describe('depth', () => {
   it('refuses a page 65 levels below the root, and passes one 64 levels below', async () => {
     expect(await check(chain(64))).toEqual({ problem: 'depth' });
     expect(pagesOf(await check(chain(63)))).toBe(1);
+  });
+
+  it('gives depth over any other problem but too many repeats, as Repair PDF cannot fix it', async () => {
+    // A wrong /Count at the root, met before the depth: depth is still the problem given.
+    expect(await check({ ...chain(65), count: 7 })).toEqual({ problem: 'depth' });
+    // A lying /Parent on a page above the deep chain.
+    expect(await check(node([page('one', { parent: '1 0 R' }), chain(65)]))).toEqual({ problem: 'depth' });
   });
 });
 

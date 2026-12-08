@@ -100,6 +100,27 @@ test('Rotate PDF turns away ten pages whose dictionaries hold 2 million empty di
   expect(violations(seen, new URL(baseURL!).origin, ['qz7tree.pdf', 'qz7tree'], toolFiles('rotate-pdf').all)).toEqual([]);
 });
 
+test('Rotate PDF draws pages 1 and 3 of three pages whose middle page holds 2 million empty dictionaries, and no picture for page 2', async ({ page, context, baseURL }) => {
+  test.setTimeout(180_000);
+  // The smaller shape of the test above, its listing (about 26 MB) under the reading's cap, so it reads as ready and
+  // PDF.js's own reading-unit bound is what stops page 2's thumbnail in the browser (fix-page-tree-counts, stage 2).
+  await open(page, '/rotate-pdf');
+  const seen = watch(context, page);
+  await picker(page).setInputFiles(asFile('qz7small', await bombs.pageDictionaries(3, 2_000_000)));
+  const cells = page.locator('astro-island ol > li');
+  await expect(cells).toHaveCount(3, { timeout: 120_000 });
+  await expect(cells.nth(0).locator('img')).toHaveCount(1, { timeout: 10_000 });
+  for (let index = 1; index < 3; index++) await cells.nth(index).scrollIntoViewIfNeeded();
+  await expect(cells.nth(2).locator('img')).toHaveCount(1, { timeout: 10_000 });
+  await expect(cells.nth(1).locator('img')).toHaveCount(0);
+  const started = Date.now();
+  await page.evaluate(() => document.title);
+  expect(Date.now() - started).toBeLessThan(1000);
+  await noSidewaysScroll(page);
+  await headersRead(seen);
+  expect(violations(seen, new URL(baseURL!).origin, ['qz7small.pdf', 'qz7small'], toolFiles('rotate-pdf').all)).toEqual([]);
+});
+
 const pageTwo = 'Page 2 has too much drawing on it to convert here. Delete that page, or split the file, and convert the rest.';
 
 test.describe('a page past the bounds in a job', () => {

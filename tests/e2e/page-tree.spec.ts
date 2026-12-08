@@ -210,19 +210,36 @@ test.describe('nothing is uploaded while a tree is checked', () => {
       expect(violations(seen, new URL(baseURL!).origin, secrets, toolFiles(toolId).all)).toEqual([]);
       const held = await traces(page, context);
       expect(held).toMatchObject({ local: 0, session: 0, databases: 0, caches: 0, opfs: [], cookies: [] });
-      for (const secret of secrets) for (const line of consoleText) expect(line).not.toContain(secret);
+      for (const secret of secrets) {
+        expect(held.title).not.toContain(secret);
+        expect(decodeURIComponent(held.address)).not.toContain(secret);
+        for (const line of consoleText) expect(line).not.toContain(secret);
+      }
     });
   }
 
-  test('/pdf-to-jpg: a job, which now walks the page tree with qpdf first, sends nothing of the file', async ({ page, context, baseURL }) => {
-    await open(page, '/pdf-to-jpg');
-    const seen = watch(context, page);
-    await pick(page, asFile('qz7job.pdf', new Uint8Array(readFileSync(fixture('text.pdf')))));
-    const press = page.getByRole('button', { name: /and download$/ });
-    await expect(press).toBeVisible({ timeout: 60000 });
-    await press.click();
-    await expect(page.getByRole('link', { name: 'Download' })).toBeVisible({ timeout: 60000 });
-    await headersRead(seen);
-    expect(violations(seen, new URL(baseURL!).origin, ['qz7job'], toolFiles('pdf-to-images').all)).toEqual([]);
-  });
+  // PDF to JPG and PNG and PDF to text jobs now walk the page tree with qpdf first (owner, 7 Dec, "Accept").
+  for (const [path, toolId] of [['/pdf-to-jpg', 'pdf-to-images'], ['/pdf-to-text', 'pdf-to-text']] as const) {
+    test(`${path}: a job, which now walks the page tree with qpdf first, sends, keeps and logs nothing of the file`, async ({ page, context, baseURL }) => {
+      const consoleText: string[] = [];
+      page.on('console', (message) => consoleText.push(message.text()));
+      await open(page, path);
+      const seen = watch(context, page);
+      await pick(page, asFile('qz7job.pdf', new Uint8Array(readFileSync(fixture('text.pdf')))));
+      const press = page.getByRole('button', { name: /and download$/ });
+      await expect(press).toBeVisible({ timeout: 60000 });
+      await press.click();
+      await expect(page.getByRole('link', { name: 'Download' })).toBeVisible({ timeout: 60000 });
+      await headersRead(seen);
+      const secrets = ['qz7job'];
+      expect(violations(seen, new URL(baseURL!).origin, secrets, toolFiles(toolId).all)).toEqual([]);
+      const held = await traces(page, context);
+      expect(held).toMatchObject({ local: 0, session: 0, databases: 0, caches: 0, opfs: [], cookies: [] });
+      for (const secret of secrets) {
+        expect(held.title).not.toContain(secret);
+        expect(decodeURIComponent(held.address)).not.toContain(secret);
+        for (const line of consoleText) expect(line).not.toContain(secret);
+      }
+    });
+  }
 });

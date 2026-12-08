@@ -4,7 +4,7 @@
 // shape and only from an engine whose reading loads qpdf.
 
 import { describe, expect, it } from 'vitest';
-import { walkedPagesKey, type EngineModule, type InspectOutcome } from '../../src/engines/types';
+import type { EngineModule, InspectOutcome } from '../../src/engines/types';
 import { treeReasons, turnedAwayReasons } from '../../src/widget/form-limits';
 import { isFromWorker, isInspectOutcome, type FromWorker } from '../../src/workers/messages';
 import { createHandler, declared, splitWalked, type KeptDocument } from '../../src/workers/worker-core';
@@ -17,7 +17,7 @@ type Seen = { events: string[]; posted: FromWorker[] };
 
 /** A worker whose engine reads `outcome` (with the walk unless told not to) and whose PDF.js document finds `refs`. */
 function worker({
-  outcome = { kind: 'ready', pages: 3, [walkedPagesKey]: walked } as InspectOutcome & Record<string, unknown>,
+  outcome = { kind: 'ready', pages: 3, walkedPages: walked } as InspectOutcome & Record<string, unknown>,
   refs = walked as (string | Error)[],
   count = 3,
   open = 'opens' as 'opens' | 'refuses',
@@ -105,7 +105,7 @@ describe('at reading', () => {
     const plain = worker({ outcome: { kind: 'ready', pages: 3 } });
     await plain.read();
     expect(plain.seen.events).not.toContain('opened');
-    const odd = worker({ outcome: { kind: 'ready', pages: 3, [walkedPagesKey]: ['4 0 R', 'x', '8 0 R'] } });
+    const odd = worker({ outcome: { kind: 'ready', pages: 3, walkedPages: ['4 0 R', 'x', '8 0 R'] } });
     await odd.read();
     expect(odd.inspected()).toEqual({ type: 'inspected', requestId: 1, outcome: { kind: 'ready', pages: 3 } });
     expect(odd.seen.events).not.toContain('opened');
@@ -119,7 +119,7 @@ describe('a reading never waits for PDF.js', () => {
     const held = new Promise<void>((resolve) => (arrive = resolve));
     const posted: FromWorker[] = [];
     const handle = createHandler({
-      loadEngine: async () => ({ loads: { read: ['qpdf'], job: [] }, run: async () => [], inspect: async () => ({ kind: 'ready', pages: 3, [walkedPagesKey]: walked }) }) as EngineModule,
+      loadEngine: async () => ({ loads: { read: ['qpdf'], job: [] }, run: async () => [], inspect: async () => ({ kind: 'ready', pages: 3, walkedPages: walked }) }) as EngineModule,
       libraries: { qpdf: async () => ({}), pdfjs: () => held },
       tools: {},
       post: (message) => posted.push(message),
@@ -183,7 +183,7 @@ describe('the new reason', () => {
     expect(isInspectOutcome({ kind: 'unsupported', reason: 'too-many-parts' })).toBe(true);
     expect(isInspectOutcome({ kind: 'unsupported', reason: 'too-many-parts', pages: 3 })).toBe(false);
     expect(isInspectOutcome({ kind: 'unsupported', reason: 'too-many-part' })).toBe(false);
-    expect(isInspectOutcome({ kind: 'ready', pages: 3, [walkedPagesKey]: walked })).toBe(false);
+    expect(isInspectOutcome({ kind: 'ready', pages: 3, walkedPages: walked })).toBe(false);
   });
 
   it('is declared only by an engine whose reading loads qpdf, and the form gate is unchanged', () => {
@@ -204,9 +204,9 @@ describe('the new reason', () => {
   });
 
   it('splitWalked takes the ids off and keeps them only in shape', () => {
-    expect(splitWalked({ kind: 'ready', pages: 2, [walkedPagesKey]: ['1 0 R', '2 0 R'] })).toEqual({ outcome: { kind: 'ready', pages: 2 }, walked: ['1 0 R', '2 0 R'] });
-    expect(splitWalked({ kind: 'ready', pages: 3, [walkedPagesKey]: ['1 0 R', '2 0 R'] }).walked).toBeUndefined();
-    expect(splitWalked({ kind: 'damaged', [walkedPagesKey]: ['1 0 R'] })).toEqual({ outcome: { kind: 'damaged' }, walked: undefined });
+    expect(splitWalked({ kind: 'ready', pages: 2, walkedPages: ['1 0 R', '2 0 R'] })).toEqual({ outcome: { kind: 'ready', pages: 2 }, walked: ['1 0 R', '2 0 R'] });
+    expect(splitWalked({ kind: 'ready', pages: 3, walkedPages: ['1 0 R', '2 0 R'] }).walked).toBeUndefined();
+    expect(splitWalked({ kind: 'damaged', walkedPages: ['1 0 R'] })).toEqual({ outcome: { kind: 'damaged' }, walked: undefined });
     expect(splitWalked({ kind: 'ready', pages: 1 })).toEqual({ outcome: { kind: 'ready', pages: 1 }, walked: undefined });
   });
 });

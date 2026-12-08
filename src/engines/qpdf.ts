@@ -55,8 +55,13 @@ export type Qpdf = {
    * Runs qpdf with these arguments. Gives its exit code, what it wrote as its
    * answer (`out`, standard output) and everything it printed (`printed`,
    * standard output and its warnings and errors together).
+   *
+   * With `growth`, qpdf's own memory may grow by at most that many bytes during the call: a larger growth is refused,
+   * as the browser refuses memory it does not have, so qpdf stops (its allocation fails) and `refusedGrowth` is true.
+   * For a step whose memory a crafted file could otherwise take far past what any genuine file needs (the listing
+   * of dictionaries: qpdf unpacks every object stream whole, with no limit of its own).
    */
-  call(args: string[]): { code: number; out: string; printed: string };
+  call(args: string[], options?: { growth?: number }): { code: number; out: string; printed: string; refusedGrowth?: boolean };
   /** Called with each line qpdf prints while it runs, such as write progress. */
   onLine: ((line: string) => void) | null;
 };
@@ -242,25 +247,57 @@ export async function createQpdf(load: () => Promise<unknown>, wasm: string): Pr
       };
       return true;
     },
-    call(args) {
+    call(args, { growth } = {}) {
       out = '';
       printed = '';
       lines.out = [];
       lines.err = [];
       let code: number;
+      const held = growth === undefined ? undefined : holdGrowth(growth);
       try {
         code = module.callMain(args);
       } catch (error) {
-        // qpdf leaves through exit(), which Emscripten may throw as an exit status.
+        // qpdf leaves through exit(), which Emscripten may throw as an exit status. Out of memory it may abort
+        // instead: with its growth refused, that is the refusal's answer, not an error of this code.
         const status = (error as { status?: unknown }).status;
-        if (typeof status !== 'number') throw error;
-        code = status;
+        if (typeof status === 'number') code = status;
+        else if (held?.refused()) code = 2;
+        else throw error;
+      } finally {
+        held?.release();
       }
       if (lines.out.length) take('out');
       if (lines.err.length) take('err');
-      return { code, out, printed };
+      return held ? { code, out, printed, refusedGrowth: held.refused() } : { code, out, printed };
     },
   };
+
+  /**
+   * Refuses any growth of WebAssembly memory past `growth` bytes over its size when it first grows, until released.
+   * qpdf runs synchronously inside `callMain`, so the only memory that grows meanwhile on this thread is this qpdf's;
+   * the browser's own `grow` is put back when the call ends, whatever happens. Emscripten tries a refused growth
+   * again with smaller steps and then reports the allocation as failed.
+   */
+  function holdGrowth(growth: number): { refused(): boolean; release(): void } {
+    const proto = WebAssembly.Memory.prototype;
+    const grow = proto.grow;
+    let start: number | undefined;
+    let refused = false;
+    proto.grow = function (this: WebAssembly.Memory, delta: number) {
+      start ??= this.buffer.byteLength;
+      if (this.buffer.byteLength + delta * 65536 - start > growth) {
+        refused = true;
+        throw new RangeError('WebAssembly.Memory.grow(): Maximum memory size exceeded');
+      }
+      return grow.call(this, delta);
+    };
+    return {
+      refused: () => refused,
+      release: () => {
+        proto.grow = grow;
+      },
+    };
+  }
 
   function take(stream: 'out' | 'err') {
     const line = utf8.decode(new Uint8Array(lines[stream]));

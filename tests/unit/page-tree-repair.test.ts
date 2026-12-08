@@ -9,8 +9,10 @@ import { inspect, run } from '../../src/engines/tools/repair-pdf';
 import type { EngineTools } from '../../src/engines/types';
 import { splitWalked } from '../../src/workers/worker-core';
 import {
+  chain,
   craftedTrees,
   flatFour,
+  indirectTypeDecoy,
   linearized,
   listingOf,
   lyingCounts,
@@ -22,6 +24,8 @@ import {
   repeated,
   treeFile,
   treeObjects,
+  typeRef,
+  withIndirectType,
   writePdf,
 } from './page-tree-helpers';
 import { fixture, tools } from './repair-helpers';
@@ -61,6 +65,25 @@ describe('reading (task 7.1)', { timeout: 120_000 }, () => {
     for (const [what, bytes, pages] of shapes) expect(splitWalked(await inspect(bytes, undefined, tools)).outcome, what).toEqual({ kind: 'ready', pages });
   });
 
+  it('reads a file whose listing qpdf could not write the repair way, never asking qpdf for its pages (security L1)', async () => {
+    const spy = recorded();
+    const make = spy.tools.qpdf!;
+    // A qpdf that counts the pages and then fails to write its listing of dictionaries.
+    spy.tools.qpdf = async () => {
+      const qpdf = (await make()) as { call(args: string[], options?: object): { code: number; out: string; printed: string } };
+      const call = qpdf.call.bind(qpdf);
+      qpdf.call = (args, options) => {
+        const listing = args.some((arg) => arg.startsWith('@')) && new TextDecoder().decode((qpdf as unknown as { read(path: string): Uint8Array }).read('/args')).includes('--json-stream-data=none');
+        return listing ? { code: 2, out: '', printed: '' } : call(args, options);
+      };
+      return qpdf;
+    };
+    const read = await inspect(lies(), undefined, spy.tools);
+    expect(asksForPages(spy.calls)).toBe(false);
+    // pdf-lib's reading of the file then gives its pages.
+    expect(read).toEqual({ kind: 'ready', pages: 4 });
+  });
+
   it('reads a node listed twice the repair way, as today', async () => {
     const read = await inspect(nodeListedTwice(), undefined, tools);
     expect(read.kind).toBe('ready');
@@ -75,6 +98,8 @@ describe('reading (task 7.1)', { timeout: 120_000 }, () => {
       ['1,002 listings and a wrong earlier /Count', treeFile(node([node([page('x1'), page('x2')], { count: 5 }), ...many]))],
       ['1,002 listings below a node written in place', treeFile(node([node(many, { inPlace: true })]))],
       ['1,002 listings below a node written in place inside another', treeFile(node([node([node(many, { inPlace: true })], { inPlace: true })]))],
+      // Repair PDF could not fix a tree deeper than 64 levels without changing what its pages inherit (code review).
+      ['a page 66 levels below the root', treeFile(chain(65))],
     ];
     for (const [what, bytes] of shapes) {
       const spy = recorded();
@@ -119,6 +144,13 @@ describe('repairing a page tree (task 7.2)', { timeout: 300_000 }, () => {
       ['a shared indirect /Kids array', treeFile(nestedFour({ sharedKids: 'a' }, { sharedKids: 'a' }, { count: 4 }))],
       ['/Kids null leaf', craftedTrees.damaged['/Kids null leaf']()],
       ['linearized, lying', linearized('two-pages'), ['one', 'two', 'three', 'four']],
+      // Code review, stage 2: shapes the other tools send to Repair PDF that its sweep did not fix.
+      ['a root with a /Parent', treeFile(flatFour({ parent: '1 0 R' })), ['one', 'two', 'three', 'four']],
+      ['a kid naming a missing object', treeFile(node([page('one'), { raw: '999 0 R' }, page('two'), page('three'), page('four')])), ['one', 'two', 'three', 'four']],
+      ['an inner /Kids that is not an array', treeFile(node([page('one'), node([], { kidsRaw: '7', count: 0 }), page('two')])), ['one', 'two']],
+      // Security M1: an indirect /Type on a node, naming /Pages, or /Page with a drawing of its own.
+      ['an indirect /Type /Pages on a node', writePdf(withIndirectType(nestedFour({ type: typeRef }), '/Pages')), ['one', 'two', 'three', 'four']],
+      ['an indirect /Type /Page on a node', indirectTypeDecoy(), ['one', 'two', 'three', 'four']],
     ];
     for (const [what, bytes, words] of shapes) await expectRepaired(bytes, what, words);
   });

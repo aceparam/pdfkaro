@@ -488,3 +488,26 @@ describe('where qpdf finds a field\'s font (fix-flatten-font-lookup)', { timeout
     for (const [name, options] of Object.entries(cases)) expect(await drawnWith(fontPlaceForm(options)), name).toEqual(expected[name as keyof typeof cases]);
   });
 });
+
+describe('qpdf instances at read time (fix-page-tree-counts, privacy)', { timeout: 120_000 }, () => {
+  it('starts five for a readable form, and one for a file the shared reading turns away or calls damaged', async () => {
+    const counting = () => {
+      let made = 0;
+      return { tools: { ...tools, qpdf: async () => ((made += 1), tools.qpdf!()) }, made: () => made };
+    };
+    const ready = counting();
+    expect(splitWalked(await inspect(fixture('form.pdf'), undefined, ready.tools)).outcome).toMatchObject({ kind: 'ready' });
+    expect(ready.made()).toBe(5);
+    // Too large inside to check (past the listing's bounds), a page tree that lies, and a damaged file: the shared reading
+    // decides on its one qpdf, before Flatten's own bounds are checked on four more.
+    for (const [name, expected] of [['compress-json-bomb.pdf', { kind: 'unsupported', reason: 'too-many-parts' }], ['page-tree-lies.pdf', { kind: 'damaged' }], ['damaged-xref.pdf', { kind: 'damaged' }]] as const) {
+      const count = counting();
+      expect(await inspect(fixture(name), undefined, count.tools), name).toEqual(expected);
+      expect(count.made(), name).toBe(1);
+    }
+    // Too large for Flatten's own bounds (no entry a page allowed): turned away after its own four.
+    const own = counting();
+    expect(await makeInspect({ ...limits, perPage: 0 } as Limits)(fixture('form.pdf'), undefined, own.tools)).toEqual({ kind: 'unsupported' });
+    expect(own.made()).toBe(5);
+  });
+});

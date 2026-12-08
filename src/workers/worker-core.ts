@@ -1,7 +1,7 @@
 // What the tool worker does with each message, kept apart from the worker's
 // own globals so that it can be tested in Node with a made-up engine.
 
-import { walkedPagesKey, type EngineModule, type EngineTools, type InspectOutcome, type LibraryName } from '../engines/types';
+import type { EngineModule, EngineTools, InspectOutcome, LibraryName, WalkedPagesKey } from '../engines/types';
 import type { FailureKind } from '../widget/state';
 import { partName, pictureExtension } from '../widget/format';
 import { isOneOf, treeReasons } from '../widget/form-limits';
@@ -148,8 +148,8 @@ export function declared(engine: Pick<EngineModule, 'outcomes'> & Partial<Pick<E
  * page of a ready outcome. Anything else under the key is dropped, and the outcome is checked as it is.
  */
 export function splitWalked(value: unknown): { outcome: unknown; walked: readonly string[] | undefined } {
-  if (typeof value !== 'object' || value === null || !Object.hasOwn(value, walkedPagesKey)) return { outcome: value, walked: undefined };
-  const { [walkedPagesKey]: ids, ...outcome } = value as Record<string, unknown>;
+  if (typeof value !== 'object' || value === null || !Object.hasOwn(value, 'walkedPages' satisfies WalkedPagesKey)) return { outcome: value, walked: undefined };
+  const { walkedPages: ids, ...outcome } = value as Record<string, unknown>;
   const pages = (outcome as { kind?: unknown; pages?: unknown }).kind === 'ready' ? (outcome as { pages?: unknown }).pages : undefined;
   const fine = Array.isArray(ids) && typeof pages === 'number' && ids.length === pages && ids.every((id) => typeof id === 'string' && /^\d+ \d+ R$/.test(id));
   return { outcome, walked: fine ? (ids as string[]) : undefined };

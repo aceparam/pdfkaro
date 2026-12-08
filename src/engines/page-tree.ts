@@ -8,7 +8,8 @@
 // other entry is not followed. It never stops at the first problem: it records it and carries on, entering each node
 // once and looking at each indirect /Kids array once, with an explicit stack, so the work is linear in the listing and
 // the count of repeated page listings (each a copy qpdf would make) covers every reachable entry whatever other fault
-// the tree has. Past the allowance, `repeats` wins over any other problem.
+// the tree has. Past the allowance, `repeats` wins over any other problem, then `depth`: Repair PDF can fix neither, so
+// every tool turns such a file away as too many parts to check rather than sending it to Repair.
 //
 // Problem codes are fixed words; nothing of the file goes into them, an error or the console.
 
@@ -23,9 +24,10 @@ export const repeatAllowance = 1000;
  * Why a tree fails: `catalog` (no catalog, or its /Pages not an indirect dictionary with no /Parent), `count` (a node's
  * /Count is not a whole number equal to the pages below it), `repeat` (a node, an indirect /Kids array or a page object
  * reached twice), `kid` (a /Kids that is not an array, or an entry that is not an indirect dictionary), `parent` (a kid's
- * /Parent is not the node listing it, or a page listed by two nodes), `shape` (a page not typed /Page, or a node typed
- * /Page), `depth` (more than 64 levels below the root) and `repeats` (more page listings beyond the distinct pages
- * than the allowance).
+ * /Parent is not the node listing it, or a page listed by two nodes), `shape` (a page not typed with the direct name
+ * /Page, or a node or the root typed /Page or with a /Type that is not a direct name), `depth` (more than 64 levels
+ * below the root; given over any problem but `repeats`) and `repeats` (more page listings beyond the distinct pages
+ * than the allowance; given over any other problem).
  */
 export type TreeProblem = 'catalog' | 'count' | 'repeat' | 'kid' | 'parent' | 'shape' | 'depth' | 'repeats';
 
@@ -42,7 +44,19 @@ export type PageTreeCounts = {
   parents: Map<string, string>;
   /** Each indirect kid walked: a `node` (it has /Kids) or a `page`. */
   kinds: Map<string, 'node' | 'page'>;
+  /** The root's id (the catalog's /Pages), when it is an indirect dictionary. */
+  root: string | undefined;
   pages: number;
+};
+
+/**
+ * Whether a node's /Type may stand: none, or a direct name other than /Page. An indirect /Type (in qpdf's JSON, the
+ * string `N G R`) is refused: PDF.js resolves it, so a reference to the name /Page makes PDF.js show the node as a page
+ * while qpdf walks it as a node (security M1); a string is refused with it. A page's must be exactly the direct /Page.
+ */
+const nodeTyped = (dict: Dict) => {
+  const type = dict['/Type'];
+  return type === undefined || (typeof type === 'string' && type.startsWith('/') && type !== '/Page');
 };
 
 type Frame = {
@@ -57,7 +71,14 @@ type Frame = {
   depth: number;
 };
 
-function walk(listing: Dictionaries): { problem: TreeProblem | undefined; pages: (string | null)[]; counts: Map<string, number>; parents: Map<string, string>; kinds: Map<string, 'node' | 'page'> } {
+function walk(listing: Dictionaries): {
+  problem: TreeProblem | undefined;
+  pages: (string | null)[];
+  counts: Map<string, number>;
+  parents: Map<string, string>;
+  kinds: Map<string, 'node' | 'page'>;
+  root: string | undefined;
+} {
   if (!(listing.objects instanceof Map)) throw new Error('The page tree was given something other than a listing.');
   const { objects } = listing;
   const pages: (string | null)[] = [];
@@ -66,25 +87,28 @@ function walk(listing: Dictionaries): { problem: TreeProblem | undefined; pages:
   const kinds = new Map<string, 'node' | 'page'>();
   let problem: TreeProblem | undefined;
   let repeats = 0;
+  let deep = false;
   const note = (found: TreeProblem) => {
+    if (found === 'depth') deep = true;
     problem ??= found;
   };
-  const finish = () => ({ problem: repeats > repeatAllowance ? ('repeats' as const) : problem, pages, counts, parents, kinds });
-
   const dictOf = (id: unknown): Dict | undefined => {
     if (!isRef(id)) return undefined;
     const entry = objects.get(id);
     return entry && 'value' in entry && isDict(entry.value) ? entry.value : undefined;
   };
   const catalog = dictOf(listing.trailer?.['/Root']);
-  const rootId = catalog?.['/Pages'];
-  const root = dictOf(rootId);
-  if (!catalog || !root || !isRef(rootId)) {
+  const named = catalog?.['/Pages'];
+  const root = dictOf(named);
+  const rootId = root && isRef(named) ? named : undefined;
+  // Too many repeats wins over everything, then depth (Repair PDF cannot fix either: it would only turn them away).
+  const finish = () => ({ problem: repeats > repeatAllowance ? ('repeats' as const) : deep ? ('depth' as const) : problem, pages, counts, parents, kinds, root: rootId });
+  if (!catalog || !root || rootId === undefined) {
     note('catalog');
     return finish();
   }
   if (Object.hasOwn(root, '/Parent')) note('catalog');
-  if (root['/Type'] === '/Page') note('shape');
+  if (!nodeTyped(root)) note('shape');
 
   // Nodes entered, indirect /Kids arrays looked at, and each page's first listing node, so nothing is walked twice.
   const entered = new Set<string>([rootId]);
@@ -157,7 +181,7 @@ function walk(listing: Dictionaries): { problem: TreeProblem | undefined; pages:
       }
       if (dict['/Parent'] !== frame.id) note('parent');
       if (Object.hasOwn(dict, '/Kids')) {
-        if (dict['/Type'] === '/Page') note('shape');
+        if (!nodeTyped(dict)) note('shape');
         if (entered.has(entry)) {
           note('repeat');
           continue;
@@ -189,8 +213,8 @@ export function pageTree(listing: Dictionaries): PageTree {
 
 /** The same walk for Repair PDF: each indirect node's pages and each indirect kid's listing node, with the problem if any. */
 export function pageTreeCounts(listing: Dictionaries): PageTreeCounts {
-  const { problem, pages, counts, parents, kinds } = walk(listing);
-  return { problem, counts, parents, kinds, pages: pages.length };
+  const { problem, pages, counts, parents, kinds, root } = walk(listing);
+  return { problem, counts, parents, kinds, root, pages: pages.length };
 }
 
 /**

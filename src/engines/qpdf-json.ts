@@ -22,6 +22,7 @@ export {
   idOfKey,
   isDict,
   isRef,
+  listBounded,
   listDictionaries,
   longestNumber,
   maxDictionaryJson,

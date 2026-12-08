@@ -7,7 +7,9 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
-import { listDictionaries, readDictionaries } from '../../src/engines/qpdf-dicts';
+import { listBounded, listDictionaries, maxListingGrowth, outOfMemoryHere, readDictionaries } from '../../src/engines/qpdf-dicts';
+import { outOfMemory } from '../../src/widget/memory';
+import { objectStreamBomb } from './page-tree-helpers';
 import * as viaJson from '../../src/engines/qpdf-json';
 
 const require = createRequire(import.meta.url);
@@ -116,5 +118,56 @@ describe('listDictionaries', () => {
   it('reads a stand-in listing that fits', () => {
     const listed = listDictionaries(standIn({ json: goodJson, code: 0 }), [], 1 << 20);
     expect(listed).toEqual({ max: 3, objects: new Map([['1 0 R', { value: { '/Type': '/Catalog' } }]]), trailer: { '/Root': '1 0 R' } });
+  });
+});
+
+describe('the listing of a file\'s own bytes holds qpdf\'s memory to a bound (security S1)', { timeout: 120_000 }, () => {
+  it('gives over when qpdf would grow its memory past the bound unpacking an object stream, and puts the browser\'s grow back', async () => {
+    const grow = WebAssembly.Memory.prototype.grow;
+    // 64 MiB of padding against a 16 MiB bound: qpdf unpacks the whole stream to list the one object in it.
+    const bomb = await objectStreamBomb(64);
+    expect(bomb.length).toBeLessThan(200_000);
+    expect(listDictionaries(await holding(bomb), [], undefined, false, 16 * 1024 * 1024)).toBe('over');
+    expect(WebAssembly.Memory.prototype.grow).toBe(grow);
+    // Without a bound the same file lists, as it did.
+    expect(typeof listDictionaries(await holding(bomb), [])).toBe('object');
+  });
+
+  it('turns away a file whose object stream unpacks past the reading\'s bound, and lists the largest genuine shapes', async () => {
+    expect(maxListingGrowth).toBe(384 * 1024 * 1024);
+    expect(listBounded(await holding(await objectStreamBomb(480)), [])).toBe('over');
+    for (const name of ['pages-500.pdf', 'text.pdf', 'multilingual.pdf']) expect(typeof listBounded(await holding(fixture(name)), []), name).toBe('object');
+  });
+
+  it('a call with a bound that is never reached gives no refusal', async () => {
+    const qpdf = await holding(fixture('text.pdf'));
+    expect(qpdf.call(['--show-npages', '/in.pdf'], { growth: maxListingGrowth })).toMatchObject({ code: 0, refusedGrowth: false });
+  });
+});
+
+describe('running out of memory while listing (code review, stage 2)', () => {
+  it('is thrown, so the worker says so, never given as a listing that failed', () => {
+    const throwing = (error: Error): Qpdf => ({ ...standIn({ json: goodJson, code: 0 }), call: () => { throw error; } });
+    expect(() => listDictionaries(throwing(new RangeError('Array buffer allocation failed')), [])).toThrow('Array buffer allocation failed');
+    expect(() => listDictionaries(throwing(new Error('Aborted(OOM)')), [])).toThrow('Aborted(OOM)');
+    // Any other failure is still a listing that failed.
+    expect(listDictionaries(throwing(new Error('qpdf broke')), [])).toBe('failed');
+  });
+
+  it('is told by the same words as the worker\'s outOfMemory, of which the reading holds a copy', () => {
+    const samples = [
+      new RangeError('Array buffer allocation failed'),
+      new Error('Aborted(OOM)'),
+      new Error('Cannot enlarge memory arrays'),
+      new Error('could not allocate memory'),
+      new RangeError('Invalid typed array length: 1024000000'),
+      new RangeError('Invalid array buffer length'),
+      new Error('out of memory'),
+      new RangeError('Maximum call stack size exceeded'),
+      new Error('The pages could not be read.'),
+      'boom',
+      'oom',
+    ];
+    for (const sample of samples) expect(outOfMemoryHere(sample), String(sample)).toBe(outOfMemory(sample));
   });
 });

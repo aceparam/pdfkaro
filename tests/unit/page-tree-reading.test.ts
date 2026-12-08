@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { inspectPdf, readPdf } from '../../src/engines/inspect';
 import { maxDictionaryJson } from '../../src/engines/qpdf-dicts';
-import { walkedPagesKey, type EngineModule, type Inspector } from '../../src/engines/types';
+import type { EngineModule, Inspector } from '../../src/engines/types';
 import { splitWalked } from '../../src/workers/worker-core';
-import { craftedTrees, protectedCopy, qpdfPages } from './page-tree-helpers';
+import { craftedTrees, objectStreamBomb, protectedCopy, qpdfPages } from './page-tree-helpers';
 import { recordingTools } from './stamp-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
 
@@ -41,7 +41,7 @@ describe('readPdf', { timeout: 120_000 }, () => {
     const read = await readPdf(fixture('text.pdf'), undefined, recordingTools().tools);
     expect(read.tree).toBe('sound');
     expect(read.pageIds).toEqual(await qpdfPages(fixture('text.pdf')));
-    expect(read.outcome).toEqual({ kind: 'ready', pages: 3, [walkedPagesKey]: read.pageIds });
+    expect(read.outcome).toEqual({ kind: 'ready', pages: 3, walkedPages: read.pageIds });
   });
 
   it('calls page-tree-lies.pdf damaged, with no ids and no text of the file in its outcome', async () => {
@@ -64,7 +64,34 @@ describe('readPdf', { timeout: 120_000 }, () => {
       qpdf.call = (args) => (args.includes('--show-npages') ? call(args) : { code: 2, out: '', printed: '' });
       return qpdf;
     };
-    expect(await readPdf(fixture('text.pdf'), undefined, failing.tools)).toMatchObject({ outcome: { kind: 'damaged' }, tree: 'fails' });
+    expect(await readPdf(fixture('text.pdf'), undefined, failing.tools)).toMatchObject({ outcome: { kind: 'damaged' }, tree: 'unlisted' });
+  });
+
+  it('turns away a tree deeper than 64 levels as too many parts (Repair PDF could not fix it)', async () => {
+    const deep = await readPdf(craftedTrees.tooManyParts['a page 66 levels below the root'](), undefined, recordingTools().tools);
+    expect(deep).toMatchObject({ outcome: { kind: 'unsupported', reason: 'too-many-parts' }, tree: 'deep' });
+  });
+
+  it('turns away an object stream that would grow qpdf past its bound while listing (security S1), on the same one qpdf', async () => {
+    const recording = recordingTools();
+    const read = await readPdf(await objectStreamBomb(480), undefined, recording.tools);
+    expect(read).toMatchObject({ outcome: { kind: 'unsupported', reason: 'too-many-parts' }, tree: 'over' });
+    expect(recording.made()).toBe(1);
+  }, 60_000);
+
+  it('lets running out of memory while listing through, for the worker to say so', async () => {
+    const failing = recordingTools();
+    const make = failing.tools.qpdf!;
+    failing.tools.qpdf = async () => {
+      const qpdf = (await make()) as { call(args: string[]): { code: number; out: string; printed: string } };
+      const call = qpdf.call.bind(qpdf);
+      qpdf.call = (args) => {
+        if (args.includes('--show-npages')) return call(args);
+        throw new RangeError('Array buffer allocation failed');
+      };
+      return qpdf;
+    };
+    await expect(readPdf(fixture('text.pdf'), undefined, failing.tools)).rejects.toThrow('Array buffer allocation failed');
   });
 });
 
@@ -99,7 +126,7 @@ describe('every PDF tool\'s reading', { timeout: 600_000 }, () => {
         tally[expected] = (tally[expected] ?? 0) + 1;
       }
     }
-    expect(tally).toEqual({ damaged: 4 * byReader.size, 'too-many-parts': 3 * byReader.size, 'ready 4': byReader.size });
+    expect(tally).toEqual({ damaged: 5 * byReader.size, 'too-many-parts': 4 * byReader.size, 'ready 4': byReader.size });
   });
 
   it('asks a protected lying file for its password, then calls it damaged', async () => {

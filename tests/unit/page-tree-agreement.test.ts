@@ -25,6 +25,8 @@ import {
   repeated,
   treeFile,
   treeObjects,
+  typeRef,
+  indirectTypeDecoy,
   withDuplicateInObjectStream,
   withUpdate,
   writePdf,
@@ -171,6 +173,14 @@ async function randomFile(seed: number): Promise<Shape> {
     root.parent = '1 0 R';
     faults.push('root parent');
   }
+  // An indirect /Type (security M1): on a node, the root or a page, naming /Page or /Pages; PDF.js resolves it.
+  let indirectName: string | undefined;
+  if (chance(0.08)) {
+    const holder = pick<TreeNode | TreeKid>([...nodes, ...pages.map((each) => each.kid)]);
+    (holder as { type?: string | null }).type = typeRef;
+    indirectName = pick(['/Page', '/Pages']);
+    faults.push('indirect type');
+  }
   void pagesNow;
 
   let objects: Objects;
@@ -180,6 +190,11 @@ async function randomFile(seed: number): Promise<Shape> {
     // A tree the builder cannot write (an in-place node holding a shared array): written without that fault.
     for (const each of nodes) delete each.sharedKids;
     objects = treeObjects(root, { marks: true });
+  }
+  if (indirectName !== undefined) {
+    const at = Math.max(...objects.keys()) + 1;
+    for (const [number, text] of objects) if (text.includes(`/Type ${typeRef}`)) objects.set(number, text.replaceAll(`/Type ${typeRef}`, `/Type ${at} 0 R`));
+    objects.set(at, indirectName);
   }
   const nodeNumbers = [...objects].filter(([, text]) => /\/Kids/.test(text)).map(([number]) => number);
   const pageNumbers = [...objects].filter(([, text]) => /\/Contents/.test(text) && !/\/Kids/.test(text)).map(([number]) => number);
@@ -258,6 +273,7 @@ describe('agreement', { timeout: 600_000 }, () => {
       ['linearized decoy page', linearized('decoy-first')],
       ['linearized two pages', linearized('two-pages')],
       ['linearized decoy catalog', linearized('decoy-catalog')],
+      ['indirect /Type /Page on a node', indirectTypeDecoy()],
     ];
     const outcome: Record<string, string> = {};
     for (const [what, bytes] of shapes) {
@@ -278,6 +294,8 @@ describe('agreement', { timeout: 600_000 }, () => {
       'linearized decoy page': 'passes, 4',
       'linearized two pages': 'passes, 4',
       'linearized decoy catalog': 'passes, 4',
+      // PDF.js resolves the type and shows the node as a page drawing DECOY; qpdf walks it as a node (security M1).
+      'indirect /Type /Page on a node': 'shape',
     });
   });
 
@@ -310,7 +328,7 @@ describe('agreement', { timeout: 600_000 }, () => {
     // The random files must reach both outcomes and every kind of fault.
     expect(tally.passed).toBeGreaterThan(50);
     expect(tally.refused).toBeGreaterThan(50);
-    for (const fault of ['count', 'repeat page', 'page parent', 'node parent', 'page type', 'node type', 'page in place', 'node in place', 'null kids', 'raw kid', 'shared kids', 'root parent', 'node listed again', 'generation', 'linearized', 'second table', 'object stream duplicate']) {
+    for (const fault of ['count', 'repeat page', 'page parent', 'node parent', 'page type', 'node type', 'page in place', 'node in place', 'null kids', 'raw kid', 'shared kids', 'root parent', 'node listed again', 'generation', 'linearized', 'second table', 'object stream duplicate', 'indirect type']) {
       expect(tally.faults[fault] ?? 0, fault).toBeGreaterThan(0);
     }
   });

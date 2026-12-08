@@ -18,12 +18,13 @@ export const isDict = (value: unknown): value is Dict => typeof value === 'objec
  * password goes in the argument file only when it holds no line break, as the
  * file holds one argument per line; otherwise it stays in the in-memory list.
  */
-export function callWithPassword(qpdf: Qpdf, passwordArgs: readonly string[], args: readonly string[]): ReturnType<Qpdf['call']> {
+export function callWithPassword(qpdf: Qpdf, passwordArgs: readonly string[], args: readonly string[], options?: Parameters<Qpdf['call']>[1]): ReturnType<Qpdf['call']> {
   if (args.some((arg) => /[\r\n]/.test(arg))) throw new Error('An argument held a line break.');
   const inFile = passwordArgs.every((arg) => !/[\r\n]/.test(arg));
   const listed = inFile ? [...passwordArgs, ...args] : [...args];
   qpdf.write('/args', new TextEncoder().encode(`${listed.join('\n')}\n`));
-  return qpdf.call(inFile ? ['@/args'] : [...passwordArgs, '@/args']);
+  const called = inFile ? ['@/args'] : [...passwordArgs, '@/args'];
+  return options === undefined ? qpdf.call(called) : qpdf.call(called, options);
 }
 
 /** An object key in qpdf's JSON, `obj:N G R`. Anything else is not an object this code reads or writes. */
@@ -77,6 +78,17 @@ export function longestNumber(text: string): number {
   return longest;
 }
 
+/**
+ * Whether an error is the browser running out of memory: the same words as `outOfMemory` in src/widget/memory.ts, of
+ * which this is a copy, because that file is built into the tool worker and the reading step (inspect.ts, which imports
+ * this file) must not import from the worker's file (`check:worker`). `tests/unit/qpdf-dicts.test.ts` holds the two to
+ * the same answers.
+ */
+export function outOfMemoryHere(error: unknown): boolean {
+  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
+  return /out of memory|\boom\b|cannot enlarge memory|could not allocate memory|allocation failed|invalid array buffer length|invalid typed array length/i.test(text);
+}
+
 /** Why a listing gave no dictionaries: past the cap (judged from the capped file), or any other failure. */
 export type ListingFailure = 'over' | 'failed';
 
@@ -86,21 +98,25 @@ export type ListingFailure = 'over' | 'failed';
  * length is also read before it is read, and a JSON over `limit` is not parsed. Gives `'over'` when the listing passed
  * the limit, judged from the capped file before qpdf's exit code or any parsing (qpdf can finish with exit 0 after a
  * refused write, as `cappedWrite` knows): the file refused a write, it is past the limit, or the file was capped and
- * qpdf said no space was left. Gives `'failed'` for anything else that did not give a listing (qpdf did not finish, or
- * wrote something else). Nothing of the file goes into an error.
+ * qpdf said no space was left; or, with `growth`, qpdf's memory would have grown past it (`listBounded`). Gives
+ * `'failed'` for anything else that did not give a listing (qpdf did not finish, or wrote something else). Running out
+ * of memory is thrown, so the worker says so, never given as `'failed'`. Nothing of the file goes into an error.
  */
-export function listDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], limit = maxDictionaryJson, numbers = false): Dictionaries | ListingFailure {
+export function listDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], limit = maxDictionaryJson, numbers = false, growth?: number): Dictionaries | ListingFailure {
   let capped: boolean;
   let written: ReturnType<Qpdf['call']>;
   try {
     // qpdf writes into a file that refuses to grow past the limit, so it fails there; its size is still checked after.
     capped = qpdf.capFile('/dicts.json', limit);
-    written = callWithPassword(qpdf, passwordArgs, ['--json=2', '--json-key=qpdf', '--json-stream-data=none', '/in.pdf', '/dicts.json']);
-  } catch {
+    const args = ['--json=2', '--json-key=qpdf', '--json-stream-data=none', '/in.pdf', '/dicts.json'];
+    written = growth === undefined ? callWithPassword(qpdf, passwordArgs, args) : callWithPassword(qpdf, passwordArgs, args, { growth });
+  } catch (error) {
+    // Running out of memory is said as such by the worker, never as a listing that failed (a damaged file).
+    if (outOfMemoryHere(error)) throw error;
     return qpdf.refused('/dicts.json') ? 'over' : 'failed';
   }
   try {
-    if (qpdf.refused('/dicts.json') || (capped && /no space left/i.test(written.printed)) || qpdf.size('/dicts.json') > limit) return 'over';
+    if (written.refusedGrowth || qpdf.refused('/dicts.json') || (capped && /no space left/i.test(written.printed)) || qpdf.size('/dicts.json') > limit) return 'over';
   } catch {
     return 'failed';
   }
@@ -128,9 +144,29 @@ export function listDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], li
       else if ('value' in entry) found.set(id, { value: entry.value });
     }
     return { max, objects: found, trailer, ...(longest !== undefined ? { longestNumber: longest } : {}) };
-  } catch {
+  } catch (error) {
+    if (outOfMemoryHere(error)) throw error;
     return 'failed';
   }
+}
+
+/**
+ * How much qpdf's own memory may grow while it lists a file's own bytes (`listBounded`): qpdf unpacks a whole object
+ * stream into its memory to read any object in it, with no limit of its own (`--json-stream-data=none` does not stop
+ * it), so without a bound a 1 MB file grows it by a gigabyte before the cap on the JSON is reached. Set from what the
+ * listing grows qpdf's memory by on the largest files measured: 214 MiB for the worst listing under the cap (585,000
+ * dictionaries in object streams), 124 MiB for 120,000 pages, nothing for the 110 MB file (design "As built"); this is
+ * about 1.8 times the largest.
+ */
+export const maxListingGrowth = 384 * 1024 * 1024;
+
+/**
+ * `listDictionaries` for a file's own bytes (the reading every PDF tool makes, the PDF to JPG and PNG and PDF to text
+ * jobs through it, and Repair PDF's checks): qpdf's memory may grow by at most `maxListingGrowth` while it lists, and a
+ * listing that would grow it further is `'over'`, as one past the cap is.
+ */
+export function listBounded(qpdf: Qpdf, passwordArgs: readonly string[], limit = maxDictionaryJson): Dictionaries | ListingFailure {
+  return listDictionaries(qpdf, passwordArgs, limit, false, maxListingGrowth);
 }
 
 /**

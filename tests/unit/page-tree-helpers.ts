@@ -401,6 +401,34 @@ export async function qpdfPageWords(bytes: Uint8Array): Promise<{ ref: string; w
   }
 }
 
+/**
+ * A file with this tree whose node written with `type: typeRef` (or the root, with `root`) has its /Type as an
+ * indirect reference to an object holding the name `name`: a direct name is what both programs read alike.
+ */
+export function withIndirectType(root: TreeNode, name: string): Objects {
+  const objects = treeObjects(root);
+  const at = Math.max(...objects.keys()) + 1;
+  for (const [number, text] of objects) if (text.includes(`/Type ${typeRef}`)) objects.set(number, text.replace(`/Type ${typeRef}`, `/Type ${at} 0 R`));
+  objects.set(at, name);
+  return objects;
+}
+/** The placeholder a tree's `type` holds for `withIndirectType`. */
+export const typeRef = '/IndirectTypeHere';
+
+/**
+ * security M1's shape: the root lists "one", a node over "two" and "three"; that node's /Type is an indirect reference to
+ * the name /Page and it has its own /Contents drawing "DECOY". PDF.js 6.5.438 resolves the type and shows the node as a
+ * page (one, DECOY, …); qpdf walks it as a node.
+ */
+export function indirectTypeDecoy(): Uint8Array {
+  const objects = withIndirectType(node([page('one'), node([page('two'), page('three')], { type: typeRef }), page('four')]), '/Page');
+  const decoy = Math.max(...objects.keys()) + 1;
+  for (const [number, text] of objects) if (/\/Type \d+ 0 R/.test(text) && text.includes('/Kids')) objects.set(number, text.replace('/Kids', `/Contents ${decoy} 0 R /Kids`));
+  const drawn = 'BT /F1 24 Tf 72 700 Td (DECOY) Tj ET';
+  objects.set(decoy, `<< /Length ${drawn.length} >>\nstream\n${drawn}\nendstream`);
+  return writePdf(objects);
+}
+
 /** A four-page file whose third page is typed /Pages with `/Kids null`: a page to qpdf (its listing drops the key), a node to PDF.js. */
 export function kidsNullLeaf(): Uint8Array {
   const objects = treeObjects(flatFour());
@@ -427,10 +455,12 @@ export const craftedTrees = {
     'root count 3': () => treeFile(flatFour({ count: 3 })),
     'lying /Parent': () => treeFile(nestedFour({}, { kids: [page('three', { parent: '4 0 R' }), page('four')] })),
     '/Kids null leaf': kidsNullLeaf,
+    'indirect /Type /Page on a node': () => indirectTypeDecoy(),
   },
   tooManyParts: {
     '1,002 listings': () => treeFile(repeated(1002)),
     '1,002 listings below a node written in place': () => treeFile(node([node(repeated(1002).kids, { inPlace: true })])),
+    'a page 66 levels below the root': () => treeFile(chain(65)),
   },
   ready: {
     'linearized decoy': () => linearized('decoy-first'),
@@ -454,4 +484,57 @@ export function manyPages(pages: number): Uint8Array {
   ]);
   for (let at = 0; at < pages; at++) objects.set(5 + at, '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>');
   return writePdf(objects);
+}
+
+/**
+ * security S1's shape: a one-page file whose catalog names an object stored in an object stream that unpacks to
+ * `padding` MiB of spaces after it (made by `scratchpad/sec/mkbomb.mjs` in the review). qpdf unpacks the whole stream
+ * into its memory to list the object, so without a bound a file of about 1 MB grows its memory by about 2 GB. The data
+ * is packed a MiB at a time, so the test never holds the unpacked data.
+ */
+export async function objectStreamBomb(padding: number): Promise<Uint8Array> {
+  const { createDeflate } = await import('node:zlib');
+  const head = '5 0 ';
+  const object = '<< /A 1 >>';
+  const deflate = createDeflate({ level: 9 });
+  const parts: Buffer[] = [];
+  deflate.on('data', (chunk: Buffer) => parts.push(chunk));
+  const done = new Promise<void>((resolve, reject) => {
+    deflate.on('end', resolve);
+    deflate.on('error', reject);
+  });
+  deflate.write(Buffer.from(head + object, 'latin1'));
+  const spaces = Buffer.alloc(1024 * 1024, 0x20);
+  for (let at = 0; at < padding; at++) if (!deflate.write(spaces)) await new Promise((resolve) => deflate.once('drain', resolve));
+  deflate.end();
+  await done;
+  const packed = Buffer.concat(parts);
+  let out = Buffer.from('%PDF-1.7\n', 'latin1');
+  const offsets: number[] = [];
+  const add = (number: number, body: Buffer) => {
+    offsets[number] = out.length;
+    out = Buffer.concat([out, Buffer.from(`${number} 0 obj\n`, 'latin1'), body, Buffer.from('\nendobj\n', 'latin1')]);
+  };
+  add(1, Buffer.from('<< /Type /Catalog /Pages 2 0 R /X 5 0 R >>', 'latin1'));
+  add(2, Buffer.from('<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 595 842] >>', 'latin1'));
+  add(3, Buffer.from('<< /Type /Page /Parent 2 0 R >>', 'latin1'));
+  add(4, Buffer.concat([Buffer.from(`<< /Type /ObjStm /N 1 /First ${head.length} /Filter /FlateDecode /Length ${packed.length} >>\nstream\n`, 'latin1'), packed, Buffer.from('\nendstream', 'latin1')]));
+  // A cross-reference stream, object 6: object 5 is entry 0 of the object stream 4.
+  const rows: Buffer[] = [];
+  const row = (type: number, a: number, b: number) => {
+    const entry = Buffer.alloc(7);
+    entry[0] = type;
+    entry.writeUInt32BE(a, 1);
+    entry.writeUInt16BE(b, 5);
+    rows.push(entry);
+  };
+  row(0, 0, 65535);
+  for (const number of [1, 2, 3, 4]) row(1, offsets[number]!, 0);
+  row(2, 4, 0);
+  const tableAt = out.length;
+  row(1, tableAt, 0);
+  const data = Buffer.concat(rows);
+  add(6, Buffer.concat([Buffer.from(`<< /Type /XRef /Size 7 /W [1 4 2] /Root 1 0 R /Length ${data.length} >>\nstream\n`, 'latin1'), data, Buffer.from('\nendstream', 'latin1')]));
+  out = Buffer.concat([out, Buffer.from(`startxref\n${tableAt}\n%%EOF\n`, 'latin1')]);
+  return new Uint8Array(out);
 }

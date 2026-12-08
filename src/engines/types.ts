@@ -112,11 +112,12 @@ export type DeclaredOutcome = 'too-large' | 'unsupported-browser' | 'shared-budg
 /**
  * The key of the one internal field a PDF tool's reading adds beside a ready outcome (fix-page-tree-counts, design
  * decision 5): the page ids the page-tree check walked, in order, which the worker compares with PDF.js's view and
- * removes before it checks and posts the outcome, so they never reach the page.
+ * removes before it checks and posts the outcome, so they never reach the page. A type only, written as its literal
+ * where it is used: as a value it made the reading's built file import the tool worker's for one string.
  */
-export const walkedPagesKey = 'walkedPages' as const;
-/** The walked page ids under `walkedPagesKey`, beside an outcome: object ids `N G R`, one for each page, in order. */
-export type WalkedPages = { [walkedPagesKey]?: readonly string[] };
+export type WalkedPagesKey = 'walkedPages';
+/** The walked page ids under `WalkedPagesKey`, beside an outcome: object ids `N G R`, one for each page, in order. */
+export type WalkedPages = { [key in WalkedPagesKey]?: readonly string[] };
 
 /** Reads one file before a job, so the page can show its page count or a problem; a PDF tool's ready outcome may carry `WalkedPages`. */
 export type Inspector = (file: Uint8Array, password: string | undefined, tools: EngineTools) => Promise<InspectOutcome & WalkedPages>;

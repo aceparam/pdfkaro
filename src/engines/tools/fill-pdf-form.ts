@@ -51,7 +51,7 @@ import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { oneFileLimit, OutputLimit } from '../qpdf';
 import { isDict, isRef, type Dict } from '../qpdf-json';
 import { codesOf, daParts, fontWidths, layoutAnswer, textPart, type Box, type DaParts, type Shape, type Widths } from '../text-box';
-import { walkedPagesKey, type DeclaredOutcome, type Engine, type EngineModule, type EngineTools, type FormField, type InspectOutcome, type Inspector, type LeftReason, type TurnedAwayReason, type WalkedPages } from '../types';
+import type { DeclaredOutcome, Engine, EngineModule, EngineTools, FormField, InspectOutcome, Inspector, LeftReason, TurnedAwayReason, WalkedPages } from '../types';
 import { acceptedAnswers, AnswerRefused, formKeyOf, type AcceptedAnswer } from '../../widget/form-answers';
 import { hasRefusedCharacter, maxAllChoices, maxAlsoOn, maxAnswer, maxChoices, maxFields, maxLabel, withinCodePoints, type FieldCharacterRule } from '../../widget/form-limits';
 import { outOfMemory } from '../../widget/memory';
@@ -1324,7 +1324,7 @@ export function makeInspect(bounds: Limits = limits): Inspector {
     const { plan } = await formOf(tools, plain, read, bounds);
     if (plan.kind === 'turned-away') return { kind: 'unsupported', reason: plan.reason };
     // The walked page ids go on beside the outcome (fix-page-tree-counts), for the worker's comparison with PDF.js.
-    return { kind: 'ready', pages: plan.pages, fields: plan.fields.map((field) => field.description), formKey: plan.formKey, [walkedPagesKey]: outcome[walkedPagesKey] };
+    return { kind: 'ready', pages: plan.pages, fields: plan.fields.map((field) => field.description), formKey: plan.formKey, walkedPages: outcome.walkedPages };
   };
 }
 
