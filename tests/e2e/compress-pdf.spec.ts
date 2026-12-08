@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps, expectNoNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
@@ -58,9 +59,10 @@ async function drop(page: Page, names: string[]) {
   }, files);
 }
 
-async function compressAndDownload(page: Page): Promise<{ download: Download; bytes: Uint8Array }> {
+async function compressAndDownload(page: Page, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 90000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -148,7 +150,7 @@ test.describe('compressing', () => {
     await open(page);
     await pickReady(page, 'compress-scans.pdf');
     await recordProgress(page);
-    const { download, bytes } = await compressAndDownload(page);
+    const { download, bytes } = await compressAndDownload(page, () => expectNextSteps(page, ['Merge PDF', 'Split PDF', 'Protect with a password']));
     const before = readFileSync(fixture('compress-scans.pdf')).length;
     expect(download.suggestedFilename()).toBe('compress-scans-compressed.pdf');
     expect(bytes.length).toBeLessThan(before / 2);
@@ -184,6 +186,7 @@ test.describe('compressing', () => {
     await expect(page.getByText(noSmallerAdvice)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(0);
     await expect(page.getByText('Pictures that were made smaller can look slightly less sharp up close.')).toHaveCount(0);
+    await expectNoNextSteps(page);
     await page.getByRole('button', { name: 'Start again' }).click();
     await expect(page.locator('label', { hasText: 'Choose a PDF file' })).toBeVisible();
     await noSidewaysScroll(page);
@@ -341,6 +344,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7scans.pdf', 'qz7scans', 'SECRET-CAMERA-MAKE', 'SECRET-CAMERA-MODEL', 'SECRET-GPS-PLACE', 'Three scans to compress'];
     await headersRead(seen);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Merge PDF', 'Split PDF', 'Protect with a password']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // The engine, fflate and the picture reader were fetched; resampling and the qpdf JSON steps ran from what was fetched.

@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
@@ -87,10 +88,11 @@ async function showPage(page: Page, number: number, of: number) {
 }
 
 /** Presses the main button and downloads the result. */
-async function editAndDownload(page: Page): Promise<{ download: Download; bytes: Uint8Array }> {
+async function editAndDownload(page: Page, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 120000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -425,7 +427,7 @@ test.describe('editing', () => {
     await pickReady(page);
     await add(page, 'text', 'Paid in full');
     await add(page, 'whiteout');
-    await editAndDownload(page);
+    await editAndDownload(page, () => expectNextSteps(page, ['Sign PDF', 'Compress PDF', 'Protect with a password']));
     await goBack(page).click();
     // The page's preview shows again, and draws the next page when asked (the worker ended with the job).
     await expect(page.getByRole('img', { name: 'Page 1 of 3' })).toBeVisible({ timeout: 30000 });
@@ -757,6 +759,8 @@ test.describe('nothing is uploaded', () => {
     expect((await texts(bytes))[0]).toContain('Jq5word Vx2edit');
     await headersRead(seen);
     const secrets = ['qz7letter.pdf', 'qz7letter', password, 'Jq5word', 'Vx2edit'];
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Sign PDF', 'Compress PDF', 'Protect with a password']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     for (const name of [/\/edit-pdf-/, /\/stamp-/, /\/pdflib-/, /\/PagePlacer\.[A-Za-z0-9_-]{8}\.js$/, /\/PagePlacer\.[A-Za-z0-9_-]{8}\.css$/]) expect(fetched.some((path) => name.test(path)), String(name)).toBe(true);

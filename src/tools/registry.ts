@@ -506,6 +506,13 @@ export type Tool = {
   accepts: string[];
   /** Four to six related tools, by slug. A page links only to those that are published. */
   related: CatalogueSlug[];
+  /**
+   * What the result offers next (add-next-steps): at most three catalogue pages, in the order the result lists them,
+   * none repeated and none a page of this tool. A result shows only the published ones that take the file the job
+   * gave (`nextStepsFor` in src/widget/next-steps.ts), as plain links until files can be handed over between tools.
+   * Drafts for the owner's review with the page text (issue #7). Checked by tests/unit/registry.test.ts.
+   */
+  nextSteps: CatalogueSlug[];
   /** Every URL the tool serves. */
   pages: ToolPage[];
   /** The widget's words. A tool without them has no working widget yet. */
@@ -603,6 +610,7 @@ export const tools: Tool[] = [
     phase: 1,
     accepts: ['application/pdf'],
     related: ['split-pdf', 'rearrange-pdf-pages', 'rotate-pdf', 'compress-pdf', 'jpg-to-pdf'],
+    nextSteps: ['compress-pdf', 'add-page-numbers-to-pdf', 'protect-pdf'],
     pages: [
       {
         slug: 'merge-pdf',
@@ -647,6 +655,7 @@ export const tools: Tool[] = [
     phase: 1,
     accepts: ['application/pdf'],
     related: ['merge-pdf', 'extract-pdf-pages', 'delete-pdf-pages', 'rearrange-pdf-pages', 'rotate-pdf'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'rotate-pdf'],
     pages: [
       {
         slug: 'split-pdf',
@@ -693,6 +702,7 @@ export const tools: Tool[] = [
     phase: 1,
     accepts: ['application/pdf'],
     related: ['split-pdf', 'delete-pdf-pages', 'merge-pdf', 'rearrange-pdf-pages', 'rotate-pdf'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'rotate-pdf'],
     pages: [
       {
         slug: 'extract-pdf-pages',
@@ -738,6 +748,7 @@ export const tools: Tool[] = [
     phase: 1,
     accepts: ['application/pdf'],
     related: ['extract-pdf-pages', 'split-pdf', 'rearrange-pdf-pages', 'rotate-pdf', 'merge-pdf'],
+    nextSteps: ['compress-pdf', 'add-page-numbers-to-pdf', 'merge-pdf'],
     pages: [
       {
         slug: 'delete-pdf-pages',
@@ -783,6 +794,7 @@ export const tools: Tool[] = [
     phase: 1,
     accepts: ['application/pdf'],
     related: ['delete-pdf-pages', 'extract-pdf-pages', 'rotate-pdf', 'split-pdf', 'merge-pdf'],
+    nextSteps: ['add-page-numbers-to-pdf', 'compress-pdf', 'merge-pdf'],
     pages: [
       {
         slug: 'rearrange-pdf-pages',
@@ -827,6 +839,7 @@ export const tools: Tool[] = [
     phase: 1,
     accepts: ['application/pdf'],
     related: ['rearrange-pdf-pages', 'delete-pdf-pages', 'extract-pdf-pages', 'split-pdf', 'merge-pdf'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'rearrange-pdf-pages'],
     pages: [
       {
         slug: 'rotate-pdf',
@@ -873,6 +886,7 @@ export const tools: Tool[] = [
     phase: 2,
     accepts: ['application/pdf'],
     related: ['rotate-pdf', 'resize-pdf', 'split-pdf', 'compress-pdf', 'pdf-to-jpg', 'merge-pdf'],
+    nextSteps: ['resize-pdf', 'compress-pdf', 'merge-pdf'],
     pages: [
       {
         slug: 'crop-pdf',
@@ -928,6 +942,7 @@ export const tools: Tool[] = [
     phase: 2,
     accepts: ['application/pdf'],
     related: ['crop-pdf', 'rotate-pdf', 'merge-pdf', 'compress-pdf', 'add-page-numbers-to-pdf'],
+    nextSteps: ['add-page-numbers-to-pdf', 'compress-pdf', 'merge-pdf'],
     pages: [
       {
         slug: 'resize-pdf',
@@ -992,6 +1007,7 @@ export const tools: Tool[] = [
     phase: 1,
     accepts: ['image/jpeg', 'image/png'],
     related: ['merge-pdf', 'compress-pdf', 'pdf-to-jpg', 'rotate-pdf', 'rearrange-pdf-pages'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
     pages: [
       {
         slug: 'jpg-to-pdf',
@@ -1056,6 +1072,7 @@ export const tools: Tool[] = [
     phase: 1,
     accepts: ['application/pdf'],
     related: ['merge-pdf', 'split-pdf', 'delete-pdf-pages', 'jpg-to-pdf', 'pdf-to-jpg', 'compress-pdf-to-200kb'],
+    nextSteps: ['merge-pdf', 'split-pdf', 'protect-pdf'],
     pages: [
       {
         slug: 'compress-pdf',
@@ -1110,6 +1127,7 @@ export const tools: Tool[] = [
     accepts: ['application/pdf'],
     // Each page links to the others listed here but never to itself (relatedItems in queries.ts).
     related: ['compress-pdf-to-200kb', 'compress-pdf-to-500kb', 'compress-pdf-to-1mb', 'compress-pdf', 'delete-pdf-pages', 'split-pdf'],
+    nextSteps: ['fill-pdf-form', 'sign-pdf', 'protect-pdf'],
     pages: [
       {
         slug: 'compress-pdf-to-100kb',
@@ -1222,6 +1240,7 @@ export const tools: Tool[] = [
     phase: 2,
     accepts: ['application/pdf'],
     related: ['compress-pdf', 'compress-pdf-to-1mb', 'pdf-to-jpg', 'watermark-pdf', 'merge-pdf'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'protect-pdf'],
     pages: [
       {
         slug: 'grayscale-pdf',
@@ -1275,6 +1294,7 @@ export const tools: Tool[] = [
     phase: 2,
     accepts: ['application/pdf'],
     related: ['compress-pdf', 'merge-pdf', 'split-pdf', 'pdf-to-jpg', 'unlock-pdf'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'split-pdf'],
     pages: [
       {
         slug: 'repair-pdf',
@@ -1332,6 +1352,7 @@ export const tools: Tool[] = [
     phase: 2,
     accepts: ['application/pdf'],
     related: ['compress-pdf', 'merge-pdf', 'sign-pdf', 'protect-pdf', 'repair-pdf'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'protect-pdf'],
     pages: [
       {
         slug: 'flatten-pdf',
@@ -1387,6 +1408,7 @@ export const tools: Tool[] = [
     phase: 2,
     accepts: ['image/webp', 'image/tiff', 'image/jpeg', 'image/png'],
     related: ['jpg-to-pdf', 'merge-pdf', 'compress-pdf', 'pdf-to-jpg', 'rotate-pdf'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
     pages: [
       {
         slug: 'webp-to-pdf',
@@ -1462,6 +1484,7 @@ export const tools: Tool[] = [
     accepts: ['application/pdf'],
     // Each page links to the other; a page never links to itself (relatedItems in queries.ts).
     related: ['pdf-to-jpg', 'pdf-to-png', 'jpg-to-pdf', 'extract-pdf-pages', 'compress-pdf', 'split-pdf'],
+    nextSteps: ['image-to-pdf'],
     pages: [
       {
         slug: 'pdf-to-jpg',
@@ -1530,6 +1553,7 @@ export const tools: Tool[] = [
     phase: 2,
     accepts: ['application/pdf'],
     related: ['pdf-to-jpg', 'pdf-to-png', 'extract-pdf-pages', 'split-pdf', 'ocr-pdf', 'pdf-to-word'],
+    nextSteps: [],
     pages: [
       {
         slug: 'pdf-to-text',
@@ -1588,6 +1612,7 @@ export const tools: Tool[] = [
     phase: 2,
     accepts: ['application/pdf'],
     related: ['pdf-to-jpg', 'pdf-to-png', 'pdf-to-text', 'extract-pdf-pages', 'compress-pdf', 'jpg-to-pdf'],
+    nextSteps: ['image-to-pdf'],
     pages: [
       {
         slug: 'extract-images-from-pdf',
@@ -1645,6 +1670,7 @@ export const tools: Tool[] = [
     accepts: ['application/pdf'],
     // Watermark and Sign PDF are linked once they are published.
     related: ['merge-pdf', 'rearrange-pdf-pages', 'delete-pdf-pages', 'watermark-pdf', 'sign-pdf', 'compress-pdf'],
+    nextSteps: ['compress-pdf', 'protect-pdf', 'sign-pdf'],
     pages: [
       {
         slug: 'add-page-numbers-to-pdf',
@@ -1706,6 +1732,7 @@ export const tools: Tool[] = [
     accepts: ['application/pdf'],
     // Sign PDF and Protect are linked once they are published.
     related: ['add-page-numbers-to-pdf', 'sign-pdf', 'protect-pdf', 'merge-pdf', 'compress-pdf', 'rotate-pdf'],
+    nextSteps: ['compress-pdf', 'protect-pdf', 'add-page-numbers-to-pdf'],
     pages: [
       {
         slug: 'watermark-pdf',
@@ -1762,6 +1789,7 @@ export const tools: Tool[] = [
     accepts: ['application/pdf'],
     // Protect is linked once it is published.
     related: ['watermark-pdf', 'add-page-numbers-to-pdf', 'protect-pdf', 'merge-pdf', 'compress-pdf', 'jpg-to-pdf'],
+    nextSteps: ['compress-pdf', 'protect-pdf', 'merge-pdf'],
     pages: [
       {
         slug: 'sign-pdf',
@@ -1885,6 +1913,7 @@ export const tools: Tool[] = [
     phase: 2,
     accepts: ['application/pdf'],
     related: ['sign-pdf', 'flatten-pdf', 'merge-pdf', 'compress-pdf', 'protect-pdf'],
+    nextSteps: ['sign-pdf', 'flatten-pdf', 'compress-pdf'],
     pages: [
       {
         slug: 'fill-pdf-form',
@@ -1959,6 +1988,7 @@ export const tools: Tool[] = [
     phase: 2,
     accepts: ['application/pdf'],
     related: ['sign-pdf', 'fill-pdf-form', 'watermark-pdf', 'add-page-numbers-to-pdf', 'flatten-pdf', 'compress-pdf'],
+    nextSteps: ['sign-pdf', 'compress-pdf', 'protect-pdf'],
     pages: [
       {
         slug: 'edit-pdf',
@@ -2045,6 +2075,7 @@ export const tools: Tool[] = [
     phase: 1,
     accepts: ['application/pdf'],
     related: ['unlock-pdf', 'compress-pdf', 'sign-pdf', 'watermark-pdf', 'merge-pdf', 'split-pdf'],
+    nextSteps: ['compress-pdf'],
     pages: [
       {
         slug: 'protect-pdf',
@@ -2106,6 +2137,7 @@ export const tools: Tool[] = [
     phase: 1,
     accepts: ['application/pdf'],
     related: ['protect-pdf', 'compress-pdf', 'merge-pdf', 'split-pdf', 'extract-pdf-pages'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'split-pdf'],
     pages: [
       {
         slug: 'unlock-pdf',

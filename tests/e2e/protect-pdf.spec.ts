@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, type ConsoleMessage, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
@@ -91,11 +92,12 @@ async function typeTwice(page: Page, password = typed) {
 }
 
 /** Types the password twice, checks the main button now works, presses it and downloads the result. */
-async function protectAndDownload(page: Page, password = typed): Promise<{ download: Download; bytes: Uint8Array }> {
+async function protectAndDownload(page: Page, password = typed, atResult?: () => Promise<void>): Promise<{ download: Download; bytes: Uint8Array }> {
   await typeTwice(page, password);
   await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
   await mainButton(page).click();
   await expect(resultHeading(page)).toBeFocused({ timeout: 120000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   const done = await download;
@@ -382,7 +384,7 @@ test.describe('protecting', () => {
     test.setTimeout(120_000);
     await open(page);
     await pickReady(page, 'text.pdf');
-    const { download, bytes } = await protectAndDownload(page);
+    const { download, bytes } = await protectAndDownload(page, typed, () => expectNextSteps(page, ['Compress PDF']));
     expect(download.suggestedFilename()).toBe('text-protected.pdf');
     await expect(page.locator('astro-island section')).toContainText(`${formatSize(bytes.length)}, 3 pages`);
     for (const each of resultNotes) await expect(page.getByText(each)).toBeVisible();
@@ -689,6 +691,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = withEncoded(['qz7report.pdf', 'qz7report', oldPassword, newPassword, 'Qz7', 'pw#%@', 'Kv4']);
     await headersRead(seen);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Compress PDF']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = fetchedPaths(seen);
     // The engine and the option values were fetched, and nothing of the drawing step, pdf-lib, fflate or another tool.

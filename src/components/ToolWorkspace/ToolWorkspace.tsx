@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Progress } from '../../engines/types';
+import type { NextStepItem } from '../../tools/queries';
 import type { DrawingOption, PlacementOption, ToolWidgetWords } from '../../tools/registry';
 import { loadOnce } from '../../hooks/load-once';
 import { createToolWorker } from '../../hooks/tool-worker';
@@ -8,6 +9,7 @@ import { useToolRun } from '../../hooks/useToolRun';
 import { fileCount, formatSize, number, pageCount, progressLine, resultDetail, showMoreLabel, shownAnnouncement } from '../../widget/format';
 import { browserNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, workingLine } from '../../widget/failures';
 import { gridItems, pageOf } from '../../widget/items';
+import { nextStepsFor } from '../../widget/next-steps';
 import {
   chosenPicture,
   chosenValue,
@@ -69,6 +71,8 @@ type Props = {
   preset?: Record<string, string | number | boolean>;
   /** Repair PDF's address, for the damaged notice's link; undefined where no link is shown. */
   repairHref?: string;
+  /** The page's next steps from the registry; the result shows those that take the file the job gave (add-next-steps). */
+  nextSteps?: NextStepItem[];
   firstFiles: File[];
   /**
    * Called when no file is left, so the widget shows the picker alone again.
@@ -103,6 +107,8 @@ function linkStylesheet(href: string): Promise<void> {
   });
 }
 const noHold = () => {};
+/** A page with no next steps (the harness page): one empty list, so the default never changes between renders. */
+const noNextSteps: NextStepItem[] = [];
 type Placer = typeof import('../PagePlacer/PagePlacer').PagePlacer;
 /** A placed item's picture field (add-placement-pictures): its own chunk and stylesheet, fetched with the placer's by a tool whose placement has a kind that holds a picture. */
 const slotLoad = loadOnce(async () => {
@@ -186,7 +192,7 @@ const KeptAsWas = memo(
   (_, next) => next.held,
 );
 
-export default function ToolWorkspace({ toolId, accepts, words, preset, repairHref, firstFiles, onEmpty }: Props) {
+export default function ToolWorkspace({ toolId, accepts, words, preset, repairHref, nextSteps = noNextSteps, firstFiles, onEmpty }: Props) {
   const [announcement, setAnnouncementText] = useState('Getting ready');
   // The same words twice in a row would not change the page, so a screen
   // reader would not say them again; a no-break space tells the two apart.
@@ -940,6 +946,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   }
 
   if (state.step === 'done' && state.result && !isNoNewFile(state.result) && result) {
+    // The next steps that take the file the job gave: none for a zip or text (add-next-steps, decision 3).
+    const steps = nextStepsFor(nextSteps, state.result.extension);
     // A result measured against the page's target: under it, its own heading and the shared line; over it, the
     // heading, a sentence naming its size and the target, the tool's advice, and the line with the same size.
     if (target && words.sizeTarget && state.result.was !== undefined) {
@@ -951,6 +959,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
           advice={over ? overAdviceFor(words.sizeTarget.overAdvice, target) : undefined}
           file={{ name: state.result.name, detail: over ? over.detail : resultDetail(state.result), href: result.url }}
           notes={words.resultNotes}
+          nextSteps={steps}
           onStartAgain={startAgain}
           headingRef={resultRef}
         />
@@ -962,6 +971,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         heading={words.doneHeading}
         file={{ name: state.result.name, detail: resultDetail(state.result), href: result.url }}
         notes={words.resultNotes}
+        nextSteps={steps}
         // A form tool's way back to its answers, kept after the result (Fill a form, stage 2 UX), and a placement tool's
         // back to its items and their words (Edit PDF, add-edit-pdf decision 9); the same control as after a failure.
         onBack={formWords || hasPlacement ? run.backToFiles : undefined}

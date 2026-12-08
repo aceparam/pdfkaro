@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
@@ -50,9 +51,10 @@ async function drop(page: Page, names: string[]) {
   }, files);
 }
 
-async function turnAndDownload(page: Page): Promise<Download> {
+async function turnAndDownload(page: Page, atResult?: () => Promise<void>): Promise<Download> {
   await mainButton(page).click();
   await expect(page.getByRole('heading', { name: 'Your new file is ready' })).toBeFocused({ timeout: 60000 });
+  await atResult?.();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download' }).click();
   return download;
@@ -124,7 +126,7 @@ test.describe('turning pages', () => {
     await right(page, 1).click();
     await right(page, 4).click();
     await right(page, 4).click();
-    const download = await turnAndDownload(page);
+    const download = await turnAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Reorder pages']));
     expect(download.suggestedFilename()).toBe('mixed-rotated.pdf');
     await expect(page.getByText(/4 pages/)).toBeVisible();
     expect(await turnsOf(download)).toEqual([90, 0, 90, 0]);
@@ -290,6 +292,8 @@ test.describe('nothing is uploaded', () => {
 
     const secrets = ['qz7report.pdf', 'qz7report', password];
     await headersRead(seen);
+    // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
+    await expectNextStepAddresses(page, secrets, ['Compress PDF', 'Merge PDF', 'Reorder pages']);
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     const fetched = paths(seen);
     expect(fetched.some((path) => /\/rotate-pdf-/.test(path))).toBe(true);

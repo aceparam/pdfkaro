@@ -49,7 +49,7 @@ This is a shared piece with no published page, so it has no tool registry entry,
 
 ## 7. Hand checks and review
 
-- [ ] 7.1 List in the pull request, and add to issue #7, the hand checks this change cannot automate: picking from iOS Photos and Android's gallery (a HEIC photo turned into a JPG by the system picker, or turned away with the wrong-type sentence); Safari's and iOS Safari's file picker for the item button; VoiceOver and TalkBack over the status sentences (the picture's line, the reshape words, problems) and the box's new size read after a reshape; the keep-shape sentence read with the width and height fields; verify the list is in the pull request description.
+- [x] 7.1 List in the pull request, and add to issue #7, the hand checks this change cannot automate: picking from iOS Photos and Android's gallery (a HEIC photo turned into a JPG by the system picker, or turned away with the wrong-type sentence); Safari's and iOS Safari's file picker for the item button; VoiceOver and TalkBack over the status sentences (the picture's line, the reshape words, problems) and the box's new size read after a reshape; the keep-shape sentence read with the width and height fields; verify the list is in the pull request description.
 - [x] 7.2 Run the review panel, stage 2 (the `review-panel` skill), fix every must-fix finding behind a failing-first test, and put the verdicts, the owner questions and the left-for-later items (Sign PDF's picture option without the work budget) in the pull request description; verify every reviewer approves.
 
 ## Workflow follow-up

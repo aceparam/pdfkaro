@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import type { NextStepItem } from '../../tools/queries';
 import type { ToolWidgetWords } from '../../tools/registry';
 import { useFileDrop } from '../../hooks/useFileDrop';
 import { FilePicker } from '../FilePicker/FilePicker';
@@ -17,6 +18,8 @@ type Props = {
   preset?: Record<string, string | number | boolean>;
   /** Repair PDF's address, for the damaged notice: given only once it is published, on a tool that takes PDFs other than itself. */
   repairHref?: string;
+  /** The result's next steps, built from the registry (add-next-steps); none by default, as on the harness page. */
+  nextSteps?: NextStepItem[];
 };
 
 export type FileBatch = { id: number; files: File[] };
@@ -25,7 +28,7 @@ export type FileBatch = { id: number; files: File[] };
  * The one island on every tool page. Before a file is picked it is only the
  * file picker; after, it loads the workspace, which does the rest.
  */
-export function ToolWidget({ toolId, accepts, words, preset, repairHref }: Props) {
+export function ToolWidget({ toolId, accepts, words, preset, repairHref, nextSteps }: Props) {
   const [batch, setBatch] = useState<FileBatch | null>(null);
   const [returned, setReturned] = useState(false);
   const [message, setMessage] = useState('');
@@ -75,7 +78,7 @@ export function ToolWidget({ toolId, accepts, words, preset, repairHref }: Props
         </>
       ) : (
         <Suspense fallback={<p>Getting ready</p>}>
-          <ToolWorkspace toolId={toolId} accepts={accepts} words={words} preset={preset} repairHref={repairHref} firstFiles={batch.files} onEmpty={onEmpty} />
+          <ToolWorkspace toolId={toolId} accepts={accepts} words={words} preset={preset} repairHref={repairHref} nextSteps={nextSteps} firstFiles={batch.files} onEmpty={onEmpty} />
         </Suspense>
       )}
       <p role="status" className={message ? styles.message : 'visually-hidden'}>
