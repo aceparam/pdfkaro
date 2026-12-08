@@ -29,9 +29,10 @@
 import type * as PdfLib from '@cantoo/pdf-lib';
 import { decodeContent, decodesContent, maxContentBytes, PageTooLarge } from '../content';
 import { certificateEncrypted, readPdf } from '../inspect';
+import { pageTree, pageTreeCounts } from '../page-tree';
 import { freshQpdf, passwordFrom } from '../plain';
 import { cappedWrite, finished, oneFileLimit, OutputLimit, rewrite, type Qpdf } from '../qpdf';
-import { callWithArgumentFile, entryText, isDict, isRef, maxDictionaryJson, opening, passwordArgsFor, rawBatches, readDictionaries, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
+import { callWithArgumentFile, entryText, isDict, isRef, listDictionaries, maxDictionaryJson, opening, passwordArgsFor, rawBatches, readDictionaries, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
 import { rebuild } from '../rebuild';
 import type { Engine, EngineModule, EngineTools, InspectOutcome, Inspector } from '../types';
 import { inflateReadable, isZlib, type Fflate } from '../zlib';
@@ -590,9 +591,13 @@ function budgetFor(input: number): (bytes: number) => void {
  */
 export function makeInspect(given: Limits = limits): Inspector {
   return async (file, password, tools): Promise<InspectOutcome> => {
-    const { outcome, printed } = await readPdf(file, password, tools);
-    if (outcome.kind === 'ready') {
-      // qpdf's page count is the page tree's /Count; the pages qpdf will write are counted from its JSON instead.
+    const { outcome, printed, tree } = await readPdf(file, password, tools);
+    // Too many repeated page listings, or a listing past the cap, on a file qpdf reads: turned away as on every tool
+    // (fix-page-tree-counts, design decision 9), before anything asks qpdf for its pages, which would make the copies.
+    if (tree === 'repeats' || tree === 'over') return { kind: 'unsupported', reason: 'too-many-parts' };
+    if (outcome.kind === 'ready' || tree === 'fails') {
+      // qpdf's page count is the page tree's /Count; the pages qpdf will write are counted from its JSON instead. A tree
+      // that fails the check is read the same way: its repair sets the counts and parents (the sweep).
       const pages = await pagesQpdfWrites(tools, file, password);
       if (pages !== undefined) return pages > 0 ? { kind: 'ready', pages } : { kind: 'damaged' };
     } else if (outcome.kind !== 'damaged') return outcome;
@@ -787,6 +792,30 @@ async function sweep(
     for (const stream of streams) if (!pageOfStream.has(stream)) pageOfStream.set(stream, index + 1);
   }
 
+  // The page tree (fix-page-tree-counts, design decision 9): on the plain copy qpdf has already made kids written in place
+  // objects and copied repeated pages; every node's /Count is set to the pages below it, every kid's /Parent to the node
+  // listing it, every page typed /Page and no node typed /Page, so the result passes the check. A tree that already
+  // passes is left as it is, so such a file's repair is byte for byte what it was.
+  const tree = dicts ? pageTreeCounts(dicts) : undefined;
+  if (tree?.problem !== undefined) {
+    const { counts, parents, kinds } = tree;
+    const dictOf = (id: string): Dict | undefined => {
+      const held = update.get(id) as { value?: unknown } | undefined;
+      if (held && isDict(held.value)) return held.value;
+      const entry = objects.get(id);
+      return entry && 'value' in entry && isDict(entry.value) ? entry.value : undefined;
+    };
+    const fix = (id: string, change: (dict: Dict) => boolean) => {
+      const dict = dictOf(id);
+      if (!dict) return;
+      const changed: Dict = { ...dict };
+      if (change(changed)) update.set(id, { value: changed });
+    };
+    for (const [id, count] of counts) fix(id, (dict) => (dict['/Count'] === count && dict['/Type'] !== '/Page' ? false : ((dict['/Count'] = count), dict['/Type'] === '/Page' && (dict['/Type'] = '/Pages'), true)));
+    for (const [id, parent] of parents) fix(id, (dict) => (dict['/Parent'] === parent ? false : ((dict['/Parent'] = parent), true)));
+    for (const [id, kind] of kinds) if (kind === 'page') fix(id, (dict) => (dict['/Type'] === '/Page' ? false : ((dict['/Type'] = '/Page'), true)));
+  }
+
   // Damaged streams: raw data judged by our own capped decoders.
   const decoded = new Map<string, number>();
   const judged: { id: string; length: number | undefined }[] = [];
@@ -880,12 +909,25 @@ async function sweep(
 
 /**
  * What qpdf makes of the file, on the qpdf given (holding it as /in.pdf, let go when this returns): `sound` when its
- * check finishes with exit 0 and only its own lines, and the file starts with `%PDF-` and ends with `%%EOF` (nothing
- * to repair); `yes` when qpdf reads it otherwise (its check finishes, or it counts its pages); `no` when it cannot.
+ * check finishes with exit 0 and only its own lines, the file starts with `%PDF-` and ends with `%%EOF`, and its page
+ * tree passes the shared check (nothing to repair); `yes` when qpdf reads it otherwise (its check finishes, or it counts
+ * its pages); `no` when it cannot. A clean file whose listing passes the cap, or whose pages are listed too many times
+ * (turned away at reading), stops the job with `RepairFailed` before any plain copy.
  */
 function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly string[]): 'sound' | 'yes' | 'no' {
   const checked = checker.call([...passwordArgs, '--check', '/in.pdf']);
-  if (checked.code === 0 && onlyCheckLines(checked.printed) && startsWithHeader(file) && endsWithEof(file)) return 'sound';
+  if (checked.code === 0 && onlyCheckLines(checked.printed) && startsWithHeader(file) && endsWithEof(file)) {
+    // Nothing to repair also needs the page tree to pass (fix-page-tree-counts), listed on this same qpdf after its check.
+    const listed = listDictionaries(checker, passwordArgs);
+    // Turned away at reading as too many parts; a job sent one anyway stops before qpdf copies any page.
+    if (listed === 'over') throw new RepairFailed();
+    if (typeof listed !== 'string') {
+      const walked = pageTree(listed);
+      if ('pages' in walked) return 'sound';
+      if (walked.problem === 'repeats') throw new RepairFailed();
+    }
+    return 'yes';
+  }
   if (finished(checked.code)) return 'yes';
   const counted = checker.call([...passwordArgs, '--show-npages', '/in.pdf']);
   const pages = Number(counted.out.split('\n').find((line) => /^\d+$/.test(line.trim())));
@@ -969,6 +1011,9 @@ export function makeRun(given: Limits = limits, { route }: { route?: 'pdflib' } 
     onProgress({ stage: 'writing', percent: 55 });
     const final = await fresh(out);
     if (!finished(final.call(['--check', '/in.pdf']).code)) throw new RepairFailed();
+    // The result's page tree must pass the shared check, listed on the same qpdf (fix-page-tree-counts).
+    const listed = listDictionaries(final, []);
+    if (typeof listed === 'string' || !('pages' in pageTree(listed))) throw new RepairFailed();
     onProgress({ stage: 'writing', percent: 95 });
     onProgress({ stage: 'writing', percent: 100 });
     return [out];

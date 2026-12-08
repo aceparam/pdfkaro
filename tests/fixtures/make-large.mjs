@@ -5,10 +5,14 @@
 //   node tests/fixtures/make-large.mjs --hostile-jpeg [output path]      JPGs of 49 million pixels on a page no step scales
 //   node tests/fixtures/make-large.mjs --hostile-lossless [output path]  lossless pictures of 49 million pixels, every step scaling them
 //   node tests/fixtures/make-large.mjs --vector [output path]            about 100 MB of compressed, dense coloured drawing
+//   node tests/fixtures/make-large.mjs --dictionaries [output path]      600,000 tiny dictionaries in object streams
 // The default path is in the system's temporary folder. --scans to --hostile-lossless are for Compress to a target
 // size's measurements (add-compress-to-target, task 3.3): the hostile files are built to plan at its pixel-work budget.
 // --vector is for Grayscale PDF's (add-grayscale-pdf, task 3.3): pages of coloured shapes, lines and text, each
 // page's one content stream 60 MiB once decoded, under the 64 MiB a page may decode to.
+// --dictionaries is for the page-tree check's measurements (fix-page-tree-counts, task 8.1): one page, and 600,000 tiny
+// dictionaries packed by qpdf into object streams, a file of about 5 MB whose listing of dictionaries is just under the
+// 64 MB cap every PDF tool's reading now lists: the worst shape that cap lets through.
 
 import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
@@ -16,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
-const kinds = ['--scans', '--lossless', '--hostile-jpeg', '--hostile-lossless', '--vector'];
+const kinds = ['--scans', '--lossless', '--hostile-jpeg', '--hostile-lossless', '--vector', '--dictionaries'];
 const kind = kinds.includes(process.argv[2]) ? process.argv[2] : undefined;
 const pathArgument = kind ? process.argv[3] : process.argv[2];
 const defaults = {
@@ -26,6 +30,7 @@ const defaults = {
   '--hostile-jpeg': 'pdfkaro-hostile-jpeg.pdf',
   '--hostile-lossless': 'pdfkaro-hostile-lossless.pdf',
   '--vector': 'pdfkaro-large-vector.pdf',
+  '--dictionaries': 'pdfkaro-many-dictionaries.pdf',
 };
 const target = resolve(pathArgument ?? join(tmpdir(), defaults[kind]));
 if (target.startsWith(resolve('.') + '/')) {
@@ -122,7 +127,32 @@ async function jpegOf(samples, width, height, quality) {
 
 const a4 = { width: 595, height: 842, pixelsWide: 2480, pixelsHigh: 3508 };
 let bytes;
-if (kind === '--scans') {
+if (kind === '--dictionaries') {
+  // One page, then the dictionaries, each referenced by nothing, written plainly and packed by qpdf.
+  const count = 600_000;
+  const head = '<< /Type /Catalog /Pages 2 0 R >>';
+  const content = 'BT /F1 24 Tf 72 700 Td (x) Tj ET';
+  const fixed = [head, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>', `<< /Length ${content.length} >>\nstream\n${content}\nendstream`];
+  const parts = ['%PDF-1.7\n'];
+  const offsets = [];
+  let at = parts[0].length;
+  const add = (body) => {
+    const text = `${offsets.length + 1} 0 obj\n${body}\nendobj\n`;
+    offsets.push(at);
+    parts.push(text);
+    at += text.length;
+  };
+  for (const body of fixed) add(body);
+  for (let n = 0; n < count; n++) add(`<< /K ${n} /L [1 2] >>`);
+  const rows = offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+  parts.push(`xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${rows}trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${at}\n%%EOF\n`);
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const qpdf = await require('@neslinesli93/qpdf-wasm')({ locateFile: () => require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm'), noInitialRun: true, print: () => {}, printErr: () => {} });
+  qpdf.FS.writeFile('/in.pdf', Buffer.from(parts.join(''), 'latin1'));
+  qpdf.callMain(['--object-streams=generate', '--preserve-unreferenced', '--static-id', '/in.pdf', '/out.pdf']);
+  bytes = Buffer.from(qpdf.FS.readFile('/out.pdf'));
+} else if (kind === '--scans') {
   // A4 scans at 300 pixels to the inch, colour JPGs at quality 90, until the file passes 100 MB.
   const pictures = [];
   let total = 0;

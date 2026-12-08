@@ -232,6 +232,24 @@ The files over each of Compress to a target size's targets are made by `tests/e2
 | `multilingual.pdf` | Ready, 5 pages |
 | `chinese-unembedded.pdf` | Ready, 1 page |
 | `grey-only.pdf` | Ready, 2 pages |
+| `page-tree-lies.pdf` | Damaged: its page tree's inner counts lie, so the page-tree check refuses it (fix-page-tree-counts); with the link to Repair PDF on the page |
+| `compress-json-bomb.pdf` | Too many parts to check (`unsupported`, `too-many-parts`): its listing of dictionaries passes the 64 MB cap, so the tree cannot be checked (fix-page-tree-counts). It was ready, 1 page, before |
+
+Every file not named above reads as it did before the page-tree check, with the same page count.
+
+### The page-tree check on every tool (fix-page-tree-counts)
+
+Every tool that reads PDFs now walks the page tree when it reads a file. The rows for `compress-json-bomb.pdf` in the sections below record what each engine does when its job is given the file straight; on the page, every tool turns it away at reading, and no job starts. Recorded on 8 Dec 2026 by running every engine on every fixture (every other outcome and output byte for byte as before, with `Date.now` fixed and the trailer `/ID` aside).
+
+| Tool | `page-tree-lies.pdf` read | `page-tree-lies.pdf` given straight to the job | `compress-json-bomb.pdf` read |
+| --- | --- | --- | --- |
+| Merge PDF, Split PDF, Extract pages, Delete pages, Reorder pages, Rotate PDF, Compress PDF, Protect with a password | Damaged, with the Repair link | Written as qpdf reads it ("one, two, three, four"), keeping the lying counts; never reached from the page | Too many parts to check |
+| Compress to a target size | Damaged, with the Repair link | No smaller file (it is under every target) | Too many parts to check |
+| Remove a password | Damaged, with the Repair link | No new file (nothing to remove) | Too many parts to check |
+| Add page numbers, Watermark, Sign PDF, Edit PDF, Crop PDF, Resize pages, Grayscale PDF, Flatten PDF, Fill a form | Damaged, with the Repair link | "The pages could not be read.": the shared page reading checks the tree on the plain copy | Too many parts to check (Fill a form gives its own advice) |
+| Extract images | Damaged, with the Repair link | Stops as `output-too-large`, as for any page reading it cannot do | Too many parts to check |
+| PDF to JPG and PNG, PDF to text | Damaged, with the Repair link | "The pages could not be read.": the job walks the file with qpdf before PDF.js opens it. `damaged-xref.pdf`, `damaged-cut.pdf`, `not-a-pdf.pdf` and `compress-json-bomb.pdf` given straight stop the same way (PDF.js used to repair `damaged-xref.pdf` and draw it) | Too many parts to check |
+| Repair PDF | Ready, 4 pages; repaired with counts 2, 1 and 4 and its pages "one, two, three, four", passing the check (1,110 bytes) | The same | Too many parts to check; its job given the file straight stops as too damaged, never saying there is no damage |
 
 ### Merge PDF (`src/engines/tools/merge-pdf.ts`)
 

@@ -1,0 +1,164 @@
+// Repair PDF and the page-tree check (fix-page-tree-counts, design decision 9, tasks 7.1 and 7.2): a tree that fails is
+// read as ready with the pages qpdf will write and repaired so it passes; too many repeated listings and a listing past
+// the cap are turned away before anything asks qpdf for its pages; "nothing to repair" needs the tree to pass; and the
+// result's tree is checked on the final qpdf before the file is given.
+
+import { describe, expect, it } from 'vitest';
+import { pageTree, pageTreeCounts } from '../../src/engines/page-tree';
+import { inspect, run } from '../../src/engines/tools/repair-pdf';
+import type { EngineTools } from '../../src/engines/types';
+import { splitWalked } from '../../src/workers/worker-core';
+import {
+  craftedTrees,
+  flatFour,
+  linearized,
+  listingOf,
+  lyingCounts,
+  nestedFour,
+  node,
+  page,
+  pdfjsPages,
+  qpdfPageWords,
+  repeated,
+  treeFile,
+  treeObjects,
+  writePdf,
+} from './page-tree-helpers';
+import { fixture, tools } from './repair-helpers';
+import { noRequestsOrLogs } from './repair-setup';
+import { recordingTools } from './stamp-helpers';
+
+noRequestsOrLogs();
+
+/** Tools that record every qpdf call, with the drawing step's for PDF.js. */
+function recorded(): { tools: EngineTools; made: () => number; calls: string[][][] } {
+  const recording = recordingTools();
+  return { tools: { ...tools, ...recording.tools, fflate: tools.fflate! }, made: recording.made, calls: recording.calls };
+}
+
+const lies = () => fixture('page-tree-lies.pdf');
+const asksForPages = (calls: string[][][]) => calls.flat().some((args) => args.includes('--json-key=pages'));
+
+/** A node listed twice by the root, its count saying so: qpdf calls it a loop. */
+function nodeListedTwice(): Uint8Array {
+  const objects = treeObjects(nestedFour());
+  objects.set(2, objects.get(2)!.replace('/Kids [4 0 R ', '/Kids [4 0 R 4 0 R ').replace('/Count 4', '/Count 6'));
+  return writePdf(objects);
+}
+
+describe('reading (task 7.1)', { timeout: 120_000 }, () => {
+  it('reads a tree that fails as ready, with the pages qpdf will write', async () => {
+    const shapes: [string, Uint8Array, number][] = [
+      ['page-tree-lies.pdf', lies(), 4],
+      ['root count 3', craftedTrees.damaged['root count 3'](), 4],
+      ['root count 6', treeFile(flatFour({ count: 6 })), 4],
+      ['lying /Parent', craftedTrees.damaged['lying /Parent'](), 4],
+      ['/Kids null leaf', craftedTrees.damaged['/Kids null leaf'](), 4],
+      ['page with no /Type', treeFile(node([page('one', { type: null }), page('two'), page('three'), page('four')])), 4],
+      ['page written in place', treeFile(node([page('one'), page('two', { inPlace: true }), page('three'), page('four')])), 4],
+      ['page listed twice', treeFile(node([page('one'), page('two'), page('one', { same: true }), page('three')])), 4],
+    ];
+    for (const [what, bytes, pages] of shapes) expect(splitWalked(await inspect(bytes, undefined, tools)).outcome, what).toEqual({ kind: 'ready', pages });
+  });
+
+  it('reads a node listed twice the repair way, as today', async () => {
+    const read = await inspect(nodeListedTwice(), undefined, tools);
+    expect(read.kind).toBe('ready');
+  });
+
+  it('turns away a listing past the cap and too many repeated listings, as every tool does, never asking qpdf for its pages', async () => {
+    const many = repeated(1002).kids;
+    const shapes: [string, Uint8Array][] = [
+      ['compress-json-bomb.pdf', fixture('compress-json-bomb.pdf')],
+      ['1,002 listings', treeFile(repeated(1002))],
+      ['1,002 listings and a lying /Parent on page 1', treeFile(node([page('one', { parent: '1 0 R' }), ...many.slice(1)]))],
+      ['1,002 listings and a wrong earlier /Count', treeFile(node([node([page('x1'), page('x2')], { count: 5 }), ...many]))],
+      ['1,002 listings below a node written in place', treeFile(node([node(many, { inPlace: true })]))],
+      ['1,002 listings below a node written in place inside another', treeFile(node([node([node(many, { inPlace: true })], { inPlace: true })]))],
+    ];
+    for (const [what, bytes] of shapes) {
+      const spy = recorded();
+      expect(await inspect(bytes, undefined, spy.tools), what).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
+      expect(asksForPages(spy.calls), what).toBe(false);
+    }
+  });
+});
+
+/** A repaired file's tree passes, PDF.js and qpdf find the same pages drawing the same words, and it is not linearized. */
+async function expectRepaired(bytes: Uint8Array, what: string, words?: string[]) {
+  const outputs = await run([bytes.slice()], { passwords: [undefined] }, () => {}, tools);
+  expect(outputs, what).toHaveLength(1);
+  const out = outputs[0]!;
+  const tree = pageTree(await listingOf(out));
+  expect('pages' in tree ? 'passes' : tree.problem, what).toBe('passes');
+  const qpdf = await qpdfPageWords(out);
+  expect(await pdfjsPages(out, tools), what).toEqual({ count: qpdf!.length, pages: qpdf });
+  if (words) expect(qpdf!.map((each) => each.word), what).toEqual(words);
+  expect(Buffer.from(out).toString('latin1'), what).not.toContain('/Linearized');
+  return out;
+}
+
+describe('repairing a page tree (task 7.2)', { timeout: 300_000 }, () => {
+  it('gives page-tree-lies.pdf counts 2, 1 and 4, its four pages in order, passing qpdf --check', async () => {
+    const out = await expectRepaired(lies(), 'page-tree-lies.pdf', ['one', 'two', 'three', 'four']);
+    const counts = pageTreeCounts(await listingOf(out));
+    expect([...counts.counts.values()].sort()).toEqual([1, 2, 4]);
+  });
+
+  it('repairs every shape of the repair-pdf delta so its tree passes and both programs read it alike', async () => {
+    const shapes: [string, Uint8Array, string[]?][] = [
+      ['lying counts', treeFile(lyingCounts()), ['one', 'two', 'three', 'four']],
+      ['root count 3', treeFile(flatFour({ count: 3 })), ['one', 'two', 'three', 'four']],
+      ['root count 6', treeFile(flatFour({ count: 6 })), ['one', 'two', 'three', 'four']],
+      ['lying /Parent', craftedTrees.damaged['lying /Parent'](), ['one', 'two', 'three', 'four']],
+      ['page written in place', treeFile(node([page('one'), page('two', { inPlace: true }), page('three'), page('four')])), ['one', 'two', 'three', 'four']],
+      ['page with no /Type', treeFile(node([page('one', { type: null }), page('two'), page('three'), page('four')])), ['one', 'two', 'three', 'four']],
+      ['a /Page with /Kids', treeFile(nestedFour({ type: '/Page' })), ['one', 'two', 'three', 'four']],
+      ['page listed twice', treeFile(node([page('one'), page('two'), page('one', { same: true }), page('three')])), ['one', 'two', 'one', 'three']],
+      ['node listed twice', nodeListedTwice()],
+      ['a shared indirect /Kids array', treeFile(nestedFour({ sharedKids: 'a' }, { sharedKids: 'a' }, { count: 4 }))],
+      ['/Kids null leaf', craftedTrees.damaged['/Kids null leaf']()],
+      ['linearized, lying', linearized('two-pages'), ['one', 'two', 'three', 'four']],
+    ];
+    for (const [what, bytes, words] of shapes) await expectRepaired(bytes, what, words);
+  });
+
+  it('still gives no file for text.pdf, and for a sound tree whose check is clean', async () => {
+    expect(await run([fixture('text.pdf')], { passwords: [undefined] }, () => {}, tools)).toEqual([]);
+    expect(await run([treeFile(flatFour())], { passwords: [undefined] }, () => {}, tools)).toEqual([]);
+  });
+
+  it('makes the qpdf instances a readable file made before: a lying file as a damaged one qpdf reads', async () => {
+    const lying = recorded();
+    await run([lies()], { passwords: [undefined] }, () => {}, lying.tools);
+    const warned = recorded();
+    await run([fixture('warning.pdf')], { passwords: [undefined] }, () => {}, warned.tools);
+    expect(lying.made()).toBe(warned.made());
+    // A sound file is read once and needs nothing more, as before.
+    const sound = recorded();
+    await run([fixture('text.pdf')], { passwords: [undefined] }, () => {}, sound.tools);
+    expect(sound.made()).toBe(1);
+  });
+});
+
+describe('every result passes the check (task 7.3)', { timeout: 600_000 }, () => {
+  it('on every fixture and the 36 damaged kinds, each file given has a page tree that passes', async () => {
+    const { readdirSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { damagedKinds, password } = await import('./repair-helpers');
+    const inputs: [string, Uint8Array, string?][] = readdirSync(join(__dirname, '../fixtures'))
+      .filter((name) => name.endsWith('.pdf'))
+      .map((name) => [name, fixture(name), ['password.pdf', 'compress-password.pdf'].includes(name) ? password : undefined]);
+    for (const kind of await damagedKinds()) inputs.push([kind.name, kind.bytes]);
+    let given = 0;
+    for (const [what, bytes, secret] of inputs) {
+      const outputs = await run([bytes.slice()], { passwords: [secret] }, () => {}, tools).catch(() => []);
+      for (const out of outputs) {
+        const tree = pageTree(await listingOf(out));
+        expect('pages' in tree ? 'passes' : tree.problem, what).toBe('passes');
+        given++;
+      }
+    }
+    expect(given).toBeGreaterThan(36);
+  });
+});

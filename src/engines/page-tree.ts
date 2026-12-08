@@ -36,7 +36,14 @@ export type PageTree = { pages: string[] } | { problem: TreeProblem };
  * The same walk, for Repair PDF: the problem if any, and for every indirect node the pages found below it and for
  * every indirect kid the indirect node that listed it first, so a repair can set each /Count and /Parent.
  */
-export type PageTreeCounts = { problem: TreeProblem | undefined; counts: Map<string, number>; parents: Map<string, string>; pages: number };
+export type PageTreeCounts = {
+  problem: TreeProblem | undefined;
+  counts: Map<string, number>;
+  parents: Map<string, string>;
+  /** Each indirect kid walked: a `node` (it has /Kids) or a `page`. */
+  kinds: Map<string, 'node' | 'page'>;
+  pages: number;
+};
 
 type Frame = {
   /** The node's id, or null for a node written in place. */
@@ -50,18 +57,19 @@ type Frame = {
   depth: number;
 };
 
-function walk(listing: Dictionaries): { problem: TreeProblem | undefined; pages: (string | null)[]; counts: Map<string, number>; parents: Map<string, string> } {
+function walk(listing: Dictionaries): { problem: TreeProblem | undefined; pages: (string | null)[]; counts: Map<string, number>; parents: Map<string, string>; kinds: Map<string, 'node' | 'page'> } {
   if (!(listing.objects instanceof Map)) throw new Error('The page tree was given something other than a listing.');
   const { objects } = listing;
   const pages: (string | null)[] = [];
   const counts = new Map<string, number>();
   const parents = new Map<string, string>();
+  const kinds = new Map<string, 'node' | 'page'>();
   let problem: TreeProblem | undefined;
   let repeats = 0;
   const note = (found: TreeProblem) => {
     problem ??= found;
   };
-  const finish = () => ({ problem: repeats > repeatAllowance ? ('repeats' as const) : problem, pages, counts, parents });
+  const finish = () => ({ problem: repeats > repeatAllowance ? ('repeats' as const) : problem, pages, counts, parents, kinds });
 
   const dictOf = (id: unknown): Dict | undefined => {
     if (!isRef(id)) return undefined;
@@ -113,6 +121,7 @@ function walk(listing: Dictionaries): { problem: TreeProblem | undefined; pages:
     parent.found += 1;
     pages.push(id);
     if (id === null) return;
+    kinds.set(id, 'page');
     const first = listedBy.get(id);
     if (first === undefined) {
       listedBy.set(id, parent.token);
@@ -154,6 +163,7 @@ function walk(listing: Dictionaries): { problem: TreeProblem | undefined; pages:
           continue;
         }
         entered.add(entry);
+        kinds.set(entry, 'node');
         if (frame.id !== null) parents.set(entry, frame.id);
         enter(entry, dict, frame);
       } else {
@@ -179,8 +189,8 @@ export function pageTree(listing: Dictionaries): PageTree {
 
 /** The same walk for Repair PDF: each indirect node's pages and each indirect kid's listing node, with the problem if any. */
 export function pageTreeCounts(listing: Dictionaries): PageTreeCounts {
-  const { problem, pages, counts, parents } = walk(listing);
-  return { problem, counts, parents, pages: pages.length };
+  const { problem, pages, counts, parents, kinds } = walk(listing);
+  return { problem, counts, parents, kinds, pages: pages.length };
 }
 
 /**

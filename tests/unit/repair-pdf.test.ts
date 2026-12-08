@@ -74,7 +74,8 @@ describe('what the engine declares', () => {
     const { readFileSync } = await import('node:fs');
     const source = readFileSync(join(__dirname, '../../src/engines/tools/repair-pdf.ts'), 'utf8');
     const imports = [...source.matchAll(/^import (?:type )?.* from '([^']+)';$/gm)].map((match) => match[1]);
-    expect(imports.sort()).toEqual(['../content', '../inspect', '../plain', '../qpdf', '../qpdf-json', '../rebuild', '../types', '../zlib', '@cantoo/pdf-lib'].sort());
+    // The page-tree check (fix-page-tree-counts) reads and repairs a tree that fails.
+    expect(imports.sort()).toEqual(['../content', '../inspect', '../page-tree', '../plain', '../qpdf', '../qpdf-json', '../rebuild', '../types', '../zlib', '@cantoo/pdf-lib'].sort());
     expect(source).toMatch(/import type \* as PdfLib from '@cantoo\/pdf-lib';/);
     // Never pdf-lib's recursive page walks, and never qpdf's decoded data on standard output.
     expect(source).not.toMatch(/\.getPageCount\(|\.getPages\(|\.getForm\(/);
