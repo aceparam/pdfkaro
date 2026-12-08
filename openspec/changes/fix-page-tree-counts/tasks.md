@@ -63,7 +63,7 @@ No registry entry, engine of its own, page text, dependency or `LICENSES.md` dep
 
 ## 11. Review
 
-- [ ] 11.1 Run the review panel, stage 2 (`review-panel` skill), and settle every must-fix finding with failing-first tests. Put the verdicts, the measurements, the screenshots, the owner's 7 Dec decisions (both sets) and the open questions (design "Owner questions": reading time and memory, the draft words with Split PDF's "parts", the repeated-listing allowance and its too-many-parts notice with no Repair link; none blocking) in the pull request description.
+- [ ] 11.1 Run the review panel, stage 2 (`review-panel` skill), and settle every must-fix finding with failing-first tests. Put the verdicts, the measurements, the screenshots, the owner's 7 Dec decisions (both sets) and the open questions (design "Owner questions" 1 to 12: reading time and memory, the draft words with Split PDF's "parts", the repeated-listing allowance and its too-many-parts notice with no Repair link, the comparison gaps, weight, the 384 MiB memory bound, Repair's output-limit sentence, deep trees with no Repair link, and the address rule riding along; none blocking), with the address rule (departure 23) under its own heading saying it reaches every tool page and Edit PDF's preview in the pull request description.
 
 ## 12. Stage 2 findings (8 Dec 2026)
 

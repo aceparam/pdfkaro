@@ -197,7 +197,7 @@ Built on branch `claude/page-count-plan` (8 Dec 2026). Departures from the plan 
 11. **Flatten PDF's depth test**: a tree deeper than 64 levels now stops in the shared page reading, so Flatten's own depth cut is no longer reached from such a file.
 12. **The PDF to JPG and PNG and PDF to text jobs on 120,000 pages** were not run to the end (PDF to text takes about 36 minutes): PDF to JPG and PNG stops at once there (more pages than one zip holds) and was measured to that stop; PDF to text was measured over its first 2,000 pages.
 13. **The thumbnail cap's 2-million-dictionary page tree** (`thumbnail-cap.spec.ts`, Rotate PDF) now reads as too many parts to check (its listing is about 256 MB): the browser test asserts that, and since stage 2 a smaller shape (three pages, the middle one holding 2 million empty dictionaries, a listing of about 26 MB) reads as ready and keeps PDF.js's reading-unit bound tested in the browser (page 2 gets no picture). `fill-pdf-form.spec.ts` and `flatten-pdf.spec.ts` say the shared too-many-parts words for `compress-json-bomb.pdf`.
-14. **The tool worker grows by 514 B gzip**, not "only by the new reason's string" as task 8.2 planned: the comparison with PDF.js (decision 5), the walks it keeps and the `tree-mismatch` message are worker code. Recorded under Weight; owner question 6.
+14. **The tool worker grows by 514 B gzip** at stage 1 (545 B in all, see Weight), not "only by the new reason's string" as task 8.2 planned: the comparison with PDF.js (decision 5), the walks it keeps and the `tree-mismatch` message are worker code. Recorded under Weight; owner question 6.
 
 Stage 2 review (8 Dec 2026), fixes that changed behaviour or a figure:
 
@@ -271,6 +271,8 @@ Fetched after a pick, every PDF page: +2.0 to +2.1 KB (Merge PDF +2,485 B, PDF t
 
 After the stage 2 fixes (gzip, level 9, against the figures above): `inspect-*.js` 2,396 → 2,669 B (+273: `listBounded` and the copy of the out-of-memory words, departures 16 and 17); `tool.worker-*.js` 8,700 → 8,708 B (the walked-pages key written as a literal, departure 18); `qpdf-*.js` (the wrapper, fetched after every pick on every PDF page) now 1,641 B with the memory bound; `repair-pdf-*.js` 9,441 B (its sweep and walk fixes, departures 15, 21 and 22). Most fetched after a pick 2,127.3 → 2,128.1 KB; still 70 built files; weight before a pick unchanged.
 
+Final, after the stage 2 fixes and the address rule (departure 23), against `main` at 9cdac2a (gzip, level 9, measured on the built branch at 4e88d91): `inspect-*.js` 447 → 2,669 B (+2,222); `tool.worker-*.js` 8,186 → 8,731 B (+545: the comparison, the walks kept, the `tree-mismatch` and `forget` messages); `ToolWorkspace-*.js` 39,033 → 39,570 B (+537: the notice and row words, the tree-mismatch handling, the address rule and the `forget` message); `pdf.worker.min-*.mjs` −367 B. Most fetched after a pick 2,125.1 → 2,128.4 KB (`npm run weigh`); still 70 built files; weight before a pick unchanged. These are the figures owner question 6 and the pull request quote.
+
 ### Checks
 
 Byte for byte (`Date.now` fixed, trailer `/ID` aside, encrypted outputs compared decrypted): every engine on every fixture, 1,486 of 1,518 reading outcomes and outputs as on `main`; the 32 that differ are `compress-json-bomb.pdf` (too many parts at reading on every tool, and its PDF to JPG and PNG, PDF to text and Repair jobs now stop) and the PDF to JPG and PNG and PDF to text jobs on `damaged-xref.pdf`, `damaged-cut.pdf` and `not-a-pdf.pdf` (now "The pages could not be read." before PDF.js). Repair on the 36 damaged kinds: 36 of 36 identical.
@@ -296,11 +298,13 @@ Still open (defaults used; none blocks the build):
 4. **PDF.js's recovery reading:** when a file's cross-reference table is broken, PDF.js rebuilds it by scanning and can read an object differently from qpdf. The comparisons at reading and while drawing still catch a different page object; a different non-page object (one picture or font) is the remaining gap (Risks). Switching recovery off would change which files get previews, so it is not done here (Left for later). Default: leave it for later.
 
 5. **Repeated page listings** (as built, departure 1): any page object listed twice is damaged with the Repair link, as PDF.js can count or show other pages; more than 1,000 extra listings stay too many parts to check. Default as built.
-6. **Weight after a pick**: about +2.0 to +2.6 KB on every PDF page and +514 B in the tool worker, against "well under 1 KB" planned (As built, Weight). Default accept.
+6. **Weight after a pick**: about +2.5 to +3.1 KB on every PDF page (+545 B in the tool worker and +537 B in the workspace chunk, which the picture tools also fetch; most fetched after a pick 2,125.1 → 2,128.4 KB), against "well under 1 KB" planned (As built, Weight). Default accept.
 7. **Drawings in a fresh reading worker are not compared** (departure 2), and each PDF is opened once more by PDF.js at reading (departure 3). Default accept for now.
 8. **The words below Compress PDF and other tools** still say "There is no fixed limit" on size, which stays true for a file's size; the too-many-parts limit is on its internal listing (page text review). Default leave as is.
-9. **The 384 MiB bound on qpdf's memory while listing** (stage 2, departure 16): about 1.8 times the worst genuine listing measured; a file needing more is too many parts to check. It also means a page tree deeper than 64 levels and a file qpdf would grow past the bound get the too-many-parts words, not the damaged notice (departure 20). Default keep.
+9. **The 384 MiB bound on qpdf's memory while listing** (stage 2, departure 16): about 1.8 times the worst genuine listing measured; a file needing more is too many parts to check. Default keep.
 10. **Repair's final check on a result too large inside to list** gives the shared output-limit sentence ("…far larger than expected…"), not the too-many-parts words, which a job cannot give (departure 15). Default keep.
+11. **A page tree deeper than 64 levels** gets the too-many-parts notice on every tool, with no Repair link, rather than the damaged notice with the link (stage 2, departure 20; the agent's choice, for the same reason as question 3: Repair PDF could fix it only by moving pages to other nodes, which changes what they inherit). No genuine file is expected this deep. Default keep.
+12. **The thumbnail and preview address rule** (departure 23), a fix for a gap already on `main`, rides along in this change (+198 B in the workspace chunk after a pick on every tool, and Edit PDF's placement preview): fine here, or should such fixes have their own pull request in future (part of "Shared pieces in tool pull requests")? Default fine.
 
 ## Found, not changed
 
