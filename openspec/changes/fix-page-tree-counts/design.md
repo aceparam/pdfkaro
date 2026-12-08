@@ -175,6 +175,71 @@ None: one pull request; rolling back is reverting it.
 - A5. Compare every page object with PDF.js at reading (120,000 page lookups through PDF.js's worker); chosen instead: count, first and last at reading, and every page as it is drawn.
 - A6. Sign PDF's picture work budget in this change: a separate change, next (owner, 7 Dec, "Yes, next change").
 
+## As built
+
+Built on branch `claude/page-count-plan` (8 Dec 2026). Departures from the plan above, then the measurements of tasks 8.1 and 8.2.
+
+### Departures
+
+1. **A page object listed twice is a fault wherever it is** (decision 3's table, the tool-engines delta and the proposal updated). The agreement test (task 2.3) found that PDF.js 6.5.438 refuses a page object met twice as a loop in some layouts and not others: its last-page check and its page lookup each keep a set of the objects met, and its fallback walk (`getAllPageDicts`) stops at the first repeat. Seed 80 (one page listed three times in an inner node) counted 6 pages in PDF.js and 7 in qpdf, so the plan's "a page listed twice by the same node passes" broke the agreement. Now any repeated listing is `repeat` (damaged, with the Repair link; Repair copies the page), and more than 1,000 repeated listings are still `repeats` (too many parts). A file of 1,001 listings of one page is damaged, not ready.
+2. **The `inspect` message carries the page's own id for the file** (`documentKey`, optional, `f` and up to nine digits, the same key thumbnails carry), so the worker can keep each file's walk and compare every page PDF.js draws. The walk stays in the worker that read the file: a reading worker started afresh (after a job, a thumbnail's time limit or Cancel) has no walk for files it did not read, so its drawings are not compared; the comparison at reading has already been made for each file. Closing this gap would need a qpdf instance in that worker (a request) or the ids on the page (refused by the spec).
+3. **The comparison at reading opens a PDF.js document of its own and closes it**, on the drawing chain, rather than keeping it as the thumbnail document, so the page's record of which document the worker keeps stays true. Each PDF is therefore opened by PDF.js once more per reading. It waits for the thumbnail code to settle (at most the hold), and a document PDF.js cannot open, or a page it cannot find, leaves the decision to the qpdf check.
+4. **Repair's sweep also types pages** (`/Type /Page`) and untypes nodes typed `/Page`, beside `/Count` and `/Parent`, as a page with no type would otherwise fail the final check; it changes nothing on a tree that already passes, so those outputs are byte for byte as before. A clean file whose listing passes the cap, or whose pages are listed too many times, sent straight to Repair's job stops as too damaged (never "no damage").
+5. **Extract images** turns every page-reading failure into `output-too-large` (its own rule), so a lying plain copy given straight to its job stops that way, not with "The pages could not be read." (direct job only; the page reads such a file as damaged).
+6. **Task 4.4's list** named the linearized decoy among the damaged files; by the spec ("the file reads as ready with 4 pages") it reads as ready with qpdf's four pages, and the test says so.
+7. **The crafted linearized files** written for the tests fail `qpdf --check` on their hint stream (the table above records "clean" for the planning files); PDF.js reads them as measured, and nothing here depends on the check.
+8. **The worst listing under the cap** (`make-large.mjs --dictionaries`) holds 585,000 dictionaries (`<< /K 1 /N next 0 R >>`, a chain from the catalog, packed by qpdf), a 4.4 MB file whose listing is 66,740,226 bytes, 99.45% of the cap.
+9. **PDF.js's opening counts** in `thumbnail-cap-edges.test.ts` are 40 reading units lower (five cases, measured again by bisection), as PDF.js no longer parses a file's first object as a linearization dictionary.
+10. **Fill a form at reading** makes one qpdf instance for a file too large inside to check (it made five for `compress-json-bomb.pdf`), as for a damaged file; the Privacy draft's Fill a form sentence says so.
+11. **Flatten PDF's depth test**: a tree deeper than 64 levels now stops in the shared page reading, so Flatten's own depth cut is no longer reached from such a file.
+12. **The PDF to JPG and PNG and PDF to text jobs on 120,000 pages** were not run to the end (PDF to text takes about 36 minutes): PDF to JPG and PNG stops at once there (more pages than one zip holds) and was measured to that stop; PDF to text was measured over its first 2,000 pages.
+
+### Measurements (task 8.1)
+
+Node: each step in a Vitest fork of its own (`maxRSS`; the fork alone holds about 104 MB), `main` against this branch. Chromium: the built pages on two preview servers, the resident memory of the launched browser's own processes added up every 0.2 s, over its level just before the pick (reading) or the pick and the job. Phone estimate: Node time × 3.5.
+
+| Step | File | Node, main | Node, this branch | Chromium, main | Chromium, this branch |
+| --- | --- | --- | --- | --- | --- |
+| Reading (Merge PDF in Chromium) | `pages-500.pdf` | 0.03 s, 112 MB | 0.07 s, 121 MB | 0.5 s, +25 MB | 0.7 s, +62 MB |
+| | 110 MB file | 0.12 s, 432 MB | 0.10 s, 431 MB | 0.9 s, +317 MB | 0.8 s, +252 MB |
+| | 120,000 pages, flat | 0.36 s, 184 MB | 3.84 s, 455 MB | 1.1 s, +112 MB | 3.8 s, +540 MB |
+| | 120,000 pages, balanced (3,872 nodes) | 0.09 s, 155 MB | 2.79 s, 369 MB | 0.6 s, +94 MB | 2.6 s, +333 MB |
+| | 585,000 dictionaries (worst under the cap) | 0.28 s, 162 MB | 6.22 s, 807 MB | 0.8 s, +108 MB | 5.1 s, +664 MB |
+| | the same, three read one after another | | | 1.7 s, +136 MB | 14.5 s, +708 MB |
+| | `compress-json-bomb.pdf` | 0.08 s, 125 MB | 9.97 s, 346 MB (too many parts) | 0.7 s, +56 MB | 3.9 s, +379 MB |
+| Flatten PDF reading | 120,000 pages | 12.1 s, 637 MB | 15.5 s, 681 MB | 9.7 s, +476 MB | 11.7 s, +472 MB |
+| Fill a form reading | 120,000 pages | 12.1 s, 634 MB | 14.8 s, 634 MB | 10.3 s, +448 MB | 11.7 s, +679 MB |
+| PDF to JPG job (stops: more pages than one zip) | 120,000 flat | 1.5 s, 359 MB | 5.0 s, 632 MB | 2.8 s, +249 MB | 8.2 s, +587 MB |
+| | 120,000 balanced | 0.4 s, 200 MB | 2.9 s, 410 MB | 2.0 s, +129 MB | 5.5 s, +322 MB |
+| PDF to JPG job | 585,000 dictionaries | 0.6 s, 244 MB | 6.6 s, 808 MB | 2.0 s, +154 MB | 10.0 s, +704 MB |
+| PDF to text job, first 2,000 pages | 120,000 flat | 33.2 s, 926 MB (page 1 at 1.5 s) | 36.8 s, 951 MB (page 1 at 5.1 s) | 19.9 s, +561 MB | 26.2 s, +788 MB |
+| | 120,000 balanced | 2.1 s, 293 MB | 4.4 s, 511 MB | 3.7 s, +259 MB | 7.7 s, +453 MB |
+| PDF to text job | 585,000 dictionaries | 0.5 s, 227 MB | 6.7 s, 813 MB | 2.2 s, +146 MB | 11.0 s, +688 MB |
+| Repair PDF reading | 110 MB damaged | 0.3 s, 451 MB | 0.4 s, 448 MB | | |
+| Repair PDF job | 110 MB damaged | 4.5 s, 1,326 MB | 4.6 s, 1,310 MB | 9.8 s, +1,824 MB (reading and job) | 9.3 s, +1,821 MB |
+| Repair PDF reading | 120,000 pages | 4.5 s, 426 MB | 7.6 s, 490 MB | | |
+| Repair PDF job (no damage) | 120,000 pages | 4.4 s, 328 MB | 7.1 s, 503 MB | 8.4 s, +370 MB | 11.8 s, +548 MB |
+
+Against the ceilings (1.19 GB Node, 1.36 GB Chromium): every new peak is under them but Repair's 110 MB damaged job, which is over in this harness on `main` too and lower on this branch (its peak comes before the final tree check, so the fallback named in decision 9 was not needed). The reading's own worst cost is the worst listing under the cap: +645 MB and 6.2 s in Node (about 22 s at the phone estimate), +664 MB and 5.1 s in Chromium; three such files on Merge PDF reach +708 MB in Chromium, as each reading lets go of its listing. `compress-json-bomb.pdf` takes about 10 s in Node before it is turned away (about 35 s at the phone estimate).
+
+### Weight (task 8.2)
+
+No built file is added, moved or removed (70 files). Gzip, level 9, `main` → this branch:
+
+- `inspect-*.js` 447 → 2,396 B (+1,949): the page-tree check and the dictionary reader now live with the shared reading; `plain-*.js` 4,001 → 3,531 B (−470), as the dictionary reader left it.
+- `tool.worker-*.js` 8,186 → 8,706 B (+520): the comparison with PDF.js, the walks kept, the new message and the reason's string. The plan said the worker would grow only by the reason's string; the comparison (decision 5) is worker code.
+- `ToolWorkspace-*.js` 38,854 → 39,167 B (+313): the notice and row words and the tree-mismatch handling.
+- `pdf.worker.min-*.mjs` 371,886 → 371,519 B (−367): the linearization reader is no longer reached.
+- Engines: `repair-pdf` +294, `pdf-to-images` +75, `pdf-to-text` +47, `crop-pdf` +21, `fill-pdf-form` +13; `thumbnail` +69, `pages` +62, `fields` +36, `stamp` +20; the rest within ±10 B.
+
+Fetched after a pick, every PDF page: +2.0 to +2.1 KB (Merge PDF +2,485 B, PDF to JPG and PNG +2,561 B and PDF to text +2,528 B, as they did not fetch `plain-*.js` before; Repair PDF +2,307 B); the two picture tools +828 B (the worker and the workspace only). The plan expected well under 1 KB; the move of the dictionary reader into the reading's file is most of it. Most fetched after a pick: 2,124.8 → 2,127.3 KB (56 files, with the WebAssembly). The job sets of PDF to JPG and PNG (`qpdf`, `fflate`, `pdfjs`) and PDF to text (`qpdf`, `pdfjs`) now hold qpdf: no new file (qpdf is fetched at the pick), one more WebAssembly request a job; their job start on a small file is within noise in Node (`text.pdf`, two runs each: page 1 reached at 0.29 to 0.31 s against 0.26 to 0.35 s on `main`; in the browser the job also asks for qpdf's WebAssembly), and the walk adds about 3.5 s on 120,000 pages before PDF.js opens. Weight before a pick: every page within ±0.1 KB (hashed file names); every island's props byte-identical but Fill a form's, which carry its new `treeAdvice` word.
+
+### Checks
+
+Byte for byte (`Date.now` fixed, trailer `/ID` aside, encrypted outputs compared decrypted): every engine on every fixture, 1,486 of 1,518 reading outcomes and outputs as on `main`; the 32 that differ are `compress-json-bomb.pdf` (too many parts at reading on every tool, and its PDF to JPG and PNG, PDF to text and Repair jobs now stop) and the PDF to JPG and PNG and PDF to text jobs on `damaged-xref.pdf`, `damaged-cut.pdf` and `not-a-pdf.pdf` (now "The pages could not be read." before PDF.js). Repair on the 36 damaged kinds: 36 of 36 identical.
+
+Failing first: the page-tree tests against a stub (19 of 25 fail), a walk that stops at the first problem (4 fail) and one that does not follow kids written in place (2 fail); the agreement test without the count rule, the `/Parent` rule (once per-node marks inherited through `/Parent` were drawn), the linearization place or the in-place walk; the linear-work test with shared arrays walked again (a `RangeError` after 35 s); the linearization tests against today's guard; every PDF tool's reading against `main`'s `inspect.ts`; Repair's page-tree tests against `main`'s `inspect.ts` and `repair-pdf.ts` (4 of 7) and without the sweep's fixes; the shared page reading without its check; the two `check:worker` rules.
+
 ## Owner questions
 
 Decided on 7 Dec 2026: turning away a file past the 64 MB listing on every PDF tool ("Turn away"); refusing lying trees as damaged with the Repair link; Repair fixing the counts; Sign PDF's picture budget as the next change.
@@ -192,6 +257,11 @@ Still open (defaults used; none blocks the build):
 2. **The draft words** for a file too large inside to check, for the owner's text review: "<name> has too many parts inside for this tool to check.", "Open it in a PDF reader, print it to a new PDF, and choose the new file." (Fill a form: "Open it in a PDF reader to fill it in."), row "Too many parts to check"; beside Fill a form's own "This form is too large for this tool to check. Open it in a PDF reader to fill it in." On Split PDF "parts" may be read as its cuts; the alternative is "<name> is built in too complex a way inside for this tool to check." Default as drafted.
 3. **1,000 repeated page listings** allowed before a file is turned away, and how (both the agent's choices): past the allowance the file gets the too-many-parts notice on every tool, with no Repair link, because Repair PDF would turn it away too (the plainer option, no dead end). The alternative is the damaged notice with the Repair link on other tools, leading to Repair's too-many-parts notice. Default as built (keep 1,000; too many parts, no Repair link).
 4. **PDF.js's recovery reading:** when a file's cross-reference table is broken, PDF.js rebuilds it by scanning and can read an object differently from qpdf. The comparisons at reading and while drawing still catch a different page object; a different non-page object (one picture or font) is the remaining gap (Risks). Switching recovery off would change which files get previews, so it is not done here (Left for later). Default: leave it for later.
+
+5. **Repeated page listings** (as built, departure 1): any page object listed twice is damaged with the Repair link, as PDF.js can count or show other pages; more than 1,000 extra listings stay too many parts to check. Default as built.
+6. **Weight after a pick**: about +2.0 to +2.6 KB on every PDF page and +520 B in the tool worker, against "well under 1 KB" planned (As built, Weight). Default accept.
+7. **Drawings in a fresh reading worker are not compared** (departure 2), and each PDF is opened once more by PDF.js at reading (departure 3). Default accept for now.
+8. **The words below Compress PDF and other tools** still say "There is no fixed limit" on size, which stays true for a file's size; the too-many-parts limit is on its internal listing (page text review). Default leave as is.
 
 ## Found, not changed
 
