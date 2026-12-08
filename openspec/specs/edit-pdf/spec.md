@@ -205,7 +205,7 @@ The new file SHALL keep every page and everything on it: text, links, form field
 
 ### Requirement: Places and words are checked by the engine
 
-Before reading the file the engine SHALL accept the places and contents only as the shared checks allow, and once it has read the file SHALL refuse any item on a page past the file's last or larger than its page, with the placement's fixed refusal and no value sent in any error. (SPEC.md: Rules for the code, 2; Privacy, limits and security)
+Before reading the file the engine SHALL accept the places and contents only as the shared checks allow, and once it has read the file SHALL refuse any item on a page past the file's last or larger than its page, with the placement's fixed refusal and no value sent in any error. (SPEC.md: Rules for the code, 2; Privacy, limits and security; CLAUDE.md: Owner decisions, 7 Dec 2026)
 
 #### Scenario: A crafted file of many pages sharing one large dictionary
 
@@ -214,8 +214,8 @@ Before reading the file the engine SHALL accept the places and contents only as 
 
 #### Scenario: A page tree whose counts lie
 
-- **WHEN** a crafted file whose inner page-tree counts disagree with its page lists, but whose total is right, has an item placed on a page as previewed
-- **THEN** the test records which page the preview showed and which page the item was drawn on, and the outcome is named in the design's Threats
+- **WHEN** a crafted file whose inner page-tree counts disagree with its page lists, but whose total is right, is chosen, or is given to the engine directly with an item on page 2
+- **THEN** the page shows the damaged notice with the link to Repair PDF and no preview, so no item can be placed on a page the preview shows differently; the engine, given the file directly, stops with "The pages could not be read." and draws nothing (tool-engines, "A PDF's page tree is checked when it is read")
 
 #### Scenario: A crafted job message
 
