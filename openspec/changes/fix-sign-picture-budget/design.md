@@ -179,3 +179,37 @@ The same list as proposal.md, "Owner questions".
 ## Open Questions
 
 None that change the specs, the approach or the tasks.
+
+## As built
+
+### Failing first (tasks 2.1 and 2.4, on the code before the change)
+
+- `bomb.png`: read answered `ready` (4,294,836,225 pixels) after about 24 s; the test timed out at 30 s with the job still inflating (`PngEmbedder.for` was a refusing stand-in, so nothing was decoded).
+- 12,000 × 12,000 RGBA zeros: read `ready` (144,000,000 pixels). 1-bit 30,000 × 30,000 zeros: read `ready` (900,000,000 pixels).
+- Two IHDRs (1 × 1, then 30,000 × 30,000 at 1 bit): `pictureWork` charged 1,026 bytes and Sign PDF's read answered `ready`, 1 pixel; the item-picture test failed the same way with the check removed.
+- Each check removed by hand afterwards fails its tests: the second-IHDR line (Sign PDF and item-picture tests), the pixel term in `pdfLibWork` (10 tests), the read's count in `inspectPicture` and the job's count in `chosenSignature` (4 tests each).
+- Registry: Sign PDF's `overBudgetSentence` emptied, its "512" changed alone, or `pictureWorkLimit` changed alone, each fails (8, 8 and 11 tests).
+
+### Outcomes (task 2.5)
+
+Every PDF fixture loop in `sign-pdf.test.ts` passes unchanged (58 tests). Pictures read for Sign PDF, against `main` (e18200e): of 39 pictures in `tests/fixtures/pictures/` only `huge.png` changed, `ready` 256,000,000 pixels → `over-budget` 2,304,017,024; every other one gives exactly its old outcome (the table is in the test). In `tests/fixtures/item-pictures/`, `bomb.png` changed, `ready` 4,294,836,225 pixels → `over-budget` 68,717,446,159 (the threat this change closes); `narrow.png` unchanged (`ready`, 20,000).
+
+### Memory and time (task 2.6)
+
+Node 22.23, one forked Vitest process per case, Sign PDF's `inspectPicture` then whole `run` on `text.pdf`, two runs each: 6,600 × 6,700 RGBA zeros (charge 530,647,724) 3.9–4.0 s, maxRSS 0.69–0.70 GB (from 0.10 GB at start); 8,000 × 6,000 RGB zeros (528,007,024) 3.5 s, 0.65–0.66 GB. Under the 1.19 GB ceiling. Chromium through the page (preview build, sum of Chromium processes' RSS polled every 50 ms during the job): RGBA +600 and +606 MB in 5.4 s; RGB +470 and +356 MB in 4.4 s. Every threat picture is refused at read in under 50 ms in Node with no inflater made, and by the job in under 1 s before qpdf or pdf-lib (tests).
+
+### Build (tasks 4.2, 4.3, 5.1)
+
+- The marker `/8192)+4096` was in no built file of `main`'s build; it is now only in `sign-pdf-*.js`. `check:worker` fails as planned when `picture.ts` imports `picture-work.ts`, when `picture-work.ts` imports a value from `option-values`, when the count is removed from Sign PDF's engine (rebuilt), and when `pictureWork` is copied into `picture.ts` and used (rebuilt).
+- Harness build: `picture-work.ts` became a file of its own, `picture-work-[hash].js` (two importers there), as decision 1 expected.
+- Gzip -9, against `main`'s build: `sign-pdf-*.js` 2,987 → 3,538 B (+551); `ToolWorkspace-*.js` 39,570 → 39,590 B (+20); `picture-*.js` 4,102 → 4,106 B (+4, one export name); `tool.worker-*.js` 8,732 → 8,745 B (+13, one added export name, 16 → 17); `/sign-pdf` HTML 6,303 → 6,390 B; `weigh`: `/sign-pdf` 81.1 → 81.2 KB (heaviest page), most fetched after a pick 2,128.6 → 2,129.1 KB, 70 built files as before. Every other built file differs only in import and export names (checked by normalising hashes and reading each difference). Within the design's stop.
+
+### Departures
+
+- Task 2.4's `photo.jpg` is made in the test (6,000 × 4,000 JPG at quality 92, over 8 MB); there is no such fixture.
+- No test mapped an option picture's `over-budget` answer to `damaged` before (task 4.1); the state test's loop over problem outcomes was extended with `over-budget` instead.
+- Task 6.1 (review panel, stage 2) is left to the caller.
+
+### Checks (task 5.5)
+
+Lint and type check (0 errors) pass; all 131 unit files pass run one at a time with `--maxWorkers=2` (4,304 tests); build, `weigh`, `check:worker`, `check:base`, `check:csp`, `check:seo`, `check:harness` (after `build:harness`) and `openspec validate --all --strict` (35 passed) pass. Full e2e (`E2E_PORT=4393`, `HARNESS_PORT=4395`): 1,635 passed, 2 skipped, 2 failed, 21 not run. The two failures are `site.spec.ts` "canonical tags" at both widths, which compares the canonical (`http://localhost:4321/`, the default `SITE_ORIGIN`) with the address served (port 4393, as this environment does not allow 4321). Rebuilt with `SITE_ORIGIN=http://localhost:4393`, both pass. The 21 not run are the performance project, held back by that dependency failure; run alone (`--project=performance --no-deps`) all 21 pass. The harness specs, `placement-pictures.spec.ts` included, pass.
