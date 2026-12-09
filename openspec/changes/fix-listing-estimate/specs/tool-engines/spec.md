@@ -6,7 +6,7 @@ When the qpdf call before a reading's listing read the file with no warning and 
 
 #### Scenario: Where the estimate runs
 
-- **WHEN** a file is listed by every PDF tool's reading, by the PDF to JPG and PNG and PDF to text jobs through it, or by Repair PDF after a clean check of the file or of its result
+- **WHEN** a file is listed by every PDF tool's reading, by the PDF to JPG and PNG and PDF to text jobs through it, or by Repair PDF after a clean check of the file
 - **THEN** the estimate is made before the listing, and the listing is not asked for when the estimate gives the too-large outcome
 
 #### Scenario: The crafted listing file is turned away at once
@@ -45,7 +45,7 @@ The estimate SHALL count only what qpdf's listing is sure to hold: strings of ob
 
 #### Scenario: Never more than the real listing
 
-- **WHEN** the estimate is made for every file in `tests/fixtures/` and for seeded random files holding object streams of literal, escaped, hex and marked strings (UTF-16 in both byte orders with random surrogates, and UTF-8), in arrays and dictionaries, behind classic tables, xref streams with and without a predictor, chains of updates, superseded and free objects, and random byte changes
+- **WHEN** the estimate's full sum (with its early stop turned off) is made for every file in `tests/fixtures/` and for seeded random files holding object streams of literal, escaped, hex and marked strings (UTF-16 in both byte orders with random surrogates, and UTF-8), in arrays and dictionaries, behind classic tables, xref streams with and without a predictor, chains of updates, superseded and free objects, and random byte changes
 - **THEN** whenever it gives an answer, the answer is no more than the length of qpdf's real listing of that file, and it calls a file over the limit only when qpdf's listing passes the limit
 
 #### Scenario: Objects the cross-reference does not place there
@@ -58,9 +58,24 @@ The estimate SHALL count only what qpdf's listing is sure to hold: strings of ob
 - **WHEN** a file is encrypted, does not start with `%PDF-`, is a hybrid file, has a cross-reference section that does not read in full, a loop or more than 64 sections, or an object stream with a filter other than one Flate, with decode parameters, with a stated length that is not a direct whole number, not followed by `endstream`, whose data does not unpack cleanly to its end, whose header does not read, whose objects overlap, or holding a repeated dictionary key, nesting past 64 levels or anything it does not read
 - **THEN** the estimate gives no answer and the listing runs, with the outcome it gives today
 
+#### Scenario: No decompressor, or one that fails
+
+- **WHEN** the engine is given no decompressor, the browser has none, starting it throws, or a write or read on it fails
+- **THEN** the estimate gives no answer, nothing is left unhandled, the listing runs with the outcome it gives today, and only running out of memory is passed on as an error
+
+#### Scenario: Shapes that read differently
+
+- **WHEN** an object-stream header gives an object number twice or offsets that do not rise in order, the tail holds two `startxref`, a cross-reference section gives an object number twice, an entry places object 0 or an object past the newest `/Size` in a stream, the object stream's own entry is not generation 0, or a counted object holds a comment or a hex string with a byte that is not a hex digit
+- **THEN** the estimate gives no answer (the last `startxref` is the one read), and the listing runs
+
 ### Requirement: The early estimate is bounded on hostile files
 
 The estimate SHALL unpack packed data a few kilobytes at a time without holding an object stream whole, read in one linear pass with no recursion, give no answer past a work budget of 256 MiB unpacked, and stop as soon as its bound passes the limit. Running out of memory SHALL be passed on as such, never as a damaged file. (SPEC.md: Privacy, limits and security; Definition of done, Each tool)
+
+#### Scenario: Very many small streams
+
+- **WHEN** a file holds about 300,000 tiny object streams
+- **THEN** each stream started is charged against the work budget, and the estimate ends with no answer within the times recorded in the design, in Node and in Chromium with a CPU slowed four times
 
 #### Scenario: Little packed data
 
