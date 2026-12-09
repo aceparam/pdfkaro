@@ -172,6 +172,13 @@ export type PictureOption = {
   largeAdvice?: string;
   /** Said after "photo.jpg (24.6 MB) is too large to place on these pages." Left out: "Choose a smaller picture." */
   tooLargeAdvice?: string;
+  /**
+   * The picture option's own words for a picture past the tool's work budget (fix-sign-picture-budget), said after its
+   * name and file size: "bomb.png (10.0 MB) would take too much work to unpack (more than this tool's 512 MB for one
+   * picture). …". Its "N MB" is the budget (`pictureWorkLimit`, the registry test). Not the failure kind's words of the
+   * same name in src/widget/failures.ts (`overBudgetSentence`, for WebP and TIFF to PDF's job budget).
+   */
+  overBudgetSentence: string;
   /** Shown only while the earlier choice `key` holds `value` (src/widget/options.ts). Left out, always shown. */
   when?: OptionCondition;
 };
@@ -1866,10 +1873,12 @@ export const tools: Tool[] = [
           pickLabel: 'Choose a picture',
           againLabel: 'Choose another picture',
           acceptsName: 'a JPG or PNG picture',
-          hint: 'A JPG or PNG picture. One over 8 MB or 16 million pixels still works but makes the signed file large. A picture with a see-through background works best.',
+          // Draft words, for the owner's page text review (fix-sign-picture-budget, owner questions 1 and 3).
+          hint: 'A JPG or PNG picture. One over 8 MB or 16 million pixels makes the signed file large. A very large PNG may be turned away. A picture with a see-through background works best.',
           largeAdvice:
             'A picture this large makes the signed file larger, and a phone may run out of memory. Crop it to the signature, or save a smaller copy. You can still go ahead.',
           tooLargeAdvice: 'Crop it to the signature, or save a smaller copy.',
+          overBudgetSentence: "would take too much work to unpack (more than this tool's 512 MB for one picture). Crop it to the signature, or save a copy with fewer pixels.",
           emptySentence: 'Choose a picture of your signature first.',
         },
         {

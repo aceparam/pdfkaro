@@ -835,9 +835,10 @@ describe('a picture in the widget', () => {
     label: 'Picture of your signature',
     pickLabel: 'Choose a picture',
     againLabel: 'Choose another picture',
-    hint: 'A JPG or PNG picture. One over 8 MB or 16 million pixels still works but makes the signed file large.',
+    hint: 'A JPG or PNG picture. One over 8 MB or 16 million pixels makes the signed file large.',
     acceptsName: 'a JPG or PNG picture',
     emptySentence: 'Choose a picture of your signature first.',
+    overBudgetSentence: "would take too much work to unpack (more than this tool's 512 MB for one picture). Save a copy with fewer pixels.",
   };
   const shownByWay: PictureOption = { ...picture, when: { key: 'way', value: 'picture' } };
   const table: PictureTable = { 'test-picture': { picture: { types: ['image/jpeg', 'image/png'], noticeBytes: 8 * 1_048_576, noticePixels: 16_000_000 } } };
@@ -1313,6 +1314,7 @@ describe('a test entry with a new password', () => {
       hint: 'A JPG or PNG picture.',
       acceptsName: 'a JPG or PNG picture',
       emptySentence: 'Choose a picture first.',
+      overBudgetSentence: "would take too much work to unpack (more than this tool's 512 MB for one picture). Save a copy with fewer pixels.",
     };
     const watermark: TextOption = { kind: 'text', key: 'text', label: 'Text', hint: 'Up to 50 characters.', emptySentence: 'Type the text first.' };
     const options: ToolOption[] = [password, picture, watermark];
