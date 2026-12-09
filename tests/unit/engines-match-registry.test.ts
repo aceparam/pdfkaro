@@ -80,6 +80,7 @@ describe('engines and the registry', () => {
             hint: 'A JPG or PNG picture.',
             acceptsName: 'a JPG or PNG picture',
             emptySentence: 'Choose a picture of your signature first.',
+            overBudgetSentence: "would take too much work to unpack (more than this tool's 512 MB for one picture). Save a copy with fewer pixels.",
           },
         ],
       },

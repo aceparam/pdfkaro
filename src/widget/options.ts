@@ -314,10 +314,10 @@ export function passwordSentence(option: Pick<NewPasswordOption, 'emptySentence'
 
 /**
  * What holds the main button back. A text's problem kinds; `reading` for a picture still being read; a picture's
- * problem by its status (`refused`, `damaged`, `unsupported`); a new password's (`PasswordHoldKind`). `empty`,
+ * problem by its status (`refused`, `damaged`, `unsupported`, `over-budget`); a new password's (`PasswordHoldKind`). `empty`,
  * `reading`, `again-empty`, `again-partial` and `edge-space-quiet` are said under the main button.
  */
-export type HoldKind = TextProblem['kind'] | 'reading' | 'refused' | 'damaged' | 'unsupported' | PasswordHoldKind | 'placement-field' | 'item-words' | 'item-picture';
+export type HoldKind = TextProblem['kind'] | 'reading' | 'refused' | 'damaged' | 'unsupported' | 'over-budget' | PasswordHoldKind | 'placement-field' | 'item-words' | 'item-picture';
 
 /**
  * A text, a drawing, a picture or a new password holding the main button back: its key, what is wrong, and the
@@ -501,7 +501,7 @@ export function chosenPicture(option: Pick<PictureOption, 'key'>, pictures: Read
  * The one sentence for a chosen picture's problem, naming the file, or null when it has none. Shown between the
  * field's label and its button, as React text, so a hostile name is shown, never run.
  */
-export function pictureSentence(option: Pick<PictureOption, 'acceptsName'>, entry: PictureEntry): string | null {
+export function pictureSentence(option: Pick<PictureOption, 'acceptsName' | 'overBudgetSentence'>, entry: PictureEntry): string | null {
   switch (entry.status) {
     case 'refused':
       return `${entry.name} is not ${option.acceptsName}, so it was not used. No picture is chosen.`;
@@ -509,6 +509,9 @@ export function pictureSentence(option: Pick<PictureOption, 'acceptsName'>, entr
       return `${entry.name} is damaged and cannot be read. Choose another picture.`;
     case 'unsupported':
       return `${entry.name} is saved in a way this tool cannot read. Open it in a photo app, save a copy, and choose the copy.`;
+    case 'over-budget':
+      // The file's size, not the work claimed, which for a crafted file means nothing (fix-sign-picture-budget, decision 5).
+      return `${entry.name} (${formatSize(entry.size)}) ${option.overBudgetSentence}`;
     default:
       return null;
   }

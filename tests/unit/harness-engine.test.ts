@@ -13,7 +13,7 @@ import { hundredthsOf } from '../../src/widget/placement';
 import * as bombs from './pdfjs-bombs';
 import { readFileSync } from 'node:fs';
 import * as fflate from 'fflate';
-import { pictureWork } from '../../src/engines/item-pictures';
+import { pictureWork } from '../../src/engines/picture-work';
 import { fflateTool, fixture, tools as baseTools } from './stamp-helpers';
 
 const tools = { ...baseTools, fflate: fflateTool };

@@ -26,7 +26,7 @@ import {
   type TextRule,
 } from '../../src/widget/option-values';
 import { passwordAdvice, ruleAdvice } from '../../src/widget/options';
-import { maxPlacedItems } from '../../src/widget/item-limits';
+import { maxPlacedItems, pictureWorkLimit } from '../../src/widget/item-limits';
 import { toggleRules } from '../../src/widget/toggles';
 import { turnRules } from '../../src/widget/turns';
 import { acceptsFor, allPages, hubPages, pageWords, relatedItems } from '../../src/tools/queries';
@@ -1680,12 +1680,27 @@ function pictureProblems(toolId: string, option: PictureOption, pictures: Pictur
   for (const [name, said, needed] of words) {
     if ((needed || said !== undefined) && !plain(said)) problems.push(`${option.key}: the ${name} is empty or not plain`);
   }
+  for (const problem of overBudgetProblems(option.overBudgetSentence)) problems.push(`${option.key}: ${problem}`);
   const rule = pictureRule(toolId, option.key, pictures);
   if (rule === undefined) {
     problems.push(`${option.key}: no line in optionPictures`);
     return problems;
   }
   for (const problem of pictureRuleProblems(rule, option.hint)) problems.push(`${option.key}: ${problem}`);
+  return problems;
+}
+
+/**
+ * What is wrong with a picture option's over-budget words (fix-sign-picture-budget, design decision 7): not empty or
+ * plain, ending with a full stop, and naming the work budget as "N MB" with N × 1,048,576 equal to `pictureWorkLimit`,
+ * so the words cannot drift from the number.
+ */
+function overBudgetProblems(sentence: string | undefined): string[] {
+  if (!plain(sentence) || sentence === undefined) return ['the over-budget sentence is empty or not plain'];
+  const problems: string[] = [];
+  if (!sentence.endsWith('.')) problems.push('the over-budget sentence does not end with a full stop');
+  const named = [...sentence.matchAll(/\b(\d[\d,]*) MB\b/g)].map((match) => Number(match[1]!.replaceAll(',', '')));
+  if (named.length !== 1 || named[0]! * megabyte !== pictureWorkLimit) problems.push(`the over-budget sentence does not name the work budget (${pictureWorkLimit / megabyte} MB) once`);
   return problems;
 }
 
@@ -2077,9 +2092,10 @@ describe('pictures', () => {
     label: 'Picture of your signature',
     pickLabel: 'Choose a picture',
     againLabel: 'Choose another picture',
-    hint: 'A JPG or PNG picture. One over 8 MB or 16 million pixels still works but makes the signed file large.',
+    hint: 'A JPG or PNG picture. One over 8 MB or 16 million pixels makes the signed file large.',
     acceptsName: 'a JPG or PNG picture',
     emptySentence: 'Choose a picture of your signature first.',
+    overBudgetSentence: "would take too much work to unpack (more than this tool's 512 MB for one picture). Save a copy with fewer pixels.",
   };
   const merge = tools.find((each) => each.id === 'merge-pdf');
   if (merge === undefined || merge.widget === undefined) throw new Error('merge-pdf has no widget');
@@ -2115,6 +2131,30 @@ describe('pictures', () => {
     expect(check([{ ...picture, refusedSentence: ' ' }])).toContain('picture: the refused sentence is empty or not plain');
     expect(check([{ ...picture, largeAdvice: '' }])).toContain('picture: the large advice is empty or not plain');
     expect(check([{ ...picture, tooLargeAdvice: 'Smaller!' }])).toContain('picture: the too-large advice is empty or not plain');
+  });
+
+  it('fail when the over-budget sentence is empty, has no full stop, or names a budget other than pictureWorkLimit', () => {
+    const empty = 'picture: the over-budget sentence is empty or not plain';
+    const stop = 'picture: the over-budget sentence does not end with a full stop';
+    const budget = 'picture: the over-budget sentence does not name the work budget (512 MB) once';
+    expect(pictureWorkLimit).toBe(512 * megabyte);
+    expect(check([{ ...picture, overBudgetSentence: '' }])).toContain(empty);
+    expect(check([{ ...picture, overBudgetSentence: ' ' }])).toContain(empty);
+    expect(check([{ ...picture, overBudgetSentence: 'would take too much work (512 MB)' }])).toContain(stop);
+    expect(check([{ ...picture, overBudgetSentence: 'would take too much work to unpack (more than 256 MB).' }])).toContain(budget);
+    expect(check([{ ...picture, overBudgetSentence: 'would take too much work to unpack.' }])).toContain(budget);
+    expect(check([{ ...picture, overBudgetSentence: 'would take 512 MB, not 8 MB.' }])).toContain(budget);
+  });
+
+  it("Sign PDF's picture has its over-budget words, ending with a full stop and naming the 512 MB work budget", () => {
+    const sign = tools.find((each) => each.id === 'sign-pdf')!;
+    const option = sign.widget!.options!.find((each): each is PictureOption => each.kind === 'picture')!;
+    expect(option.overBudgetSentence).toBe("would take too much work to unpack (more than this tool's 512 MB for one picture). Crop it to the signature, or save a copy with fewer pixels.");
+    expect(overBudgetProblems(option.overBudgetSentence)).toEqual([]);
+    // Changed alone, either side fails: the words with another number, or the number under the same words.
+    expect(overBudgetProblems(option.overBudgetSentence.replace('512', '256'))).not.toEqual([]);
+    expect(overBudgetProblems(option.overBudgetSentence.replace('512 MB', '1,024 MB'))).not.toEqual([]);
+    expect(option.hint).toBe('A JPG or PNG picture. One over 8 MB or 16 million pixels makes the signed file large. A very large PNG may be turned away. A picture with a see-through background works best.');
   });
 
   it('fail with no line in optionPictures, or a line that belongs to no picture', () => {

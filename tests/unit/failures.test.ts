@@ -339,6 +339,7 @@ describe('a picture the engine refuses or finds too large', () => {
     hint: 'A JPG or PNG picture.',
     acceptsName: 'a JPG or PNG picture',
     emptySentence: 'Choose a picture of your signature first.',
+    overBudgetSentence: "would take too much work to unpack (more than this tool's 512 MB for one picture). Save a copy with fewer pixels.",
   } as const;
   const photo = { picture: { name: 'photo.jpg', size: Math.round(24.6 * 1_048_576), pixels: 40_000_000, status: 'ready' as const } };
 

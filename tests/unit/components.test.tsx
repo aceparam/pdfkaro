@@ -581,9 +581,10 @@ describe('PictureField, a picture of a test entry', () => {
     label: 'Picture of your signature',
     pickLabel: 'Choose a picture',
     againLabel: 'Choose another picture',
-    hint: 'A JPG or PNG picture. One over 8 MB or 16 million pixels still works but makes the signed file large.',
+    hint: 'A JPG or PNG picture. One over 8 MB or 16 million pixels makes the signed file large.',
     acceptsName: 'a JPG or PNG picture',
     emptySentence: 'Choose a picture of your signature first.',
+    overBudgetSentence: "would take too much work to unpack (more than this tool's 512 MB for one picture). Save a copy with fewer pixels.",
   };
   const types = ['image/jpeg', 'image/png'] as const;
   const draw = (more: { picked?: boolean; chosen?: string | null; error?: string | null }) =>
@@ -736,7 +737,7 @@ describe("Sign PDF's entry, drawn by ChoiceGroup, TextField, DrawingPad and Pict
     expect(field).toContain('>Picture of your signature</p>');
     expect(field).toContain('Choose a picture');
     expect(field).toContain('accept="image/jpeg,image/png"');
-    expect(field).toContain('>A JPG or PNG picture. One over 8 MB or 16 million pixels still works but makes the signed file large. A picture with a see-through background works best.</p>');
+    expect(field).toContain('>A JPG or PNG picture. One over 8 MB or 16 million pixels makes the signed file large. A very large PNG may be turned away. A picture with a see-through background works best.</p>');
     expect(field).not.toContain('<img');
   });
 });
@@ -1482,7 +1483,7 @@ describe('ItemPictureSlot, a placed item\'s picture (add-placement-pictures)', a
   const format = await import('../../src/widget/format');
   const options = await import('../../src/widget/options');
   const words = { label: 'Picture', pickLabel: 'Choose a picture', againLabel: 'Choose another picture', hint: 'A JPG or PNG picture.', acceptsName: 'a JPG or PNG picture' };
-  const option = { kind: 'picture' as const, key: 'picture', emptySentence: 'Choose one first.', ...words };
+  const option = { kind: 'picture' as const, key: 'picture', emptySentence: 'Choose one first.', overBudgetSentence: 'would take too much work to unpack (more than 512 MB).', ...words };
   const types = ['image/jpeg', 'image/png'] as const;
   const rule = { noticeBytes: 8 << 20, noticePixels: 16_000_000 };
   const withoutClasses = (html: string) => html.replace(/ class="[^"]*"/g, '');

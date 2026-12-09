@@ -50,6 +50,7 @@ import {
 } from '../../widget/option-values';
 import { inspectPdf } from '../inspect';
 import { acceptedPicture, jpegForPdf, orientedMatrix, pictureOutcome, pngForPdf, readPicture, shownSize, type Orientation } from '../picture';
+import { pdfLibWork, workProblem } from '../picture-work';
 import { passwordFrom, plainCopy } from '../plain';
 import { pdfNumber } from '../pages';
 import { OutputLimit, stampPages } from '../stamp';
@@ -244,7 +245,9 @@ export async function pictureParts(bytes: Uint8Array, lib: Lib): Promise<Picture
     // pdf-lib writes inverted values for every CMYK JPG; without an Adobe segment its values are not inverted.
     dropDecode = picture.components === 4 && !cleaned.adobe;
   } else {
-    // acceptedPicture has checked its data inflates to no more than its header says, so the decode is no larger than its stated size.
+    // pdf-lib holds the unpacked data and 8 bytes a pixel at once (an RGBA copy, then a colour and an alpha copy):
+    // chosenSignature has charged exactly that against the picture budget (pdfLibWork), and acceptedPicture has
+    // checked the data inflates to no more than its header says, so the decode holds no more than was charged.
     const forPdf = pngForPdf(bytes);
     if (!forPdf) throw new PictureRefused();
     embedder = await asPicture(() => lib.PngEmbedder.for(forPdf));
@@ -382,6 +385,8 @@ export async function chosenSignature(options: Options, tools: EngineTools): Pro
   }
   if (source === 'picture') {
     const fflate = await need<{ Inflate: InflateClass }>(tools, 'fflate');
+    // Its work counted from its header first, as pdf-lib will hold it, so nothing is inflated or decoded past the budget.
+    if (options.picture instanceof Uint8Array && workProblem(pdfLibWork(options.picture)) !== undefined) throw new PictureRefused();
     const bytes = acceptedPicture('sign-pdf', 'picture', options.picture, fflate, optionPictures);
     if (bytes === undefined) throw new PictureRefused();
     return { kind: 'picture', parts: await pictureParts(bytes, await need<Lib>(tools, 'pdflib')) };
@@ -423,9 +428,14 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
 
 export const inspect: Inspector = inspectPdf;
 
-/** Reads the chosen picture before the job, under the tool's rule. fflate is asked for whatever the picture's type, so the same files are fetched for a JPG and a PNG. */
+/**
+ * Reads the chosen picture before the job, under the tool's rule. fflate is asked for whatever the picture's type, so the
+ * same files are fetched for a JPG and a PNG. Its work is counted from its header (pdfLibWork) before anything is
+ * inflated: one that cannot be counted is damaged, one past the picture budget is over it.
+ */
 export const inspectPicture: NonNullable<EngineModule['inspectPicture']> = async (key, bytes, tools) => {
   const rule = pictureRule('sign-pdf', key, optionPictures);
   if (rule === undefined) return { kind: 'damaged' };
-  return pictureOutcome(bytes, rule, await need<{ Inflate: InflateClass }>(tools, 'fflate'));
+  const fflate = await need<{ Inflate: InflateClass }>(tools, 'fflate');
+  return workProblem(pdfLibWork(bytes)) ?? pictureOutcome(bytes, rule, fflate);
 };

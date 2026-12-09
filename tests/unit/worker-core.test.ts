@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { EngineModule } from '../../src/engines/types';
 import { isFromWorker, type FromWorker } from '../../src/workers/messages';
@@ -955,6 +956,24 @@ describe('a thumbnail asked for before the set settles', () => {
     await handle({ type: 'drop-thumbnail', requestId: 6, toolId: 'merge-pdf' });
     expect(opened).toEqual(['open']);
     expect(posted.map((message) => message.type)).toEqual(['prepared', 'thumbnail']);
+  });
+});
+
+describe("Sign PDF's picture over its work budget, through the worker (fix-sign-picture-budget, task 3.1)", () => {
+  it('posts over-budget with the work counted from the header for bomb.png, which the page accepts as a message', async () => {
+    const engine = (await import('../../src/engines/tools/sign-pdf')) as unknown as EngineModule;
+    const { Inflate } = await import('fflate');
+    const posted: FromWorker[] = [];
+    // The reading set (qpdf and fflate) stands loaded; only fflate is reached by a picture read.
+    const libraries = { qpdf: async () => ({}), fflate: async () => ({ Inflate }), pdfjs: async () => ({}) };
+    const handle = createHandler({ loadEngine: async () => engine, libraries, tools: { fflate: async () => ({ Inflate }) }, post: (message) => posted.push(message), settleHoldMs: 10 });
+    const bomb = new Blob([readFileSync(new URL('../fixtures/item-pictures/bomb.png', import.meta.url))]);
+    const started = performance.now();
+    await handle({ type: 'inspect-picture', requestId: 7, toolId: 'sign-pdf', key: 'picture', file: bomb });
+    expect(performance.now() - started).toBeLessThan(1000);
+    const answer = replies(posted)[0];
+    expect(answer).toEqual({ type: 'picture-inspected', requestId: 7, outcome: { kind: 'over-budget', work: 68_717_446_159 } });
+    expect(isFromWorker(answer)).toBe(true);
   });
 });
 

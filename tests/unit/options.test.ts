@@ -835,9 +835,10 @@ describe('a picture in the widget', () => {
     label: 'Picture of your signature',
     pickLabel: 'Choose a picture',
     againLabel: 'Choose another picture',
-    hint: 'A JPG or PNG picture. One over 8 MB or 16 million pixels still works but makes the signed file large.',
+    hint: 'A JPG or PNG picture. One over 8 MB or 16 million pixels makes the signed file large.',
     acceptsName: 'a JPG or PNG picture',
     emptySentence: 'Choose a picture of your signature first.',
+    overBudgetSentence: "would take too much work to unpack (more than this tool's 512 MB for one picture). Save a copy with fewer pixels.",
   };
   const shownByWay: PictureOption = { ...picture, when: { key: 'way', value: 'picture' } };
   const table: PictureTable = { 'test-picture': { picture: { types: ['image/jpeg', 'image/png'], noticeBytes: 8 * 1_048_576, noticePixels: 16_000_000 } } };
@@ -855,6 +856,42 @@ describe('a picture in the widget', () => {
     );
     expect(pictureSentence(picture, entry('reading'))).toBeNull();
     expect(pictureSentence(picture, ready)).toBeNull();
+  });
+
+  it('keeps a picture over its work budget as its own status, names it with its file size and the tool\'s words, and holds the main button (fix-sign-picture-budget)', () => {
+    const bomb = entry('over-budget', { name: 'bomb.png', size: 10_486_209 });
+    const words = "would take too much work to unpack (more than this tool's 512 MB for one picture). Crop it to the signature, or save a copy with fewer pixels.";
+    expect(pictureSentence({ ...picture, overBudgetSentence: words }, bomb)).toBe(
+      "bomb.png (10.0 MB) would take too much work to unpack (more than this tool's 512 MB for one picture). Crop it to the signature, or save a copy with fewer pixels.",
+    );
+    expect(pictureLine(bomb)).toBeNull();
+    expect(picturePicked(bomb)).toBe(true);
+    expect(hold({ picture: bomb })).toEqual({ key: 'picture', kind: 'over-budget', sentence: pictureSentence(picture, bomb) });
+    expect(holdsUnderButton({ kind: 'over-budget' })).toBe(false);
+    expect(pictureNotice(picture, bomb, rule)).toBeNull();
+    // Through the reducer: read, kept by "Choose another file", forgotten by "Start again" and by removing the only file, replaced by a later ready pick.
+    const play = (...actions: Action[]) => actions.reduce(reducer, initialState);
+    const read = play(
+      { type: 'added', files: [{ id: 'a', name: 'a.pdf', size: 10 }] },
+      { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 2 } },
+      { type: 'picture-chosen', key: 'picture', name: 'bomb.png', size: 10_486_209, status: 'reading' },
+      { type: 'picture-read', key: 'picture', outcome: { kind: 'over-budget', work: 68_717_446_159 } },
+    );
+    expect(read.pictures).toEqual({ picture: { name: 'bomb.png', size: 10_486_209, status: 'over-budget' } });
+    expect(optionsHold('test-picture', [picture], {}, { pictures: read.pictures, pictureTable: table })?.kind).toBe('over-budget');
+    const another = [
+      { type: 'added', files: [{ id: 'b', name: 'b.pdf', size: 10 }] },
+      { type: 'removed', id: 'a' },
+    ].reduce((now, action) => reducer(now, action as Action), read);
+    expect(another.pictures).toEqual(read.pictures);
+    expect(reducer(read, { type: 'reset' }).pictures).toEqual({});
+    expect(reducer(read, { type: 'removed', id: 'a' }).pictures).toEqual({});
+    const replaced = [
+      { type: 'picture-chosen', key: 'picture', name: 'alpha.png', size: 2000, status: 'reading' },
+      { type: 'picture-read', key: 'picture', outcome: { kind: 'ready', pixels: 38_400 } },
+    ].reduce((now, action) => reducer(now, action as Action), read);
+    expect(replaced.pictures).toEqual({ picture: { name: 'alpha.png', size: 2000, status: 'ready', pixels: 38_400 } });
+    expect(optionsHold('test-picture', [picture], {}, { pictures: replaced.pictures, pictureTable: table })).toBeNull();
   });
 
   it('names a chosen picture with its size once read, says it is getting ready while read, and has no line for a problem', () => {
@@ -1313,6 +1350,7 @@ describe('a test entry with a new password', () => {
       hint: 'A JPG or PNG picture.',
       acceptsName: 'a JPG or PNG picture',
       emptySentence: 'Choose a picture first.',
+      overBudgetSentence: "would take too much work to unpack (more than this tool's 512 MB for one picture). Save a copy with fewer pixels.",
     };
     const watermark: TextOption = { kind: 'text', key: 'text', label: 'Text', hint: 'Up to 50 characters.', emptySentence: 'Type the text first.' };
     const options: ToolOption[] = [password, picture, watermark];

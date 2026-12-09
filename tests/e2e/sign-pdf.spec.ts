@@ -27,12 +27,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const fixture = (name: string) => join(here, '../fixtures', name);
 const pictureFile = (name: string) => join(here, '../fixtures/pictures', name);
+const itemPictureFile = (name: string) => join(here, '../fixtures/item-pictures', name);
 const password = 'open-sesame';
 const typed = 'Jq5name Vx2sig';
 const hint = 'Up to 50 characters, on one line. Use letters from English and other Western European languages, numbers and common marks.';
 const advice = 'To use other letters, choose “Draw it” or “Use a picture of it” above.';
 const padHint = 'Use a finger, a mouse or a pen in the box. To use a keyboard, choose “Type your name” above.';
-const pictureHint = 'A JPG or PNG picture. One over 8 MB or 16 million pixels still works but makes the signed file large. A picture with a see-through background works best.';
+const pictureHint = 'A JPG or PNG picture. One over 8 MB or 16 million pixels makes the signed file large. A very large PNG may be turned away. A picture with a see-through background works best.';
 const outputLimitSentence = 'The new file would be far larger than expected, so it was not made. The file may be damaged. Try another copy of it.';
 
 const picker = (page: Page) => page.locator('input[type=file]').first();
@@ -590,6 +591,56 @@ test.describe('a picture', () => {
     await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
   });
 
+  test('bomb.png, over the picture\'s work budget: its sentence with its size within a second, said once and tied to the main button, which starts no job; then alpha.png signs (fix-sign-picture-budget)', async ({ page, context }) => {
+    test.setTimeout(120_000);
+    await watchPageScripts(context, 'qz7-no-marker');
+    await open(page);
+    await pickReady(page, 'text.pdf');
+    await way(page, 'Use a picture of it').check();
+    await recordStatus(page);
+    const bomb = readFileSync(itemPictureFile('bomb.png'));
+    expect(bomb.length).toBe(10_486_209);
+    const sentence = "bomb.png (10.0 MB) would take too much work to unpack (more than this tool's 512 MB for one picture). Crop it to the signature, or save a copy with fewer pixels.";
+    // As a keyboard user would: the picture button has focus when the picture is chosen.
+    await choosePicture(page).focus();
+    await choosePicture(page).setInputFiles(itemPictureFile('bomb.png'));
+    const error = page.locator('p[id$="-picture-error"]');
+    // Within a second of the pick: counted from its header, nothing inflated.
+    await expect(error).toHaveText(sentence, { timeout: 1000 });
+    // Focus stays on the picture button after the refused pick, now named "Choose another picture".
+    await expect(choosePicture(page)).toBeFocused();
+    // Between the label and the button, as the field's other problem sentences; the button reads the label, the sentence once, then the hint.
+    const order = await page.evaluate(() => {
+      const label = document.querySelector('p[id$="-picture-label"]');
+      const said = document.querySelector('p[id$="-picture-error"]');
+      const input = document.querySelector('input[type=file][id$="-picture"]');
+      const follows = (a: Element | null, b: Element | null) => !!a && !!b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      return { labelFirst: follows(label, said), buttonAfter: follows(said, input) };
+    });
+    expect(order).toEqual({ labelFirst: true, buttonAfter: true });
+    await expect(choosePicture(page)).toHaveAccessibleDescription(`Picture of your signature ${sentence} ${pictureHint}`);
+    await expect(status(page)).toHaveText(sentence);
+    expect((await saidInStatus(page)).filter((said) => said === sentence)).toHaveLength(1);
+    await expect(mainButton(page)).toHaveAttribute('aria-disabled', 'true');
+    await expect(mainButton(page)).toHaveAccessibleDescription(sentence);
+    await expect(choosePicture(page)).toHaveAccessibleName('Choose another picture');
+    await expect(chosenLine(page)).toHaveCount(0);
+    await mainButton(page).click({ force: true });
+    await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+    // No job was started: no run message reached a worker.
+    expect((await pageRecords(page)).runs).toEqual([]);
+    await noSidewaysScroll(page);
+    // Another picture after the refused one: the sentence goes and the main button works.
+    await choosePicture(page).setInputFiles(pictureFile('alpha.png'));
+    const line = `alpha.png, ${formatSize(readFileSync(pictureFile('alpha.png')).length)}.`;
+    await expect(chosenLine(page)).toHaveText(line, { timeout: 30000 });
+    await expect(error).toHaveCount(0);
+    await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+    const { bytes } = await signAndDownload(page);
+    expect((await qpdfOn(bytes, ['--check'])).code).toBe(0);
+    expect((await pageRecords(page)).runs.map((run) => run.pictures)).toEqual([['picture']]);
+  });
+
   test('a picture over 8 MB: a notice names its size and pixels, tied to the main button, which works', async ({ page }) => {
     await open(page);
     await pickReady(page, 'text.pdf');
@@ -1018,6 +1069,52 @@ test.describe('nothing is uploaded', () => {
     }
     expect(fetchedByWay.draw).toEqual(fetchedByWay.type);
     expect(fetchedByWay.picture).toEqual(fetchedByWay.type);
+  });
+
+  test('bomb.png, then alpha.png, each carrying a marker, and signed: nothing named or marked leaves, and the refused pick fetches what a damaged one does (fix-sign-picture-budget)', async ({ page, context, baseURL }) => {
+    test.setTimeout(120_000);
+    const bombMarker = 'qz7mark-BOMB-PICTURE';
+    const alphaMarker = 'qz7mark-ALPHA-PICTURE';
+    await watchPageScripts(context, bombMarker);
+    const consoleText: string[] = [];
+    page.on('console', (message) => consoleText.push(message.text()));
+    const withMarker = (bytes: Buffer, text: string) => {
+      const afterHeader = 8 + 8 + 13 + 4;
+      return Buffer.concat([bytes.subarray(0, afterHeader), pngChunk('tEXt', Buffer.from(`Comment\0${text}`, 'latin1')), bytes.subarray(afterHeader)]);
+    };
+    await open(page);
+    const seen = watch(context, page);
+    const pdf = { name: 'qz7budget-contract.pdf', mimeType: 'application/pdf', buffer: readFileSync(fixture('text.pdf')) };
+    await pickReady(page, pdf);
+    await expect(rows(page).locator('img')).toHaveCount(1, { timeout: 20000 });
+    await way(page, 'Use a picture of it').check();
+    const error = page.locator('p[id$="-picture-error"]');
+    // A damaged picture first, then the bomb: each pick's requests, by address.
+    const pathsSince = (from: number) => [...new Set(seen.slice(from).filter((request) => !request.url.startsWith('blob:')).map((request) => new URL(request.url).pathname))].sort();
+    let from = seen.length;
+    await choosePicture(page).setInputFiles(pictureFile('broken.png'));
+    await expect(error).toHaveText('broken.png is damaged and cannot be read. Choose another picture.', { timeout: 30000 });
+    await page.waitForTimeout(500);
+    const afterBroken = pathsSince(from);
+    from = seen.length;
+    await choosePicture(page).setInputFiles(asPng('bomb.png', withMarker(readFileSync(itemPictureFile('bomb.png')), bombMarker)));
+    await expect(error).toHaveText(/^bomb\.png \(10\.0 MB\) would take too much work to unpack/, { timeout: 30000 });
+    await page.waitForTimeout(500);
+    expect(pathsSince(from)).toEqual(afterBroken);
+    from = seen.length;
+    await choosePicture(page).setInputFiles(asPng('alpha.png', withMarker(readFileSync(pictureFile('alpha.png')), alphaMarker)));
+    await expect(chosenLine(page)).toHaveText(/^alpha\.png, /, { timeout: 30000 });
+    await page.waitForTimeout(500);
+    // A ready pick fetches what the refused and the damaged ones did.
+    expect(pathsSince(from)).toEqual(afterBroken);
+    const { bytes } = await signAndDownload(page);
+    expect(Buffer.from(bytes).toString('latin1')).not.toContain(alphaMarker);
+    await headersRead(seen);
+    const secrets = ['qz7budget-contract.pdf', 'qz7budget-contract', 'bomb.png', 'alpha.png', bombMarker, alphaMarker];
+    expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
+    expect(seen.filter((request) => request.body !== null && request.body !== '')).toEqual([]);
+    await expectNoPictureBlob(page, seen, readFileSync(pictureFile('alpha.png')).length);
+    await expectNothingHeld(page, context, secrets, consoleText);
   });
 
   test('after "Start again", the picture is not sent on the next run, and nothing of it was ever given an address', async ({ page, context, baseURL }) => {
