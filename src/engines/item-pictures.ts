@@ -40,7 +40,8 @@ export function kindPictureRule(tool: string, key: string, kind: string, table: 
 export function itemPictureOutcome(bytes: Uint8Array, rule: PictureRule, fflate: { Inflate: InflateClass }): PictureOutcome {
   const work = pictureWork(bytes);
   const problem = workProblem(work);
-  if (problem !== undefined || work === undefined) return problem ?? { kind: 'damaged' };
+  if (problem) return problem;
+  if (work === undefined) return { kind: 'damaged' };
   const outcome = pictureOutcome(bytes, rule, fflate);
   if (outcome.kind !== 'ready') return outcome;
   const read = readPicture(bytes);

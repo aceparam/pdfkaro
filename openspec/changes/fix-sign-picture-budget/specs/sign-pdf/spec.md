@@ -61,7 +61,7 @@ A signature picture SHALL be charged, from its header before any data is unpacke
 
 ### Requirement: The picture hint says large pictures may be turned away
 
-Sign PDF's picture hint SHALL say that a picture over 8 MB or 16 million pixels makes the signed file large, without saying it still works, and that a very large PNG may be turned away. (Owner decision of 8 Dec 2026; SPEC.md: Tool page anatomy, 4)
+Sign PDF's picture hint SHALL say that a picture over 8 MB or 16 million pixels makes the signed file large, without saying it still works, and that a very large PNG may be turned away. (Follows from the owner's 8 and 9 Dec 2026 decisions; words a draft, owner question 3; SPEC.md: Tool page anatomy, 4)
 
 #### Scenario: The hint
 
