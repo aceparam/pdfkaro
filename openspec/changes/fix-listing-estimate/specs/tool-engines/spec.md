@@ -65,8 +65,13 @@ The estimate SHALL count only what qpdf's listing is sure to hold: strings of ob
 
 #### Scenario: Shapes that read differently
 
-- **WHEN** an object-stream header gives an object number twice or offsets that do not rise in order, the tail holds two `startxref`, a cross-reference section gives an object number twice, an entry places object 0 or an object past the newest `/Size` in a stream, the object stream's own entry is not generation 0, or a counted object holds a comment or a hex string with a byte that is not a hex digit
-- **THEN** the estimate gives no answer (the last `startxref` is the one read), and the listing runs
+- **WHEN** an object-stream header gives an object number twice or offsets that do not rise in order, a cross-reference section gives an object number twice, an entry places object 0 or an object past the newest `/Size` in a stream, the object stream's own entry is not generation 0, or a counted object holds a comment or a hex string with a byte that is not a hex digit
+- **THEN** the estimate gives no answer, and the listing runs
+
+#### Scenario: Two `startxref` in the tail
+
+- **WHEN** the last 1,024 bytes of a file hold two `startxref`
+- **THEN** the last one is used, as qpdf uses it, and the file is read normally
 
 ### Requirement: The early estimate is bounded on hostile files
 
