@@ -87,8 +87,11 @@ export type FailureKind =
   /** An engine refused the placement it was sent (option-values.ts's `PlacementRefused`); the items are kept (add-page-placement). */
   | 'placement-refused';
 
-/** What a picture option's chosen picture is: being read, ready, damaged, saved in a way the tool cannot read, or turned away by the page for its type. */
-export type PictureStatus = 'reading' | 'ready' | 'damaged' | 'unsupported' | 'refused';
+/**
+ * What a picture option's chosen picture is: being read, ready, damaged, saved in a way the tool cannot read, over the
+ * tool's work budget (fix-sign-picture-budget; the work is not kept), or turned away by the page for its type.
+ */
+export type PictureStatus = 'reading' | 'ready' | 'damaged' | 'unsupported' | 'over-budget' | 'refused';
 
 /** A picture chosen for an option: what the screen shows, never its bytes. `pixels` once it is ready. */
 export type PictureEntry = { name: string; size: number; pixels?: number; status: PictureStatus };
@@ -532,8 +535,8 @@ function step(state: State, action: Action): State {
       const read: PictureEntry =
         action.outcome.kind === 'ready'
           ? { ...entry, status: 'ready', pixels: action.outcome.pixels }
-          : // Only an item picture is read under a work budget: an over-budget answer for an option picture is damaged.
-            { name: entry.name, size: entry.size, status: action.outcome.kind === 'over-budget' ? 'damaged' : action.outcome.kind };
+          : // A problem is kept as its own status; an over-budget answer keeps no work (fix-sign-picture-budget).
+            { name: entry.name, size: entry.size, status: action.outcome.kind };
       return { ...state, pictures: { ...state.pictures, [action.key]: read } };
     }
     case 'answer-set': {

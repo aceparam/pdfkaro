@@ -391,6 +391,10 @@ describe('a picture chosen for an option', () => {
     for (const kind of ['damaged', 'unsupported'] as const) {
       expect(reducer(reducer(listing, chosen), { type: 'picture-read', key: 'picture', outcome: { kind } }).pictures).toEqual({ picture: { name: 'signature.png', size: 5000, status: kind } });
     }
+    // An over-budget answer is kept as its own status, with no work (it was damaged before fix-sign-picture-budget).
+    expect(reducer(reducer(listing, chosen), { type: 'picture-read', key: 'picture', outcome: { kind: 'over-budget', work: 68_717_446_159 } }).pictures).toEqual({
+      picture: { name: 'signature.png', size: 5000, status: 'over-budget' },
+    });
   });
 
   it('records a pick the page turned away as refused, replacing a ready one', () => {
