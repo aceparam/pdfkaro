@@ -65,6 +65,12 @@ export default defineConfig(
           name,
           message: 'Engines decode no picture themselves. The worker gives a decoder and a canvas through `tools`.',
         })),
+        // The browser's own decompressor (fix-listing-estimate) and anything else that unpacks or fetches comes in through
+        // `tools.inflateStream` too, so the estimate never starts one itself.
+        ...['DecompressionStream', 'CompressionStream', 'Response', 'Request'].map((name) => ({
+          name,
+          message: 'Engines start no decompressor and make no request themselves. What they need comes in through `tools`.',
+        })),
       ],
       // PDF.js comes in through `tools`, already loaded, so it is never bundled into an engine's file.
       // Its types may be imported; a value, such as one of its constants, is read from the module given.

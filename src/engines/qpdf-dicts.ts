@@ -7,7 +7,9 @@
 // `obj:N G R`. A password goes only inside `--password=`, never into an error, and never into a file when it holds a
 // line break. Document text never goes into an error message.
 
+import { estimateListing } from './listing-estimate';
 import { finished, type Qpdf } from './qpdf';
+import type { InflateStart } from './types';
 
 export type Dict = Record<string, unknown>;
 export const isRef = (value: unknown): value is string => typeof value === 'string' && /^\d+ \d+ R$/.test(value);
@@ -162,13 +164,35 @@ export function listDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], li
 export const maxListingGrowth = 384 * 1024 * 1024;
 
 /**
+ * The file a listing reads and the browser's own decompressor, for the early estimate (`listBounded`). Passed only when
+ * the qpdf call just before the listing, on the same qpdf, read the file with no warning and no password.
+ */
+export type EarlyListing = { file: Uint8Array; start: InflateStart };
+
+/**
  * `listDictionaries` for a file's own bytes (the reading every PDF tool makes, the PDF to JPG and PNG and PDF to text
  * jobs through it, and Repair PDF's checks): qpdf's memory may grow by at most `maxListingGrowth`, and a listing that
  * would grow it further is `'over'`, as one past the cap is. The bound is the qpdf instance's one budget (`Qpdf.call`),
  * shared with every other call on that qpdf that reads the file's own bytes with `growth: maxListingGrowth` (the page
  * count before it, Repair's checks), so together they never grow it by more.
+ *
+ * With `early` and no password (fix-listing-estimate), the early estimate (listing-estimate.ts) first works out, from
+ * the file's own bytes, a lower bound on the listing's size: past `limit`, this gives `'over'` at once, without asking
+ * qpdf for the listing, which qpdf writes at about 150 ns a byte. Every other answer, and every failure of the estimate
+ * but running out of memory (thrown on, as `listDictionaries` throws it), runs the listing exactly as before.
  */
-export function listBounded(qpdf: Qpdf, passwordArgs: readonly string[], limit = maxDictionaryJson): Dictionaries | ListingFailure {
+export async function listBounded(qpdf: Qpdf, passwordArgs: readonly string[], limit = maxDictionaryJson, early?: EarlyListing): Promise<Dictionaries | ListingFailure> {
+  if (early && passwordArgs.length === 0) {
+    let answer: 'over' | undefined;
+    try {
+      answer = await estimateListing(early.file, limit, early.start);
+    } catch (error) {
+      // A browser with no decompressor, one that failed on the data, or a bug: no answer, so the listing runs.
+      if (outOfMemoryHere(error)) throw error;
+      answer = undefined;
+    }
+    if (answer === 'over') return 'over';
+  }
   return listDictionaries(qpdf, passwordArgs, limit, false, maxListingGrowth);
 }
 

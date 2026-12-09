@@ -60,6 +60,7 @@ const lateSources = [
   // The shared zlib writer's fixed sentences (fix-zlib-writer) are named too, so the check fails if they are reworded away.
   { what: 'the shared zlib steps (zlib.ts)', path: join('src', 'engines', 'zlib.ts'), markers: ['A zlib stream was not the length it was given.', 'A zlib stream was given more data after its end.'] },
   { what: "Repair PDF's pre-pass (rebuild.ts)", path: join('src', 'engines', 'rebuild.ts') },
+  { what: 'the early listing estimate (listing-estimate.ts)', path: join('src', 'engines', 'listing-estimate.ts') },
 ];
 for (const { what, path, markers } of lateSources) {
   const source = readFileSync(path, 'utf8');
@@ -519,6 +520,38 @@ for (const id of engineIds) {
   }
 }
 
+// The early listing estimate (fix-listing-estimate, design decision 7) is built into the shared reading's file alone: its
+// own sentence is in inspect-[hash].js and in no other built file; it imports nothing at run time; the shared reading
+// brings no zlib steps, decoder, fflate or shrink code with it (the estimate unpacks with the browser's own
+// decompressor, which the tool worker gives as `inflateStream`); and no engine names the browser's decompressor,
+// compressor or a request itself (lint refuses them too).
+{
+  const estimatePath = join('src', 'engines', 'listing-estimate.ts');
+  const estimateSource = readFileSync(estimatePath, 'utf8');
+  const estimateSentence = 'The listing estimate was given a limit it cannot use.';
+  if (!estimateSource.includes(estimateSentence)) problems.push(`${estimatePath} no longer holds "${estimateSentence}", so this check would find nothing.`);
+  const runtime = [...estimateSource.matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+  for (const specifier of runtime) problems.push(`${estimatePath} imports ${specifier} at run time; the early listing estimate imports nothing, so it stays in the shared reading's file.`);
+  const holding = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(estimateSentence));
+  if (holding.length !== 1 || !/^inspect-[A-Za-z0-9_-]{8}\.js$/.test(holding[0])) problems.push(`Expected the early listing estimate's sentence in the shared reading's file (inspect-[hash].js) only, found it in ${holding.length === 0 ? 'none' : holding.join(', ')}.`);
+  for (const name of files.filter((each) => /^inspect-[A-Za-z0-9_-]{8}\.js$/.test(each))) {
+    const text = readFileSync(join(assets, name), 'utf8');
+    for (const imported of staticImports(name)) {
+      if (/^(zlib|decode|fflate|shrink)-[A-Za-z0-9_-]{8}\.js$/.test(imported)) problems.push(`${name}, the shared reading, imports ${imported}; the early listing estimate unpacks with the browser's own decompressor only.`);
+    }
+    for (const marker of ['--recompress-flate', '--remove-unreferenced-resources=yes', '[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]', '/RunLengthDecode']) {
+      if (text.includes(marker)) problems.push(`${name}, the shared reading, holds code from shrink.ts, fflate or the decoder ("${marker}").`);
+    }
+  }
+  if (!/inflateStream\s*:/.test(worker) || !worker.includes('DecompressionStream')) problems.push(`${workers[0]} does not give engines the browser's decompressor as inflateStream.`);
+  for (const name of engineSources) {
+    const source = readFileSync(name, 'utf8').replace(/\/\/.*$|\/\*[^]*?\*\//gm, '');
+    for (const global of ['DecompressionStream', 'CompressionStream', 'Response', 'Request']) {
+      if (new RegExp(`\\b${global}\\b`).test(source)) problems.push(`${name} names ${global}; engines get the browser's decompressor through tools.inflateStream and make no request.`);
+    }
+  }
+}
+
 // PDF to text (add-pdf-to-text) reads text with PDF.js in its job, and since fix-page-tree-counts its job loads qpdf
 // through `tools` to walk the page tree first: its engine file holds its own sentence, and neither it nor anything it
 // imports statically holds the qpdf library (only the qpdf wrapper, through inspect), pdf-lib or fflate. Its file is
@@ -802,5 +835,5 @@ for (const name of workspaceFiles) {
 
 if (problems.length > 0) fail(problems.join('\n'));
 console.log(
-  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js${guardedNote}; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts or picture-work.ts; fields.ts never imports content.ts; decode.ts never imports content.ts and brings only the zlib steps, in decode-[hash].js of its own, which Flatten PDF reaches without the tokenizer; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library (reached through tools only), pdf-lib or fflate; the shared reading (inspect-[hash].js) holding the page-tree check, no update-writing step and nothing from the tool worker's file; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts; Edit PDF's engine its own file, importing the drawing step's file, holding the placement checks and no other engine; the page placer its own file, importing only React and the JSX runtime and nothing from the engines; no placement check in option-values-[hash].js and none of the placer's sentences in the workspace's chunk; places.ts brings no picture code, item-pictures.ts only option-values' types, Edit PDF's engine no picture file, and the picture tools' files none of the item-picture checks; the picture work count only in Sign PDF's engine file, imported only by Sign PDF and item-pictures.ts, with no value import from the zlib steps, fflate or option-values.ts; the item picture field its own file, importing only React, the JSX runtime and the file picker, with its words out of the workspace's chunk.`,
+  `${engineIds.length} engine(s), each its own file and loaded late by ${workers[0]}, none holding PDF.js${guardedNote}; the shared qpdf JSON steps, resampling, page drawing, page reading, the drawing step and the picture steps out of it; PDF.js, its helper data, fflate, pdf-lib and the picture code in files of their own${pdflibNote}; every worker (${helperStarts}) started from a blob: address; the thumbnail code imports nothing the worker and engine do not already load; no engine imports another, and no shared file imports an engine; picture.ts never imports shrink.ts or picture-work.ts; fields.ts never imports content.ts; decode.ts never imports content.ts and brings only the zlib steps, in decode-[hash].js of its own, which Flatten PDF reaches without the tokenizer; only the two picture tools import picture-pages.ts, its own file; resample.ts stays in shrink's file; no engine or thumbnail code calls import(), and the worker only its fixed ones; no worker file reads the registry; WebP and TIFF to PDF's readers inside its engine and the fax decoder in one shared file; PDF to text's engine with its own sentence and no qpdf library (reached through tools only), pdf-lib or fflate; the shared reading (inspect-[hash].js) holding the page-tree check and the early listing estimate (its sentence in no other file, no run-time import, no zlib, decoder, fflate or shrink code), no update-writing step and nothing from the tool worker's file; the tool worker giving the browser's decompressor as inflateStream, and no engine naming it, its compressor or a request; Extract images' engine with its own sentence and the PNG writer, and no PDF.js, pdf-lib, shrink, stamp or picture-pages code; the box layout and the width table only in Fill a form's engine file, and nothing under src/ importing pdf-lib's standard fonts; Edit PDF's engine its own file, importing the drawing step's file, holding the placement checks and no other engine; the page placer its own file, importing only React and the JSX runtime and nothing from the engines; no placement check in option-values-[hash].js and none of the placer's sentences in the workspace's chunk; places.ts brings no picture code, item-pictures.ts only option-values' types, Edit PDF's engine no picture file, and the picture tools' files none of the item-picture checks; the picture work count only in Sign PDF's engine file, imported only by Sign PDF and item-pictures.ts, with no value import from the zlib steps, fflate or option-values.ts; the item picture field its own file, importing only React, the JSX runtime and the file picker, with its words out of the workspace's chunk.`,
 );

@@ -1,0 +1,590 @@
+// The early listing estimate (src/engines/listing-estimate.ts, fix-listing-estimate): before every PDF tool's reading
+// asks qpdf for every dictionary as JSON, our own code reads the file's object streams and gives `'over'` when the
+// listing must pass its cap. Its answer must never be more than qpdf's real listing (checked against qpdf itself over
+// every fixture and seeded random files), anything it cannot read with certainty gives no answer, and it is bounded on
+// hostile files.
+
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
+import { Inflate } from 'fflate';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { decodeContent } from '../../src/engines/decode';
+import { readPdf } from '../../src/engines/inspect';
+import { deflateRatio, estimateListing, estimateWork, listingBound, streamCharge, undoPredictor } from '../../src/engines/listing-estimate';
+import type { Qpdf } from '../../src/engines/qpdf';
+import { listBounded, maxDictionaryJson } from '../../src/engines/qpdf-dicts';
+import type { EngineTools, InflateStart } from '../../src/engines/types';
+import {
+  buildPdf,
+  bytesOf,
+  cleanCount,
+  filledStream,
+  inflateStreamKey,
+  listingLength,
+  makeQpdf,
+  manyStreams,
+  nodeInflate,
+  randomFile,
+  seeded,
+  showNpages,
+  textOf,
+  type Build,
+  type Section,
+} from './listing-estimate-helpers';
+
+const fixtureDir = join(__dirname, '../fixtures');
+const fixture = (name: string) => new Uint8Array(readFileSync(join(fixtureDir, name)));
+const withPassword = new Set(['password.pdf', 'compress-password.pdf']);
+const pdfFixtures = readdirSync(fixtureDir).filter((name) => name.endsWith('.pdf') && !withPassword.has(name)).sort();
+
+/** Whether the estimate gave no answer: `undefined`, or a failure `listBounded` turns into no answer. */
+async function noAnswer(file: Uint8Array, limit: number, start: InflateStart = nodeInflate): Promise<boolean> {
+  try {
+    return (await estimateListing(file, limit, start)) === undefined;
+  } catch {
+    return true;
+  }
+}
+
+/** Unhandled rejections seen while a test runs. */
+let unhandled: unknown[] = [];
+const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+beforeEach(() => {
+  unhandled = [];
+  process.on('unhandledRejection', onUnhandled);
+});
+afterEach(() => {
+  process.off('unhandledRejection', onUnhandled);
+});
+const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+// A small limit keeps qpdf's real listings of the test files quick; the rules do not depend on its size.
+const limit = 50_000;
+const big = `(${'x'.repeat(60_000)})`;
+/** A file that the estimate turns away at `limit`: one object in an object stream holding a 60,000-byte string. */
+const goodSections = (): Section[] => [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `<< /S ${big} /K 3 0 R >>` }] }] }];
+const good = (build: Partial<Build> = {}) => buildPdf({ sections: goodSections(), ...build });
+
+describe('the bound is never more than qpdf\'s real listing', () => {
+  it('on every fixture with no password (the full sum, early stops off), and records what each gave', async () => {
+    const rows: string[] = [];
+    for (const name of pdfFixtures) {
+      const file = fixture(name);
+      const bound = await listingBound(file, nodeInflate).catch(() => 'threw' as const);
+      const qpdfCount = await showNpages(file);
+      const real = await listingLength(file);
+      rows.push(`${name}: ${bound === undefined ? 'no answer' : bound} / listing ${real.length}${cleanCount(qpdfCount.printed) ? '' : ' (count not clean)'}`);
+      if (typeof bound === 'number') expect(bound, name).toBeLessThanOrEqual(real.length);
+    }
+    console.log(rows.join('\n'));
+    // The crafted file's strings alone pass the cap.
+    expect(await listingBound(fixture('compress-json-bomb.pdf'), nodeInflate)).toBeGreaterThan(maxDictionaryJson);
+  }, 120_000);
+
+  it('on 300 seeded random files of object streams, updates, free and left-out objects, and on byte changes to them', async () => {
+    const qpdf = await makeQpdf();
+    let answered = 0;
+    let changedAnswered = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const file = randomFile(seed);
+      const real = await listingLength(file, undefined, qpdf);
+      expect(real.code, `seed ${seed}: ${real.printed}`).toBe(0);
+      const bound = await listingBound(file, nodeInflate);
+      if (bound !== undefined) {
+        answered++;
+        expect(bound, `seed ${seed}`).toBeLessThanOrEqual(real.length);
+      }
+      // A copy with a few bytes changed: compared only where qpdf counts its pages cleanly and lists it with no warning
+      // (a file qpdf finds damaged part-way is the owner's accepted case).
+      const random = seeded(seed * 7919);
+      const changed = file.slice();
+      for (let n = 1 + random.int(4); n > 0; n--) changed[random.int(changed.length)] = random.int(256);
+      const changedBound = await listingBound(changed, nodeInflate).catch(() => undefined);
+      if (changedBound === undefined) continue;
+      if (!cleanCount((await showNpages(changed, qpdf)).printed)) continue;
+      const changedReal = await listingLength(changed, undefined, qpdf);
+      if (changedReal.code !== 0) continue;
+      changedAnswered++;
+      expect(changedBound, `seed ${seed}, changed`).toBeLessThanOrEqual(changedReal.length);
+    }
+    console.log(`random files answered: ${answered} of 300; changed copies compared: ${changedAnswered}`);
+    expect(answered).toBeGreaterThan(250);
+  }, 300_000);
+
+  it('gives the over answer only when qpdf\'s listing passes the limit: strings of exactly the limit, and one byte more', async () => {
+    const exact = buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `(${'y'.repeat(limit)})` }] }] }] });
+    const over = buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `(${'y'.repeat(limit + 1)})` }] }] }] });
+    expect(await estimateListing(exact, limit, nodeInflate)).toBeUndefined();
+    expect(await estimateListing(over, limit, nodeInflate)).toBe('over');
+    expect((await listingLength(over)).length).toBeGreaterThan(limit);
+  });
+
+  it('counts each string kind by its rule, never more than qpdf writes for it', async () => {
+    // Each string alone in an array, so the bound is that string's count; qpdf's value for it is its listed length.
+    const cases: [string, number][] = [
+      ['(plain)', 5],
+      ['(a\\nb\\(c\\)d\\\\e)', 9],
+      ['(\\101\\7\\1234)', 4],
+      ['(a\\\nb\\\r\nc\\\rd)', 4],
+      ['(a\r\nb\rc\nd)', 7],
+      ['(\\q\\z)', 2],
+      ['(n(e)st)', 6],
+      ['<41 42 4>', 3],
+      ['<FEFF00410042>', 2],
+      ['<FFFE41004200>', 2],
+      [`<FEFF${'D83D'.repeat(50)}>`, 0],
+      ['<FEFFD83DDE00D83D0041DC00>', 2],
+      ['<FEFF004100>', 1],
+      ['<EFBBBF41C3A9>', 0],
+      ['<EFBB41>', 3],
+      ['(\\376\\377\\000A)', 1],
+      ['<FE>', 1],
+    ];
+    for (const [text, count] of cases) {
+      const file = buildPdf({ sections: [{ xref: 'stream-raw', streams: [{ num: 20, objects: [{ num: 5, text: `[${text}]` }] }] }] });
+      const bound = await listingBound(file, nodeInflate);
+      expect(bound, text).toBe(count);
+      const listed = (await listingLength(file)).text.replace(/\s+/g, ' ');
+      const value = /"obj:5 0 R": \{ "value": \[ "([^"]*)" \] \}/.exec(listed)?.[1];
+      expect(value, `${text} listed as ${listed.slice(0, 200)}`).toBeDefined();
+      // The listed string without its two-character prefix is at least as many bytes as counted.
+      expect(Buffer.byteLength(value!.slice(2), 'utf8'), text).toBeGreaterThanOrEqual(count);
+    }
+  });
+
+  it('counts nothing for names, numbers, keys and other values, and nothing for objects qpdf does not list', async () => {
+    const plain = buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: '<< /A /LongName /B 123456789 /C [1 2 3 0 R true false null] /D << /E 1.5 >> >>' }] }] }] });
+    expect(await listingBound(plain, nodeInflate)).toBe(0);
+    // Replaced by a later update, never named by an entry, freed, and placed at another index.
+    const shadowed = buildPdf({
+      sections: [
+        { xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big }, { num: 6, text: big }, { num: 7, text: big }] }], omit: [6] },
+        { xref: 'stream-flate', plain: [{ num: 5, text: '(small)' }], free: [7] },
+      ],
+    });
+    // Nothing left named in a stream: no answer, which counts nothing.
+    expect((await listingBound(shadowed, nodeInflate)) ?? 0).toBe(0);
+    const elsewhere = buildPdf({
+      sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big }] }, { num: 21, objects: [{ num: 6, text: '(x)' }] }], entries: [{ num: 5, type: 2, a: 21, b: 0 }] }],
+    });
+    expect(await listingBound(elsewhere, nodeInflate)).toBe(1);
+    // An entry naming this stream at another index than its header gives: no answer.
+    const otherIndex = buildPdf({
+      sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big }, { num: 6, text: '(x)' }] }], entries: [{ num: 5, type: 2, a: 20, b: 1 }] }],
+    });
+    expect(await noAnswer(otherIndex, limit)).toBe(true);
+    // Spec "Objects the cross-reference does not place there": qpdf lists none of these big strings.
+    for (const file of [shadowed, elsewhere]) expect((await listingLength(file)).length).toBeLessThan(2 * big.length);
+  });
+});
+
+describe('doubt gives no answer, and the listing runs', () => {
+  it('the base file gives the over answer, so each rule below is what stops it', async () => {
+    expect(await estimateListing(good(), limit, nodeInflate)).toBe('over');
+    expect(await estimateListing(good({ rowFilters: seeded(3) }), limit, nodeInflate)).toBe('over');
+    for (const xref of ['stream-raw', 'stream-flate', 'stream-png'] as const) {
+      expect(await estimateListing(buildPdf({ sections: [{ ...goodSections()[0]!, xref }] }), limit, nodeInflate), xref).toBe('over');
+    }
+    // Spec "Two startxref in the tail": the last is used, as qpdf uses it, and the file reads normally.
+    expect(await estimateListing(good({ decoyStartxref: 9 }), limit, nodeInflate)).toBe('over');
+    expect(cleanCount((await showNpages(good({ decoyStartxref: 9 }))).printed)).toBe(true);
+    // An update in a classic table after the xref stream is read too.
+    expect(await estimateListing(buildPdf({ sections: [...goodSections(), { xref: 'table', plain: [{ num: 8, text: '(t)' }] }] }), limit, nodeInflate)).toBe('over');
+  });
+
+  const one = (patch: Partial<Section>, streamPatch: Record<string, unknown> = {}, build: Partial<Build> = {}) => {
+    const section = goodSections()[0]!;
+    return buildPdf({ sections: [{ ...section, ...patch, streams: [{ ...section.streams![0]!, ...streamPatch }] }], ...build });
+  };
+  const cases: [string, () => Uint8Array][] = [
+    // Decision 2: the file and its cross-reference.
+    ['a file not starting with %PDF-', () => good({ head: ' %PDF-1.7\n' })],
+    ['a startxref whose offset is past the end', () => good({ tail: 'startxref\n999999999\n%%EOF\n' })],
+    ['something after the last %%EOF', () => good({ tail: 'junk' })],
+    ['the last startxref pointing to no section', () => good({ tail: 'startxref\n9\n%%EOF\n' })],
+    ['a hybrid file (/XRefStm)', () => one({ trailer: '/XRefStm 9' })],
+    ['an encrypted file (/Encrypt)', () => one({ trailer: '/Encrypt 4 0 R' })],
+    ['an entry of type 3', () => one({ entries: [{ num: 9, type: 3 as 0, a: 0, b: 0 }] })],
+    ['a type 2 entry for object 0', () => one({ entries: [{ num: 0, type: 2, a: 20, b: 0 }] })],
+    ['a repeated key in the cross-reference dictionary', () => one({ trailer: '/Size 99' })],
+    ['/W starting with 0', () => textChange(good(), '/W [1 4 4]', '/W [0 4 4]')],
+    ['/W wider than 8', () => textChange(good(), '/W [1 4 4]', '/W [1 9 4]')],
+    ['an xref stream with an unknown filter', () => textChange(one({ xref: 'stream-raw' }), '/Type /XRef', '/Type /XRef /Filter /LZWDecode')],
+    ['an xref stream whose predictor columns differ', () => textChange(one({ xref: 'stream-png' }), '/Columns 9', '/Columns 8')],
+    ['a damaged xref stream', () => damageStream(one({ xref: 'stream-flate' }), '/Type /XRef')],
+    ['a /Prev loop', () => loopPrev()],
+    ['more than 64 sections', () => buildPdf({ sections: [...goodSections(), ...Array.from({ length: 64 }, (_, at): Section => ({ xref: 'stream-raw', plain: [{ num: 30 + at, text: '1' }] }))] })],
+    ['an object number at or past its section\'s /Size', () => textChange(good(), '/Size 22', '/Size 21')],
+    ['a repeated object number in one section (overlapping subsections)', () => one({ duplicate: [3] })],
+    ['a repeated object number in a classic table', () => buildPdf({ sections: [...goodSections(), { xref: 'table', plain: [{ num: 8, text: '1' }], duplicate: [8] }] })],
+    ['a type 2 entry past the newest /Size', () => sizeBelowOlder()],
+    // Decision 4: the object stream.
+    ['an object stream with no filter', () => one({}, { filter: '' })],
+    ['an object stream with a filter array', () => one({}, { filter: '/Filter [/FlateDecode]' })],
+    ['an object stream with decode parameters', () => one({}, { dict: '/DecodeParms << /Predictor 12 /Columns 4 >>' })],
+    ['an object stream with /F', () => one({}, { dict: '/F (outside.bin)' })],
+    ['an object stream whose length is not a direct whole number', () => one({}, { length: '99 0 R' })],
+    ['an object stream not followed by endstream', () => textChange(good(), '\nendstream', '\nxndstream')],
+    ['an object stream that does not unpack cleanly', () => damageStream(good(), '/Type /ObjStm')],
+    ['an object stream of generation 1', () => one({}, { gen: 1 })],
+    ['a header that does not read', () => one({}, { header: '5 x ' })],
+    ['a header with too few pairs', () => one({}, { header: '5 ' })],
+    ['a header number touching /First followed by a regular byte', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `0${big}` }], header: '5 1' }] }] })],
+    ['a header with a repeated object number', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big }, { num: 6, text: big }], header: `5 0 5 ${big.length + 1} ` }] }] })],
+    ['header offsets out of order', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big }, { num: 6, text: big }], header: `5 ${big.length + 1} 6 0 ` }] }] })],
+    ['objects that overlap', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big }, { num: 6, text: '(x)' }], header: `5 0 6 10 ` }] }] })],
+    ['a repeated dictionary key', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `<< /S ${big} /S (x) >>` }] }] }] })],
+    ['a repeated key written with an escape', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `<< /AB ${big} /A#42 (x) >>` }] }] }] })],
+    ['a key with a stray #', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `<< /A#4 ${big} >>` }] }] }] })],
+    ['a dictionary key that is not a name', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `<< (k) ${big} >>` }] }] }] })],
+    ['nesting past 64', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `${'['.repeat(65)}${big}${']'.repeat(65)}` }] }] }] })],
+    ['an unknown keyword in a value', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `[ ${big} foo ]` }] }] }] })],
+    ['a bare R', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `[ ${big} R ]` }] }] }] })],
+    ['a comment in a value', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `[ ${big} %c\n ]` }] }] }] })],
+    ['a hex string with a byte that is not a hex digit', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `[ ${big} <4G> ]` }] }] }] })],
+    ['an octal escape past 255 among a string\'s first bytes', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `(\\777${big.slice(1)}` }] }] }] })],
+    ['a string that runs to the end of the stream', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big.slice(0, -1) }] }] }] })],
+  ];
+  for (const [name, make] of cases) {
+    it(name, async () => {
+      expect(await noAnswer(make(), limit)).toBe(true);
+      await settled();
+      expect(unhandled).toEqual([]);
+    });
+  }
+
+  it('no decompressor, one that throws when started, a write that rejects or a read that fails: no answer, the listing runs, nothing unhandled', async () => {
+    const file = good();
+    const failing: InflateStart[] = [
+      () => {
+        throw new ReferenceError('DecompressionStream is not defined');
+      },
+      () => ({
+        readable: new ReadableStream<Uint8Array>(),
+        writable: new WritableStream<Uint8Array>({
+          write() {
+            throw new Error('refused');
+          },
+        }),
+      }),
+      () => {
+        const pair = new TransformStream<Uint8Array, Uint8Array>({
+          transform(_chunk, controller) {
+            controller.error(new Error('broken'));
+          },
+        });
+        return pair;
+      },
+    ];
+    for (const start of failing) {
+      expect(await noAnswer(file, limit, start)).toBe(true);
+      const { qpdf, listed } = await recordingQpdf(file);
+      expect(await listBounded(qpdf, [], limit, { file, start })).toBe('over');
+      expect(listed()).toBe(true);
+    }
+    // Tools with no `inflateStream`: readPdf makes no estimate, and the listing runs.
+    const { qpdf, listed } = await recordingQpdf(file);
+    await readPdf(file, undefined, { qpdf: async () => qpdf });
+    expect(listed()).toBe(true);
+    await settled();
+    expect(unhandled).toEqual([]);
+  });
+
+  it('running out of memory inside the estimate is thrown on by listBounded, never turned into a listing that failed', async () => {
+    const file = good();
+    const start: InflateStart = () => {
+      throw new RangeError('Array buffer allocation failed');
+    };
+    const { qpdf } = await recordingQpdf(file);
+    await expect(listBounded(qpdf, [], limit, { file, start })).rejects.toThrow('allocation failed');
+  });
+
+  it('a password, or a count that printed a warning, makes no estimate', async () => {
+    const file = good();
+    let started = 0;
+    const counting: InflateStart = () => {
+      started++;
+      return nodeInflate();
+    };
+    const { qpdf, listed } = await recordingQpdf(file);
+    expect(await listBounded(qpdf, ['--password=x'], limit, { file, start: counting })).toBe('over');
+    expect(listed()).toBe(true);
+    expect(started).toBe(0);
+    // readPdf on a file whose count printed a warning (warning.pdf) passes no estimate.
+    const warned = fixture('warning.pdf');
+    expect(cleanCount((await showNpages(warned)).printed)).toBe(false);
+    await readPdf(warned, undefined, { qpdf: makeQpdf, inflateStream: async () => ({ start: counting }) });
+    expect(started).toBe(0);
+  });
+});
+
+describe('bounds on hostile files', () => {
+  it('data that unpacks past the work budget but holds nothing counted stops with no answer, its memory recorded', async () => {
+    const stream = await filledStream(20, 1, '5 0 ', '(s) ', ' ', estimateWork + 32 * 1024 * 1024);
+    const file = buildPdf({ sections: [{ xref: 'stream-flate', streams: [stream], entries: [{ num: 5, type: 2, a: 20, b: 0 }] }] });
+    let peak = 0;
+    const timer = setInterval(() => (peak = Math.max(peak, process.memoryUsage().arrayBuffers + process.memoryUsage().heapUsed)), 5);
+    const before = process.memoryUsage().arrayBuffers + process.memoryUsage().heapUsed;
+    const started = performance.now();
+    expect(await estimateListing(file, maxDictionaryJson, nodeInflate)).toBeUndefined();
+    clearInterval(timer);
+    console.log(`256 MiB of spaces: ${Math.round(performance.now() - started)} ms, file ${file.length} B, peak over the start ${((peak - before) / 1048576).toFixed(1)} MiB`);
+    await settled();
+    expect(unhandled).toEqual([]);
+  }, 60_000);
+
+  it('a stream of a million objects and a deeply nested value take time in line with their bytes', async () => {
+    // A million objects of a short string each.
+    let header = '';
+    let body = '';
+    for (let n = 0; n < 1_000_000; n++) {
+      header += `${n + 100} ${body.length} `;
+      body += '(ab) ';
+    }
+    const entries = Array.from({ length: 1_000_000 }, (_, n) => ({ num: n + 100, type: 2 as const, a: 20, b: n }));
+    const million = buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [], n: 1_000_000, first: header.length, packed: deflateBytes(header + body) }], entries }] });
+    // One object nesting 64 levels, many times over.
+    const unit = `${'['.repeat(63)}(nested)${']'.repeat(63)}`;
+    const nested = `[${unit.repeat(40_000)}]`;
+    const deep = buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: nested }] }] }] });
+    for (const [name, file] of [
+      ['a million objects', million],
+      ['deep nesting', deep],
+    ] as const) {
+      const times: { estimate: number; reference: number }[] = [];
+      for (let round = 0; round < 2; round++) {
+        let at = performance.now();
+        for (const packed of flateStreamsOf(file)) await plainUnpack(packed);
+        const reference = performance.now() - at;
+        at = performance.now();
+        const bound = await listingBound(file, nodeInflate);
+        const estimate = performance.now() - at;
+        expect(bound, name).toBeGreaterThan(0);
+        times.push({ estimate, reference });
+      }
+      const estimate = Math.min(...times.map((t) => t.estimate));
+      const reference = Math.min(...times.map((t) => t.reference));
+      console.log(`${name}: estimate ${Math.round(estimate)} ms, plain unpacking ${Math.round(reference)} ms`);
+      expect(estimate, name).toBeLessThanOrEqual(1.5 * reference + 200);
+      expect(Math.max(...times.map((t) => t.estimate))).toBeLessThan(10_000);
+    }
+  }, 120_000);
+
+  it('about 300,000 tiny object streams end with no answer at the per-stream charge', async () => {
+    const file = manyStreams(300_000);
+    let started = 0;
+    const counting: InflateStart = () => {
+      started++;
+      return nodeInflate();
+    };
+    const at = performance.now();
+    expect(await estimateListing(file, maxDictionaryJson, counting)).toBeUndefined();
+    const took = performance.now() - at;
+    console.log(`300,000 tiny streams: ${Math.round(took)} ms, ${started} decompressors started, file ${file.length} B`);
+    expect(started).toBeLessThanOrEqual(Math.ceil(estimateWork / streamCharge) + 1);
+    expect(took).toBeLessThan(10_000);
+    await settled();
+    expect(unhandled).toEqual([]);
+  }, 60_000);
+
+  it('a file whose packed data could not pass the limit even at deflate\'s largest ratio is never unpacked', async () => {
+    let started = 0;
+    const counting: InflateStart = () => {
+      started++;
+      return nodeInflate();
+    };
+    // Small files, and a larger one whose object streams are small behind an unpacked xref stream.
+    expect(await estimateListing(fixture('text.pdf'), maxDictionaryJson, counting)).toBeUndefined();
+    expect(await estimateListing(good(), maxDictionaryJson, counting)).toBeUndefined();
+    const padded = buildPdf({ sections: [{ xref: 'stream-raw', plain: [{ num: 9, text: `(${'p'.repeat(200_000)})` }], streams: [{ num: 20, objects: [{ num: 5, text: '(s)' }] }] }] });
+    expect(padded.length * deflateRatio).toBeGreaterThan(maxDictionaryJson);
+    expect(await estimateListing(padded, maxDictionaryJson, counting)).toBeUndefined();
+    expect(started).toBe(0);
+  });
+
+  it('every early stop leaves nothing unhandled: over, the budget, the ratio rule and a doubt', async () => {
+    expect(await estimateListing(good(), limit, nodeInflate)).toBe('over');
+    expect(await estimateListing(good(), 10 * limit, nodeInflate)).toBeUndefined();
+    expect(await noAnswer(damageStream(good(), '/Type /ObjStm'), limit)).toBe(true);
+    expect(await estimateListing(manyStreams(30_000), maxDictionaryJson, nodeInflate)).toBeUndefined();
+    await settled();
+    expect(unhandled).toEqual([]);
+  }, 60_000);
+
+  it('the predictor undo gives decodeContent\'s rows on every fixture\'s xref streams and on random rows', async () => {
+    let compared = 0;
+    for (const name of pdfFixtures) {
+      const text = textOf(fixture(name));
+      for (const match of text.matchAll(/\/Type\s*\/XRef[^]*?stream\r?\n/g)) {
+        const dictText = match[0];
+        const columns = /\/Columns (\d+)/.exec(dictText)?.[1];
+        const length = /\/Length (\d+)/.exec(dictText)?.[1];
+        if (!columns || !length || !/\/Predictor 1[0-5]/.test(dictText)) continue;
+        const start = match.index! + match[0].length;
+        const raw = bytesOf(text.slice(start, start + Number(length)));
+        const decoded = decodeContent(raw, { '/Filter': '/FlateDecode', '/DecodeParms': { '/Predictor': 12, '/Columns': Number(columns) } }, () => undefined, Inflate, () => {});
+        expect(decoded.kind, name).toBe('decoded');
+        expect(undoPredictor(new Uint8Array(inflateSync(raw)), Number(columns)), name).toEqual((decoded as { data: Uint8Array }).data);
+        compared++;
+      }
+    }
+    const random = seeded(5);
+    for (let round = 0; round < 50; round++) {
+      const columns = 1 + random.int(12);
+      const rows = 1 + random.int(40);
+      const data = new Uint8Array(rows * (columns + 1)).map(() => random.int(256));
+      for (let row = 0; row < rows; row++) data[row * (columns + 1)] = random.int(5);
+      const decoded = decodeContent(deflateBytes(textOf(data)), { '/Filter': '/FlateDecode', '/DecodeParms': { '/Predictor': 15, '/Columns': columns } }, () => undefined, Inflate, () => {});
+      expect(undoPredictor(data, columns)).toEqual((decoded as { data: Uint8Array }).data);
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(50);
+  });
+});
+
+describe('the crafted listing file', () => {
+  it('readPdf on compress-json-bomb.pdf gives too-many-parts with no listing asked of qpdf, timed against a reference', async () => {
+    const file = fixture('compress-json-bomb.pdf');
+    const times: { reading: number; reference: number }[] = [];
+    for (let round = 0; round < 2; round++) {
+      // The reference: the page count on a fresh qpdf and one full unpacking of the file's object streams.
+      let at = performance.now();
+      const counter = await makeQpdf();
+      counter.write('/in.pdf', file);
+      counter.call(['--show-npages', '/in.pdf']);
+      for (const packed of objectStreamsOf(file)) await plainUnpack(packed);
+      const reference = performance.now() - at;
+      const asked: string[] = [];
+      const tools: EngineTools = {
+        qpdf: async () => {
+          const qpdf = await makeQpdf();
+          const write = qpdf.write.bind(qpdf);
+          qpdf.write = (path, data) => {
+            if (path === '/args') asked.push(new TextDecoder().decode(data));
+            write(path, data);
+          };
+          const call = qpdf.call.bind(qpdf);
+          qpdf.call = (args, options) => {
+            asked.push(args.join(' '));
+            return call(args, options);
+          };
+          return qpdf;
+        },
+        inflateStream: inflateStreamKey,
+      };
+      at = performance.now();
+      const read = await readPdf(file, undefined, tools);
+      const reading = performance.now() - at;
+      expect(read.outcome).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
+      expect(read.tree).toBe('over');
+      expect(asked.join('\n')).not.toContain('--json=2');
+      times.push({ reading, reference });
+    }
+    const reading = Math.min(...times.map((t) => t.reading));
+    const reference = Math.min(...times.map((t) => t.reference));
+    console.log(`compress-json-bomb.pdf: reading ${Math.round(reading)} ms, reference ${Math.round(reference)} ms`);
+    expect(reading).toBeLessThanOrEqual(1.5 * reference + 200);
+    for (const t of times) expect(t.reading).toBeLessThan(10_000);
+  }, 120_000);
+});
+
+// Helpers for this file.
+
+function textChange(file: Uint8Array, from: string, to: string): Uint8Array {
+  const text = textOf(file);
+  if (!text.includes(from)) throw new Error(`No "${from}" in the file.`);
+  return bytesOf(text.replace(from, to));
+}
+
+/** Changes a byte inside the packed data of the stream whose dictionary holds `marker` (its checksum then fails). */
+function damageStream(file: Uint8Array, marker: string): Uint8Array {
+  const text = textOf(file);
+  const at = text.indexOf('stream\n', text.indexOf(marker)) + 'stream\n'.length;
+  const length = Number(/\/Length (\d+)/.exec(text.slice(text.lastIndexOf('obj', at), at))![1]);
+  const changed = file.slice();
+  changed[at + Math.max(2, length - 3)]! ^= 0x55;
+  return changed;
+}
+
+/** The base file with an update whose /Prev points back to itself. */
+function loopPrev(): Uint8Array {
+  const file = buildPdf({ sections: [...goodSections(), { xref: 'stream-raw', plain: [{ num: 8, text: '1' }] }] });
+  const text = textOf(file);
+  const last = Number(/startxref\n(\d+)\n%%EOF\n$/.exec(text)![1]);
+  return bytesOf(text.replace(/\/Prev \d+/, `/Prev ${last}`));
+}
+
+/** An object at number 50 in an object stream, then a classic-table update whose trailer's /Size is 10. */
+function sizeBelowOlder(): Uint8Array {
+  const file = buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 50, text: big }] }] }, { xref: 'table', plain: [{ num: 8, text: '1' }] }] });
+  const text = textOf(file);
+  const at = text.lastIndexOf('/Size ');
+  return bytesOf(text.slice(0, at) + text.slice(at).replace(/\/Size \d+/, '/Size 10'));
+}
+
+function deflateBytes(text: string): Uint8Array {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return new Uint8Array((require('node:zlib') as typeof import('node:zlib')).deflateSync(Buffer.from(text, 'latin1'), { level: 6 }));
+}
+
+/** Unpacks with the same decompressor, reading every piece, as a reference for the estimate's own time. */
+async function plainUnpack(packed: Uint8Array): Promise<number> {
+  const { readable, writable } = nodeInflate();
+  const writer = writable.getWriter();
+  const reader = readable.getReader();
+  const writing = (async () => {
+    for (let at = 0; at < packed.length; at += 4096) {
+      await writer.ready;
+      void writer.write(packed.subarray(at, at + 4096));
+    }
+    await writer.close();
+  })();
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    for (let at = 0; at < value.length; at++) total += value[at]! === 40 ? 1 : 0;
+  }
+  await writing;
+  return total;
+}
+
+/** The packed data of every Flate stream in a file built here (object streams and xref streams), by its /Length. */
+function flateStreamsOf(file: Uint8Array): Uint8Array[] {
+  const text = textOf(file);
+  const found: Uint8Array[] = [];
+  for (const match of text.matchAll(/obj\n(<<.*?>>)\nstream\n/gs)) {
+    if (!match[1]!.includes('/FlateDecode')) continue;
+    const length = Number(/\/Length (\d+)/.exec(match[1]!)![1]);
+    const start = match.index! + match[0].length;
+    found.push(file.subarray(start, start + length));
+  }
+  return found;
+}
+
+/** The packed data of every object stream in a file, found by its dictionary. */
+function objectStreamsOf(file: Uint8Array): Uint8Array[] {
+  const text = textOf(file);
+  const found: Uint8Array[] = [];
+  for (const match of text.matchAll(/<<[^>]*\/Type \/ObjStm[^>]*>>\s*stream\n/g)) {
+    const length = Number(/\/Length (\d+)/.exec(match[0])![1]);
+    const start = match.index! + match[0].length;
+    found.push(file.subarray(start, start + length));
+  }
+  return found;
+}
+
+/** A qpdf holding `file` that records whether it was asked for the listing. */
+async function recordingQpdf(file: Uint8Array): Promise<{ qpdf: Qpdf; listed: () => boolean }> {
+  const qpdf = await makeQpdf();
+  qpdf.write('/in.pdf', file);
+  let listedNow = false;
+  const write = qpdf.write.bind(qpdf);
+  qpdf.write = (path, data) => {
+    if (path === '/args' && new TextDecoder().decode(data).includes('--json=2')) listedNow = true;
+    write(path, data);
+  };
+  return { qpdf, listed: () => listedNow };
+}
+

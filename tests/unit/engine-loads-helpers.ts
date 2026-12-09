@@ -31,7 +31,13 @@ export const engineIds = readdirSync(join(__dirname, '../../src/engines/tools'))
   .sort();
 
 /** The full set of libraries, from disk, as the engine tests give them; the worker gives the same keys. */
-const allTools: EngineTools = { ...drawingTools, qpdf: makeQpdf, pdfjsGuard: async () => (drawing: Promise<unknown>) => drawing };
+// The browser's decompressor is an `'always'` key, as the worker gives it (fix-listing-estimate).
+const allTools: EngineTools = {
+  ...drawingTools,
+  qpdf: makeQpdf,
+  pdfjsGuard: async () => (drawing: Promise<unknown>) => drawing,
+  inflateStream: async () => ({ start: () => new DecompressionStream('deflate') }),
+};
 
 /** A `tools` that records the library behind each key asked for. Unknown keys are recorded as themselves. */
 function recording(): { tools: EngineTools; asked: Set<string> } {

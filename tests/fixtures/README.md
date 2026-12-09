@@ -233,7 +233,7 @@ The files over each of Compress to a target size's targets are made by `tests/e2
 | `chinese-unembedded.pdf` | Ready, 1 page |
 | `grey-only.pdf` | Ready, 2 pages |
 | `page-tree-lies.pdf` | Damaged: its page tree's inner counts lie, so the page-tree check refuses it (fix-page-tree-counts); with the link to Repair PDF on the page |
-| `compress-json-bomb.pdf` | Too many parts to check (`unsupported`, `too-many-parts`): its listing of dictionaries passes the 64 MB cap, so the tree cannot be checked (fix-page-tree-counts). It was ready, 1 page, before |
+| `compress-json-bomb.pdf` | Too many parts to check (`unsupported`, `too-many-parts`): its listing of dictionaries passes the 64 MB cap, so the tree cannot be checked (fix-page-tree-counts). It was ready, 1 page, before. Since fix-listing-estimate the early estimate finds its strings alone pass the cap (70,000,096 bytes counted against a real listing of 70,428,375), so qpdf is never asked for the listing: a reading takes about 0.33 s in Node (about 10–11 s before) |
 
 Every file not named above reads as it did before the page-tree check, with the same page count.
 

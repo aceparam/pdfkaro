@@ -1,6 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { EngineModule } from '../../src/engines/types';
+import { toolLibrary } from '../../src/workers/libraries';
 import { isFromWorker, type FromWorker } from '../../src/workers/messages';
 import { createHandler, failureKind, ownBuffers } from '../../src/workers/worker-core';
 
@@ -693,6 +695,7 @@ describe('loading one fixed set before any file is read', () => {
         fflate: async () => 'fflate module',
         pdflib: async () => 'pdf-lib',
         canvas: async () => 'canvas',
+        inflateStream: async () => 'inflate',
       },
       post: (message) => {
         if (message.type === 'prepared') log.push('prepared');
@@ -890,6 +893,45 @@ describe('loading one fixed set before any file is read', () => {
     await handle({ type: 'run', requestId: 1, toolId: 'merge-pdf', files: [blob('a')], passwords: [undefined], options: {} });
     expect(canvas).toBe('canvas');
     expect(posted.at(-1)?.type).toBe('done');
+  });
+
+  it("gives the browser's decompressor (inflateStream, fetching nothing) to every PDF engine's reading and to the PDF to JPG and PNG, PDF to text and Repair PDF jobs", async () => {
+    expect(toolLibrary.inflateStream).toBe('always');
+    const ids = readdirSync(join(__dirname, '../../src/engines/tools')).filter((name) => name.endsWith('.ts')).map((name) => name.replace(/\.ts$/, ''));
+    let readers = 0;
+    for (const id of ids) {
+      const real = (await import(`../../src/engines/tools/${id}.ts`)) as EngineModule;
+      // A PDF engine reads with qpdf (the shared reading, inspect.ts).
+      if (!real.loads.read.includes('qpdf')) continue;
+      const seen: string[] = [];
+      const engine: EngineModule = {
+        loads: real.loads,
+        inspect: async (_file, _password, tools) => {
+          seen.push(`read ${String(await tools.inflateStream?.())}`);
+          return { kind: 'ready', pages: 1 };
+        },
+        run: async (_files, _options, _progress, tools) => {
+          seen.push(`job ${String(await tools.inflateStream?.())}`);
+          return [new Uint8Array([1])];
+        },
+      };
+      const { handle, release } = harness(engine);
+      const reading = handle({ type: 'inspect', requestId: 1, toolId: id, file: blob('a') });
+      await tick();
+      await release(...real.loads.read, 'pdfjs');
+      await reading;
+      expect(seen, id).toContain('read inflate');
+      readers++;
+      if (['pdf-to-images', 'pdf-to-text', 'repair-pdf'].includes(id)) {
+        const job = harness(engine);
+        const running = job.handle({ type: 'run', requestId: 2, toolId: id, files: [blob('a')], passwords: [undefined], options: {} });
+        await tick();
+        await job.release(...real.loads.job);
+        await running;
+        expect(seen, id).toContain('job inflate');
+      }
+    }
+    expect(readers).toBeGreaterThan(15);
   });
 });
 

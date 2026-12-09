@@ -173,4 +173,88 @@ None: one shared step, no stored state. Rolling back is removing the `early` arg
 
 ## As built
 
-To be filled in by the build: departures, measurements (tasks 6.x), weight (task 7.2), checks, and whether Fill a form's and Flatten PDF's qpdf instance counts change for any fixture (stage 1, privacy; expected not).
+**The build stopped at the weight stop (decision 7).** `inspect-*.js` is 9,429 B gzip (2,697 B on `main`): the estimate adds about 6.7 KB after every pick on every PDF tool page, against 2.5 to 3.5 KB expected and the 4 KB stop. Shortening every property name to one letter in the built file saves only about 420 B, so the weight is the logic itself (the strict cross-reference reader, the dictionary reader for trailers and stream dictionaries, the object-stream scanner, the string rules), not its spelling. The most fetched after a pick is 2,135.8 KB (2,129.1 KB before); before a pick every page is unchanged (`/merge-pdf` 79.8 KB, `/sign-pdf` 81.2 KB). Tasks 5.x, 6.x and the full check run wait for the owner's answer (owner question 5 below).
+
+### Task 0.2: qpdf 12.2 re-measured
+
+All as in "Measurements": the crafted file's listing to the cap 9.5 s, in full 11.1 s (70,428,375 B), its page count 65 ms; unpaired surrogates dropped (`"u:"`); a UTF-8-marked string decoded, invalid bytes as replacement characters; a `null` dictionary value left out; an unreferenced object the cross-reference places listed; an object marked free, or named by no entry, not listed. Found besides:
+
+- **Repeated header numbers:** qpdf finds an object by its number in the header and takes the last pair of a repeated number; it ignores the index its entry names (an entry naming index 0 for a number the header gives at index 1 is listed from index 1).
+- **Offsets out of order:** a warning, and the out-of-order object listed as `null`.
+- **Two `startxref`:** the last is used; a last one pointing nowhere fails the file (`xref not found`).
+- **The header is not bounded by `/First`:** a header number touching `/First` goes on into the data (`5 1` then `2(…` reads as offset 12).
+- **Unknown tokens** inside an object (`foo`, a bare `R`) are listed as strings with a warning; a stray `#` in a name is kept with a warning; `#00` in a key makes a `/QPDFFake` key.
+
+### Departures
+
+1. **Counted only once an object is read in full.** The plan's "stops as soon as the bound passes the limit" was unsound inside an object: a later byte of the same object (a repeated key, an unknown word, a string left open, nesting past 64) can mean qpdf lists less of it. The tests caught it (failing first); what an object counts is now added to the sum only when its value has closed within its bounds, and the stop is checked then.
+2. **Every header pair is checked before anything in the stream is counted:** a pair whose number's entry names this stream at another index gives no answer (this also catches a repeated number that matters, as qpdf takes the last pair). A repeated number whose entry does not name this stream is harmless (qpdf lists none of them from it) and is not refused.
+3. **A header number touching `/First` followed by a regular byte gives no answer** (qpdf reads on into the data).
+4. **An octal escape above 255 among a string's first bytes, or anywhere in a UTF-16 string, gives no answer** (it could change the mark or a unit qpdf reads).
+5. **Every in-use entry that applies is checked to point at its own `N G obj`** (in mixed chains too), so a table qpdf would read differently from ours (such as the off-by-one first subsection some writers produce) gives no answer.
+6. **The ratio rule inside a stream** uses the stream's own ceiling, 1,032 times its packed length less what was read, rather than counting packed bytes in flight; the same bound with no need to know what the decompressor holds.
+7. **A failure of the decompressor is thrown** by the estimate (it catches nothing) and turned into no answer by `listBounded`; structural doubts give `undefined`.
+8. **Memory of the cross-reference table at its cap** (4,194,304 entries): 13 bytes an entry in growing typed arrays plus a 4-byte index of 8,388,608 slots, about 88 MB, not the 50 MB written; reached only by a file whose cross-reference qpdf already held within its own bound at the page count.
+9. **The tool worker's `inflateStream` is read in `inspect.ts` by `inflateFrom`** (exported for Repair PDF), as `qpdfFrom` reads qpdf, never through `shrink.ts`'s `need`.
+
+### Measurements so far (Node 22.23, this machine)
+
+| What | Figure |
+| --- | --- |
+| `compress-json-bomb.pdf`, `readPdf` with the estimate | 319–353 ms against a same-run reference (page count on a fresh qpdf and one unpacking of its object streams) of 346–422 ms; no `--json=2` call. Before: 10–11 s |
+| The same in `unlock-pdf.test.ts`'s fixture loop | 1,180 ms (27,969 ms before on this machine; 55–66 s under CI load) |
+| Bound against qpdf's listing | 70,000,096 counted, listing 70,428,375 |
+| 256 MiB of spaces in one stream | no answer in 0.7–0.9 s, about 32 MiB over the start (heap and array buffers) |
+| A million objects in one stream | 690–1,143 ms against plain unpacking of the same streams 459–873 ms (within 1.5 × reference + 200 ms after removing per-lookup objects) |
+| One object nested 64 deep, 5.4 MB | 188 ms against 30 ms plain unpacking (within the bound) |
+| 300,000 tiny object streams | no answer at the per-stream charge, 3.3–4.6 s, 16,117 decompressors started; nearly all of it is the decompressor's own start (16,000 bare starts 1.95 s in Node), so the design's 1 to 1.5 s is about 2 s at the budget in Node (owner question 4) |
+
+Not yet measured (stopped): ordinary files with and without the estimate (task 6.1), Chromium and CPU ×4 (task 6.2).
+
+### Fixtures and random files (task 4.2)
+
+| Fixture | Estimate (full sum, early stops off) | qpdf's listing (bytes) |
+| --- | --- | --- |
+| `chinese-unembedded.pdf` | no answer: classic cross-reference tables only | 2,598 |
+| `compress-bomb-attachment.pdf` | no answer: classic cross-reference tables only | 2,546 |
+| `compress-flate-bomb.pdf` | 103 counted | 2,872 |
+| `compress-jpeg-mismatch.pdf` | 97 counted | 3,876 |
+| `compress-json-bomb.pdf` | 70,000,096 counted | 70,428,375 |
+| `compress-kinds.pdf` | 94 counted | 10,807 |
+| `compress-lossless.pdf` | 90 counted | 2,868 |
+| `compress-packed.pdf` | 91 counted | 8,687 |
+| `compress-scans.pdf` | 89 counted | 5,053 |
+| `compress-small-jpg.pdf` | 93 counted | 3,264 |
+| `compress-text.pdf` | no answer: classic cross-reference tables only | 2,938 |
+| `damaged-cut.pdf` | no answer: no `startxref` in its last 1,024 bytes | 0 (page count not clean: no estimate at reading) |
+| `damaged-xref.pdf` | no answer: classic cross-reference tables only | 0 (page count not clean: no estimate at reading) |
+| `extract-kinds.pdf` | no answer: classic cross-reference tables only | 31,587 |
+| `fill-kinds.pdf` | no answer: classic cross-reference tables only | 50,500 |
+| `fill-xfa.pdf` | no answer: classic cross-reference tables only | 2,688 |
+| `flatten-cannot-draw.pdf` | no answer: classic cross-reference tables only | 7,994 |
+| `flatten-kinds.pdf` | no answer: classic cross-reference tables only | 29,336 |
+| `form.pdf` | 152 counted | 8,209 |
+| `grey-only.pdf` | no answer: classic cross-reference tables only | 5,642 |
+| `images.pdf` | 100 counted | 3,051 |
+| `mixed.pdf` | 90 counted | 4,800 |
+| `multilingual.pdf` | no answer: classic cross-reference tables only | 34,861 |
+| `not-a-pdf.pdf` | no answer: does not start with `%PDF-` | 0 (page count not clean: no estimate at reading) |
+| `page-tree-lies.pdf` | no answer: classic cross-reference tables only | 2,543 |
+| `pages-500.pdf` | 85 counted | 335,818 |
+| `restricted.pdf` | no answer: encrypted (`/Encrypt`) | 8,641 |
+| `rich.pdf` | 159 counted | 5,360 |
+| `scanned.pdf` | 84 counted | 3,876 |
+| `tagged.pdf` | no answer: classic cross-reference tables only | 9,418 |
+| `text.pdf` | no answer: classic cross-reference tables only | 7,452 |
+| `warning.pdf` | no answer: classic cross-reference tables only | 7,423 (page count not clean: no estimate at reading) |
+| `password.pdf`, `compress-password.pdf` | no answer: encrypted; at reading a password also means no estimate | not listed here |
+
+On 300 seeded random files every bound is at most qpdf's listing, and all 300 get an answer; seeded byte changes give 6 copies that qpdf reads cleanly and that still get an answer, each within its listing. A builder with octal escapes up to `\777` stopped 64 of 300 at departure 4.
+
+### Checks so far
+
+`npm run lint`, `npm run check`, `npm run build`, `npm run weigh`, `npm run check:worker` (with the new rules), `npm run check:csp`, `npm run check:seo`, `npm run spec` pass. Unit files run one at a time: `listing-estimate` (61), `qpdf-dicts` (14), `qpdf-growth`, `qpdf-json`, `qpdf-stand-ins`, `qpdf`, `spare-qpdf`, `page-tree`, `page-tree-agreement`, `page-tree-jobs`, `page-tree-linear`, `page-tree-reading`, `page-tree-repair` (15), `page-tree-words`, `page-tree-worker` (16), `worker-core` (82), `unlock-pdf` (100). Every engine's reading of every fixture (782 readings: outcome and qpdf instance count, Fill a form's and Flatten PDF's included, unchanged) and the jobs that read through the shared step (PDF to JPG, PDF to PNG, PDF to text and Repair PDF on every fixture, 136 outputs byte for byte, `Date.now` fixed) are identical to `main` (a79090b), compared line for line.
+
+## Owner questions (added by the build)
+
+5. The estimate adds about 6.7 KB gzip after every pick on every PDF tool page (the design expected 2.5 to 3.5 KB and stops over 4 KB); a compact rewrite saves only about 0.4 KB. Accept 6.7 KB, or drop parts of the estimate (for example the classic-table reader, keeping xref streams only, or the dictionary reader's generality) to come nearer 4 KB, or not build it?
