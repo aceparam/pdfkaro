@@ -41,7 +41,7 @@ The new file is written afresh, so earlier saved versions stored inside the orig
 
 ### Can I use a PDF that has a password?
 
-Yes, if you know it. The page asks for it, and it stays in your browser. The new file has no password and no restrictions.
+Yes, if you know it. The page asks for it, and the password stays in your browser. The new file has no password and no restrictions.
 
 ### Is my original file changed?
 
