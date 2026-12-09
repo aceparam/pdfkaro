@@ -1,0 +1,167 @@
+# Design
+
+## Context
+
+See `proposal.md` for why. What the code does today:
+
+- `readPdf` in `src/engines/inspect.ts` is every PDF tool's reading step. On one qpdf instance it calls `--show-npages` (memory held to `maxListingGrowth`, 384 MiB), then `listBounded`, which runs `listDictionaries`: `--json=2 --json-key=qpdf --json-stream-data=none` into `/dicts.json`, a file in qpdf's memory capped at `maxDictionaryJson` (64 MiB). A refused write, or a file past the limit, gives `'over'`, which `readPdf` turns into `unsupported`, `too-many-parts`. PDF to JPG and PNG and PDF to text run `readPdf` in their jobs too.
+- Repair PDF calls `listBounded` in `qpdfReads` (after a clean `qpdf --check`, and after a check refused its memory) and on its result (after the final `--check`). `'over'` there is `RepairFailed` or `OutputLimit`.
+- qpdf 12.2's JSON writer is the cost: about 150 ns a byte. qpdf already stops at the first refused write (9,893 of 9,900 ms is spent writing), so nothing is gained inside qpdf.
+- Engines get libraries only through `tools`; a key marked `'always'` in `src/workers/libraries.ts` (`canvas`, `decodePicture`) runs inside the worker and fetches nothing. Lint keeps engines off page and network globals and off the browser's picture decoders.
+- `inspect-*.js` (2,697 B gzip on `main`) holds `inspect.ts`, `qpdf-dicts.ts` and `page-tree.ts`; it is fetched after every pick on every PDF tool page.
+
+## Measurements
+
+Node 22.23, the site's qpdf 12.2 WebAssembly build, planning runs (the build repeats them as tests and records them under "As built"):
+
+| What | Figure |
+| --- | --- |
+| `compress-json-bomb.pdf`: size, listing | 140,759 B; 70,428,375 B (`maxDictionaryJson` is 67,108,864) |
+| Its listing to `'over'` through `listBounded` | 10–11 s (Node), 3.9 s (Chromium, entry 59) |
+| Its `--show-npages` | 68 ms |
+| Its object streams | 51, all `/FlateDecode` alone, behind one xref stream (`/Predictor 12`, `/W [1 3 1]`, 5,059 entries, one section) |
+| Unpacking all 51 and a naive byte scan, browser decompressor (`DecompressionStream`, Node), 4 KiB pieces | 70,119,268 bytes unpacked, 70,005,036 bytes inside parentheses, 308 ms (1 KiB pieces 442 ms) |
+| The same with fflate's streaming `Inflate`, 1 KiB pieces | 523 ms |
+| String bytes the bound counts (earlier investigation) | 70,000,034, above the limit by 4.3% |
+| 4.4 MB file of 585,000 small dictionaries in object streams (the worst listing under the cap) | 5,851 object streams, 21,158,762 bytes unpacked, no strings: 640 ms with the browser decompressor, 436 ms with fflate (the per-stream cost of the stream object dominates); its reading today is about 6.2 s |
+| `qpdf --show-xref` (rejected, decision 2) | 96–127 ms on the bomb, but 2.1 s on the 120,000-page file and 8.7 s on the 585,000-dictionary file (qpdf prints every entry through the per-byte output capture) |
+| 120,000-page file, `pages-500.pdf`, `multilingual.pdf`, the 110 MB file | classic table and no object streams; xref stream with 2 objects in object streams; classic table; 8 objects in object streams |
+
+What qpdf 12.2's listing writes for strings (measured with hand-made files, the reason for decision 5):
+
+- An unreferenced object that the cross-reference places in an object stream is listed; an object present in the stream's data but marked free in the cross-reference is not.
+- An unmarked string is `"u:…"` when it reads as PDFDocEncoding, each byte one character of at least one UTF-8 byte (JSON escapes are longer), and `"b:…"` (two hex digits a byte) otherwise: at least one byte for each decoded byte either way.
+- A string starting with `FE FF` or `FF FE` is read as UTF-16 and written as UTF-8: each code unit outside the surrogate range and each valid surrogate pair gives at least one byte, but **unpaired surrogates are dropped** (`<FEFF` followed by fifty `D83D` units `>` lists as `"u:"`). So "half the length" is not a lower bound for marked strings; the bound counts units instead (60 random UTF-16 strings in both byte orders, every one at or above the unit count).
+- A string starting with `EF BB BF` is written in ways not yet pinned down (invalid sequences become replacement characters or the whole string is read as PDFDocEncoding), so it counts nothing.
+- A literal `\` before a line end gives nothing, CR LF inside a literal gives one LF, an odd hex digit is padded.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- A lower bound on qpdf's listing that is sure, so `'over'` from the estimate is always `'over'` from qpdf (the owner's one accepted exception aside).
+- `compress-json-bomb.pdf` turned away in well under a second on every PDF tool.
+- No library, built file or request added; ordinary files' outcomes and outputs unchanged; their reading time barely changed.
+
+**Non-Goals:**
+
+- Catching every crafted shape: anything uncertain runs today's listing, which is already bounded (cap and memory) and only slow.
+- An estimate of uncompressed objects: their strings cannot make the listing larger than about the file itself.
+- Changing the cap, the memory bound, the outcomes' words, Repair's check, or job-time listings that are not `listBounded`.
+
+## Decisions
+
+### 1. Where it runs: inside `listBounded`, only after a clean qpdf read
+
+`listBounded(qpdf, passwordArgs, limit, early?)` gains an optional `early: { file: Uint8Array; inflate: InflateStart }` and becomes async. When `early` is given and `passwordArgs` is empty, it runs `estimateListing(early.file, limit, early.inflate)` first; `'over'` from it is returned as `'over'` with no qpdf call; anything else falls through to `listDictionaries` unchanged. Callers pass `early` only when the qpdf call just before it on that qpdf printed nothing but its own answer:
+
+- `readPdf`: after `--show-npages` finished, when `printed` holds only the digits line (no warning, so qpdf read the cross-reference as written and did not rebuild it; a rebuilt table can place objects differently from the file's own sections) and no password was given.
+- Repair PDF `qpdfReads`: the listing after a clean check (`onlyCheckLines`, exit 0) gets `early`; the listing after a check refused its memory does not.
+- Repair PDF's final listing of the result: `early` with the result's bytes when the final `--check` printed only its own lines.
+
+Alternatives: running the estimate before `--show-npages` (saves 68 ms on the bomb, but the clean-read signal is what makes our cross-reference reading safe to trust); estimating inside `listDictionaries` for every caller (its other callers read plain copies inside jobs that the reading already let through, and `readDictionaries` treats `'over'` and `'failed'` alike, so nothing would change for visitors).
+
+### 2. Our own cross-reference reader, not `qpdf --show-xref`
+
+`--show-xref` gives the right map but costs seconds on ordinary large files (Measurements), because qpdf prints through the per-byte output capture. The estimate reads the sections itself, strictly, and gives no answer at the first doubt:
+
+- The file starts with `%PDF-`; the last 1,024 bytes hold `startxref`, a whole number and `%%EOF`.
+- Each section is a classic table (`xref`, subsections of 20-byte entries, `trailer` and its dictionary) or an xref stream (`N 0 obj`, a dictionary with `/Type /XRef`, `/Size`, `/W` of three whole numbers from 0 to 8 with the first at least 1, optional `/Index` pairs, `/Filter /FlateDecode` alone or none, `/DecodeParms` with `/Predictor` 10 to 15, `/Columns` equal to the sum of `/W`, `/Colors` 1 and `/BitsPerComponent` 8 or none, a direct whole `/Length`, `stream`, data, `endstream`).
+- `/Prev` chains are followed newest first, at most 64 sections, no offset twice; an entry for an object number already seen in a newer section is ignored (the first seen wins, as qpdf inserts entries). Any `/XRefStm` (a hybrid file), any `/Encrypt` in any trailer, an entry type other than 0, 1 or 2, an object number at or past its section's `/Size`, or more than 4,194,304 entries in all gives no answer.
+- A chain of classic tables only cannot place anything in an object stream, so the estimate stops there at once with no answer (the 120,000-page and multilingual files cost one tail search and one table header).
+- Xref stream rows are undone one row at a time (PNG predictors with one byte a pixel), so no stream is held whole; the predictor step is a few lines in this file rather than an import of `decode.ts`, which would add `decode-*.js` (2,764 B) to every PDF page's reading. A unit test holds it to `decodeContent`'s output on every fixture's xref streams and on random rows.
+
+### 3. The browser's own decompressor, handed through `tools`
+
+The estimate unpacks with `DecompressionStream('deflate')`, which the worker hands to engines as a new `'always'` key, `inflateStream: () => new DecompressionStream('deflate')`, like `decodePicture`. Tests pass Node's global of the same name. Lint adds `DecompressionStream` and `CompressionStream` to the globals engines may not use.
+
+- **Why not fflate:** fflate is the site's own inflater and is synchronous, but it is not in the reading set of 19 PDF tool pages (only Fill a form, Flatten PDF, Sign PDF and, through pdf-lib, Repair PDF have it), and `pushPieces` and `Adler32` live in `zlib.ts`, its own built file on 15 of those pages. Using them adds about 6.3 KB and 2.2 KB after a pick and one or two requests per page, and changes the "with no `fflate`" request lists recorded in the Crop, Delete, Extract, Reorder, Resize and Rotate specs. The browser decompressor adds nothing to fetch. Its cost is the per-stream start (the 585,000-dictionary file: 640 ms against fflate's 436 ms), checked against decision 8's stop rule. Owner question 1.
+- **Clean data only:** the browser's decompressor checks the zlib header, the Adler-32 checksum at its exact place and the end of the data, and fails on a cut or damaged stream. Any failure leaves the estimate with no answer, so a stream counts only when zlib (qpdf's own) unpacks the same bytes without error. A stream that unpacks cleanly but that qpdf would still read as damaged part-way (for example a header naming objects past the data) is the owner's accepted case.
+- **Bounded output:** packed data is written 4 KiB at a time, and the next piece is written only when everything already unpacked has been read and scanned, so at most about 4 MiB (deflate's largest ratio, about 1,032 to 1) is held at once. Every unpacked byte is counted against the work budget (decision 6).
+- **Async:** `listBounded`, `readPdf` (already async) and Repair's `qpdfReads` become async; every caller already runs in an async engine step.
+
+### 4. What is read in an object stream
+
+For each object-stream number the cross-reference names (as the stream of a type 2 entry), its own entry must be type 1 at an offset where `N 0 obj` starts, with a dictionary holding `/Type /ObjStm`, a whole `/N` from 1 to 1,000,000, a whole `/First` from 0 to 16 MiB, `/Filter /FlateDecode` as a direct name, no `/DecodeParms`, `/DP`, `/F`, `/FFilter` or `/FDecodeParms`, a direct whole `/Length`, `stream` and one line end, data of that length, an optional line end and `endstream`. `/Extends` is ignored, as qpdf ignores it for this.
+
+The unpacked stream is read in one forward pass:
+
+- The first `/First` bytes hold exactly `/N` pairs of whole numbers (object number, offset); anything else there gives no answer.
+- Offsets are sorted. Equal offsets, or an object whose parse ends past the next object's offset or the stream's end, give no answer (qpdf reads each object from its offset; with no overlap, qpdf's reading and ours agree whether or not qpdf bounds an object by the next offset).
+- An object counts only when the cross-reference's type 2 entry for its number names this stream and its index. Other objects are passed over byte by byte, uncounted.
+- A counted object is read as one PDF value: numbers, names, `true`, `false`, `null`, references, arrays, dictionaries, literal and hex strings, nesting at most 64. A keyword other than these (`stream`, `obj`, `endobj` inside the value), a dictionary key that is not a name, a repeated key in one dictionary, or a dictionary with more than 1,000,000 keys open at once gives no answer (qpdf keeps one value for a repeated key, so a string under it might not be listed). Keys are remembered as 32-bit hashes of their bytes; two keys with the same hash are taken as repeated, which can only give no answer. Bytes after the value, up to the next object, are ignored, as qpdf ignores them.
+
+### 5. What a string counts
+
+Each string inside a counted object counts:
+
+- unmarked: its decoded length (escapes `\n \r \t \b \f \( \) \\` and `\ddd` one byte each, a `\` before CR, LF or CR LF nothing, any other escaped character itself, a raw CR LF one byte; hex digits two to a byte, an odd last digit padded, whitespace inside skipped);
+- starting with `FE FF` or `FF FE`: one for each code unit after the mark outside D800–DFFF and one for each high surrogate followed by a low one; nothing for an unpaired surrogate or an odd last byte;
+- starting with `EF BB BF`: nothing.
+
+Nothing else counts: not names, numbers, keys, brackets, quotes, the `u:` or `b:` prefix or the JSON layout, all of which qpdf writes and which only make the real listing larger. The bound is the sum. When it passes `limit` (the listing gives `'over'` once its file passes `limit`), the estimate gives `'over'` and stops.
+
+The task's first sketch counted "half the length" for strings with a UTF-16 or UTF-8 mark and one byte for every other token; both were dropped after measuring (unpaired surrogates are dropped; qpdf drops dictionary entries whose value is `null`, so tokens are not sure to be written).
+
+### 6. Bounds on hostile input
+
+- Work budget `estimateWork` 256 MiB of unpacked bytes for the whole estimate (xref streams and object streams), counted as they come; past it, no answer. The bomb needs about 67 MiB before it passes the limit.
+- Early stops: `'over'` as soon as the bound passes the limit; and no answer as soon as the bound plus 1,032 times the packed bytes not yet unpacked cannot pass it (each counted byte uses at least one unpacked byte once objects cannot overlap). The same rule before any unpacking means a file whose object streams hold under about 65 KB of packed data is never unpacked.
+- Memory: one 4 KiB piece in, at most about 4 MiB out at a time, the scanner's state (a stack of at most 64 levels, the key hashes of open dictionaries, at most 1,000,000), the header pairs of one stream (at most 1,000,000), and the cross-reference entries in typed arrays sized to the entries listed (at most 4,194,304, about 50 MB at that size). Nothing is held whole.
+- Time: every byte is looked at once; sorting one stream's header is `n log n` on at most 1,000,000 pairs; no recursion.
+- Running out of memory inside the estimate is thrown, as `listDictionaries` throws it (`outOfMemoryHere`), never turned into `'failed'`.
+
+### 7. Requests, built files and weight
+
+- `src/engines/listing-estimate.ts` is imported only by `qpdf-dicts.ts`, so it is built into `inspect-*.js`; `check:worker` gains a rule that its marker sentence is in `inspect-*.js` only and that it imports nothing at run time.
+- No library is added to any read or job set, and no built file is added: the uniform-requests e2e and every page's exact request list stay as they are.
+- Weight after a pick: the estimate's code in `inspect-*.js`, expected 2.5 to 3.5 KB gzip; stop and ask the owner over 4 KB. Before a pick: unchanged. qpdf instances: unchanged (the estimate makes none).
+
+### 8. How it is proven
+
+- **Lower bound, by property:** `estimateListing` against the length of `listDictionaries`' real listing (a large limit, with `numbers` off) on every fixture with no password, and on seeded random files from a new helper (`tests/unit/listing-estimate-helpers.ts`): object streams of random literal, escaped, hex, UTF-16 (both orders, random surrogates) and UTF-8-marked strings in arrays and dictionaries; classic and stream sections, with and without predictors; updates that replace objects in old object streams; free entries; objects in a stream that no entry names; and seeded byte changes. Whenever the estimate gives a number it is at most the listing's length, and it gives `'over'` only when qpdf's listing passes the limit (checked on a few files just above and just below the limit, which take seconds each).
+- **Doubt shapes:** each doubt rule of decisions 2 and 4 with a file built to hit it gives no answer, and the reading outcome is today's.
+- **The crafted file:** `readPdf` on `compress-json-bomb.pdf` gives `too-many-parts` with no `--json=2` call made (the qpdf calls are recorded), timed against a reference in the same run: the reference is `--show-npages` on the file in a fresh qpdf plus one full unpacking of its object streams with the same decompressor; the reading must take at most 1.5 times the reference plus 200 ms, shortest of two rounds, both under a 10 s ceiling (entries 53 and 54). Failing first: with the estimate removed the test fails (about 10 s against well under 1 s).
+- **The failing test:** `tests/unit/unlock-pdf.test.ts`'s fixture loop passes the decompressor in its tools, as the worker does, and keeps its 60 s limit; its comment is brought up to date.
+- **Unchanged:** every fixture's reading outcome on every PDF tool and every engine's output byte for byte (trailer `/ID` aside, `Date.now` fixed), the `engine-loads` shards, the uniform-requests e2e and the no-upload tests.
+- **Ordinary cost:** reading time with and without the estimate on `pages-500.pdf`, `multilingual.pdf`, the 110 MB file, the 120,000-page file and the 585,000-dictionary file, in Node and in Chromium. Stop rule: more than 50 ms on any of the first four, or more than 15% of the reading on the last, and the build stops and asks.
+
+## Threats
+
+- **A malicious PDF built to make the estimate lie upward** (call a small listing over): every counted byte is a byte qpdf is measured and tested to write; objects qpdf would not list (not placed by the cross-reference, free, superseded, mismatched header, overlapping, repeated keys, marked strings that qpdf drops) count nothing or stop the estimate; a cross-reference qpdf rebuilt (a warning) gets no estimate. The property test checks it against qpdf itself.
+- **A malicious PDF built to make the estimate slow or large:** decisions 3 and 6 (pieces, budget, early stops, caps on entries, pairs, keys and depth, linear pass). A file built to land on the doubt path costs at most the estimate's budget and then today's listing, which is already capped.
+- **The browser's decompressor on hostile data:** it runs in the tool worker, on data the site already hands to qpdf's zlib; output is read piece by piece and counted. A failure is no answer.
+- **Oversized file:** the estimate reads the file already held, never copies it whole, and stops at the classic-table check on files with no object streams.
+- **Hostile file name:** the estimate never sees it.
+- **Information leaks:** nothing of the file goes into an error, a log or a message; the estimate gives only `'over'` or nothing.
+
+## Risks / Trade-offs
+
+- [qpdf writes a string shorter than counted in a case not measured] → the property test over random strings and fixtures; the UTF-8-marked rule counts nothing; a new qpdf version is caught by the same test (the qpdf build is pinned).
+- [Our cross-reference reading differs from qpdf's on a file qpdf reads without warning] → strict shapes only, first-seen-wins as qpdf, no hybrids or encryption, seeded mutations in the property test; a difference can only make the estimate count objects qpdf also lists (an object placed in a stream at a matching header) or count nothing.
+- [Crafted files on the doubt path stay slow] → named; owner question 2.
+- [The per-stream start of the browser decompressor on files of thousands of object streams] → measured, stop rule in decision 8; fflate is the fallback (owner question 1).
+- [Browsers differ on data after the checksum] → any error is no answer; a browser that accepts such data unpacks exactly what zlib does up to the checksum, which zlib also accepts.
+
+## Migration Plan
+
+None: one shared step, no stored state. Rolling back is removing the `early` argument at its three callers.
+
+## Alternatives considered
+
+- **`qpdf --show-xref` for the map** (decision 2): seconds on ordinary large files.
+- **qpdf's JSON of only the object streams' objects, with stream data to a file** (earlier investigation): 2.2–2.8 s on the bomb.
+- **fflate** (decision 3): synchronous and the site's own, but more page weight and request changes on 19 pages.
+- **A cap on the number of objects or on the file's packing ratio instead of an estimate:** would turn away genuine files the cap lets through today (the 585,000-dictionary file).
+- **Shrinking the listing** (asking qpdf for fewer keys): the page-tree walk needs every dictionary.
+
+## Owner questions
+
+1. The browser's own decompressor (`DecompressionStream`) for the estimate, adding nothing to fetch, rather than fflate (about 6.3 to 8.5 KB and one or two more requests after a pick on 19 PDF tool pages, and their recorded request lists changed)? Default: the browser's.
+2. Crafted files that take the doubt path (encrypted object streams, filter chains, predictors on object streams, hybrid files, a damaged cross-reference, overlapping objects, repeated keys, strings in UTF-8 with a mark or outside object streams) are still turned away by today's listing, in about 10 s in Node, 3.9 s in Chromium and about 35 s at a phone estimate: accept for now, widen later? Default: accept.
+3. The extra reading time on files of very many object streams (about 0.4 to 0.7 s on the 4.4 MB file of 585,000 dictionaries, against about 6.2 s today), measured at build within the stop rule: accept? Default: accept.
+4. The work budget of 256 MiB of unpacked bytes before the estimate gives up: keep? Default: keep.
+
+## As built
+
+To be filled in by the build: departures, measurements (tasks 6.x), weight (task 7.2), checks.
