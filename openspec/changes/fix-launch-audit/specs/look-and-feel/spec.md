@@ -12,4 +12,4 @@ Pages SHALL carry no images apart from page thumbnails of the visitor's own file
 #### Scenario: The site icon
 
 - **WHEN** any page is opened, the 404 page included
-- **THEN** it links exactly one icon, on the site's own origin, which answers 200 with a 16 by 16 icon whose every pixel is see-through, nothing is drawn in the tab, and the browser console holds no error for a missing icon
+- **THEN** it links exactly one icon, on the site's own origin, which answers 200 with a 16 by 16 icon whose every pixel is see-through, nothing is drawn in the tab (that the console then holds no error for a missing icon is a release check, by Lighthouse's console audit)

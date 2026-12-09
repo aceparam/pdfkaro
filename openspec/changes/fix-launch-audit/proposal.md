@@ -2,7 +2,7 @@
 
 ## Why
 
-Launch item 5 (CLAUDE.md, "Needed from the owner before launch": Lighthouse, the speed targets and a full banned-pattern pass) was audited on 9 Dec 2026. The audit found one deduction and three small gaps, all fixed here with no change in what any tool does:
+The last agent-side launch item (the owner's "Launch items first" of 6 Dec 2026: Lighthouse, the speed targets and a full banned-pattern pass) was audited on 9 Dec 2026. The audit found one deduction and three small gaps, all fixed here with no change in what any tool does:
 
 1. **Every page logged a console error** for the missing `/favicon.ico`, Lighthouse's only Best Practices deduction (96). `SPEC.md` "Icons: None by default" rules out a visible icon. The owner chose "Blank icon file" (9 Dec 2026): an empty icon of the site's own is linked, so no icon shows and nothing is asked for that is not there.
 2. **Sign PDF's text under the tool was 514 words**, over `SPEC.md`'s 250 to 500. No test checked every page's length; only Edit PDF's and Extract images' own tests did.
