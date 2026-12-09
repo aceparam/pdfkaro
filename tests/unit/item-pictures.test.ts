@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as fflate from 'fflate';
 import { afterAll, describe, expect, it } from 'vitest';
-import { acceptedItemPictures, itemPictureOutcome, kindPictureRule, pictureWork } from '../../src/engines/item-pictures';
+import { acceptedItemPictures, itemPictureOutcome, kindPictureRule } from '../../src/engines/item-pictures';
+import { pictureWork } from '../../src/engines/picture-work';
 import { pictureOutcome, pngDataSize } from '../../src/engines/picture';
 import { pictureJobWorkLimit, pictureWorkLimit } from '../../src/widget/item-limits';
 import type { InflateClass } from '../../src/engines/zlib';
@@ -161,6 +162,31 @@ describe('itemPictureOutcome, for every fixture picture', () => {
     expect(outcome).toEqual({ kind: 'damaged' });
     expect(counts).toEqual({ made: 0, pushed: 0 });
     // Writing 50 MB of blocks takes a few seconds under a full parallel run; the read itself is timed above.
+  }, 30_000);
+
+  it('still answers a 1-bit grey 30,000 × 30,000 PNG of zeros ready, charging its data only', () => {
+    // Item pictures charge their unpacked data alone (about 113 MB here), not the 8 bytes a pixel pdf-lib holds (about
+    // 7.3 GB). Sign PDF charges both (fix-sign-picture-budget); moving item pictures onto pdfLibWork before /edit-pdf
+    // draws pictures is add-edit-pdf-images' must-fix. This test pins today's data-only charge until that change.
+    const rows = (Math.ceil(30_000 / 8) + 1) * 30_000;
+    const pieces: Uint8Array[] = [];
+    const zlib = new fflate.Zlib({ level: 6 }, (data) => pieces.push(data));
+    const zeros = new Uint8Array(4 * 1024 * 1024);
+    for (let left = rows; left > 0; ) {
+      const take = Math.min(left, zeros.length);
+      left -= take;
+      zlib.push(zeros.subarray(0, take), left === 0);
+    }
+    const packed = new Uint8Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
+    let at = 0;
+    for (const piece of pieces) {
+      packed.set(piece, at);
+      at += piece.length;
+    }
+    const bytes = png(30_000, 30_000, 1, 0, 0, packed);
+    expect(bytes.length).toBeLessThan(200_000);
+    expect(pictureWork(bytes)).toBe(112_531_024);
+    expect(itemPictureOutcome(bytes, rule, fflate)).toMatchObject({ kind: 'ready', pixels: 900_000_000, work: 112_531_024 });
   }, 30_000);
 
   it('answers a header PNG does not allow damaged with nothing inflated', () => {

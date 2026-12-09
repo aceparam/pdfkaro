@@ -4,15 +4,16 @@
 // browser gets, each result read back by qpdf and drawn by PDF.js.
 
 import { randomBytes } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deflateSync } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
 import * as PdfLib from '@cantoo/pdf-lib';
 import { PDFDocument, PDFName, PDFOperator, StandardFonts } from '@cantoo/pdf-lib';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { Inflate } from 'fflate';
-import { describe, expect, it, vi } from 'vitest';
-import { pictureOutcome } from '../../src/engines/picture';
+import { Inflate, Zlib } from 'fflate';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { pictureOutcome, pngDataSize } from '../../src/engines/picture';
 import { plainCopy } from '../../src/engines/plain';
 import { drawingContent, drawingLine, inspect, inspectPicture, pictureParts, run, signaturePlace, timesItalicReach, typedContent, type Position } from '../../src/engines/tools/sign-pdf';
 import type { EngineTools, Progress } from '../../src/engines/types';
@@ -1171,4 +1172,140 @@ describe('reading the chosen picture before the job', () => {
     await inspectPicture('picture', picture('small.png'), given);
     expect(asked).toBe(2);
   });
+});
+
+// ---------------------------------------------------------------------------
+// The picture's work budget (fix-sign-picture-budget): counted from its header before anything is inflated, at read
+// and in the job, as pdf-lib will hold it (its unpacked data plus 8 bytes a pixel), against item pictures' 512 MiB.
+
+const budgetScratch = mkdtempSync(join(tmpdir(), 'sign-budget-'));
+afterAll(() => rmSync(budgetScratch, { recursive: true, force: true }));
+const itemPicture = (name: string) => new Uint8Array(readFileSync(join(__dirname, '../fixtures/item-pictures', name)));
+
+/** One PNG chunk, its CRC included. */
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + data.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, data.length);
+  for (let index = 0; index < 4; index += 1) out[4 + index] = type.charCodeAt(index);
+  out.set(data, 8);
+  view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+function ihdr(width: number, height: number, depth: number, colourType: number, interlace = 0): Uint8Array {
+  const data = new Uint8Array(13);
+  const view = new DataView(data.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  data.set([depth, colourType, 0, 0, interlace], 8);
+  return pngChunk('IHDR', data);
+}
+const pngSignatureBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const joined = (parts: Uint8Array[]) => {
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+};
+
+/**
+ * A PNG of zeros (every row filter 0, every sample 0), packed by fflate's streaming zlib in 4 MiB pieces so its rows are
+ * never held, written to this file's temporary folder and read back, so making it is not part of what is timed.
+ */
+function zeroPng(name: string, width: number, height: number, depth: number, colourType: number, extra: Uint8Array[] = []): Uint8Array {
+  const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colourType]!;
+  let left = (Math.ceil((width * channels * depth) / 8) + 1) * height;
+  const pieces: Uint8Array[] = [];
+  const zlib = new Zlib({ level: 6 }, (data) => pieces.push(data));
+  const zeros = new Uint8Array(4 * 1024 * 1024);
+  while (left > 0) {
+    const take = Math.min(left, zeros.length);
+    left -= take;
+    zlib.push(take === zeros.length ? zeros : zeros.subarray(0, take), left === 0);
+  }
+  const bytes = joined([pngSignatureBytes, ihdr(width, height, depth, colourType), ...extra, pngChunk('IDAT', joined(pieces)), pngChunk('IEND', new Uint8Array(0))]);
+  const path = join(budgetScratch, name);
+  writeFileSync(path, bytes);
+  return new Uint8Array(readFileSync(path));
+}
+
+/** Tools that count every inflater made, every PngEmbedder.for call (which refuses, so nothing is ever decoded) and every qpdf asked for. */
+function budgetTools() {
+  const counts = { inflaters: 0, embeds: 0, qpdf: 0 };
+  class Counted extends Inflate {
+    constructor(...args: ConstructorParameters<typeof Inflate>) {
+      super(...args);
+      counts.inflaters += 1;
+    }
+  }
+  const given: EngineTools = {
+    ...tools,
+    fflate: async () => ({ Inflate: Counted }),
+    qpdf: async () => (counts.qpdf++, tools.qpdf!()),
+    pdflib: async () => {
+      const lib = (await stampTools.pdflib!()) as typeof PdfLib;
+      return {
+        ...lib,
+        PngEmbedder: {
+          for: async () => {
+            counts.embeds += 1;
+            throw new Error('PngEmbedder.for was reached.');
+          },
+        },
+      };
+    },
+  };
+  return { given, counts };
+}
+
+describe('the picture\'s work budget', () => {
+  /** Reads a picture for the option and runs the job with it, each with fresh counted tools, timing both. */
+  async function readAndRun(bytes: Uint8Array) {
+    const read = budgetTools();
+    const readStart = performance.now();
+    const outcome = await inspectPicture('picture', bytes, read.given);
+    const readTook = performance.now() - readStart;
+    const job = budgetTools();
+    const runStart = performance.now();
+    const error = await failure(sign(fixture('text.pdf'), pictured(bytes), job.given));
+    const runTook = performance.now() - runStart;
+    return { outcome, readTook, read: read.counts, error, runTook, job: job.counts };
+  }
+
+  it('bomb.png is over the budget at read within 50 ms, with no inflater made, and refused by the job within 1 s before pdf-lib or qpdf', async () => {
+    const result = await readAndRun(itemPicture('bomb.png'));
+    expect(result.outcome).toEqual({ kind: 'over-budget', work: 68_717_446_159 });
+    expect(result.readTook).toBeLessThan(50);
+    expect(result.read.inflaters).toBe(0);
+    expect(result.error?.name).toBe('PictureRefused');
+    expect(failureKind(result.error)).toBe('picture-refused');
+    expect(result.runTook).toBeLessThan(1000);
+    expect(result.job).toEqual({ inflaters: 0, embeds: 0, qpdf: 0 });
+  }, 30_000);
+
+  it('a 12,000 × 12,000 RGBA PNG of zeros is over the budget at read (work 1,728,013,024) and refused by the job, nothing inflated', async () => {
+    const result = await readAndRun(zeroPng('rgba-12000.png', 12_000, 12_000, 8, 6));
+    expect(result.outcome).toEqual({ kind: 'over-budget', work: 1_728_013_024 });
+    expect(result.readTook).toBeLessThan(50);
+    expect(result.read.inflaters).toBe(0);
+    expect(result.error?.name).toBe('PictureRefused');
+    expect(result.runTook).toBeLessThan(1000);
+    expect(result.job).toEqual({ inflaters: 0, embeds: 0, qpdf: 0 });
+  }, 60_000);
+
+  it('a 1-bit grey 30,000 × 30,000 PNG of zeros, within the budget by its data alone, is over it at read (work 7,312,531,024) and refused by the job, nothing inflated', async () => {
+    const bytes = zeroPng('grey1-30000.png', 30_000, 30_000, 1, 0);
+    expect(bytes.length).toBeLessThan(200_000);
+    expect(pngDataSize(30_000, 30_000, 0, 1, false)).toBe(112_530_000);
+    const result = await readAndRun(bytes);
+    expect(result.outcome).toEqual({ kind: 'over-budget', work: 7_312_531_024 });
+    expect(result.readTook).toBeLessThan(50);
+    expect(result.read.inflaters).toBe(0);
+    expect(result.error?.name).toBe('PictureRefused');
+    expect(result.runTook).toBeLessThan(1000);
+    expect(result.job).toEqual({ inflaters: 0, embeds: 0, qpdf: 0 });
+  }, 60_000);
 });
