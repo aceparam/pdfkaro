@@ -22,4 +22,4 @@ A picture chosen for an option SHALL be read in the tool worker, not on the page
 #### Scenario: A picture over the work budget is answered before it is unpacked
 
 - **WHEN** Sign PDF's worker reads `bomb.png` for its picture option
-- **THEN** it answers over the budget with the work its header claims, within 50 ms in Node, with no inflater made, and the page keeps that answer as its own status, not as damaged
+- **THEN** it answers over the budget with the work counted from its header (its unpacked data plus 8 bytes a pixel), within 50 ms in Node, with no inflater made, and the page keeps that answer as its own status, not as damaged
