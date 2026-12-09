@@ -2,12 +2,12 @@
 
 ### Requirement: The signature picture has a work budget
 
-A signature picture SHALL be charged, from its header before any data is unpacked, its unpacked data plus 8 bytes a pixel for a PNG and nothing for a JPG. Past 512 MiB it SHALL be turned away when first read, with one sentence naming the picture, its file size, the budget and what to try, and the main button SHALL wait. The engine SHALL charge it again before decoding. (Owner, 7 and 8 Dec 2026; SPEC.md: Privacy, limits and security; Too large)
+A signature picture SHALL be charged, from its header before any data is unpacked, its unpacked data plus 8 bytes a pixel for a PNG and nothing for a JPG. Past 512 MiB it SHALL be turned away when first read, with one sentence naming the picture, its file size, the budget and what to try, and the main button SHALL wait. The engine SHALL charge it again before decoding. (Owner, 7, 8 and 9 Dec 2026; SPEC.md: Privacy, limits and security; Too large)
 
 #### Scenario: A crafted picture over the budget
 
 - **WHEN** the visitor chooses "Use a picture of it" and `bomb.png`, a 10.5 MB PNG whose header claims 65,535 by 65,535 pixels at 16 bits with transparency
-- **THEN** within a second "bomb.png (10.0 MB) would take too much work to unpack (more than this tool's 512 MB for one picture). Crop it to the signature, or save a smaller copy." is shown between the label and the button, tied to the main button, which does nothing when pressed, and no job starts
+- **THEN** within a second "bomb.png (10.0 MB) would take too much work to unpack (more than this tool's 512 MB for one picture). Crop it to the signature, or save a copy with fewer pixels." is shown between the label and the button, tied to the main button, which does nothing when pressed, and no job starts
 
 #### Scenario: A plain picture over the budget
 
@@ -18,6 +18,11 @@ A signature picture SHALL be charged, from its header before any data is unpacke
 
 - **WHEN** the visitor chooses a 1-bit PNG of 30,000 by 30,000 pixels, about 109 KB, whose data alone is within 512 MiB
 - **THEN** it is turned away when read with the same sentence, none of its data is inflated, and an engine sent it refuses it before pdf-lib is asked to decode it
+
+#### Scenario: A picture with a second header
+
+- **WHEN** the visitor chooses a PNG whose first header says 1 by 1 pixel and a second header says 30,000 by 30,000 pixels at 1 bit
+- **THEN** it is shown as damaged when read, none of its data is inflated, and an engine sent it refuses it before pdf-lib is asked to decode it
 
 #### Scenario: A very large ordinary PNG is turned away
 

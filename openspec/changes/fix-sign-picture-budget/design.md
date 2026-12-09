@@ -32,6 +32,18 @@ Measured in Node 22.23 with the shipped pdf-lib alone (`PngEmbedder.for` then `e
 
 The sum matches what is measured. fflate's doubling growth did not show in maxRSS (new buffers are zero-filled and their untouched pages are not resident); a browser may commit them (Risks).
 
+### Which chunks set what pdf-lib allocates (verified)
+
+Read in `@cantoo/pdf-lib` 2.11.1, `cjs/packages/upng/decode.js`, `rgba.js` and `filter.js` (stage 1 round 2, security):
+
+- **IHDR, every time it appears.** `decode` walks every chunk until the first IEND and calls `readIHDR` for each chunk typed `IHDR`, whatever its stated length, overwriting `width`, `height`, `depth`, `ctype` and `interlace`: the last one wins. Every size pdf-lib allocates by follows from those fields (`filterZero`'s `h × bpl`, `readInterlace`, `toRGBA8`'s `4 × w × h`, then the split copies). Our counters read only the IHDR at offset 8 (`pictureWork`, and `walkPng` in `picture.ts`), and `pngForPdf` keeps every IHDR chunk before the first IEND. So a PNG with IHDR 1 × 1, then IHDR 30,000 × 30,000 at 1 bit, is charged about 1 KB, passes `pngDataFits` (judged by the first IHDR) and then makes pdf-lib ask for about 3.6 GB for its RGBA copy alone (about 7.3 GB in all). Closed by decision 8.
+- **PLTE and tRNS, repeated:** the last one wins too, but they are copied at their own length (bounded by the file), and every buffer is sized by width, height and depth; a short or long palette changes values read, not sizes allocated. Not counted.
+- **IDAT after IEND, or a second IEND:** never reach pdf-lib: `walkPng` stops at the first IEND, `pngForPdf` copies only chunks up to it, and `decode` stops at IEND. `pictureWork` also stops counting at the first IEND.
+- **acTL, fcTL, fdAT (frames) and CgBI (raw deflate):** would change what `decode` makes, but `pngForPdf` keeps only IHDR, PLTE, tRNS, IDAT and IEND, so none reaches pdf-lib. hIST (sized by PLTE) is dropped the same way.
+- `decode`'s copy of the packed data (`dd`) is sized by the file, and inflating stays bounded by `pngDataFits` once the IHDR it judges by is the only one.
+
+So IHDR is the only chunk a crafted PNG can repeat to change pdf-lib's allocations.
+
 ## The threat, measured
 
 Node 22.23, `main` at 6c5783e, Sign PDF's own `inspectPicture` and `run` with the unit tests' tools (qpdf WebAssembly, fflate, the shipped pdf-lib), one forked process per case, peak from `process.resourceUsage().maxRSS`; the PNGs read from disk so making them is not counted; the PDF is `text.pdf`, last page, bottom right.
@@ -50,7 +62,7 @@ The read is slow but small: it keeps nothing. The job is where memory goes, beca
 
 **Goals:** count Sign PDF's picture before anything is inflated, at read and in the job, as pdf-lib will hold it, against the item pictures' 512 MiB; say so on the page; leave every other tool's behaviour and built files as they are.
 
-**Non-Goals:** a smaller budget for Sign PDF; changing Edit PDF's item pictures (their same gap is named for `add-edit-pdf-images`); changing `pictureOutcome`, `pngDataFits` or Image to PDF's and WebP and TIFF to PDF's readers.
+**Non-Goals:** a smaller budget for Sign PDF; changing Edit PDF's item pictures' charge (their data-only gap is named for `add-edit-pdf-images`; they only gain decision 8's second-IHDR refusal); changing `pictureOutcome`, `pngDataFits` or Image to PDF's and WebP and TIFF to PDF's readers.
 
 ## Decisions
 
@@ -67,7 +79,7 @@ export function workProblem(work: number | undefined): { kind: 'damaged' } | { k
 
 `picture-work.ts` imports values only from `src/widget/item-limits.ts` (no imports) and `pngDataSize` from `picture.ts`; no value import from `zlib.ts`, `fflate` or `option-values.ts` (decision 6).
 
-- **Where the pixel charge lives.** `pdfLibWork` sits beside `pictureWork` because it describes pdf-lib, not Sign PDF, and Edit PDF's item pictures will be drawn by pdf-lib too. In this change only Sign PDF calls it. `item-pictures.ts` keeps `pictureWork` for `itemPictureOutcome` (through `workProblem(pictureWork(bytes))`) and for `acceptedItemPictures`' job total, so its behaviour is unchanged and its tests change only in import lines.
+- **Where the pixel charge lives.** `pdfLibWork` sits beside `pictureWork` because it describes pdf-lib, not Sign PDF, and Edit PDF's item pictures will be drawn by pdf-lib too. In this change only Sign PDF calls it. `item-pictures.ts` keeps `pictureWork` for `itemPictureOutcome` (through `workProblem(pictureWork(bytes))`) and for `acceptedItemPictures`' job total, so its charge is unchanged and its tests change only in import lines, apart from decision 8's second-IHDR case.
 - **Must-fix for `add-edit-pdf-images`:** item pictures charge their data only, so a 1-bit 30,000 × 30,000 PNG (113 MB of data) is ready for an item today and would ask pdf-lib for about 7.3 GB once Edit PDF draws pictures. That change must move `itemPictureOutcome` and the 2 GiB job total onto `pdfLibWork` before `/edit-pdf` takes pictures, and name the owner's per-picture and job numbers against the new charge. It is not done here because no published page draws item pictures, and changing their measured percentages (the owner's 6 Dec "Keep 512 MB / 2 GB") belongs with that change's own owner questions.
 - **Alternative: into `picture.ts`, as entry 57's note suggested.** It could share `picture.ts`'s `u32`, signature and depth table, saving perhaps 150 B of code, but `picture-*.js` is shared by six tools (eleven pages) that never run it: each would fetch about 0.3 to 0.4 KB more after a pick for Sign PDF's sake. A file of its own is inlined into `sign-pdf-*.js` while Sign PDF is its only published importer, so only Sign PDF pays. When `add-edit-pdf-images` makes `item-pictures.ts` a second published importer, `picture-work.ts` will split into a `picture-work-*.js` of its own, one more request on Sign PDF and Edit PDF; that change must name it and add a `loadedLater` entry.
 - **The harness build.** In `dist-harness/`, `picture-work.ts` already has two importers (Sign PDF's engine, and the harness engine through `item-pictures.ts`), so the bundler may give it a file of its own there. That is accepted: `check:harness` reads only the published `dist/` (its allowed-script list comes from `scripts/built-files.mjs`), and the harness bundle guard (`scripts/harness-guard.mjs`) refuses harness modules in published bundles, not extra chunks in the harness build. The harness e2e tests compare requests between picks of the same tool, which a split file does not change (fetched at every pick, whatever the picture). Task 4.3 records what the harness build does.
@@ -76,7 +88,7 @@ export function workProblem(work: number | undefined): { kind: 'damaged' } | { k
 
 ### 2. The charge: unpacked data plus 8 bytes a pixel, the sum
 
-The owner's 8 Dec decision says "the larger of its unpacked data and 8 bytes a pixel". pdf-lib holds the unpacked data and the 8 bytes a pixel at the same time ("What pdf-lib holds", verified in the source and measured), so the larger understates the peak by up to half: at its edge a 16-bit RGBA 8,190 × 8,190 PNG passes and takes 1,028 MB in pdf-lib alone. This change charges the honest figure, `pictureWork(bytes) + 8 × w × h`, against the owner's 512 MiB, as the brief for this revision asked. It lowers where PNGs are turned away: from about 44.7 million pixels for 8-bit RGBA (12 bytes a pixel), 48.8 million for 8-bit RGB (11), 59.6 million for 8-bit grey (9), 66 million at 1 bit (about 8.1), 33.5 million for 16-bit RGBA (16), against about 67 million for every kind under the larger. A 48 MP 8-bit RGB PNG (8,000 × 6,000, charge 528,007,024) still signs; a 48 MP PNG with transparency does not. Owner question 2 asks the owner to confirm the sum.
+The owner's 8 Dec decision said "the larger of its unpacked data and 8 bytes a pixel". pdf-lib holds the unpacked data and the 8 bytes a pixel at the same time ("What pdf-lib holds", verified in the source and measured), so the larger understates the peak by up to half: at its edge a 16-bit RGBA 8,190 × 8,190 PNG passes and takes 1,028 MB in pdf-lib alone. Told this, the owner chose on 9 Dec 2026 ("Count the sum") to charge `pictureWork(bytes) + 8 × w × h` against 512 MiB; this change charges that. It lowers where PNGs are turned away: from about 44.7 million pixels for 8-bit RGBA (12 bytes a pixel), 48.8 million for 8-bit RGB (11), 59.6 million for 8-bit grey (9), 66 million at 1 bit (about 8.1), 33.5 million for 16-bit RGBA (16), against about 67 million for every kind under the larger. A 48 MP 8-bit RGB PNG (8,000 × 6,000, charge 528,007,024) still signs; a 48 MP PNG with transparency does not. The owner was shown these figures (owner question 2, answered).
 
 - fflate's doubling growth while unzipping could hold up to about 3 × D for a moment; it is not charged, because it did not show in Node (untouched pages are not resident) and adding it would turn away 16-bit pictures far below the owner's number. Named under "Risks".
 - A JPG counts 0, as for item pictures: `JpegEmbedder` copies the data and never decodes it.
@@ -97,7 +109,7 @@ In `chosenSignature`, for `source: 'picture'`: when `options.picture` is bytes, 
 - `PictureStatus` gains `'over-budget'`; `picture-read` keeps an `over-budget` answer as that status (no `work` kept). `HoldKind` gains it. Everything that treats a non-ready, non-reading picture (holds, `picturePicked`, re-reads, Cancel, "Choose another file", "Start again") already works on any other status.
 - `pictureSentence` gains `case 'over-budget': return \`${entry.name} (${formatSize(entry.size)}) ${option.overBudgetSentence}\``. The file's size comes from `PictureEntry.size`, which the field already shows, through `format.ts`'s `formatSize`, already in the workspace chunk; this answers `SPEC.md` "Too large" ("the limit, the file's size, and what to try"). The work claimed is not named: for a crafted file it is meaningless (68.7 GB for `bomb.png`), and it would need the work in state.
 - `PictureOption` gains a required `overBudgetSentence` (the registry test refuses an empty one and ties its "512 MB" to `pictureWorkLimit`, decision 7), so the words are in Sign PDF's page props, not in the workspace's chunk: the `check-worker` rule keeping "would take too much work to unpack" out of the workspace's chunk stays. The registry key shares its name with `failures.ts`'s `overBudgetSentence` constant (the failure kind's words); they never meet in one file, and the registry field's comment says which is which.
-- Sign PDF's words (draft, for the owner's page text review): `overBudgetSentence: "would take too much work to unpack (more than this tool's 512 MB for one picture). Crop it to the signature, or save a smaller copy."` It follows the item pictures' sentence, with Sign PDF's own advice. "Unpack" is kept to match Edit PDF's words (owner question 1).
+- Sign PDF's words (draft, for the owner's page text review): `overBudgetSentence: "would take too much work to unpack (more than this tool's 512 MB for one picture). Crop it to the signature, or save a copy with fewer pixels."` It follows the item pictures' sentence, with Sign PDF's own advice. "Unpack" is kept to match Edit PDF's words (owner question 1).
 - Sign PDF's picture hint (draft): "A JPG or PNG picture. One over 8 MB or 16 million pixels makes the signed file large. A very large PNG may be turned away. A picture with a see-through background works best." "Still works" goes, as a picture over 16 million pixels may now be refused; the threshold is not given as a number because it depends on the PNG's kind (owner question 3).
 
 ### 6. `check-worker.mjs`
@@ -110,6 +122,14 @@ In `chosenSignature`, for `source: 'picture'`: when `options.picture` is bytes, 
 ### 7. Registry test
 
 A registry test reads the "N MB" in every picture option's `overBudgetSentence` and requires N × 1,048,576 to equal `pictureWorkLimit`, so the words cannot drift from the number; it fails when either is changed alone.
+
+### 8. A second IHDR is damaged
+
+After the move (decision 1), `pictureWork` in `picture-work.ts` refuses any chunk typed `IHDR` after the first, whatever its length, as damaged (`undefined`), in its existing chunk-header walk up to the first IEND: one comparison per chunk, nothing read beyond the chunk headers it already reads. An IHDR after the first IEND is not looked at, as nothing after it reaches pdf-lib. Since `pdfLibWork` builds on `pictureWork`, Sign PDF's read answers `damaged` and its job throws `PictureRefused` before `acceptedPicture`, `pngForPdf` or `PngEmbedder.for`.
+
+- **It also closes the hole for item pictures**, which share `pictureWork` (`itemPictureOutcome` and `acceptedItemPictures`): today a two-IHDR PNG is charged by its first IHDR there too. Item pictures are harness-only (no published page draws them), so no published behaviour changes beyond Sign PDF's; `item-pictures.test.ts` gains the same two-IHDR case.
+- **Alternative: make `pngForPdf` keep only the first IHDR.** That would protect every pdf-lib caller, but `picture.ts` is in `picture-*.js`, fetched by six tools (eleven pages) after a pick: the change adds code bytes past this design's 20 B stop for that file and changes Image to PDF's and WebP and TIFF to PDF's engines' behaviour, out of scope here (Non-Goals). `picture.ts` is left alone.
+- **What stays open:** Image to PDF and WebP and TIFF to PDF hand PNGs to pdf-lib through `pngDataFits` and `pngForPdf` (`picture-pages.ts`), which judge by the first IHDR. They have no work budget (owner, 21 Nov 2026, notice not refusal), so an honest very large PNG already reaches pdf-lib there; a two-IHDR PNG additionally gets no large-picture notice. Named for a later change to `picture.ts` (refuse a second IHDR in `walkPng`), with its own weight figures for the six tools.
 
 ## Page weight and WebAssembly
 
@@ -130,6 +150,7 @@ A stop: if the workspace chunk grows by more than 0.2 KB, `picture-*.js` or `too
 
 - **A crafted PNG (data bomb, lying header):** counted from its header before anything is inflated, at read and in the job; over 512 MiB of data plus 8 bytes a pixel refused; packed data longer than any encoder writes is damaged; a header PNG does not allow is damaged. Every read is bounds-checked and the chunk walk capped at 100,000.
 - **A low-depth PNG with many pixels** (1-bit, few bits a pixel, small data): charged 8 bytes a pixel, so refused at read and in the job before `PngEmbedder.for`; a 1-bit 30,000 × 30,000 PNG of zeros (109 KB) is charged 7.31 GB.
+- **A PNG with a second IHDR** (charged by the first, decoded by pdf-lib at the last): damaged at read and refused in the job before pdf-lib (decision 8); the same for item pictures. Image to PDF and WebP and TIFF to PDF keep the gap (decision 8, named).
 - **A crafted JPG:** counts 0. pdf-lib copies JPG data into the file as it is and never decodes it; `jpegForPdf` walks segments in time linear in the file (65,536 segments at most). Unchanged.
 - **A crafted run message** (a picture the page would have refused): the engine counts again and throws `PictureRefused` before reading the PDF or reaching pdf-lib.
 - **A malicious PDF, an oversized PDF, a hostile file name:** unchanged; the name is shown as React text in the sentence, never run.
@@ -137,9 +158,10 @@ A stop: if the workspace chunk grows by more than 0.2 KB, `picture-*.js` or `too
 
 ## Risks / Trade-offs
 
-- **A picture within the budget still takes memory in the job:** pdf-lib's decode at the bound measured about 512 MB above its start in Node; with the read, qpdf and the drawing step a whole job is estimated at about 0.7 GB in Node, under the 1.19 GB ceiling earlier changes judged against (task 2.6 measures it). On a phone that can still end a tab with no message. → The existing notice over 8 MB or 16 million pixels warns; owner question 2.
+- **A picture within the budget still takes memory in the job:** pdf-lib's decode at the bound measured about 512 MB above its start in Node; with the read, qpdf and the drawing step a whole job is estimated at about 0.7 GB in Node, under the 1.19 GB ceiling earlier changes judged against (task 2.6 measures it). On a phone that can still end a tab with no message. → The existing notice over 8 MB or 16 million pixels warns; the owner chose the sum (owner question 2).
 - **fflate's growth while unzipping** could commit up to about 3 × D for a moment in a browser that does not leave zero pages untouched; not charged (decision 2). → Task 2.6 records Chromium's peak for the 6,600 × 6,700 RGBA PNG at the bound.
-- **PNGs turned away below the owner's quoted 67 million pixels** (decision 2). → Owner question 2.
+- **PNGs turned away below the 67 million pixels first quoted to the owner** (decision 2). → The owner chose the sum on 9 Dec 2026 with these figures (owner question 2).
+- **Image to PDF and WebP and TIFF to PDF still let a second IHDR reach pdf-lib, without the large-picture notice** (decision 8). → Named for a later `picture.ts` change; those tools already let an honest very large PNG reach pdf-lib.
 - **Two header walks** (`pictureWork` and `walkPng`) could disagree on a crafted header. → `pictureWork` is the stricter of the two on every field it checks (the item pictures' tests pin it); a picture both accept is read by `pictureOutcome` exactly as today; a unit test checks that every picture fixture and the crafted headers give the same outcome as before or a refusal, never a new `ready`.
 - **A picture near the budget is read slowly** (`pngDataFits` inflates its data, at most about 177 MB now for a picture within the sum). → Faster than before; named.
 - **The split of `picture-work.ts` once Edit PDF draws pictures, and item pictures' data-only charge.** → Named in decision 1 for `add-edit-pdf-images`, as a must-fix.
@@ -148,12 +170,12 @@ A stop: if the workspace chunk grows by more than 0.2 KB, `picture-*.js` or `too
 
 The same list as proposal.md, "Owner questions".
 
-1. **The sentence:** "bomb.png (10.0 MB) would take too much work to unpack (more than this tool's 512 MB for one picture). Crop it to the signature, or save a smaller copy." It names the file's size, not the work claimed. "Unpack" may be unfamiliar to some visitors; it is kept to match Edit PDF's item-picture sentence. Default: as drafted.
-2. **The charge is the sum, not the larger:** pdf-lib holds the unpacked data and 8 bytes a pixel at once, so the change charges the sum against 512 MiB (decision 2). PNGs are turned away from about 34 to 66 million pixels by kind instead of about 67 million: a 48 MP 8-bit PNG without transparency still signs, a 48 MP PNG with transparency does not, and `huge.png` (256 MP) is refused either way. Within the budget pdf-lib's decode peaks about 0.5 GB above its start (a job about 0.7 GB, estimated); under the larger-of rule a 16-bit 8,190 × 8,190 PNG would pass at 1,028 MB for pdf-lib alone, so a job could pass the 1.19 GB Node ceiling, as `main` already does today for any large PNG. Default: the sum.
+1. **The sentence:** "bomb.png (10.0 MB) would take too much work to unpack (more than this tool's 512 MB for one picture). Crop it to the signature, or save a copy with fewer pixels." It names the file's size, not the work claimed. "Unpack" may be unfamiliar to some visitors; it is kept to match Edit PDF's item-picture sentence. Default: as drafted.
+2. **The charge is the sum, not the larger:** answered by the owner on 9 Dec 2026 ("Count the sum"). pdf-lib holds the unpacked data and 8 bytes a pixel at once, so the change charges the sum against 512 MiB (decision 2). PNGs are turned away from about 34 to 66 million pixels by kind instead of about 67 million: a 48 MP 8-bit PNG without transparency still signs, a 48 MP PNG with transparency does not, and `huge.png` (256 MP) is refused either way. Within the budget pdf-lib's decode peaks about 0.5 GB above its start (a job about 0.7 GB, estimated); under the larger-of rule a 16-bit 8,190 × 8,190 PNG would pass at 1,028 MB for pdf-lib alone, so a job could pass the 1.19 GB Node ceiling, as `main` already does today for any large PNG. Settled: the sum.
 3. **The hint:** drop "still works", and add "A very large PNG may be turned away."? Default: as drafted.
 4. **Large signature pictures at job time** (existing question): the `picture-too-large` stop is unchanged. Default: keep.
 5. **Item pictures, question 8** ("Sign PDF's picture budget with the launch security fixes or after?"): answered by the 7 Dec decision; this change is it.
 
 ## Open Questions
 
-None that change the specs, the approach or the tasks; owner question 2 may change the charge's formula (one line in `pdfLibWork` and the figures in the tests).
+None that change the specs, the approach or the tasks.
