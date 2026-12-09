@@ -197,4 +197,21 @@ describe('the document details', () => {
     expect(await titleOf(['text.pdf', 'mixed.pdf'])).toBe('An ordinary text document');
     expect(await titleOf(['mixed.pdf', 'text.pdf'])).toBe('Mixed sizes and rotation');
   });
+
+  // The Merge PDF page says the merged file keeps the first file's title, author and other details.
+  it('come from the first file: its title, author, subject and keywords, and none of a later file’s', async () => {
+    const withDetails = async (tag: string) => {
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      doc.addPage([200, 200]);
+      doc.setTitle(`Title ${tag}`);
+      doc.setAuthor(`Author ${tag}`);
+      doc.setSubject(`Subject ${tag}`);
+      doc.setKeywords([`keyword-${tag}`]);
+      return doc.save();
+    };
+    const [out] = await run([await withDetails('first'), await withDetails('second')], { passwords: [] }, () => {}, tools);
+    const merged = await PDFDocument.load(out!, { updateMetadata: false });
+    expect([merged.getTitle(), merged.getAuthor(), merged.getSubject(), merged.getKeywords()]).toEqual(['Title first', 'Author first', 'Subject first', 'keyword-first']);
+    expect(merged.getPageCount()).toBe(2);
+  });
 });

@@ -25,7 +25,7 @@ Yes, if you know the password. The page asks for it when it reads the file, and 
 
 ### What happens to bookmarks and attachments?
 
-Bookmarks and attached files come from the first file only. Those in the other files are left out. Every page of every file is kept, with its text, links and form fields. If you need a file's bookmarks, put that file first.
+Bookmarks and attached files come from the first file only, and so do the title, author and other details. Those in the other files are left out. Every page of every file is kept, with its text, links and form fields. If you need a file's bookmarks or details, put that file first.
 
 ### What if a file is damaged?
 

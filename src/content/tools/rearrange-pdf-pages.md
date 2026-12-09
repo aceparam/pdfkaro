@@ -25,7 +25,7 @@ No. The pages are copied into a new file in the order you made. Your original fi
 
 ### What happens to bookmarks and attached files?
 
-Every bookmark is kept and still points to the same page, wherever that page now is. The list of bookmarks keeps its own order, so it may no longer match the order of the pages. Files attached to the document are kept, and text, links and form fields stay on their pages.
+Every bookmark is kept and still points to the same page, wherever that page now is. The list of bookmarks keeps its own order, so it may no longer match the order of the pages. The file keeps its title, author and other details, and the files attached to it. Text, links and form fields stay on their pages.
 
 ### Does a screen reader follow the new order?
 

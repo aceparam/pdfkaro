@@ -152,6 +152,32 @@ describe('the Privacy page', () => {
     });
   });
 
+  describe('Kept details guard', () => {
+    // What a new file can carry is said on the Privacy page and on the tool pages that keep or leave out the details
+    // (tests/unit/merge-pdf.test.ts and rearrange-pdf-pages.test.ts "the document details"; tests/e2e/pdf-to-images.spec.ts, no text chunk or APP1).
+    const tool = (slug: string) => readFileSync(new URL(`../../src/content/tools/${slug}.md`, import.meta.url), 'utf8');
+    const text = () => section('What happens to your file').text;
+
+    it('Merge PDF: the title, author and other details come from the first file, on both pages', () => {
+      expect(text()).toContain('In Merge PDF, the title, author, other details and attached files come from the first file.');
+      expect(tool('merge-pdf')).toContain('Bookmarks and attached files come from the first file only, and so do the title, author and other details.');
+    });
+
+    it('Reorder pages: the new file keeps its title, author and other details, on both pages', () => {
+      expect(text()).toContain('A new PDF can carry the old file’s title, author and other details');
+      expect(tool('rearrange-pdf-pages')).toContain('The file keeps its title, author and other details');
+    });
+
+    it('PDF to JPG and PDF to PNG: the pictures hold no title, author or date, on all three pages', () => {
+      expect(text()).toContain('Pictures from PDF to JPG and PDF to PNG hold only the drawn page');
+      const answer = 'No. Each picture holds only the drawn page, with no title, author or date from the file. Form fields are drawn with what was typed in them, and notes and stamps as the page shows them.';
+      for (const slug of ['pdf-to-jpg', 'pdf-to-png']) {
+        expect(tool(slug), slug).toContain('### Is anything else put into the pictures?');
+        expect(tool(slug), slug).toContain(answer);
+      }
+    });
+  });
+
   describe('Crop PDF guard', () => {
     it('says that what Crop PDF cuts off stays in the file, as the tool page and its result say', () => {
       const sentence = 'Crop PDF does not remove what it cuts off. It stays in the new file, where anyone who has the file can get it back, and some programs can still find, copy or read aloud the text in it.';

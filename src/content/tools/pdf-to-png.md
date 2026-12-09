@@ -16,15 +16,15 @@ No. Your browser draws the pages itself, and nothing is sent anywhere. When you 
 
 ### Why choose PNG rather than JPG?
 
-PNG keeps every pixel exactly as it was drawn, without loss. Text, tables, charts and line drawings keep clean edges, with none of the blur a JPG can leave around small letters. For a page you want to read closely or show to others, PNG is the better choice.
+PNG keeps every pixel exactly as it was drawn, without loss. Text, tables, charts and line drawings keep clean edges, with none of the blur a JPG can leave around small letters.
 
 ### Can I put a page into a slide or a report?
 
-Yes. Insert the PNG as a picture in PowerPoint, Keynote, Google Slides or Word, and crop it to the part you need. Each page is drawn at 150 pixels to the inch, so an A4 page is 1240 by 1754 pixels and stays clear on a projector or a laptop screen.
+Yes. Insert the PNG as a picture in PowerPoint, Keynote, Google Slides or Word, and crop it to the part you need. Each page is drawn at 150 pixels to the inch, so an A4 page is 1240 by 1754 pixels.
 
 ### Why are the PNG files bigger than my PDF?
 
-A PDF stores text as letters and shapes, which take little room. A picture stores every pixel, and PNG packs them without throwing any detail away, so a page of text can take several hundred kilobytes. If the files are too large to send, PDF to JPG makes smaller ones, a little less sharp.
+A PDF stores text as letters and shapes, which take little room. A PNG stores every pixel without loss, so a page of text can take several hundred kilobytes. If the files are too large to send, PDF to JPG makes smaller ones, a little less sharp.
 
 ### What do I download?
 
@@ -36,11 +36,15 @@ On an iPhone, tap the zip in the Files app and the pictures appear in a folder n
 
 ### Can I convert only some pages?
 
-Every page becomes a picture. For only some pages, use Extract pages first to make a PDF of those pages, then convert it here.
+Not here: every page becomes a picture. Use Extract pages first to make a PDF of those pages, then convert it here.
 
 ### What happens to a poster or a large plan?
 
-Very large pages are drawn smaller, keeping their shape, so the picture is not too big for a browser or a phone to open. They are never cut into pieces.
+Very large pages are drawn smaller, keeping their shape, so a browser or a phone can open the picture. They are never cut into pieces.
+
+### Is anything else put into the pictures?
+
+No. Each picture holds only the drawn page, with no title, author or date from the file. Form fields are drawn with what was typed in them, and notes and stamps as the page shows them.
 
 ### Can I search or select the text in a PNG?
 
