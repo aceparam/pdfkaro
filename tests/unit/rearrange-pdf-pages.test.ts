@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { PDFDocument } from '@cantoo/pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
 import { pageOrder, run } from '../../src/engines/tools/rearrange-pdf-pages';
@@ -150,6 +151,23 @@ describe('reordering the shared test set', () => {
   it('refuses damaged files and orders that do not name every page once', async () => {
     for (const name of ['damaged-cut.pdf', 'damaged-xref.pdf', 'not-a-pdf.pdf']) await expect(reorder(fixture(name), [1]), name).rejects.toThrow();
     for (const order of [[1, 2], [1, 1, 2], [1, 2, 3, 4]]) await expect(reorder(fixture('text.pdf'), order), JSON.stringify(order)).rejects.toThrow(/not valid/);
+  });
+});
+
+describe('the document details', () => {
+  // The Reorder pages page says the new file keeps its title, author and other details.
+  it('are kept: title, author, subject and keywords', async () => {
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    for (let page = 0; page < 3; page += 1) doc.addPage([200, 200]);
+    doc.setTitle('Kept title');
+    doc.setAuthor('Kept author');
+    doc.setSubject('Kept subject');
+    doc.setKeywords(['kept-keyword']);
+    const { output } = await reorder(await doc.save(), [3, 1, 2]);
+    const result = await PDFDocument.load(output, { updateMetadata: false });
+    expect([result.getTitle(), result.getAuthor(), result.getSubject(), result.getKeywords()]).toEqual(['Kept title', 'Kept author', 'Kept subject', 'kept-keyword']);
+    expect((await PDFDocument.load(fixture('text.pdf'), { updateMetadata: false })).getTitle()).toBe('An ordinary text document');
+    expect((await PDFDocument.load((await reorder(fixture('text.pdf'), [3, 1, 2])).output, { updateMetadata: false })).getTitle()).toBe('An ordinary text document');
   });
 });
 
