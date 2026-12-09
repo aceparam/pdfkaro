@@ -13,7 +13,7 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 
 ### Is my file uploaded?
 
-No. The signature is added in your browser, on your device. The file, your name, your drawing and your picture are not uploaded or sent anywhere. The page keeps them only while this tab is open, and lets go of them when you press Start again or close or leave the tab.
+No. The signature is added in your browser. The file, your name, your drawing and your picture are not sent anywhere. The page lets go of them when you press Start again or close or leave the tab.
 
 ### Where can the signature go?
 
@@ -41,7 +41,7 @@ The new file is written afresh, so earlier saved versions stored inside the orig
 
 ### Can I use a PDF that has a password?
 
-Yes, if you know the password. The page asks for it, and the password stays in your browser. The new file has no password and no restrictions.
+Yes, if you know it. The page asks for it, and the password stays in your browser. The new file has no password and no restrictions.
 
 ### Is my original file changed?
 

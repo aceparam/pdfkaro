@@ -55,6 +55,24 @@ describe('registry', () => {
     }
   });
 
+  it('says "Your file stays on your device." on a browser tool that takes one file, and "Files stay on your device." on one that takes several', () => {
+    // The clause follows the picker's own rule (`multiple`), so a one-file page never speaks of files.
+    const clause = (tool: Tool): string | null => {
+      if (tool.runsIn !== 'browser' || !tool.widget) return null;
+      return tool.widget.multiple ? 'Files stay on your device.' : 'Your file stays on your device.';
+    };
+    const other = (said: string) => (said === 'Files stay on your device.' ? 'Your file stays on your device.' : 'Files stay on your device.');
+    let checked = 0;
+    for (const { tool, page } of pages) {
+      const said = clause(tool);
+      if (said === null) continue;
+      checked += 1;
+      expect(page.sentence, page.slug).toContain(said);
+      expect(page.sentence, page.slug).not.toContain(other(said));
+    }
+    expect(checked).toBeGreaterThan(30);
+  });
+
   it('places every tool in one of the seven groups', () => {
     expect(groups).toHaveLength(7);
     const groupIds = groups.map((group) => group.id);
@@ -1119,13 +1137,13 @@ describe('PDF to JPG and PDF to PNG', () => {
       {
         title: 'Convert PDF to JPG in your browser - PDFkaro',
         heading: 'Convert PDF to JPG',
-        sentence: 'Turn each page of a PDF into a JPG picture. Files stay on your device.',
+        sentence: 'Turn each page of a PDF into a JPG picture. Your file stays on your device.',
         description: 'Turn each page of a PDF into a JPG picture. The file stays on your device and is not uploaded.',
       },
       {
         title: 'Convert PDF to PNG in your browser - PDFkaro',
         heading: 'Convert PDF to PNG',
-        sentence: 'Turn each page of a PDF into a PNG picture. Files stay on your device.',
+        sentence: 'Turn each page of a PDF into a PNG picture. Your file stays on your device.',
         description: 'Turn each page of a PDF into a PNG picture. The file stays on your device and is not uploaded.',
       },
     ]);
@@ -1212,7 +1230,7 @@ describe('PDF to text (add-pdf-to-text)', () => {
       title: 'Convert PDF to text in your browser - PDFkaro',
       description: 'Copy the text of a PDF into a plain text file. The file stays on your device and is not uploaded.',
       heading: 'Convert PDF to text',
-      sentence: 'Copy the text of a PDF into a plain text file. Files stay on your device.',
+      sentence: 'Copy the text of a PDF into a plain text file. Your file stays on your device.',
     });
     expect(tool.pages[0]!.title.length).toBeLessThan(60);
     expect(tool.pages[0]!.description.length).toBeLessThan(155);
@@ -1291,7 +1309,7 @@ describe('Extract images (add-extract-images)', () => {
         title: 'Extract images from a PDF in your browser - PDFkaro',
         description: 'Save the pictures inside a PDF as JPG and PNG files. The file stays on your device and is not uploaded.',
         heading: 'Extract images from a PDF',
-        sentence: 'Save the pictures inside a PDF as JPG and PNG files. Files stay on your device.',
+        sentence: 'Save the pictures inside a PDF as JPG and PNG files. Your file stays on your device.',
       },
     ]);
     expect(tool.pages[0]!.title.length).toBeLessThan(60);
