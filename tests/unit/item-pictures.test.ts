@@ -189,6 +189,21 @@ describe('itemPictureOutcome, for every fixture picture', () => {
     expect(itemPictureOutcome(bytes, rule, fflate)).toMatchObject({ kind: 'ready', pixels: 900_000_000, work: 112_531_024 });
   }, 30_000);
 
+  it('answers a PNG with a second IHDR (1 × 1, then 30,000 × 30,000 at 1 bit) damaged with nothing inflated; one after IEND changes nothing', () => {
+    // pdf-lib's decoder takes the last IHDR it meets, so a second one would be decoded by a header never counted (fix-sign-picture-budget, decision 8).
+    const header = (width: number, height: number, depth: number, colourType: number) => chunk('IHDR', [...be32(width), ...be32(height), depth, colourType, 0, 0, 0]);
+    const tiny = chunk('IDAT', fflate.zlibSync(new Uint8Array(2)));
+    const end = chunk('IEND', []);
+    const two = Uint8Array.from([...signature, ...header(1, 1, 8, 0), ...header(30_000, 30_000, 1, 0), ...tiny, ...end]);
+    const { fflate: counted, counts } = spied();
+    expect(itemPictureOutcome(two, rule, counted)).toEqual({ kind: 'damaged' });
+    expect(counts.made).toBe(0);
+    expect(acceptedItemPictures(tool, 'places', [{ kind: 'photo' }], [two], counted, optionPlacements)).toBeUndefined();
+    expect(counts.made).toBe(0);
+    const after = Uint8Array.from([...signature, ...header(1, 1, 8, 0), ...tiny, ...end, ...header(30_000, 30_000, 1, 0)]);
+    expect(itemPictureOutcome(after, rule, fflate)).toMatchObject({ kind: 'ready', pixels: 1 });
+  });
+
   it('answers a header PNG does not allow damaged with nothing inflated', () => {
     for (const bytes of [png(10, 10, 8, 5), png(10, 10, 3, 0), png(10, 10, 8, 2, 2)]) {
       const { fflate: counted, counts } = spied();

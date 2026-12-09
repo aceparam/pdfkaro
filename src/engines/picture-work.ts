@@ -1,6 +1,7 @@
 // A picture's unpacking work, counted from its header before any of its data is unpacked (fix-sign-picture-budget,
-// design decision 1): `pictureWork`, moved unchanged from item-pictures.ts; `pdfLibWork`, what pdf-lib holds when it decodes the picture (decision 2); and `workProblem`, a work judged
-// against the per-picture budget.
+// design decision 1): `pictureWork`, moved from item-pictures.ts and now refusing a second IHDR (decision 8);
+// `pdfLibWork`, what pdf-lib holds when it decodes the picture (decision 2); and `workProblem`, a work judged against
+// the per-picture budget.
 //
 // A file of its own, not part of picture.ts, so the six tools that fetch picture-*.js and never count work fetch none of
 // this: while Sign PDF is its only published importer it is inlined into Sign PDF's engine file. Values only from
@@ -29,9 +30,11 @@ const dataMargin = 1024;
  * to (`pngDataSize`) plus picture.ts's 1,024-byte margin. `undefined` for anything else, a PNG whose header PNG does not
  * allow (checked here before anything is computed: the signature, an IHDR of length 13, sides from 1 to 2^31 − 1, a
  * colour type and depth PNG allows, compression and filter 0, interlace 0 or 1), a result that is not a safe whole
- * number, chunks that run past the file or past 100,000, or packed image data longer than any encoder would write for its
- * size (more than its size, plus 1/8,192 of it, plus 4 KiB: a stored block costs 5 bytes per 65,535, zlib's header and
- * check 6), so that inflating any picture handles about its claimed size of input, never megabytes that unpack to nothing.
+ * number, chunks that run past the file or past 100,000, a second chunk typed IHDR before the first IEND (pdf-lib's
+ * decoder takes the last one it meets, so a picture would be counted by one header and decoded by another), or packed
+ * image data longer than any encoder would write for its size (more than its size, plus 1/8,192 of it, plus 4 KiB: a
+ * stored block costs 5 bytes per 65,535, zlib's header and check 6), so that inflating any picture handles about its
+ * claimed size of input, never megabytes that unpack to nothing.
  */
 export function pictureWork(bytes: Uint8Array): number | undefined {
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 0;
@@ -55,6 +58,8 @@ export function pictureWork(bytes: Uint8Array): number | undefined {
     if (at + 12 > bytes.length) return undefined;
     const length = u32(bytes, at);
     if (length > 0x7fffffff || at + 12 + length > bytes.length) return undefined;
+    // The first chunk is the IHDR read above; any later one, whatever its length, is damaged (design decision 8).
+    if (count > 0 && isType(bytes, at + 4, 'IHDR')) return undefined;
     if (isType(bytes, at + 4, 'IDAT')) {
       packed += length;
       if (packed > most) return undefined;
