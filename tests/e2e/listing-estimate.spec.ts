@@ -39,8 +39,11 @@ async function timedPick(page: Page, file: string | { name: string; mimeType: st
   return Date.now() - started;
 }
 
-/** The file row of a ready file: its page count. */
-const readyRow = (page: Page) => page.locator('astro-island ol > li', { hasText: /\d pages?, / }).first();
+/**
+ * The shown line of a ready file, with its page count: a row of the file list, or a one-file page tool's file line
+ * above its pages (never the hidden status line).
+ */
+const readyRow = (page: Page) => page.locator('astro-island :is(ol > li, p:not(.visually-hidden))', { hasText: /\d pages?, / }).first();
 const turnedAway = (page: Page, name: string) => page.getByRole('heading', { name: tooMany(name) });
 
 /**

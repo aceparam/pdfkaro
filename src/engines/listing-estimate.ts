@@ -22,6 +22,8 @@ export const deflateRatio = 1032;
 /** The most cross-reference sections followed, and the most entries read across them. */
 export const maxSections = 64;
 export const maxEntries = 4_194_304;
+/** The largest object number read: past it, no answer (the index of entries is addressed by number). */
+export const maxNumber = 2 * maxEntries;
 /** The deepest nesting of arrays and dictionaries read in a counted object. */
 export const maxDepth = 64;
 /** The most header pairs in one object stream, and the most dictionary keys open at once. */
@@ -260,12 +262,14 @@ function streamAt(file: Uint8Array, at: number, num: number): { dict: Map<string
 /** Cross-reference entries read so far, in growing typed arrays: object number, type, and the two fields. */
 class Entries {
   count = 0;
+  top = 0;
   nums = new Uint32Array(1024);
   types = new Uint8Array(1024);
   a = new Uint32Array(1024);
   b = new Uint32Array(1024);
   add(num: number, type: number, a: number, b: number): boolean {
-    if (this.count >= maxEntries) return false;
+    if (this.count >= maxEntries || num > maxNumber) return false;
+    if (num > this.top) this.top = num;
     if (this.count === this.nums.length) {
       const grow = <T extends Uint32Array | Uint8Array>(old: T, make: (n: number) => T) => {
         const next = make(old.length * 2);
@@ -287,29 +291,23 @@ class Entries {
 }
 
 /**
- * The entries that apply, by object number: the first seen, newest section first, as qpdf inserts them. An open
- * addressing table of entry indexes, sized from the entries read. Gives undefined when a section names a number twice.
+ * The entries that apply, by object number: the first seen, newest section first, as qpdf inserts them. An index of
+ * entry indexes addressed by the number itself (at most `maxNumber`, so at most 32 MiB), so no choice of numbers can
+ * make a lookup walk. Gives undefined when a section names a number twice.
  */
 function indexEntries(entries: Entries, sectionStarts: number[]): { find: (num: number) => number } | undefined {
-  let size = 16;
-  while (size * 3 < entries.count * 4) size *= 2;
-  const slots = new Int32Array(size).fill(-1);
-  const mask = size - 1;
-  const slotOf = (num: number) => {
-    let slot = Math.imul(num, 0x9e3779b1) & mask;
-    while (slots[slot] !== -1 && entries.nums[slots[slot]!] !== num) slot = (slot + 1) & mask;
-    return slot;
-  };
+  const top = entries.top;
+  const slots = new Int32Array(top + 1).fill(-1);
   let section = 0;
   for (let index = 0; index < entries.count; index++) {
     while (section + 1 < sectionStarts.length && index >= sectionStarts[section + 1]!) section++;
-    const slot = slotOf(entries.nums[index]!);
-    const found = slots[slot]!;
-    if (found === -1) slots[slot] = index;
+    const num = entries.nums[index]!;
+    const found = slots[num]!;
+    if (found === -1) slots[num] = index;
     else if (found >= sectionStarts[section]!) return undefined;
   }
   return {
-    find: (num) => slots[slotOf(num)]!,
+    find: (num) => (num <= top ? slots[num]! : -1),
   };
 }
 
@@ -332,26 +330,32 @@ export function undoPredictor(data: Uint8Array, columns: number): Uint8Array | u
   return ok && undo.pending === 0 ? out : undefined;
 }
 
-/** PNG predictor rows undone as bytes arrive, one row held. */
+/**
+ * PNG predictor rows undone as bytes arrive, one row held. Bytes are copied one by one and the row handed on is one
+ * view made once, so a stream of a million short rows makes no object per row.
+ */
 class RowUndo {
   prior: Uint8Array;
   row: Uint8Array;
+  out: Uint8Array;
   pending = 0;
   constructor(readonly columns: number) {
     this.prior = new Uint8Array(columns);
     this.row = new Uint8Array(columns + 1);
+    this.out = this.row.subarray(1);
   }
   feed(chunk: Uint8Array, take: (row: Uint8Array) => boolean): boolean {
     const width = this.columns + 1;
+    const row = this.row;
     for (let i = 0; i < chunk.length; ) {
       const take1 = Math.min(width - this.pending, chunk.length - i);
-      this.row.set(chunk.subarray(i, i + take1), this.pending);
+      for (let j = 0; j < take1; j++) row[this.pending + j] = chunk[i + j]!;
       this.pending += take1;
       i += take1;
       if (this.pending < width) break;
       this.pending = 0;
-      const type = this.row[0]!;
-      const out = this.row.subarray(1);
+      const type = row[0]!;
+      const out = this.out;
       const prior = this.prior;
       for (let x = 0; x < this.columns; x++) {
         const left = x > 0 ? out[x - 1]! : 0;
@@ -800,6 +804,9 @@ class ObjectStreamScan {
 
   /** The header's pairs, read as numbers arrive. */
   headerNumber(value: number): Stop | 0 {
+    // qpdf refuses a header number past 2^31 - 1 (its listing fails), and the pairs are kept in 32-bit arrays, where a
+    // larger number would read as another (2^32 + 5 as 5): no answer.
+    if (value > 0x7fffffff) return Stop.None;
     if (this.numbers % 2 === 0) {
       if (this.pairs >= this.n || this.pairs >= maxPairs) return Stop.None;
       if (this.pairs === this.nums.length) {
@@ -1207,7 +1214,7 @@ async function estimate(file: Uint8Array, limit: number, start: InflateStart, ra
       feedRows = (chunk) => {
         for (let i = 0; i < chunk.length; ) {
           const take = Math.min(rowWidth - rows.pending, chunk.length - i);
-          held.set(chunk.subarray(i, i + take), rows.pending);
+          for (let j = 0; j < take; j++) held[rows.pending + j] = chunk[i + j]!;
           rows.pending += take;
           i += take;
           if (rows.pending === rowWidth) {

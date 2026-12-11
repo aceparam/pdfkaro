@@ -255,6 +255,16 @@ On 300 seeded random files every bound is at most qpdf's listing, and all 300 ge
 
 `npm run lint`, `npm run check`, `npm run build`, `npm run weigh`, `npm run check:worker` (with the new rules), `npm run check:csp`, `npm run check:seo`, `npm run spec` pass. Unit files run one at a time: `listing-estimate` (61), `qpdf-dicts` (14), `qpdf-growth`, `qpdf-json`, `qpdf-stand-ins`, `qpdf`, `spare-qpdf`, `page-tree`, `page-tree-agreement`, `page-tree-jobs`, `page-tree-linear`, `page-tree-reading`, `page-tree-repair` (15), `page-tree-words`, `page-tree-worker` (16), `worker-core` (82), `unlock-pdf` (100). Every engine's reading of every fixture (782 readings: outcome and qpdf instance count, Fill a form's and Flatten PDF's included, unchanged) and the jobs that read through the shared step (PDF to JPG, PDF to PNG, PDF to text and Repair PDF on every fixture, 136 outputs byte for byte, `Date.now` fixed) are identical to `main` (a79090b), compared line for line.
 
+### Hand check for issue #7 (task 5.3, drafted here, to be posted after merge)
+
+> **Early listing estimate (`fix-listing-estimate`): Safari and iOS Safari.** On one PDF tool page (Merge PDF), in Safari on a Mac and in Safari on an iPhone or iPad:
+>
+> 1. Choose `tests/fixtures/compress-json-bomb.pdf` (140 KB). It should be turned away with "compress-json-bomb.pdf has too many parts inside for this tool to check." within about two seconds on the Mac and a few seconds on the phone (before this change it took about 4 s on a desktop and about 35 s at a phone estimate).
+> 2. Choose `tests/fixtures/text.pdf` and `tests/fixtures/pages-500.pdf`. Each should read as before: its page count shows, thumbnails draw, and Merge runs.
+> 3. In Safari's Web Inspector (Develop menu), the console of the page and of its workers should show nothing for either file, and the Network tab should show no request carrying the file's name or contents.
+>
+> Why by hand: the estimate uses the browser's own `DecompressionStream`, and Playwright's WebKit is not run in CI (owner, 22 Nov 2026). If Safari's decompressor refuses the data, the file is still turned away, only as slowly as before; that would be worth recording.
+
 ## Owner questions (added by the build)
 
 5. **Answered 11 Dec 2026: "Accept 6.7 KB"; the estimate is kept as built.** The estimate adds about 6.7 KB gzip after every pick on every PDF tool page (the design expected 2.5 to 3.5 KB and stops over 4 KB); a compact rewrite saves only about 0.4 KB. Accept 6.7 KB, or drop parts of the estimate (for example the classic-table reader, keeping xref streams only, or the dictionary reader's generality) to come nearer 4 KB, or not build it?

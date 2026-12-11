@@ -11,7 +11,7 @@ import { Inflate } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { decodeContent } from '../../src/engines/decode';
 import { readPdf } from '../../src/engines/inspect';
-import { deflateRatio, estimateListing, estimateWork, listingBound, streamCharge, undoPredictor } from '../../src/engines/listing-estimate';
+import { deflateRatio, estimateListing, estimateWork, listingBound, maxNumber, streamCharge, undoPredictor } from '../../src/engines/listing-estimate';
 import type { Qpdf } from '../../src/engines/qpdf';
 import { listBounded, maxDictionaryJson } from '../../src/engines/qpdf-dicts';
 import type { EngineTools, InflateStart } from '../../src/engines/types';
@@ -245,6 +245,11 @@ describe('doubt gives no answer, and the listing runs', () => {
     ['a hex string with a byte that is not a hex digit', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `[ ${big} <4G> ]` }] }] }] })],
     ['an octal escape past 255 among a string\'s first bytes', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `(\\777${big.slice(1)}` }] }] }] })],
     ['a string that runs to the end of the stream', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big.slice(0, -1) }] }] }] })],
+    // Header numbers past 32 bits were once kept cut to 32 bits, so a header naming 2^32 + 5 read as object 5, and an
+    // offset of 2^32 as 0, where qpdf finds neither.
+    ['a header object number past 32 bits', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big }], header: '4294967301 0 ' }] }] })],
+    ['a header offset past 32 bits', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big }], header: '5 4294967296 ' }] }] })],
+    ['an object number past 8,388,608', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: maxNumber + 1, text: big }] }] }] })],
   ];
   for (const [name, make] of cases) {
     it(name, async () => {
@@ -369,6 +374,35 @@ describe('bounds on hostile files', () => {
       expect(estimate, name).toBeLessThanOrEqual(1.5 * reference + 200);
       expect(Math.max(...times.map((t) => t.estimate))).toBeLessThan(10_000);
     }
+  }, 120_000);
+
+  it('object numbers chosen to land together in a hash table take time in line with ordinary numbers', async () => {
+    // 64,512 free entries, every number at most maxNumber: on a table of 131,072 slots addressed by the low bits of the
+    // number times 0x9e3779b1 (the first build), these all land in 1,024 slots next to one another, one cluster that
+    // each lookup walks (seconds); read in order of number they cost what as many ordinary numbers cost.
+    const multiplier = 0x9e3779b1n;
+    let inverse = 1n;
+    for (let i = 0; i < 6; i++) inverse = (inverse * (2n - multiplier * inverse)) & 0xffffffffn;
+    const crafted: { num: number; type: 0; a: number; b: number }[] = [];
+    for (let k = 1; k <= 63; k++) for (let t = 0; t < 1024; t++) crafted.push({ num: (k << 17) + Number((inverse * BigInt(t + 5000)) & 0x1ffffn), type: 0, a: 0, b: 1 });
+    expect(Math.max(...crafted.map((entry) => entry.num))).toBeLessThanOrEqual(maxNumber);
+    const ordinary = crafted.map((entry, at) => ({ ...entry, num: 100 + at }));
+    const fileOf = (entries: typeof crafted) => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: '(abc)' }] }], entries }] });
+    const [craftedFile, ordinaryFile] = [fileOf(crafted), fileOf(ordinary)];
+    const times: { crafted: number; ordinary: number }[] = [];
+    for (let round = 0; round < 2; round++) {
+      let at = performance.now();
+      expect(await listingBound(ordinaryFile, nodeInflate)).toBe(3);
+      const ordinaryTime = performance.now() - at;
+      at = performance.now();
+      expect(await listingBound(craftedFile, nodeInflate)).toBe(3);
+      times.push({ crafted: performance.now() - at, ordinary: ordinaryTime });
+    }
+    const craftedTime = Math.min(...times.map((t) => t.crafted));
+    const ordinaryTime = Math.min(...times.map((t) => t.ordinary));
+    console.log(`clustered numbers: ${Math.round(craftedTime)} ms, ordinary numbers ${Math.round(ordinaryTime)} ms`);
+    expect(craftedTime).toBeLessThanOrEqual(1.5 * ordinaryTime + 200);
+    expect(Math.max(...times.map((t) => t.crafted))).toBeLessThan(10_000);
   }, 120_000);
 
   it('about 300,000 tiny object streams end with no answer at the per-stream charge', async () => {
