@@ -3,7 +3,7 @@
 // once per file, before its first drawing in the worker that read it (fix-reading-comparison), every thumbnail and preview is compared as it is drawn, and the new reason is accepted only in its exact
 // shape and only from an engine whose reading loads qpdf.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EngineModule, InspectOutcome } from '../../src/engines/types';
 import { treeReasons, turnedAwayReasons } from '../../src/widget/form-limits';
 import { isFromWorker, isInspectOutcome, type FromWorker } from '../../src/workers/messages';
@@ -155,6 +155,15 @@ describe('before the first drawing (fix-reading-comparison)', () => {
     expect(drawn(lost.seen)).toEqual([{ type: 'thumbnail', requestId: 9, image: new Uint8Array([7]) }]);
   });
 
+  it('asks for the ends again at the next drawing when PDF.js could not give one', async () => {
+    const { handle, read, seen } = worker({ refs: ['4 0 R', '6 0 R', new Error('past a bound')] });
+    await read();
+    await handle(thumbnailOf(2));
+    seen.events.length = 0;
+    await handle(thumbnailOf(2, 10));
+    expect(seen.events).toEqual(['asked page 1', 'asked page 3', 'asked page 2']);
+  });
+
   it('compares again after the file is read again', async () => {
     const { handle, read, seen } = worker();
     await read();
@@ -208,13 +217,24 @@ describe('one hold for the whole worker (fix-reading-comparison)', () => {
       settleHoldMs: 80,
     });
     const read = (requestId: number) => handle({ type: 'inspect', requestId, toolId: 'delete-pdf-pages', file: blob('x'), documentKey: `f${requestId}` });
-    const first = Date.now();
-    await read(1);
-    expect(Date.now() - first).toBeGreaterThanOrEqual(70);
-    const later = Date.now();
-    await read(2);
-    await read(3);
-    expect(Date.now() - later).toBeLessThan(60);
+    vi.useFakeTimers();
+    try {
+      let firstDone = false;
+      const first = read(1).then(() => (firstDone = true));
+      await vi.advanceTimersByTimeAsync(79);
+      expect(firstDone).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await first;
+      // No clock moves from here: the later failures must not wait for one.
+      let laterDone = false;
+      const later = Promise.all([read(2), read(3)]).then(() => (laterDone = true));
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.resolve();
+      expect(laterDone).toBe(true);
+      await later;
+    } finally {
+      vi.useRealTimers();
+    }
     expect(posted).toEqual([
       { type: 'failed', requestId: 1, kind: 'engine' },
       { type: 'failed', requestId: 2, kind: 'engine' },

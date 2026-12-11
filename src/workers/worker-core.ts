@@ -212,18 +212,15 @@ export function createHandler(deps: WorkerDeps) {
   // One hold for the whole worker (fix-reading-comparison, design decision 2): started at the first wait, and once it
   // has passed every later reading or reading failure is posted at once, so a several-file tool or a password typed
   // again never waits a second hold on a link that never delivers the set.
-  let holding: Promise<'settled' | 'held'> | null = null;
-  /** Waits until the set has settled, or this worker's one hold has passed, whichever is first, and says which. */
-  function settledOrHeld(): Promise<'settled' | 'held'> {
-    if (postedPrepared) return Promise.resolve('settled');
+  let holding: Promise<void> | null = null;
+  /** Waits until the set has settled, or this worker's one hold has passed, whichever is first. */
+  function settledOrHeld(): Promise<void> {
+    if (postedPrepared) return Promise.resolve();
     if (!holding) {
       let timer: ReturnType<typeof setTimeout> | undefined;
-      holding = Promise.race([
-        settled.then(() => 'settled' as const),
-        new Promise<'held'>((resolve) => (timer = setTimeout(() => resolve('held'), hold))),
-      ]).finally(() => clearTimeout(timer));
+      holding = Promise.race([settled, new Promise<void>((resolve) => (timer = setTimeout(resolve, hold)))]).finally(() => clearTimeout(timer));
     }
-    return holding.then((outcome) => (postedPrepared ? 'settled' : outcome));
+    return holding;
   }
 
   type Phase = 'read' | 'job';
@@ -373,9 +370,12 @@ export function createHandler(deps: WorkerDeps) {
   async function sameTree(documentKey: string, doc: KeptDocument, page: number): Promise<'same' | 'differs' | 'unknown'> {
     const ids = walkedFor.get(documentKey);
     if (ids && !comparedEnds.has(documentKey)) {
-      comparedEnds.add(documentKey);
-      if ((await samePage(documentKey, doc, 1)) === 'differs') return 'differs';
-      if (ids.length > 1 && (await samePage(documentKey, doc, ids.length)) === 'differs') return 'differs';
+      const first = await samePage(documentKey, doc, 1);
+      if (first === 'differs') return 'differs';
+      const last = ids.length > 1 ? await samePage(documentKey, doc, ids.length) : first;
+      if (last === 'differs') return 'differs';
+      // Marked only once both ends agree, so an end PDF.js could not give this time is asked again at the next drawing.
+      if (first === 'same' && last === 'same') comparedEnds.add(documentKey);
     }
     return samePage(documentKey, doc, page);
   }

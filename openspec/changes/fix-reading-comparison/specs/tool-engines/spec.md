@@ -32,7 +32,7 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. A read
 #### Scenario: A reading worker started afresh
 
 - **WHEN** a reading worker is started again (after a job, a thumbnail's time limit or Cancel) and draws a file another worker read
-- **THEN** it has no walk for that file and its drawings are not compared (a known limit)
+- **THEN** it has no walk for that file and its drawings are not compared (a known limit, wider than before: a file first drawn there has had no comparison at all)
 
 #### Scenario: Jobs that draw with PDF.js
 
