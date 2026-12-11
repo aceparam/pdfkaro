@@ -25,4 +25,4 @@ No registry entry, engine, page, page text, dependency or `LICENSES.md` line cha
 
 ## 5. Review
 
-- [ ] 5.1 Run the review panel again on the new route (program manager, architect and security, whose stage 1 approvals were for the first route), then stage 2 (`review-panel` skill): code, security, privacy, architect and program manager; fix every must-fix finding behind a failing-first test; put the verdicts and the owner questions in the pull request description.
+- [x] 5.1 Run the review panel again on the new route (program manager, architect and security, whose stage 1 approvals were for the first route), then stage 2 (`review-panel` skill): code, security, privacy, architect and program manager; fix every must-fix finding behind a failing-first test; put the verdicts and the owner questions in the pull request description.

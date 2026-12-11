@@ -1667,7 +1667,7 @@ A file whose page objects are listed, in all, more than 1,000 times beyond the n
 
 ### Requirement: PDF.js finds pages as qpdf does
 
-The shipped PDF.js worker SHALL ignore a file's linearization dictionary. When PDF.js is ready at reading, its page count and first and last pages SHALL be the walked ones, and every page PDF.js draws in the worker that read the file, or in a job, SHALL be the walked page of its number; a difference SHALL make the file damaged, or stop a job with "The pages could not be read.". (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 2 and 7 Dec 2026)
+The shipped PDF.js worker SHALL ignore a file's linearization dictionary. A reading SHALL never wait for PDF.js or be changed by it once posted. Before a file is first drawn in the worker that read it, PDF.js's page count and end pages SHALL be checked against the walk, and each page PDF.js draws there or in a job SHALL be the walked page of its number, else no picture and the damaged notice, or a failed job. (SPEC.md: Privacy, limits and security; CLAUDE.md: 7 and 11 Dec 2026)
 
 #### Scenario: A linearization dictionary that lies
 
@@ -1676,13 +1676,18 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. When P
 
 #### Scenario: PDF.js counts other pages at reading
 
-- **WHEN** PDF.js is ready at reading and a stand-in PDF.js document reports a page count, or a first or last page object, other than the walk's
-- **THEN** the reading outcome is damaged, and the walked ids never reach the page
+- **WHEN** a stand-in PDF.js document reports a page count, or a first or last page object, other than the walk's
+- **THEN** the reading outcome is ready, posted at once with nothing opened in PDF.js, and the walked ids never reach the page; the file's first drawing, of any page, gives no picture and shows the damaged notice
 
 #### Scenario: PDF.js not yet ready at reading
 
-- **WHEN** a file is read before PDF.js has settled (a first pick over a slow link)
-- **THEN** the reading does not wait for it and is decided by the qpdf check, and each page drawn later in that worker is compared
+- **WHEN** a file is read before PDF.js has settled (a first pick over a slow link), or after
+- **THEN** the reading does not wait for it and is decided by the qpdf check, the same way in both cases; the count and the first and last pages are compared before the file's first drawing in that worker
+
+#### Scenario: The ends are compared once
+
+- **WHEN** a file is drawn several times in the worker that read it
+- **THEN** its count and first and last pages are compared once, on the document the first drawing opened, and each later drawing compares only its own page; a new reading of the file compares them again
 
 #### Scenario: A page drawn differently
 
@@ -1692,7 +1697,7 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. When P
 #### Scenario: A reading worker started afresh
 
 - **WHEN** a reading worker is started again (after a job, a thumbnail's time limit or Cancel) and draws a file another worker read
-- **THEN** it has no walk for that file and its drawings are not compared; the comparison at reading has already been made for that file
+- **THEN** it has no walk for that file and its drawings are not compared (a known limit, wider than before: a file first drawn there has had no comparison at all)
 
 #### Scenario: Jobs that draw with PDF.js
 
@@ -1703,6 +1708,20 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. When P
 
 - **WHEN** the thumbnail cap refuses to open a file whose tree passes
 - **THEN** the reading outcome is decided by the qpdf check alone, as no preview is shown
+
+#### Scenario: No request changes
+
+- **WHEN** every tool page's no-upload test and the uniform-requests test run on every fixture
+- **THEN** they pass unchanged, and no request carries file contents, file names or passwords
+
+### Requirement: One hold for reading failures
+
+A reading failure SHALL wait for the pick set at most one hold per worker, started at the first wait, so later failures in that worker are posted at once. (SPEC.md: States every tool handles; CLAUDE.md: Owner decisions, 22 Nov and 11 Dec 2026)
+
+#### Scenario: One hold for reading failures
+
+- **WHEN** several files fail to read in one worker whose PDF.js set never settles
+- **THEN** the first failure waits the hold once and later failures in that worker are posted at once
 
 ### Requirement: qpdf lets go before PDF.js opens
 
