@@ -20,6 +20,7 @@ import { sizeTargets, type SizeTargetKey } from '../../src/widget/option-values'
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { targetFiles, targetPassword } from './target-files';
 import { toolFiles } from './tool-files';
+import { heldTag } from './pages';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -117,6 +118,10 @@ async function pdfjsRead(bytes: Uint8Array): Promise<{ pages: number; text: stri
 
 // ---------------------------------------------------------------------------
 
+// Every test of this held tool's page carries its tag (hold-phase-2-tools, design decision 9): @held while the tool is held
+// back, so they run in the full test build's projects only, and move to the published build when it is released. Not
+// re-indented, so every multi-line string keeps its bytes.
+test.describe('Compress to a target size', heldTag('compress-to-target'), () => {
 test.describe('each page', () => {
   for (const page of tool.pages) {
     const key = page.preset!.target as SizeTargetKey;
@@ -532,4 +537,5 @@ test('the made files are over their targets, with the name of each kind', async 
       expect(readFileSync(path).length, basename(path)).toBeGreaterThan(sizeTargets[key].bytes);
     }
   }
+});
 });

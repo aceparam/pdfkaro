@@ -4,8 +4,11 @@ declare module '*?pdfkaro-guarded' {
   export default url;
 }
 
-// Set only by the harness build (PDFKARO_HARNESS=1, astro.config.mjs), always as a constant: false in the published
-// build, so every branch on it is folded away; true in the harness build and in Vitest (add-page-placement).
-interface ImportMetaEnv {
-  readonly PDFKARO_HARNESS: boolean;
-}
+// The build flags, set only by astro.config.mjs's `define` (and Vitest's), always as boolean constants, under names
+// outside import.meta.env so no .env file can replace them past the config's own checks (hold-phase-2-tools, stage 2
+// security). The harness build's flag (PDFKARO_HARNESS=1, add-page-placement): false in the published build, so every
+// branch on it is folded away; true in the harness build and in Vitest. The full test build's flag (PDFKARO_ALL_TOOLS=1,
+// npm run build:all, hold-phase-2-tools): true there, so held tools are published; false in the published build and in
+// Vitest. Read only by src/tools/published.ts at build time.
+declare const __PDFKARO_HARNESS__: boolean;
+declare const __PDFKARO_ALL_TOOLS__: boolean;

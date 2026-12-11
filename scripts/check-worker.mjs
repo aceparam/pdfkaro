@@ -5,13 +5,15 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
-const assets = join('dist', '_astro');
+// The built folder: dist by default, or the one named (dist-all for the full test build, hold-phase-2-tools).
+const builtDir = process.argv[2] ?? 'dist';
+const assets = join(builtDir, '_astro');
 const fail = (message) => {
   console.error(message);
   process.exit(1);
 };
 
-if (!existsSync(assets)) fail('There is no dist/_astro folder. Run the build first.');
+if (!existsSync(assets)) fail(`There is no ${builtDir}/_astro folder. Run the build first.`);
 
 const files = readdirSync(assets);
 const workers = files.filter((name) => /^tool\.worker-[A-Za-z0-9_-]{8}\.js$/.test(name));
@@ -316,7 +318,7 @@ for (const [, specifier] of workerSource.matchAll(/\bimport\s*\(\s*['"`]([^'"`]+
   // The harness tools' test engine, imported only under the harness build's flag (add-page-placement), which the
   // published build folds away: allowed in the source only inside that branch, and never in the built worker.
   if (specifier === '../harness/engine') {
-    if (!/if \(import\.meta\.env\.PDFKARO_HARNESS\) \{\s*const \{ harnessEngines \} = await import\('\.\.\/harness\/engine'\);/.test(workerSource)) {
+    if (!/if \(__PDFKARO_HARNESS__\) \{\s*const \{ harnessEngines \} = await import\('\.\.\/harness\/engine'\);/.test(workerSource)) {
       problems.push("src/workers/tool.worker.ts imports the harness engine outside its flag's branch.");
     }
     continue;
@@ -663,7 +665,7 @@ const { shippedWorker } = await import('./pdfjs-guard-plugin.mjs');
 const { changedFileNotice, pdfjsVersion } = await import('./pdfjs-guard.mjs');
 const walkDist = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walkDist(join(dir, entry.name)) : [join(dir, entry.name)]));
-const distFiles = walkDist('dist');
+const distFiles = walkDist(builtDir);
 let guardedNote = '';
 if (pdfjsWorker.length === 1) {
   const name = pdfjsWorker[0];

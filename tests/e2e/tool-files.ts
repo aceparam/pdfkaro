@@ -11,10 +11,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { EngineModule, LibraryName } from '../../src/engines/types';
 import { tools } from '../../src/tools/registry';
 import { drawSet, inOrder } from '../../src/workers/libraries';
+import { currentBuildFolder } from './build-folder';
 
 const here = dirname(fileURLToPath(import.meta.url));
-/** The built files' folder for a build folder: dist/ (the published build) by default, or dist-harness/ (add-page-placement). */
-const assetsOf = (root = 'dist') => join(here, '../..', root, '_astro');
+/**
+ * The built files' folder for a build folder: by default the running test's build (dist/ for the published build, dist-all/
+ * for the full test build, hold-phase-2-tools), or dist-harness/ (add-page-placement).
+ */
+const assetsOf = (root: string = currentBuildFolder()) => join(here, '../..', root, '_astro');
 
 /** Every engine in src/engines/tools/, by tool id, read once when this file loads: a new engine is found without a list. */
 const engineDir = join(here, '../../src/engines/tools');
@@ -91,21 +95,21 @@ export type ToolFiles = {
   job: string[];
 };
 
-/** The tool's files, read from the build in dist/. */
-export function toolFiles(toolId: string): ToolFiles {
-  const files = built();
+/** The tool's files, read from the running test's build (or `root`). */
+export function toolFiles(toolId: string, root?: string): ToolFiles {
+  const files = built(root);
   const engine = engineFor(toolId);
   const chunk = files.find((name) => new RegExp(`^${toolId}-${hash}\\.js$`).test(name));
   if (!chunk) throw new Error(`No built file for the ${toolId} engine.`);
   const pick = new Set<string>();
   // The shared files alone: what they import statically came with the page, before the pick.
   for (const name of files.filter((each) => sharedFiles.test(each))) pick.add(name);
-  for (const each of staticClosure(chunk, files)) pick.add(each);
-  for (const each of filesOf([...engine.loads.read, ...drawSet(engine)], files)) pick.add(each);
+  for (const each of staticClosure(chunk, files, root)) pick.add(each);
+  for (const each of filesOf([...engine.loads.read, ...drawSet(engine)], files, root)) pick.add(each);
   // The placer's two files alone: what its code imports (React, the JSX runtime and the bundler's runtime, held to that by
   // check:worker) came with the page, before the pick.
   if (placementTools.has(toolId)) for (const name of files.filter((each) => placerFiles.test(each))) pick.add(name);
-  const job = [...filesOf(engine.loads.job, files)].filter((name) => !pick.has(name));
+  const job = [...filesOf(engine.loads.job, files, root)].filter((name) => !pick.has(name));
   return {
     all: [...pick, ...job].map(address).sort(),
     pick: [...pick].map(address).sort(),

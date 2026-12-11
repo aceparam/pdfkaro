@@ -29,7 +29,7 @@ import { passwordAdvice, ruleAdvice } from '../../src/widget/options';
 import { maxPlacedItems, pictureWorkLimit } from '../../src/widget/item-limits';
 import { toggleRules } from '../../src/widget/toggles';
 import { turnRules } from '../../src/widget/turns';
-import { acceptsFor, allPages, hubPages, pageWords, relatedItems } from '../../src/tools/queries';
+import { acceptsFor, allPages, hubPages, pageWords, relatedItems, toolsInBuild } from '../../src/tools/queries';
 import { outputType, type OutputExtension } from '../../src/widget/format';
 import { maxNextSteps } from '../../src/widget/next-steps';
 import { harnessTools } from '../../src/harness/tools';
@@ -1282,7 +1282,7 @@ describe('PDF to text (add-pdf-to-text)', () => {
   });
 
   it('is listed on the Convert from PDF hub after PDF to JPG and PDF to PNG, before Extract images, whose words now name the pictures inside a PDF too, still under the limits', () => {
-    const hub = hubPages(groups, tools, '/').find((each) => each.slug === 'convert-from-pdf')!;
+    const hub = hubPages(groups, tools, tools, '/').find((each) => each.slug === 'convert-from-pdf')!;
     expect(hub.items.map((item) => item.name)).toEqual(['PDF to JPG', 'PDF to PNG', 'PDF to text', 'Extract images']);
     expect(hub.title).toBe('Convert a PDF to pictures or text - PDFkaro');
     expect(hub.sentence).toBe('Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, or save the pictures inside it.');
@@ -2425,6 +2425,90 @@ describe('group hub pages', () => {
       'Organise pages: its words claim the device, but test-server-tool does not run in the browser',
     );
   });
+
+  // hold-phase-2-tools: the groups as the published build shows them, each partly held group with its launch words.
+  const shownGroups = (all: Group[], declared: Tool[], published: Tool[]): Group[] =>
+    all.map((group) => {
+      const partlyHeld = declared.some((tool) => tool.group === group.id && !published.includes(tool));
+      return partlyHeld && group.launchWords ? { ...group, ...group.launchWords } : group;
+    });
+
+  /** Everything wrong with what is held, as plain lines naming the tool or group (hold-phase-2-tools). */
+  function heldProblems(all: Group[], declared: Tool[]): string[] {
+    const problems: string[] = [];
+    const published = toolsInBuild(declared, false);
+    for (const tool of declared) {
+      if (tool.held && tool.phase === 1) problems.push(`${tool.id}: a Phase 1 tool is held`);
+      for (const page of tool.pages) if ((page.slug as string) === 'all') problems.push(`${tool.id}: a page's slug is "all", the preview's full-build folder`);
+    }
+    for (const group of all) {
+      const inGroup = declared.filter((tool) => tool.group === group.id);
+      const someHeld = inGroup.some((tool) => !published.includes(tool));
+      const somePublished = inGroup.some((tool) => published.includes(tool));
+      if (someHeld && somePublished && !group.launchWords) problems.push(`${group.name}: has held and published tools but no launch words`);
+    }
+    return problems;
+  }
+
+  describe('held tools (hold-phase-2-tools)', () => {
+    const launch = toolsInBuild(tools, false);
+    const withGroup = (id: string, change: Partial<Group>) => groups.map((group) => (group.id === id ? { ...group, ...change } : group));
+
+    it('are sound: no Phase 1 tool is held, no page is called "all", and every partly held group has launch words', () => {
+      expect(heldProblems(groups, tools)).toEqual([]);
+    });
+
+    it('fail, naming the tool, when a Phase 1 tool is marked held', () => {
+      const merge = tools.find((tool) => tool.id === 'merge-pdf')!;
+      expect(heldProblems(groups, tools.map((tool) => (tool === merge ? { ...merge, held: true as const } : tool)))).toContain('merge-pdf: a Phase 1 tool is held');
+    });
+
+    it('fail, naming the tool, when a page slug is "all"', () => {
+      const merge = tools.find((tool) => tool.id === 'merge-pdf')!;
+      const odd = { ...merge, pages: [{ ...merge.pages[0]!, slug: 'all' as never }] };
+      expect(heldProblems(groups, tools.map((tool) => (tool === merge ? odd : tool)))).toContain(`merge-pdf: a page's slug is "all", the preview's full-build folder`);
+    });
+
+    it('fail, naming the group, when a group with held and published tools has no launch words', () => {
+      expect(heldProblems(withGroup('organise', { launchWords: undefined }), tools)).toContain('Organise pages: has held and published tools but no launch words');
+      // A group whose tools are all held needs none: it has no hub page in the published build.
+      const allHeld = tools.map((tool) => (tool.group === 'protect' ? { ...tool, held: true as const, phase: 2 as const } : tool));
+      expect(heldProblems(groups, allHeld).filter((line) => line.startsWith('Protect'))).toEqual([]);
+    });
+
+    it('meet every hub rule with the launch words in the published build, and the own words in the full build', () => {
+      expect(groupProblems(shownGroups(groups, tools, launch), launch)).toEqual([]);
+      expect(groupProblems(groups, tools)).toEqual([]);
+    });
+
+    it('fail the hub rules when launch words break them', () => {
+      expect(groupProblems(shownGroups(withGroup('organise', { launchWords: { ...organise.launchWords!, title: 'Organise PDF pages' } }), tools, launch), launch)).toContain(
+        'Organise pages: the title is 60 characters or more, or does not end with the brand',
+      );
+      expect(groupProblems(shownGroups(withGroup('organise', { launchWords: { ...organise.launchWords!, description: 'x'.repeat(155) } }), tools, launch), launch)).toContain(
+        'Organise pages: the description is 155 characters or more',
+      );
+      const merge = tools.find((tool) => tool.id === 'merge-pdf')!.pages[0]!;
+      expect(groupProblems(shownGroups(withGroup('organise', { launchWords: { ...organise.launchWords!, title: merge.title } }), tools, launch), launch)).toContain(
+        'a title is shared by two tool or hub pages',
+      );
+      expect(groupProblems(shownGroups(withGroup('organise', { launchWords: { ...organise.launchWords!, sentence: 'In your browser.' }, claimsDevice: false, title: 'Organise - PDFkaro', description: 'Organise.', sentence: 'Organise.' }), tools, launch), launch)).toContain(
+        'Organise pages: its words say where files go, but it does not declare claimsDevice',
+      );
+    });
+
+    it('show the launch words on the five partly held groups in the published build, and the own words in the full build', () => {
+      const launchHubs = hubPages(groups, launch, tools, '/');
+      for (const id of ['organise', 'smaller', 'to-pdf', 'from-pdf', 'edit'] as const) {
+        const group = groups.find((each) => each.id === id)!;
+        expect(launchHubs.find((hub) => hub.id === id), id).toMatchObject(group.launchWords!);
+        expect(hubPages(groups, tools, tools, '/').find((hub) => hub.id === id), id).toMatchObject({ title: group.title, description: group.description, sentence: group.sentence });
+      }
+      const protect = groups.find((each) => each.id === 'protect')!;
+      expect(protect.launchWords).toBeUndefined();
+      expect(launchHubs.find((hub) => hub.id === 'protect')).toMatchObject({ sentence: protect.sentence });
+    });
+  });
 });
 
 
@@ -3032,6 +3116,15 @@ describe('next steps', () => {
 
   it('are sound for every tool', () => {
     for (const each of tools) expect(nextStepProblems(each, tools), each.id).toEqual([]);
+  });
+
+  it('are sound in the published build: every launch page that gives a PDF names a step published there (hold-phase-2-tools)', () => {
+    const launch = toolsInBuild(tools, false);
+    for (const each of launch) expect(nextStepProblems(each, launch), each.id).toEqual([]);
+    // A launch tool whose only steps are held names no published step in that build.
+    const rotate = { ...byId('rotate-pdf'), nextSteps: ['crop-pdf'] } as Tool;
+    const withRotate = launch.map((each) => (each.id === rotate.id ? rotate : each));
+    expect(nextStepProblems(rotate, withRotate)).toEqual(['rotate-pdf rotate-pdf: gives a PDF but names no published next step']);
   });
 
   it('are named by every published tool, as a list, and harness tools name none', () => {

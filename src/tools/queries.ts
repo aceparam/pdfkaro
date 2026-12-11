@@ -30,6 +30,26 @@ export function toListItem(page: ToolPage, base: string): ListItem {
   return { name: page.name, href: withBase(base, `/${page.slug}`), summary: page.summary };
 }
 
+/**
+ * The tools a build publishes (hold-phase-2-tools): every declared tool that is not held, or every declared tool in the
+ * full test build (`allTools`), in registry order. The one rule every page file takes its tools from, through
+ * src/tools/published.ts.
+ */
+export function toolsInBuild(tools: Tool[], allTools: boolean): Tool[] {
+  return allTools ? [...tools] : tools.filter((tool) => !tool.held);
+}
+
+/** Whether the tool with this id is published in the build whose published tools are given. */
+export function showsTool(published: readonly Tool[], id: string): boolean {
+  return published.some((tool) => tool.id === id);
+}
+
+/** Names joined as a sentence lists them: "", "A", "A and B", "A, B and C". */
+export function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 /** Every published page, each with the tool that serves it. */
 export function allPages(tools: Tool[]): PageWithTool[] {
   return tools.flatMap((tool) => tool.pages.map((page) => ({ tool, page })));
@@ -65,18 +85,23 @@ export type HubPage = GroupWithItems & {
 /**
  * The hub pages to build: one for each group with a published page, in registry order. Built on
  * `groupsWithItems`, so the home page, the routes and the sitemap take which groups show from one rule.
+ * `published` is the build's tools; `declared` every tool in the registry. A group with a declared tool that is not
+ * published shows its launch words where it has them (hold-phase-2-tools), else its own words.
  */
-export function hubPages(groups: Group[], tools: Tool[], base: string): HubPage[] {
+export function hubPages(groups: Group[], published: Tool[], declared: Tool[], base: string): HubPage[] {
   const byId = new Map(groups.map((group) => [group.id, group]));
-  return groupsWithItems(groups, tools, base).map((shown) => {
+  const shownIds = new Set(published.map((tool) => tool.id));
+  return groupsWithItems(groups, published, base).map((shown) => {
     const group = byId.get(shown.id)!;
+    const partlyHeld = declared.some((tool) => tool.group === group.id && !shownIds.has(tool.id));
+    const words = partlyHeld && group.launchWords ? group.launchWords : group;
     return {
       ...shown,
       slug: group.slug,
       href: withBase(base, `/${group.slug}`),
-      title: group.title,
-      description: group.description,
-      sentence: group.sentence,
+      title: words.title,
+      description: words.description,
+      sentence: words.sentence,
     };
   });
 }

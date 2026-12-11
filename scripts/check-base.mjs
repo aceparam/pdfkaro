@@ -7,6 +7,9 @@
 // the Content Security Policy check and the search check over the sub-path build,
 // built with SITE_ORIGIN set to https://example.org, a domain kept for examples.
 //
+// With PDFKARO_ALL_TOOLS=1 it builds and checks the full test build instead (hold-phase-2-tools), every declared tool,
+// under the nested base the preview serves it from (/pdfkaro/all), into its own folder, dist-base-all/.
+//
 // It reads what is in the built files. It cannot see a link that a script adds
 // after the visitor does something; a lint rule covers those in components.
 
@@ -16,9 +19,10 @@ import { join } from 'node:path';
 import { checkDirectory } from './check-csp.mjs';
 import { checkDirectory as checkSearch } from './check-seo.mjs';
 
-const base = '/base-check';
+const all = process.env.PDFKARO_ALL_TOOLS === '1';
+const base = all ? '/pdfkaro/all' : '/base-check';
 const origin = 'https://example.org';
-const outDir = 'dist-base';
+const outDir = all ? 'dist-base-all' : 'dist-base';
 
 rmSync(outDir, { recursive: true, force: true });
 const build = spawnSync('npx', ['--no-install', 'astro', 'build', '--outDir', outDir], {
@@ -92,7 +96,7 @@ const csp = checkDirectory(outDir);
 for (const problem of csp.problems) problems.push(`${outDir}/${problem}`);
 
 // Canonical and social tags, the JSON-LD, hub pages, the sitemap and noindex agree with the registry under the sub-path (scripts/check-seo.mjs).
-const search = checkSearch(outDir, { origin, base });
+const search = checkSearch(outDir, { origin, base, all });
 for (const problem of search.problems) problems.push(`${outDir}: ${problem}`);
 
 // No harness page, module or word under the sub-path either (scripts/check-harness.mjs, add-page-placement).
@@ -110,4 +114,4 @@ if (problems.length > 0) {
   for (const problem of problems) console.error(`  ${problem}`);
   process.exit(1);
 }
-console.log(`${pages.length} pages and ${checked} addresses in them all sit under the sub-path, every page carries the policy, the search check passes, and no harness is in the build.`);
+console.log(`${all ? 'Full test build: ' : ''}${pages.length} pages and ${checked} addresses in them all sit under the sub-path, every page carries the policy, the search check passes, and no harness is in the build.`);

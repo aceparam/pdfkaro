@@ -1,0 +1,309 @@
+---
+// The Privacy page's body (hold-phase-2-tools, design decision 7): an agent's draft, written from what the code does,
+// waiting for the owner's review: every sentence is page text for the owner to check. It is read again against the
+// code before each release. The claim table (each sentence, the code that makes it true, and its test or release
+// check) is in design.md of the change add-privacy-draft. It follows the build: a paragraph, sentence or phrase about a
+// tool shows only where that tool is published (`published`, from src/tools/published.ts), so the published build's
+// draft describes the launch tools only. tests/unit/privacy-page.test.ts renders it for each build and guards some
+// sentences by their words. Server-rendered only, with no client directive.
+import type { Tool } from '../../tools/registry';
+import { joinNames, showsTool } from '../../tools/queries';
+import { draftSentence } from '../../site';
+
+type Props = { published: Tool[] };
+const { published } = Astro.props;
+const shows = (id: string) => showsTool(published, id);
+const nameOf = (id: string) => published.find((tool) => tool.id === id)?.pages[0]?.name ?? id;
+// The tools that give a new file only when there was something to change, in the order the sentence has always named
+// them (add-next-steps, design decision 7), filtered to this build's tools.
+const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf', 'unlock-pdf'].filter(shows).map(nameOf));
+---
+
+<h1>Privacy</h1>
+<p><strong>{draftSentence}</strong> It was written from what the site’s code does. The person who runs this site has not yet checked it.</p>
+
+<h2>In short</h2>
+<ul>
+  <li>Every tool on this site does its work inside your browser, on your device. Your files are not uploaded, and neither is any password, text, {shows('fill-pdf-form') && 'form answer, '}drawing or picture you give a tool{shows('edit-pdf') && ', or where you place things on a page'}.</li>
+  <li>There are no accounts. The site sets no cookies and writes nothing to your browser’s storage.</li>
+  <li>There are no adverts, and no analytics or tracking scripts.</li>
+</ul>
+
+<h2>What happens to your file</h2>
+<p>You choose a file with the button, by dropping it on the page or by pasting it. Your browser reads it from your device. No tool on this site runs on a server today.</p>
+<p>
+  The work is done by parts of the page that run in the background, called workers. The page hands your file to the tool’s worker inside your browser, and that worker makes the new file there. To
+  read a PDF{shows('pdf-to-text') ? ', draw its pages or read its text' : ' or draw its pages'}, the tool’s worker starts a second worker and hands it the file too. Both workers get the file’s password, if it has one. The pictures of your pages are drawn by the
+  workers too. You save the new file with the Download button. Nothing is saved on its own.
+</p>
+<p>After you choose a file, the page fetches the programs that read and write PDFs. They come from this site. These requests carry nothing from your file: not its contents, not its name and not a password.</p>
+{/* Draft words for the owner (add-uniform-requests): tied to its claim table and to tests/e2e/uniform-requests.spec.ts. */}
+<p>Which programs the page fetches does not depend on what your file holds. This is true for a damaged file, a protected file or a file of the wrong kind too.</p>
+{/* Draft words for the owner (add-repair-pdf, design section 13): tied to its loads and tests/e2e/uniform-requests.spec.ts. */}
+{shows('repair-pdf') && (
+  <p>On the Repair PDF page, the program that reads damaged files is fetched after you choose a file, whatever the file holds.</p>
+)}
+{/* Draft words for the owner (add-compress-to-target, design decision 11): a file at or under the page's size is held, so no job set is fetched for it. */}
+{shows('compress-to-target') && (
+  <p>
+    On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages, a file already at or under the page’s size starts no job, so the programs a job needs are not fetched for it.
+  </p>
+)}
+<p>Your file’s name is shown on the page and used to name the new file.</p>
+<p>
+  A new PDF can carry the old file’s title, author and other details, its accessibility tags and its attached files. The tags can bring along what was typed in form fields on pages you left out. In
+  Merge PDF, the title, author, other details and attached files come from the first file.
+</p>
+{/* Draft words for the owner (add-crop-pdf): tied to its design, section 9, and to tests/unit/crop-pdf.test.ts. */}
+{shows('crop-pdf') && (
+  <p>
+    Crop PDF does not remove what it cuts off. It stays in the new file, where anyone who has the file can get it back, and some programs can still find, copy or read aloud the text in it.
+  </p>
+)}
+{/* Draft words for the owner (add-edit-pdf, design decisions 5, 6 and 8): tied to tests/unit/edit-pdf.test.ts (the covered words read back, the link kept, /Thumb removed). */}
+{shows('edit-pdf') && (
+  <p>
+    Edit PDF does not remove what a whiteout covers. What is under a whiteout stays in the new file, where anyone who has the file can get it back: ordinary PDF readers can find, select and copy the
+    covered text, and screen readers read it aloud. Links, form fields with their values, and notes are not covered, and still show and work. Stored page thumbnails are removed from the pages with items.
+  </p>
+)}
+{/* Draft words for the owner (add-grayscale-pdf): tied to its design, section 10, and to tests/unit/grayscale-pdf.test.ts (pictures' data and colour values unchanged). */}
+{shows('grayscale-pdf') && (
+  <p>Grayscale PDF shows colours in grey but keeps the colours of the pages’ drawing and pictures in the new file, where a program can still read them.</p>
+)}
+{/* Draft words for the owner (add-repair-pdf, design section 13): tied to its decision 6 and tests/unit/repair-pdf.test.ts (a cut-off last save). */}
+{shows('repair-pdf') && (
+  <p>A file made by Repair PDF can hold parts of an earlier saved version of your file, when its last save was lost in the damage.</p>
+)}
+{/* Draft words for the owner (add-flatten-pdf, design decision 13): tied to tests/unit/flatten-pdf.test.ts (flatten-kinds.pdf's markers). */}
+{shows('flatten-pdf') && (
+  <p>
+    Flatten PDF makes filled-in form fields and comments with their own drawing part of the page, where their text can be found and copied, including the part of a long field value that its box
+    hid. Text under a drawn mark, such as a black box, stays and can be found and copied. Redaction marks not yet applied are kept as marks; nothing under them is removed, and the text can still be found and copied. Comments with no drawing of their own stay as comments, with their words and author. What is in a hidden
+    layer stays in the file. Scripts, the document’s details, attached files, links and bookmarks stay too. Earlier saved versions stored inside the file are not kept.
+  </p>
+)}
+{/* Draft words for the owner (add-fill-pdf-form, design decision 13): tied to tests/unit/fill-pdf-form.test.ts (fill-kinds.pdf's and fill-xfa.pdf's markers). */}
+{shows('fill-pdf-form') && (
+  <p>
+    Fill a form puts each answer you give into the new file, as the field’s value and drawn in its box. Where an answer is longer than its box, the whole answer is still kept as the field’s value, though the box shows only part of it. Every other field keeps its value as it was, including fields that are hidden. The new file
+    has no password and no restrictions. If the form was also made with Adobe’s XFA, that part is removed, with its copy of the old answers. Earlier saved versions stored inside the file are not
+    kept. Signature data stays in the file. Scripts and submit buttons stay too: opened in a PDF reader that runs them, the form can send its answers where it says.
+  </p>
+)}
+<p>
+  Pictures from PDF to JPG and PDF to PNG hold only the drawn page, with what was typed in its form fields as the page shows it, and no title, author or date. Image to PDF copies no details of your
+  pictures, such as the camera, date or place, into the PDF.
+</p>
+{/* Draft words for the owner (add-pdf-to-text, design decision 11): tied to pdf-to-text.ts and thumbnail.ts's text, and to tests/unit/pdf-to-text.test.ts (the fixtures and crafted files) and tests/e2e/pdf-to-text.spec.ts (nothing sent). */}
+{shows('pdf-to-text') && (
+  <p>
+    PDF to text makes its text file in the page and its workers. The file and its text are not sent anywhere. The text file holds the text in the pages’ drawing, including text that is invisible,
+    white, covered, under redaction marks not yet applied, and in hidden layers. Text placed outside the part of a page that shows, such as text an earlier crop hid, is usually left out, but accent and vowel marks, and
+    letters at or across the edge, can still come out: a crop does not remove text. It holds no form
+    field values, comments, title, author, bookmarks or attached files; it adds only a line for each page, and a line where some text may be missing. A file’s setting that forbids copying text is
+    not followed.
+  </p>
+)}
+{/* Draft words for the owner (add-extract-images, design decision 10): tied to extract-images.ts, png.ts and picture.ts's jpegForPdf, and to tests/unit/extract-images-fixtures.test.ts (markers, chunks, whole pictures, the fallback) and tests/e2e/extract-images.spec.ts (nothing sent). */}
+{shows('extract-images') && (
+  <p>
+    Extract images makes its picture files in the page and its workers. They are not sent anywhere. JPG pictures are copied without the camera details, dates, places, comments, thumbnails and
+    colour profiles stored inside them, and PNG pictures hold only the picture. A picture comes out whole, including parts a page hides, such as parts outside a crop, under a box or a redaction mark
+    not yet applied, or in a hidden layer, and parts a mask makes see-through. Where a page’s drawing cannot be read, every picture the page lists comes out, even one it may not show. A file’s
+    setting that forbids copying is not followed. The zip file records the time of the job.
+  </p>
+)}
+{/* Draft words for the owner (add-heic-webp-tiff-to-pdf, task 6.3): tied to webp.ts, tiff.ts and webp-tiff-to-pdf.ts, and to tests/unit/webp-tiff-to-pdf.test.ts (details, profiles, pages, alpha) and tests/e2e/webp-tiff-to-pdf.spec.ts (a HEIC not sent, the same files fetched). */}
+{shows('webp-tiff-to-pdf') && (
+  <p>
+    WebP and TIFF to PDF copies no details of your pictures either: no camera, date, place, author or software, and no other notes a WebP or TIFF holds. Of a picture’s colour profile it keeps only
+    the colour data. Of a TIFF it takes only the main pages: smaller copies of a page and other pictures stored inside the file are left out. Of a moving WebP it takes only the first picture. Where
+    a TIFF or a PNG stores see-through parts without blending them into the colours, the colours under those parts stay in the new file, as Image to PDF keeps them for a PNG. A HEIC photo is read only
+    as far as its first 1,024 bytes, to know what it is, and is not sent to the tool’s worker. Which programs those pages fetch does not depend on the picture.
+  </p>
+)}
+
+<h2>How long the page holds your file</h2>
+<p>
+  The page holds your file in your browser, on your device, while you work on it. It lets go of the file when you remove or replace it, when you press “Start again”, and when you close the tab or
+  open another page in the same tab. Switching to another tab keeps it.
+</p>
+<p>
+  In tools that show every page of one file{shows('edit-pdf') && ', or one page large to place things on it'}, the workers keep the file open, with its password if it has one, to draw the pictures of its pages. They close it when you remove or replace the file,
+  before each job, and when the workers are closed. In the other tools, the workers keep nothing open between one picture and the next.
+</p>
+{/* Draft words for the owner (add-edit-pdf, design decision 6, carried forward from add-page-placement): each moment checked in tests/e2e/edit-pdf.spec.ts ("the preview's address stops loading"), in its own context with the policy bypassed. */}
+{shows('edit-pdf') && (
+  <p>
+    Edit PDF shows one page large, to place things on it. The workers draw that picture from the copy they keep open, and the page shows it through a temporary address inside your browser. The page
+    keeps that address while a job runs and after the new file is made, so the page shows again when you go back to your file, also while a password is asked for again. It forgets the address when
+    you show another page of the file, when you choose another file in its place, when you press “Start again” and when you leave the page.
+  </p>
+)}
+<p>The new file is held in the same way until you start another job, press “Start again” or leave the page.</p>
+<p>
+  The tool’s worker is closed after every job, and the second worker is closed with it, so they keep nothing from one job to the next. They are also closed when you press Cancel, when you press
+  “Start again” and when you leave the page.
+</p>
+
+<h2>Passwords</h2>
+<h3>The password of a protected file</h3>
+<p>A tool asks for this password when you choose a PDF that needs one. The password goes to the workers, inside your browser, to open the file.</p>
+<p>The page keeps the password while the file is on the page, so you do not have to type it again after Cancel or a failed job. A wrong try is kept until you type another.</p>
+<p>
+  The page forgets the password when the job has made the new file, or told you no new file was needed. It also forgets it when you replace or remove the file, when you press “Start again”, and when
+  you leave the page.
+</p>
+<p>The Remove a password tool takes off the password you type. It also takes off print and edit restrictions, which needs no password. The new copy has no password, so anyone who has it can open it.</p>
+
+<h3>A new password, in Protect with a password</h3>
+<p>You type the new password twice. Only what you type in the first box goes to the tool’s worker, with the job. The second box stays on the page, to check that both match.</p>
+<p>
+  The page keeps the new password through Cancel and a failed job, and when you choose another file in its place. It forgets the new password when the job has made the protected file. It also
+  forgets it when you press “Start again”, when you remove the file, and when you leave the page.
+</p>
+<p>
+  This site does not have your password, so it cannot get it back for you. A password does not hide everything in a file. The Protect with a password page lists what can still be seen without it.
+</p>
+<p>
+  Your browser may offer to save a password you type, or to suggest one. A saved password is kept by your browser and may be copied to your browser account. That is your browser’s offer, and you can
+  turn it down.
+</p>
+
+<h2>Text, drawings and pictures</h2>
+<p>
+  Watermark asks for the text to draw. Sign PDF asks for your name, a drawing of your signature or a picture of it. What you give goes to the tool’s worker with the job, as your file does, and is drawn into
+  the new file. In Sign PDF, only the way you chose goes with the job.
+</p>
+{/* Draft words for the owner (add-edit-pdf, design decision 6; add-page-placement decision 7, add-placement-contents decision 3): tied to src/widget/state.ts and tests/unit/state.test.ts, and tests/e2e/edit-pdf.spec.ts (nothing sent, kept and forgotten). */}
+{shows('edit-pdf') && (
+  <p>
+    Edit PDF asks where to put each item and the words of each text. They are used only by the page and by the tool’s fresh worker that writes the new file, which gets them with the job. The page
+    keeps them through Cancel, a failed job and “Go back to your file”, and after the new file is made, so “Go back to your file” shows them again. It forgets them when you choose another file in its
+    place, when you press “Start again”, when the file is read again, and when you leave the page, with one exception: after the new file is made, if you go back to a file that has a password and
+    type its password again, they are kept.
+  </p>
+)}
+<p>A drawing goes as a list of points. The page does not turn it into a picture. A picture you choose is read by the tool’s worker, like your file.</p>
+<p>
+  The page keeps what you gave while you work, so you can try again after Cancel or a failed job. That includes what you gave under another way in Sign PDF. The page lets go of all of it when you
+  press “Start again”, when you remove the file, and when you leave the page.
+</p>
+
+{/* Draft words for the owner (add-fill-pdf-form, design decision 13, and add-form-fields' privacy facts): tied to src/widget/state.ts and form-fields.ts, tests/unit/state.test.ts, client.test.ts and components.test.tsx, and tests/e2e/fill-pdf-form.spec.ts (nothing sent, forgetting). */}
+{shows('fill-pdf-form') && (
+  <p>
+    Fill a form shows your form’s own field names, tooltips, current values and choices on the page. They are read from your file in the tool’s worker, and are not sent anywhere. The answers you type
+    or choose are used only by the page and by the tool’s fresh worker that writes the new file, which gets them with the job; the second worker does not get them.
+  </p>
+)}
+{shows('fill-pdf-form') && (
+  <p>
+    The page keeps your answers through Cancel, a failed job, “Go back to your file” and after the new file is made. It forgets them when you press “Start again”, when you remove or replace the file,
+    when the file is read again, and when you leave the page, with one exception: after the new file is made, if you go back to a
+    file that has a password and type its password again, and it is the same form, your answers are kept. The page asks your browser not to remember or suggest answers, but some browsers may still offer details they have saved, which may be copied to
+    your browser account. When an answer cannot be used, the page may name up to three of its characters, on the page only.
+  </p>
+)}
+
+<h2>Scripts and the home page</h2>
+<p>Every script on the site comes from the site itself. What you type in the box on the home page to find a tool stays on the page.</p>
+
+<h2>What your browser may do</h2>
+<p>This site cannot change these.</p>
+<ul>
+  <li>Your browser keeps a list of your downloads, with each file’s name.</li>
+  <li>It may keep copies of this site’s pages and programs in its cache, as it does for any site. Your files are not among them.</li>
+  <li>Browser extensions you have added can read what is on a page.</li>
+</ul>
+
+<h2>What the page may load and send</h2>
+<p>
+  Each page gives your browser a rule, called a Content Security Policy. Under it, your browser blocks the page from loading scripts and other files from any other address, and from sending requests
+  to any other address.
+</p>
+<p>In Chrome and Firefox, the site’s tests check that the same rule also holds in workers started the same way as those that read your file. It has not yet been checked in Safari.</p>
+<p>
+  The rule does not stop following a link, opening another page, a direct connection of the kind used for video calls (WebRTC), or looking up another site’s address in advance (DNS prefetch). It
+  does not limit requests to this site’s own address, which on GitHub Pages is shared by every site of the same GitHub account. The site’s tests check that no request carries your file, its name or a
+  password.
+</p>
+
+<h2>Who serves the site</h2>
+<p>
+  This site is served by GitHub Pages, a service run by GitHub. Each time your browser asks for a page or one of the site’s programs, GitHub receives your IP address, the address of each page it asks
+  for and the details your browser sends with the request, and may record them. Your files are not sent to GitHub.
+</p>
+{/* Draft words for the owner (add-uniform-requests). The last two sentences are its open question 1; the cases they cover are named in its design. */}
+<p>
+  From your browser’s requests, GitHub can tell which tool page you opened and when you chose a file: in practice your first file, and later ones once your browser’s copies of
+  the programs are about 10 minutes old, or if your browser keeps no copies. It may be able to tell when you started a job. GitHub does not receive your file, its name or a password. Your
+  browser may ask for a program more than once, and in a few cases how often it asks can depend on your file. If a page of your file is slow to show, asking again can tell GitHub that.
+</p>
+{/* Draft words for the owner (hold-phase-2-tools, design decision 7; add-heic-webp-tiff-to-pdf question 11's default, "one site-wide Privacy sentence"): the widget starts no job for a file read as damaged, unsupported, too large or waiting for its password, and tests/e2e/uniform-requests.spec.ts shows job requests come only after the main button. */}
+<p>
+  On every tool page, a file that cannot be used when you choose it starts no job, so when a job’s programs are fetched, GitHub can tell that your file was not turned away. Nothing of the file’s
+  contents, name or size goes with them.
+</p>
+{/* Draft words for the owner (add-repair-pdf, design section 13; reworded by add-next-steps, design decision 7, after the owner's "Keep, say so" of 7 Dec 2026, which answers its question 11): tied to the link test in tests/e2e/merge-pdf.spec.ts and the Repair PDF guard in tests/unit/privacy-page.test.ts. */}
+{shows('repair-pdf') && (
+  <p>
+    When a tool cannot read a PDF because it is damaged, it shows a link to Repair PDF. Following it asks GitHub for the Repair PDF page, which can tell GitHub that a damaged file was chosen and,
+    for example through the address your browser sends with the request, on which tool page. Your browser could leave out the address it sends, but GitHub could still link the requests by your IP
+    address and their timing. Nothing of your file goes with it: not its contents, not its name and not a password. You choose the file again on the Repair PDF page.
+  </p>
+)}
+{/* Draft words for the owner (add-next-steps, design decision 7, the owner's "Keep, say so" and "Link Image to PDF" of 7 Dec 2026): tied to nextStepsFor in src/widget/next-steps.ts, the following test in tests/e2e/merge-pdf.spec.ts and the next-steps guard in tests/unit/privacy-page.test.ts. */}
+<p>
+  Under the result of a job that gave one file, some tools link to other tools. No link is shown for a zip{shows('pdf-to-text') && ', a text file'} or a job that gave no new file. Following one asks GitHub for that tool’s
+  page, like any link. GitHub can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file, and from the time of the request, roughly
+  when the job finished. On Split PDF, one file means your file had one page. On PDF to JPG and PNG, one picture means your file had one page.{shows('extract-images') && ' On Extract images, it means your file held exactly one picture this tool copies; the link is the same for a JPG and a PNG.'}{shows('compress-to-target') &&
+    ' On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that size, so following one says nothing about that.'} On {changeNames}, a job gives a new
+  file only when there was something to change, so following a link there can tell GitHub that your file had something to change; on Remove a password, that it had a password or restrictions.
+  Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing. Nothing of your
+  file goes with it: not its contents, not its name and not a password. You choose the downloaded file again on the new page.
+</p>
+{/* Draft words for the owner (add-repair-pdf, design section 13): the qpdf instance count, under the uniform-requests question. */}
+{shows('repair-pdf') && (
+  <p>
+    On the Repair PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file could be read in the usual way, and roughly how many parts it holds.
+  </p>
+)}
+{/* Draft words for the owner (add-flatten-pdf, design decision 13 and "As built: stage 2, round 3", owner question 10): the qpdf instance count at read time (five for every file read as ready, also one Flatten's own bounds turn away; one for a file the shared reading calls damaged, waiting for its password or too large inside to check, fix-page-tree-counts, tests/unit/flatten-pdf.test.ts "qpdf instances at read time") and in a job (seven, or four with nothing to flatten), and starting a job. */}
+{shows('flatten-pdf') && (
+  <p>
+    On the Flatten PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file was damaged, waiting for its password or too large to check when you
+    chose it, and whether a job’s file had anything to flatten. It does not depend on how many form fields or comments your file has. Starting a job tells GitHub that your file was not turned away.
+    Nothing of your file is sent.
+  </p>
+)}
+{/* Draft words for the owner (add-fill-pdf-form, design decisions 10 and 13, proposal question 9): five qpdf instances at read time for every file qpdf opens (one to three for a damaged file or one waiting for its password; one for a file too large inside to check, fix-page-tree-counts), seven in every job that writes, four in one refused before writing (tests/unit/fill-pdf-form.test.ts, "qpdf instances", and "qpdf's copies of a shared font list, counted before qpdf draws" for a job refused at the copy bound, fix-field-drawing-reads), and starting a job. */}
+{shows('fill-pdf-form') && (
+  <p>
+    On the Fill a form page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file was damaged, waiting for its password or too large inside to check when you chose it. It does not
+    depend on how many form fields your file has. Starting a job tells GitHub that your file had a field to fill and that you changed one. During a job, the number of requests can also tell GitHub whether the file was turned away before the new file was written. Nothing of your file or your answers is sent.
+  </p>
+)}
+{/* Draft words for the owner (add-extract-images, design decision 10 and proposal question N11): the qpdf instance count in a job (drawing batches cut at 32 MiB or 20,000 streams for each level of forms, read even when there are no pictures; palette batches only for pictures whose colour table is a stream; picture batches cut the same way). */}
+{shows('extract-images') && (
+  <p>
+    On the Extract images page, how many times your browser asks for the program that reads PDFs during a job can tell GitHub whether your file had pictures this tool copies, roughly how much
+    picture data and how many pictures it holds, whether some of the pictures it copies keep their colours in a separate table, and whether a limit stopped the job. It can also tell roughly how
+    much drawing its pages hold and how deeply its drawings nest, even when it has no pictures. Nothing of your file is sent.
+  </p>
+)}
+{/* Draft words for the owner (add-heic-webp-tiff-to-pdf, stage 2 round 2, proposal question 11): starting a job, and damage found during it (FileDamaged, found in the worker; tests/e2e/webp-tiff-to-pdf.spec.ts watches the network through it). */}
+{shows('webp-tiff-to-pdf') && (
+  <p>
+    On the WebP to PDF and TIFF to PDF pages, starting a job can tell GitHub that the pictures you chose were not turned away when you chose them. It says nothing about which files were left
+    out, or about your pictures’ contents, names or sizes. If a picture turns out to be damaged during the job, that is found in your browser, and nothing is sent about it.
+  </p>
+)}
+{/* Draft words for the owner (add-compress-to-target, design decision 11): whether a job's programs are fetched on those pages depends on the file's size. */}
+{shows('compress-to-target') && (
+  <p>
+    On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages, when the programs a job needs are fetched, GitHub can tell that your file was larger than that page’s size. It cannot tell the
+    file’s contents, its name or its exact size.
+  </p>
+)}

@@ -14,13 +14,14 @@ import { tools } from '../../src/tools/registry';
 import { expect, test } from './fixtures';
 import { headersRead, violations, watch } from './no-upload';
 import { toolFiles } from './tool-files';
+import { heldTag } from './pages';
 import { buildPdf } from '../unit/listing-estimate-helpers';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string) => join(here, '../fixtures', name);
 const tooMany = (name: string) => `${name} has too many parts inside for this tool to check.`;
 
-/** Every published tool page that takes PDFs. */
+/** Every declared tool page that takes PDFs; a held tool's test carries @held and runs against the full test build. */
 const pdfPages = allPages(tools)
   .filter(({ tool, page }) => tool.widget && (page.accepts ?? tool.accepts).includes('application/pdf'))
   .map(({ tool, page }) => ({ path: `/${page.slug}`, id: tool.id }));
@@ -63,7 +64,7 @@ function trailingDataFile(): Buffer {
 
 test.describe('the early listing estimate @desktop', () => {
   for (const { path, id } of pdfPages) {
-    test(`${path}: compress-json-bomb.pdf is turned away within 1.5 times a ready file's reading plus 1 s`, async ({ page, context }) => {
+    test(`${path}: compress-json-bomb.pdf is turned away within 1.5 times a ready file's reading plus 1 s`, heldTag(id), async ({ page, context }) => {
       test.setTimeout(240_000);
       // The reference: a ready small file's reading on a fresh page (Fill a form's ready file has a field).
       await open(page, path);

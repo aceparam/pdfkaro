@@ -1,12 +1,19 @@
-// Guards on the words of the Privacy page draft (src/pages/privacy.astro). Each sentence is checked
-// against the code before each release, by the table in design.md of add-privacy-draft; these tests
-// watch the sentences a test can watch, so the page cannot quietly drift from the code. The page is
-// read as text without its frontmatter and comments, so a comment can neither satisfy nor break a guard.
+// Guards on the words of the Privacy page draft (src/components/PrivacyDraft/PrivacyDraft.astro, shown by
+// src/pages/privacy.astro). Each sentence is checked against the code before each release, by the table in design.md
+// of add-privacy-draft; these tests watch the sentences a test can watch, so the page cannot quietly drift from the
+// code. The draft follows the build (hold-phase-2-tools, design decision 7), so it is rendered with Astro's container
+// API once for each build, the published build and the full test build, and every guard reads what that build ships,
+// judged against that build's published tools. A comment in the component is not rendered, so it can neither satisfy
+// nor break a guard. This file runs in the `astro` project of vitest.config.ts (vitest.astro.config.ts).
 
 import { readFileSync } from 'node:fs';
+import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { describe, expect, it } from 'vitest';
+import PrivacyDraft from '../../src/components/PrivacyDraft/PrivacyDraft.astro';
 import { tools as registryTools, type Tool, type ToolOption } from '../../src/tools/registry';
+import { showsTool, toolsInBuild } from '../../src/tools/queries';
 import { bannedWords } from '../e2e/pages';
+import { privacyPhrases } from './privacy-phrases';
 import { serverTools } from './server-tools';
 
 type Section = { title: string; text: string; paragraphs: string[] };
@@ -20,16 +27,9 @@ function plain(html: string): string {
     .trim();
 }
 
-/** The page's markup without its frontmatter (between the first two `---` lines) and without comments. */
-function body(source: string): string {
-  const lines = source.split('\n');
-  const open = lines.indexOf('---');
-  const close = lines.indexOf('---', open + 1);
-  if (open !== 0 || close < 0) throw new Error('The Privacy page has no frontmatter between two --- lines.');
-  return lines
-    .slice(close + 1)
-    .join('\n')
-    .replace(/<!--[\s\S]*?-->/g, '');
+/** Rendered markup with its comments removed. */
+function body(html: string): string {
+  return html.replace(/<!--[\s\S]*?-->/g, '');
 }
 
 function sections(markup: string): Section[] {
@@ -43,9 +43,85 @@ function sections(markup: string): Section[] {
     });
 }
 
-const markup = body(readFileSync(new URL('../../src/pages/privacy.astro', import.meta.url), 'utf8'));
-const pageText = plain(markup);
-const pageSections = sections(markup);
+/** The draft as one build renders it: its markup, its plain text and its sections. */
+type Draft = { label: string; published: Tool[]; markup: string; pageText: string; pageSections: Section[] };
+
+const container = await AstroContainer.create();
+
+async function render(label: string, published: Tool[]): Promise<Draft> {
+  const markup = body(await container.renderToString(PrivacyDraft, { props: { published } }));
+  return { label, published, markup, pageText: plain(markup), pageSections: sections(markup) };
+}
+
+const drafts: Draft[] = [await render('the published build', toolsInBuild(registryTools, false)), await render('the full test build', toolsInBuild(registryTools, true))];
+
+/** Every phrase problem of a text for a build's published tools: phrases of tools it leaves out, and missing phrases of tools it shows. */
+function phraseProblems(text: string, published: readonly Tool[]): string[] {
+  const problems: string[] = [];
+  for (const [id, phrases] of Object.entries(privacyPhrases)) {
+    const shown = showsTool(published, id);
+    for (const phrase of phrases) {
+      if (shown && !text.includes(phrase)) problems.push(`${id} is published, but the draft lacks "${phrase}"`);
+      if (!shown && text.includes(phrase)) problems.push(`${id} is not published, but the draft says "${phrase}"`);
+    }
+  }
+  return problems;
+}
+
+/** The sentence the draft gains in both builds (hold-phase-2-tools, design decision 7). */
+const siteWideSentence =
+  'On every tool page, a file that cannot be used when you choose it starts no job, so when a job’s programs are fetched, GitHub can tell that your file was not turned away. Nothing of the file’s contents, name or size goes with them.';
+
+describe('the Privacy page in both builds (hold-phase-2-tools)', () => {
+  const [launch, full] = drafts as [Draft, Draft];
+
+  it('renders the full build with every tool and the launch build with the tools it publishes', () => {
+    expect(full.published).toHaveLength(registryTools.length);
+    expect(launch.published.some((tool) => tool.held)).toBe(false);
+  });
+
+  it('holds no phrase of a tool its build leaves out, and every phrase of each tool it publishes', () => {
+    for (const draft of drafts) expect(phraseProblems(draft.pageText, draft.published), draft.label).toEqual([]);
+  });
+
+  it('trips when a held tool\'s paragraph shows in a build that leaves the tool out', () => {
+    expect(phraseProblems(full.pageText, launch.published)).toContain('repair-pdf is not published, but the draft says "link to Repair PDF"');
+    expect(phraseProblems(full.pageText, launch.published)).toContain('pdf-to-text is not published, but the draft says "a text file"');
+    expect(phraseProblems(launch.pageText, full.published)).toContain('edit-pdf is published, but the draft lacks "whiteout"');
+  });
+
+  it('names every held tool in the phrase table, so no held tool is missed', () => {
+    for (const tool of registryTools.filter((each) => each.held)) expect(privacyPhrases[tool.id], tool.id).toBeDefined();
+  });
+
+  it('holds the site-wide sentence in both builds', () => {
+    for (const draft of drafts) expect(draft.pageText, draft.label).toContain(siteWideSentence);
+  });
+
+  it('leaves no empty paragraph, stray comma or doubled space where words were left out', () => {
+    for (const draft of drafts) {
+      expect(draft.markup, draft.label).not.toMatch(/<(p|li)>\s*<\/\1>/);
+      expect(draft.pageText, draft.label).not.toMatch(/ ,|,,|, \.| {2}|\( /);
+    }
+  });
+
+  it('says only what the launch tools do where the held tools would add words', () => {
+    expect(launch.pageText).toContain('neither is any password, text, drawing or picture you give a tool.');
+    expect(launch.pageText).toContain('To read a PDF or draw its pages, the tool’s worker starts a second worker');
+    expect(launch.pageText).toContain('In tools that show every page of one file, the workers keep the file open');
+    expect(launch.pageText).toContain('No link is shown for a zip or a job that gave no new file.');
+    expect(launch.pageText).toContain('On Compress PDF and Remove a password, a job gives a new file only when there was something to change');
+  });
+});
+
+for (const draft of drafts) {
+const { pageText, pageSections } = draft;
+const published = draft.published;
+const shows = (id: string) => showsTool(published, id);
+// A tool's own guards are registered only in a build that publishes the tool, so each runs once per build that ships its
+// words and none is reported as skipped where the words are rightly absent (the phrase guard above checks that).
+const describeWhere = (id: string) => (shows(id) ? describe : ((() => undefined) as unknown as typeof describe));
+const itWhere = (id: string) => (shows(id) ? it : ((() => undefined) as unknown as typeof it));
 
 function section(title: string): Section {
   const found = pageSections.find((each) => each.title === title);
@@ -94,7 +170,7 @@ function namesProblem(text: string, tools: readonly Pick<Tool, 'id' | 'pages' | 
   );
 }
 
-describe('the Privacy page', () => {
+describe(`the Privacy page, ${draft.label}`, () => {
   it('has the sections the privacy spec asks for, in order', () => {
     expect(pageSections.map((each) => each.title)).toEqual([
       'In short',
@@ -112,12 +188,12 @@ describe('the Privacy page', () => {
   describe('server guard', () => {
     it('holds: every published tool runs in the browser, and the page says so', () => {
       // Thrown with its own words, so the failure says what to do.
-      const problem = serverProblem(pageText, registryTools);
+      const problem = serverProblem(pageText, published);
       if (problem) throw new Error(problem);
     });
 
     it('trips as soon as a published tool runs on the server, and says to ask the owner', () => {
-      const problem = serverProblem(pageText, [...registryTools, { id: 'word-to-pdf', runsIn: 'server' }]);
+      const problem = serverProblem(pageText, [...published, { id: 'word-to-pdf', runsIn: 'server' }]);
       expect(problem).toContain('word-to-pdf');
       expect(problem).toContain('update the Privacy page');
       expect(problem).toContain('ask the owner');
@@ -130,7 +206,7 @@ describe('the Privacy page', () => {
     it('trips when both browser-only sentences are gone, so it cannot switch off silently', () => {
       let text = pageText;
       for (const sentence of browserOnlySentences) text = text.replace(sentence, '');
-      expect(serverProblem(text, registryTools)).toContain('no longer holds either');
+      expect(serverProblem(text, published)).toContain('no longer holds either');
     });
 
     it('does not trip for a page that makes no claim about where files go, beside a server tool', () => {
@@ -178,7 +254,7 @@ describe('the Privacy page', () => {
     });
   });
 
-  describe('Crop PDF guard', () => {
+  describeWhere('crop-pdf')('Crop PDF guard', () => {
     it('says that what Crop PDF cuts off stays in the file, as the tool page and its result say', () => {
       const sentence = 'Crop PDF does not remove what it cuts off. It stays in the new file, where anyone who has the file can get it back, and some programs can still find, copy or read aloud the text in it.';
       expect(section('What happens to your file').text).toContain(sentence);
@@ -188,7 +264,7 @@ describe('the Privacy page', () => {
     });
   });
 
-  describe('Edit PDF guard', () => {
+  describeWhere('edit-pdf')('Edit PDF guard', () => {
     const edit = registryTools.find((tool) => tool.id === 'edit-pdf');
     const name = edit?.pages[0]?.name ?? 'Edit PDF';
 
@@ -239,7 +315,7 @@ describe('the Privacy page', () => {
     });
   });
 
-  describe('Grayscale PDF guard', () => {
+  describeWhere('grayscale-pdf')('Grayscale PDF guard', () => {
     it('says that Grayscale PDF keeps the colours of the pages’ drawing and pictures in the new file, as the tool page and its result say', () => {
       const sentence = 'Grayscale PDF shows colours in grey but keeps the colours of the pages’ drawing and pictures in the new file, where a program can still read them.';
       expect(section('What happens to your file').text).toContain(sentence);
@@ -250,7 +326,7 @@ describe('the Privacy page', () => {
     });
   });
 
-  describe('Repair PDF guard', () => {
+  describeWhere('repair-pdf')('Repair PDF guard', () => {
     // add-repair-pdf, design section 13 and its owner question 11: the link, what following it tells GitHub, the
     // program fetched on its page, the qpdf request count, and an earlier version in a repaired file.
     const repair = registryTools.find((tool) => tool.id === 'repair-pdf');
@@ -287,6 +363,11 @@ describe('the Privacy page', () => {
       'On PDF to JPG and PNG, one picture means your file had one page.',
       'On Extract images, it means your file held exactly one picture this tool copies; the link is the same for a JPG and a PNG.',
     ];
+    // The single-picture sentences the given tools need: each picture tool's, while it is among them and names a step
+    // (hold-phase-2-tools: Extract images' sentence shows only where it is published).
+    const pictureToolIds = ['pdf-to-images', 'extract-images'];
+    const wantedPictureSentences = (tools: readonly Pick<Tool, 'id' | 'nextSteps'>[]) =>
+      pictureSentences.filter((_, index) => tools.some((tool) => tool.id === pictureToolIds[index] && tool.nextSteps.length > 0));
     // Tools that give no new file when there is nothing to change, but whose single-file meaning has its own sentence.
     const ownSentence = new Set(['extract-images', 'compress-to-target']);
     const changeWords = 'a job gives a new file only when there was something to change, so following a link there can tell GitHub that your file had something to change';
@@ -301,8 +382,7 @@ describe('the Privacy page', () => {
       const any = tools.some((tool) => tool.nextSteps.length > 0);
       if (!any) return paragraph ? 'No tool names a next step: remove or reword the next-steps paragraph.' : null;
       if (!paragraph) return 'Tools name next steps, but the Privacy page has no next-steps paragraph.';
-      const pictures = tools.some((tool) => (tool.id === 'pdf-to-images' || tool.id === 'extract-images') && tool.nextSteps.length > 0);
-      if (pictures && pictureSentences.some((sentence) => !paragraph.includes(sentence))) return 'A picture tool names a next step, but the single-picture sentence is missing.';
+      if (wantedPictureSentences(tools).some((sentence) => !paragraph.includes(sentence))) return 'A picture tool names a next step, but the single-picture sentence is missing.';
       const changing = tools.filter((tool) => tool.widget?.noSmaller && tool.nextSteps.length > 0 && !ownSentence.has(tool.id));
       if (changing.length > 0) {
         const sentence = paragraph.split(/(?<=\.) /).find((each) => each.includes(changeWords));
@@ -315,7 +395,7 @@ describe('the Privacy page', () => {
 
     it('says a next step shows only when a job gave one file, never for a zip, text or no new file', () => {
       expect(nextParagraph()).toContain('Under the result of a job that gave one file, some tools link to other tools.');
-      expect(nextParagraph()).toContain('No link is shown for a zip, a text file or a job that gave no new file.');
+      expect(nextParagraph()).toContain(shows('pdf-to-text') ? 'No link is shown for a zip, a text file or a job that gave no new file.' : 'No link is shown for a zip or a job that gave no new file.');
     });
 
     it('says one file on Split PDF means one page', () => {
@@ -323,7 +403,7 @@ describe('the Privacy page', () => {
       expect(registryTools.find((tool) => tool.id === 'split-pdf')?.pages[0]?.name).toBe('Split PDF');
     });
 
-    it('says the links on a Compress to a target size page show whether or not the target was reached', () => {
+    itWhere('compress-to-target')('says the links on a Compress to a target size page show whether or not the target was reached', () => {
       expect(nextParagraph()).toContain('On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that size, so following one says nothing about that.');
       const target = registryTools.find((tool) => tool.id === 'compress-to-target')!;
       expect(target.pages.map((page) => page.name)).toEqual(['Compress PDF to 100 KB', 'Compress PDF to 200 KB', 'Compress PDF to 500 KB', 'Compress PDF to 1 MB', 'Compress PDF to 2 MB']);
@@ -333,14 +413,15 @@ describe('the Privacy page', () => {
       expect(nextParagraph()).toContain('from the time of the request, roughly when the job finished');
     });
 
-    it('says GitHub can tell "for example through the address", in both paragraphs', () => {
+    it('says GitHub can tell "for example through the address", in both paragraphs where Repair PDF is published', () => {
       expect(nextParagraph()).toContain('GitHub can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file');
-      expect(repairParagraph()).toContain('for example through the address your browser sends with the request, on which tool page');
+      if (shows('repair-pdf')) expect(repairParagraph()).toContain('for example through the address your browser sends with the request, on which tool page');
+      else expect(repairParagraph()).toBeUndefined();
     });
 
-    it('says leaving out the address would not stop requests being linked by IP address and timing, in both paragraphs', () => {
+    it('says leaving out the address would not stop requests being linked by IP address and timing, in both paragraphs where Repair PDF is published', () => {
       expect(nextParagraph()).toContain(linking);
-      expect(repairParagraph()).toContain(linking);
+      if (shows('repair-pdf')) expect(repairParagraph()).toContain(linking);
     });
 
     it('says nothing of the file goes with it, and the downloaded file is chosen again', () => {
@@ -348,34 +429,42 @@ describe('the Privacy page', () => {
       expect(nextParagraph()).toContain('You choose the downloaded file again on the new page.');
     });
 
-    it('holds the single-picture sentence while PDF to JPG and PNG or Extract images names a step, and fails without it', () => {
-      expect(nextStepsProblem(nextParagraph(), registryTools)).toBeNull();
+    it('holds the single-picture sentence of each published picture tool that names a step, and fails without it', () => {
+      expect(nextStepsProblem(nextParagraph(), published)).toBeNull();
+      expect(wantedPictureSentences(published).length).toBe(shows('extract-images') ? 2 : 1);
       const without = pictureSentences.reduce((text, sentence) => text.replace(sentence, ''), nextParagraph() ?? '');
-      expect(nextStepsProblem(without, registryTools)).toBe('A picture tool names a next step, but the single-picture sentence is missing.');
-      const noPictureSteps = registryTools.map((tool) => (tool.id === 'pdf-to-images' || tool.id === 'extract-images' ? { ...tool, nextSteps: [] } : tool));
+      expect(nextStepsProblem(without, published)).toBe('A picture tool names a next step, but the single-picture sentence is missing.');
+      const noPictureSteps = published.map((tool) => (tool.id === 'pdf-to-images' || tool.id === 'extract-images' ? { ...tool, nextSteps: [] } : tool));
       expect(nextStepsProblem(without, noPictureSteps)).toBeNull();
     });
 
     it('fails when a tool that gives no new file with nothing to change names a step and the something-to-change sentence leaves it out', () => {
       const sentence = nextParagraph()!.split(/(?<=\.) /).find((each) => each.includes(changeWords));
       expect(sentence).toBeDefined();
-      for (const name of ['Compress PDF', 'Crop PDF', 'Resize pages to A4 or Letter', 'Grayscale PDF', 'Repair PDF', 'Flatten PDF', 'Remove a password']) expect(sentence).toContain(name);
+      // Built by the page's own rule, filtered to this build's tools (hold-phase-2-tools, design decision 7).
+      const changing = published.filter((tool) => tool.widget?.noSmaller && tool.nextSteps.length > 0 && !ownSentence.has(tool.id));
+      const allNames = ['Compress PDF', 'Crop PDF', 'Resize pages to A4 or Letter', 'Grayscale PDF', 'Repair PDF', 'Flatten PDF', 'Remove a password'];
+      expect(changing.map((tool) => tool.pages[0]!.name).sort()).toEqual(allNames.filter((name) => published.some((tool) => tool.pages[0]!.name === name)).sort());
+      for (const tool of changing) expect(sentence).toContain(tool.pages[0]!.name);
+      for (const name of allNames.filter((each) => !changing.some((tool) => tool.pages[0]!.name === each))) expect(sentence).not.toContain(name);
       const without = nextParagraph()!.replace(sentence!, '');
-      expect(nextStepsProblem(without, registryTools)).toMatch(/^A tool that gives no new file when there is nothing to change names a next step, but the something-to-change sentence does not name Crop PDF, /);
-      expect(nextStepsProblem(nextParagraph()!.replace(unlockWords, ''), registryTools)).toBe('Remove a password names a next step, but the sentence does not say it had a password or restrictions.');
-      const noChangingSteps = registryTools.map((tool) => (tool.widget?.noSmaller && !ownSentence.has(tool.id) ? { ...tool, nextSteps: [] } : tool));
+      expect(nextStepsProblem(without, published)).toBe(
+        `A tool that gives no new file when there is nothing to change names a next step, but the something-to-change sentence does not name ${changing.map((tool) => tool.pages[0]!.name).join(', ')}.`,
+      );
+      expect(nextStepsProblem(nextParagraph()!.replace(unlockWords, ''), published)).toBe('Remove a password names a next step, but the sentence does not say it had a password or restrictions.');
+      const noChangingSteps = published.map((tool) => (tool.widget?.noSmaller && !ownSentence.has(tool.id) ? { ...tool, nextSteps: [] } : tool));
       expect(nextStepsProblem(without, noChangingSteps)).toBeNull();
     });
 
     it('fails, saying to remove or reword it, when no tool names a next step but the paragraph is still there', () => {
-      const none = registryTools.map((tool) => ({ ...tool, nextSteps: [] }));
+      const none = published.map((tool) => ({ ...tool, nextSteps: [] }));
       expect(nextStepsProblem(nextParagraph(), none)).toBe('No tool names a next step: remove or reword the next-steps paragraph.');
       expect(nextStepsProblem(undefined, none)).toBeNull();
-      expect(nextStepsProblem(undefined, registryTools)).toBe('Tools name next steps, but the Privacy page has no next-steps paragraph.');
+      expect(nextStepsProblem(undefined, published)).toBe('Tools name next steps, but the Privacy page has no next-steps paragraph.');
     });
 
     it('makes no absolute claim and holds no banned word in either paragraph', () => {
-      for (const paragraph of [nextParagraph(), repairParagraph()]) {
+      for (const paragraph of [nextParagraph(), ...(shows('repair-pdf') ? [repairParagraph()] : [])]) {
         expect(paragraph).toBeDefined();
         expect(paragraph!.match(absolute)?.[0] ?? null).toBeNull();
         const lower = paragraph!.toLowerCase();
@@ -385,7 +474,7 @@ describe('the Privacy page', () => {
     });
   });
 
-  describe('Flatten PDF guard', () => {
+  describeWhere('flatten-pdf')('Flatten PDF guard', () => {
     // add-flatten-pdf, design decision 13 and its owner question 10.
     it('names Flatten PDF as the registry does', () => {
       expect(registryTools.find((tool) => tool.id === 'flatten-pdf')?.pages[0]?.name).toBe('Flatten PDF');
@@ -416,7 +505,7 @@ describe('the Privacy page', () => {
     });
   });
 
-  describe('Fill a form guard', () => {
+  describeWhere('fill-pdf-form')('Fill a form guard', () => {
     // add-fill-pdf-form, design decision 13, with add-form-fields' privacy facts.
     const tool = registryTools.find((each) => each.id === 'fill-pdf-form');
 
@@ -473,7 +562,7 @@ describe('the Privacy page', () => {
     });
   });
 
-  describe('PDF to text guard', () => {
+  describeWhere('pdf-to-text')('PDF to text guard', () => {
     // add-pdf-to-text, design decision 11, with the crop-box correction measured at its task 3.2.
     const tool = registryTools.find((each) => each.id === 'pdf-to-text');
 
@@ -510,7 +599,7 @@ describe('the Privacy page', () => {
     });
   });
 
-  describe('Extract images guard', () => {
+  describeWhere('extract-images')('Extract images guard', () => {
     // add-extract-images, design decision 10: each sentence of its paragraph, and the requests sentence.
     const tool = registryTools.find((each) => each.id === 'extract-images');
 
@@ -559,7 +648,7 @@ describe('the Privacy page', () => {
     });
   });
 
-  describe('target size guard', () => {
+  describeWhere('compress-to-target')('target size guard', () => {
     // add-compress-to-target, design decision 11: a file at or under a target page's size starts no job, so whether a
     // job's programs are fetched there depends on the file's size, and the page says so in both places.
     const target = registryTools.find((tool) => tool.id === 'compress-to-target');
@@ -605,16 +694,16 @@ describe('the Privacy page', () => {
   describe('names guard', () => {
     it('names exactly the tools that take text, drawings or pictures', () => {
       // A form tool (add-fill-pdf-form) takes typed answers through its form words, not an option: named by id.
-      const formTools = registryTools.filter((tool) => tool.widget?.formFields).map((tool) => tool.id);
+      const formTools = published.filter((tool) => tool.widget?.formFields).map((tool) => tool.id);
       // A placement (add-edit-pdf) takes where things go and, with kinds, typed words: Edit PDF is named there too.
-      const problem = namesProblem(section('Text, drawings and pictures').text, registryTools, ['text', 'drawing', 'picture', 'placement'], formTools);
+      const problem = namesProblem(section('Text, drawings and pictures').text, published, ['text', 'drawing', 'picture', 'placement'], formTools);
       if (problem) throw new Error(problem);
     });
 
     it('names exactly the tools that take a new password, and Remove a password', () => {
       // Remove a password (id unlock-pdf) is the one tool whose job is the input file's own password, which every
       // tool asks for when a PDF needs one; it has no option for it, so it is listed by id.
-      const problem = namesProblem(section('Passwords').text, registryTools, ['new-password'], ['unlock-pdf']);
+      const problem = namesProblem(section('Passwords').text, published, ['new-password'], ['unlock-pdf']);
       if (problem) throw new Error(problem);
     });
 
@@ -631,3 +720,4 @@ describe('the Privacy page', () => {
     });
   });
 });
+}

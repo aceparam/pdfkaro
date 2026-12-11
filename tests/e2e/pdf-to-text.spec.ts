@@ -15,6 +15,7 @@ import { expectRepairLink } from './repair-link';
 import { formatSize } from '../../src/widget/format';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
+import { heldTag } from './pages';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string) => join(here, '../fixtures', name);
@@ -159,6 +160,10 @@ const recorded = (page: Page) => page.evaluate(() => (window as unknown as { pro
 
 // ---------------------------------------------------------------------------
 
+// Every test of this held tool's page carries its tag (hold-phase-2-tools, design decision 9): @held while the tool is held
+// back, so they run in the full test build's projects only, and move to the published build when it is released. Not
+// re-indented, so every multi-line string keeps its bytes.
+test.describe('PDF to text', heldTag('pdf-to-text'), () => {
 test.describe('the page', () => {
   test('has its title, description, heading, sentence, text below the tool and the picker for one PDF; nothing of the tool before a pick', async ({ page, request }) => {
     const fetched: string[] = [];
@@ -496,4 +501,5 @@ test.describe('nothing is uploaded', () => {
     await pickReady(page, 'text.pdf');
     await expect.poll(() => consoleText.some((line) => line.includes('qz7-planted-in-pdfjs-worker')), { timeout: 20000 }).toBe(true);
   });
+});
 });

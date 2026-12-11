@@ -13,7 +13,8 @@ import { relative, posix, sep } from 'node:path';
 import { loadedLaterEntries, pageFiles, walk } from './built-files.mjs';
 import { brotliCompressSync, gzipSync, constants } from 'node:zlib';
 
-const dist = 'dist';
+// The built folder: dist by default, or the one named (dist-all for the full test build, hold-phase-2-tools).
+const dist = process.argv[2] ?? 'dist';
 const budgetBytes = 100 * 1024;
 
 // Which built files a page reaches, and which load only after a pick (`loadedLater`), are written once in

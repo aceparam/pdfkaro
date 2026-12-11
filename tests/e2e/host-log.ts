@@ -16,8 +16,9 @@ import type { AddressInfo } from 'node:net';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { currentBuildFolder } from './build-folder';
 const here = dirname(fileURLToPath(import.meta.url));
-const distRoot = join(here, '../../dist');
+const repoRoot = join(here, '../..');
 
 /** GitHub Pages' cache lifetime, read from the preview with `curl -sI` on 22 Nov 2026. */
 export const cacheSeconds = 600;
@@ -84,8 +85,8 @@ async function fileFor(root: string, decoded: string): Promise<string | null> {
   return null;
 }
 
-/** Starts the server on a free port of 127.0.0.1, for dist/ or another build folder (dist-harness/, add-placement-pictures). */
-export async function startHostLog(folder: string = distRoot): Promise<HostLog> {
+/** Starts the server on a free port of 127.0.0.1, for the running test's build (dist/ or dist-all/, hold-phase-2-tools) or another build folder (dist-harness/, add-placement-pictures). */
+export async function startHostLog(folder: string = join(repoRoot, currentBuildFolder())): Promise<HostLog> {
   const root = await realpath(folder);
   const requests: Logged[] = [];
   let open = 0;

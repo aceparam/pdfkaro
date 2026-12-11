@@ -18,6 +18,7 @@ import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
 import { manyFields, xfaOnly } from './fill-files';
 import { drawingBombForm } from '../unit/flatten-files';
+import { heldTag } from './pages';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -119,6 +120,10 @@ async function readBack(bytes: Uint8Array) {
   return { checked, encrypted: json.encrypt.encrypted, form: json.acroform.hasacroform, values: Object.fromEntries(json.acroform.fields.map((field) => [field.fullname, field.value])) };
 }
 
+// Every test of this held tool's page carries its tag (hold-phase-2-tools, design decision 9): @held while the tool is held
+// back, so they run in the full test build's projects only, and move to the published build when it is released. Not
+// re-indented, so every multi-line string keeps its bytes.
+test.describe('Fill a form', heldTag('fill-pdf-form'), () => {
 test.describe('the page and choosing a file', () => {
   test('the title, heading and sentence; "Getting ready"; then form.pdf listed with its fields, focus on the list heading and the main button waiting', async ({ page }) => {
     await openPage(page);
@@ -638,4 +643,5 @@ test.describe('nothing is uploaded', () => {
     await expectNothingHeld(page, context, secrets, heard.said);
     expect(heard.errors).toEqual([]);
   });
+});
 });

@@ -9,7 +9,8 @@ import { PDFDocument } from '@cantoo/pdf-lib';
 import { type Browser, type FileChooser, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { expectNextStepAddresses, expectNextSteps } from './next-steps';
-import { expectRepairLink, repairLink, repairSentence } from './repair-link';
+import { damagedStatus, expectRepairLink, repairLink, repairShown } from './repair-link';
+import { heldTag } from './pages';
 import { expectNothingStored, headersRead, violations, watch } from './no-upload';
 import { pageFiles, toolFiles } from './tool-files';
 
@@ -412,20 +413,27 @@ test.describe('problems', () => {
     await expect(page.locator('label', { hasText: 'Choose PDF files' })).toBeVisible();
   });
 
+  // Where Repair PDF is held (the published build, hold-phase-2-tools), the status says the notice alone and Tab goes on
+  // past the button to no Repair link.
   test('the link to Repair PDF: the status says the notice and the sentence; Tab reaches the button first, then the link', async ({ page }) => {
     await open(page);
     await pick(page, ['text.pdf', 'damaged-cut.pdf']);
     const heading = page.getByRole('heading', { name: 'damaged-cut.pdf is damaged and cannot be read.' });
-    await expect(page.locator('[role=status]').first()).toHaveText(`damaged-cut.pdf is damaged and cannot be read. ${repairSentence}`);
+    await expect(page.locator('[role=status]').first()).toHaveText(damagedStatus('damaged-cut.pdf'));
     await heading.focus();
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'Leave this file out' })).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(repairLink(page)).toBeFocused();
-    expect(await repairLink(page).evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe('none');
+    if (repairShown()) {
+      await expect(repairLink(page)).toBeFocused();
+      expect(await repairLink(page).evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe('none');
+    } else {
+      await expect(repairLink(page)).toHaveCount(0);
+    }
   });
 
-  test('following the link carries nothing of the file: a plain GET, nothing stored, nothing in the address or history, and nothing after Back', async ({ page, context, baseURL }) => {
+  // Runs where Repair PDF is published: the full test build while it is held (hold-phase-2-tools).
+  test('following the link carries nothing of the file: a plain GET, nothing stored, nothing in the address or history, and nothing after Back', heldTag('repair-pdf'), async ({ page, context, baseURL }) => {
     const marked = 'qz7damaged.pdf';
     const secrets = [marked, 'qz7damaged', encodeURIComponent(marked)];
     await open(page);

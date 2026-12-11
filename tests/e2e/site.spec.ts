@@ -1,18 +1,27 @@
 import { readdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { expectNothingStored } from './no-upload';
 import { draftSentence } from '../../src/site';
-import { allPages, bannedWords, hubPages, hubs, notFoundPage, sitePages, staticPages, toolPages, unwrittenPages } from './pages';
+import { privacyPhrases } from '../unit/privacy-phrases';
+import { allPages, allPagesIn, bannedWords, buildFolder, buildOf, heldPages, heldTagFor, hubPages, hubsIn, notFoundPage, sitePages, staticPages, toolPagesIn, toolsOf, unwrittenPages, type Build } from './pages';
 
-/** Every file in the build, as the address path a browser asks for at the root. */
-const distDir = join(dirname(fileURLToPath(import.meta.url)), '../../dist');
-const builtPaths = new Set(
-  readdirSync(distDir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => `/${relative(distDir, join(entry.parentPath, entry.name)).split(sep).join('/')}`),
-);
+/** Every file in a build, as the address path a browser asks for at the root (hold-phase-2-tools: dist/ or dist-all/). */
+const builtPathsCache = new Map<string, Set<string>>();
+function builtPathsOf(folder: string): Set<string> {
+  const cached = builtPathsCache.get(folder);
+  if (cached) return cached;
+  const distDir = join(dirname(fileURLToPath(import.meta.url)), '../..', folder);
+  const paths = new Set(
+    readdirSync(distDir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => `/${relative(distDir, join(entry.parentPath, entry.name)).split(sep).join('/')}`),
+  );
+  builtPathsCache.set(folder, paths);
+  return paths;
+}
 
 /**
  * The built file an address path is served from: the base path taken off and the path decoded, then "/" is
@@ -27,64 +36,81 @@ function builtFileOf(address: string, base: string): string {
   return /\.[a-z0-9]+$/i.test(pathname.slice(pathname.lastIndexOf('/'))) ? pathname : `${pathname}.html`;
 }
 
+/** The look and the rules every page keeps, checked against the running test's build (hold-phase-2-tools). */
+async function keepsTheRules(page: Page, context: BrowserContext, baseURL: string | undefined, path: string) {
+  const builtPaths = builtPathsOf(buildFolder(test.info()));
+  const requests: { url: string; type: string; method: string; body: string | null }[] = [];
+  page.on('request', (request) => requests.push({ url: request.url(), type: request.resourceType(), method: request.method(), body: request.postData() }));
+  await page.goto(path);
+  await page.waitForLoadState('networkidle');
+
+  // One heading, and words that follow the rules.
+  await expect(page.locator('h1')).toHaveCount(1);
+  const text = (await page.locator('body').innerText()).toLowerCase();
+  for (const word of bannedWords) expect(text, `banned word "${word}"`).not.toContain(word);
+  expect(text).not.toContain('!');
+
+  // 17px text, a header that scrolls away, five footer links.
+  expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('17px');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('header')!).position)).toBe('static');
+  await expect(page.locator('footer a')).toHaveCount(5);
+
+  // The real site, at the root of its address, asks search engines to stay away only from a page
+  // that still shows an owner placeholder or an agent's draft.
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(unwrittenPages.includes(path) ? 1 : 0);
+
+  // Nothing scrolls sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // Everything comes from the site itself, and no font or image is fetched.
+  for (const request of requests) {
+    expect(new URL(request.url).origin, request.url).toBe(new URL(baseURL!).origin);
+    expect(['font', 'image'], request.url).not.toContain(request.type);
+    // The social image, the sitemap and robots.txt are for crawlers and link previews only.
+    expect(new URL(request.url).pathname, request.url).not.toMatch(/\/(social\.png|sitemap\.xml|robots\.txt)$/);
+    // A plain GET with nothing sent: no body, no query string, and a file that is in the build. The page
+    // with no file of its own is served the 404 page.
+    expect(request.method, request.url).toBe('GET');
+    expect(request.body, request.url).toBeNull();
+    expect(new URL(request.url).search, request.url).toBe('');
+    const served = builtFileOf(request.url, new URL(baseURL!).pathname);
+    const file = path === notFoundPage && served === `${notFoundPage}.html` ? '/404.html' : served;
+    expect(builtPaths.has(file), `${request.url} is not a file in the build`).toBe(true);
+  }
+
+  // No cookie, and nothing in the browser's storage.
+  await expectNothingStored(page, context);
+}
+
 test.describe('every page', () => {
   for (const path of allPages) {
-    test(`${path} keeps to the look and the rules`, async ({ page, context, baseURL }) => {
-      const requests: { url: string; type: string; method: string; body: string | null }[] = [];
-      page.on('request', (request) => requests.push({ url: request.url(), type: request.resourceType(), method: request.method(), body: request.postData() }));
-      await page.goto(path);
-      await page.waitForLoadState('networkidle');
-
-      // One heading, and words that follow the rules.
-      await expect(page.locator('h1')).toHaveCount(1);
-      const text = (await page.locator('body').innerText()).toLowerCase();
-      for (const word of bannedWords) expect(text, `banned word "${word}"`).not.toContain(word);
-      expect(text).not.toContain('!');
-
-      // 17px text, a header that scrolls away, five footer links.
-      expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('17px');
-      expect(await page.evaluate(() => getComputedStyle(document.querySelector('header')!).position)).toBe('static');
-      await expect(page.locator('footer a')).toHaveCount(5);
-
-      // The real site, at the root of its address, asks search engines to stay away only from a page
-      // that still shows an owner placeholder or an agent's draft.
-      await expect(page.locator('meta[name="robots"]')).toHaveCount(unwrittenPages.includes(path) ? 1 : 0);
-
-      // Nothing scrolls sideways.
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-
-      // Everything comes from the site itself, and no font or image is fetched.
-      for (const request of requests) {
-        expect(new URL(request.url).origin, request.url).toBe(new URL(baseURL!).origin);
-        expect(['font', 'image'], request.url).not.toContain(request.type);
-        // The social image, the sitemap and robots.txt are for crawlers and link previews only.
-        expect(new URL(request.url).pathname, request.url).not.toMatch(/\/(social\.png|sitemap\.xml|robots\.txt)$/);
-        // A plain GET with nothing sent: no body, no query string, and a file that is in the build. The page
-        // with no file of its own is served the 404 page.
-        expect(request.method, request.url).toBe('GET');
-        expect(request.body, request.url).toBeNull();
-        expect(new URL(request.url).search, request.url).toBe('');
-        const served = builtFileOf(request.url, new URL(baseURL!).pathname);
-        const file = path === notFoundPage && served === `${notFoundPage}.html` ? '/404.html' : served;
-        expect(builtPaths.has(file), `${request.url} is not a file in the build`).toBe(true);
-      }
-
-      // No cookie, and nothing in the browser's storage.
-      await expectNothingStored(page, context);
+    test(`${path} keeps to the look and the rules`, heldTagFor(path), async ({ page, context, baseURL }) => {
+      await keepsTheRules(page, context, baseURL, path);
     });
   }
 
-  test('every page has its own title', async ({ page }) => {
+  // The full test build's own words (hold-phase-2-tools, stage 2): its home page, hubs and Privacy page differ from the
+  // published build's, so they are checked there too; its held tool pages are checked by the loop above.
+  for (const path of ['/', ...hubsIn('all').map((hub) => `/${hub.slug}`), '/privacy']) {
+    test(`${path} keeps to the look and the rules, in the full test build`, { tag: '@held' }, async ({ page, context, baseURL }) => {
+      await keepsTheRules(page, context, baseURL, path);
+    });
+  }
+
+  // Each build's own pages (hold-phase-2-tools): once against the published build, and once, tagged @held, against the
+  // full test build, so the held pages are judged beside the others.
+  for (const tag of [{}, { tag: '@held' }]) {
+  test(`every page has its own title${tag.tag ? ', in the full test build' : ''}`, tag, async ({ page }) => {
     const titles: string[] = [];
-    for (const path of allPages) {
+    for (const path of allPagesIn(buildOf(test.info()))) {
       await page.goto(path);
       titles.push(await page.title());
     }
     expect(new Set(titles).size).toBe(titles.length);
   });
 
-  test('every link and control is at least 44px tall', async ({ page }) => {
-    for (const path of allPages) {
+  test(`every link and control is at least 44px tall${tag.tag ? ', in the full test build' : ''}`, tag, async ({ page }) => {
+    for (const path of allPagesIn(buildOf(test.info()))) {
       await page.goto(path);
       const small = await page.evaluate(() =>
         [...document.querySelectorAll('a, button, input')]
@@ -96,11 +122,12 @@ test.describe('every page', () => {
       expect(small, path).toEqual([]);
     }
   });
+  }
 });
 
 test.describe('pages with nothing to interact with', () => {
   for (const path of staticPages) {
-    test(`${path} loads no script`, async ({ page }) => {
+    test(`${path} loads no script`, heldTagFor(path), async ({ page }) => {
       const scripts: string[] = [];
       page.on('request', (request) => {
         if (request.resourceType() === 'script') scripts.push(request.url());
@@ -114,7 +141,8 @@ test.describe('pages with nothing to interact with', () => {
 });
 
 test.describe('the lists of pages', () => {
-  test('cover every tool in the registry, every hub page and every footer link', async ({ page }) => {
+  test('cover every tool in the build, every hub page and every footer link', async ({ page }) => {
+    const toolPages = toolPagesIn(buildOf(test.info()));
     expect(toolPages.length).toBeGreaterThan(0);
     expect(hubPages.length).toBeGreaterThan(0);
     for (const path of hubPages) expect((await page.request.get(path)).status(), path).toBe(200);
@@ -141,11 +169,11 @@ test.describe('tool page', () => {
     const related = page.locator('section', { has: page.getByRole('heading', { name: 'Related tools' }) }).getByRole('list').getByRole('link');
     // Compress PDF is published since its own change; JPG to PDF since Image to PDF.
     await expect(related).toHaveText(['Split PDF', 'Reorder pages', 'Rotate PDF', 'Compress PDF', 'JPG to PDF']);
-    // Compress PDF names PDF to JPG, published since its own change, and Compress PDF to 200 KB. Every related tool named in the registry is
-    // now published, so leaving out an unpublished one is checked in tests/unit/queries.test.ts.
+    // Compress PDF names PDF to JPG, published since its own change, and Compress PDF to 200 KB, held back from the
+    // published build (hold-phase-2-tools), so it is left out here and linked in the full test build (below).
     await page.goto('/compress-pdf');
     const own = page.locator('section', { has: page.getByRole('heading', { name: 'Related tools' }) }).getByRole('list').getByRole('link');
-    await expect(own).toHaveText(['Merge PDF', 'Split PDF', 'Delete pages', 'JPG to PDF', 'PDF to JPG', 'Compress PDF to 200 KB']);
+    await expect(own).toHaveText(['Merge PDF', 'Split PDF', 'Delete pages', 'JPG to PDF', 'PDF to JPG']);
     // A tool of several pages links each page to the others, never to itself.
     await page.goto('/pdf-to-jpg');
     const sibling = page.locator('section', { has: page.getByRole('heading', { name: 'Related tools' }) }).getByRole('list').getByRole('link');
@@ -171,7 +199,7 @@ test.describe('the site icon', () => {
   // browser asks for a missing /favicon.ico and SPEC.md's "Icons: none" holds.
   test('every page, the 404 page included, links one same-site icon, a 16 by 16 ICO with every pixel see-through', async ({ page, request }) => {
     const hrefs = new Set<string>();
-    for (const path of ['/', ...sitePages, ...toolPages.slice(0, 3), ...hubPages.slice(0, 1), notFoundPage]) {
+    for (const path of ['/', ...sitePages, ...toolPagesIn('published').slice(0, 3), ...hubPages.slice(0, 1), notFoundPage]) {
       await page.goto(path);
       const icons = page.locator('link[rel="icon"]');
       await expect(icons, path).toHaveCount(1);
@@ -193,6 +221,7 @@ test.describe('the site icon', () => {
 
 test.describe('hub pages', () => {
   test('list their tools as a list, and Tab reaches every tool link in order', async ({ page }) => {
+    const hubs = hubsIn(buildOf(test.info()));
     for (const hub of hubs) {
       await page.goto(`/${hub.slug}`);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(hub.name);
@@ -239,7 +268,7 @@ test.describe('the link from a tool page to its hub page', () => {
   });
 
   test('every tool page links to its own hub page', async ({ request }) => {
-    for (const hub of hubs) {
+    for (const hub of hubsIn(buildOf(test.info()))) {
       for (const item of hub.items) {
         const html = await (await request.get(item.href)).text();
         expect(html, item.href).toContain(`<a class="tap" href="/${hub.slug}">All tools in ${hub.name}</a>`);
@@ -294,5 +323,102 @@ test.describe('dark mode', () => {
     });
     expect(colours.background).toBe('rgb(18, 19, 22)');
     expect(colours.text).toBe('rgb(236, 238, 241)');
+  });
+});
+
+// hold-phase-2-tools (design decision 9): what each build publishes. Every expected list comes from the site's own rule
+// (`toolsInBuild`, through toolsOf in pages.ts), never a fixed count: today 17 tool pages in the published build and 33
+// in the full test build.
+const siteWideSentence = 'On every tool page, a file that cannot be used when you choose it starts no job';
+
+/** The tool pages the home page lists, as addresses, in order. */
+async function homeToolLinks(page: import('@playwright/test').Page): Promise<string[]> {
+  await page.goto('/');
+  return page.locator('main li a').evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
+}
+
+/** The sitemap's addresses as paths from the site root. */
+async function sitemapPaths(request: import('@playwright/test').APIRequestContext, baseURL: string): Promise<string[]> {
+  const xml = await (await request.get('/sitemap.xml')).text();
+  const origin = new URL(baseURL).origin;
+  return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!.replace(origin, ''));
+}
+
+async function expectBuildLists(page: import('@playwright/test').Page, request: import('@playwright/test').APIRequestContext, baseURL: string, build: Build) {
+  const tools = toolPagesIn(build);
+  const hubs = hubsIn(build);
+  // The home page lists the tools group by group, as the hubs do; the sitemap in registry order.
+  expect(await homeToolLinks(page)).toEqual(hubs.flatMap((hub) => hub.items.map((item) => item.href)));
+  expect([...(await homeToolLinks(page))].sort()).toEqual([...tools].sort());
+  for (const hub of hubs) {
+    await page.goto(`/${hub.slug}`);
+    await expect(page).toHaveTitle(hub.title);
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', hub.description);
+    await expect(page.locator('main p.lede')).toHaveText(hub.sentence);
+    await expect(page.locator('main a').filter({ hasNotText: /^All tools/ })).toHaveText(hub.items.map((item) => item.name));
+  }
+  const paths = await sitemapPaths(request, baseURL);
+  expect(paths).toEqual(['/', ...hubs.map((hub) => `/${hub.slug}`), ...tools]);
+}
+
+test.describe('the published build (hold-phase-2-tools)', () => {
+  test('every held address answers with the 404 page', async ({ page }) => {
+    expect(heldPages.length).toBeGreaterThan(0);
+    for (const path of heldPages) {
+      const response = await page.goto(path);
+      expect(response?.status(), path).toBe(404);
+      await expect(page.getByRole('heading', { level: 1 }), path).toHaveText('Page not found');
+    }
+  });
+
+  test('the home page, the hubs and the sitemap list exactly the published pages, with the launch hub words', async ({ page, request, baseURL }) => {
+    expect(buildOf(test.info())).toBe('published');
+    await expectBuildLists(page, request, baseURL!, 'published');
+    // The five partly held groups show their launch words.
+    for (const hub of hubsIn('published').filter((each) => ['organise', 'smaller', 'to-pdf', 'from-pdf', 'edit'].includes(each.id))) {
+      await page.goto(`/${hub.slug}`);
+      expect(await page.locator('main p.lede').innerText()).toBe(hub.sentence);
+    }
+    expect(hubsIn('published').find((hub) => hub.id === 'smaller')?.sentence).toBe('A tool that makes a PDF file smaller.');
+  });
+
+  test('the Privacy page names no held tool, and holds the site-wide sentence', async ({ page }) => {
+    await page.goto('/privacy');
+    const text = await page.locator('main').innerText();
+    for (const [id, phrases] of Object.entries(privacyPhrases)) {
+      const shown = toolsOf('published').some((tool) => tool.id === id);
+      for (const phrase of phrases) expect(text.includes(phrase), `${id}: ${phrase}`).toBe(shown);
+    }
+    expect(text).toContain(siteWideSentence);
+  });
+});
+
+test.describe('the full test build (hold-phase-2-tools)', { tag: '@held' }, () => {
+  test('the home page, the hubs and the sitemap list every declared page, with the groups\' own words', async ({ page, request, baseURL }) => {
+    expect(buildOf(test.info())).toBe('all');
+    await expectBuildLists(page, request, baseURL!, 'all');
+    expect(hubsIn('all').find((hub) => hub.id === 'smaller')?.sentence).not.toBe('A tool that makes a PDF file smaller.');
+  });
+
+  test('Compress PDF links to Compress PDF to 200 KB among its related tools', async ({ page }) => {
+    await page.goto('/compress-pdf');
+    const own = page.locator('section', { has: page.getByRole('heading', { name: 'Related tools' }) }).getByRole('list').getByRole('link');
+    await expect(own).toHaveText(['Merge PDF', 'Split PDF', 'Delete pages', 'JPG to PDF', 'PDF to JPG', 'Compress PDF to 200 KB']);
+  });
+
+  test('Merge PDF\'s damaged notice shows the link to Repair PDF', async ({ page }) => {
+    await page.goto('/merge-pdf');
+    await page.waitForLoadState('networkidle');
+    await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+    await page.locator('input[type=file]').first().setInputFiles(join(dirname(fileURLToPath(import.meta.url)), '../fixtures/damaged-xref.pdf'));
+    await expect(page.getByRole('heading', { name: 'damaged-xref.pdf is damaged and cannot be read.' })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('link', { name: 'Go to Repair PDF' })).toBeVisible();
+  });
+
+  test('the Privacy page shows every paragraph: every held tool\'s phrases and the site-wide sentence', async ({ page }) => {
+    await page.goto('/privacy');
+    const text = await page.locator('main').innerText();
+    for (const [id, phrases] of Object.entries(privacyPhrases)) for (const phrase of phrases) expect(text, `${id}: ${phrase}`).toContain(phrase);
+    expect(text).toContain(siteWideSentence);
   });
 });

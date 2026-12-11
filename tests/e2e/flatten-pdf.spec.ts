@@ -17,6 +17,7 @@ import { formatSize } from '../../src/widget/format';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
 import { drawingBombForm, fontPlaceCases, fontPlaceForm, predictorForm, sharedFontForm, sharedLongName } from '../unit/flatten-files';
+import { heldTag } from './pages';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -177,6 +178,10 @@ async function routeEngine(context: BrowserContext, first: string, then: string)
 
 // ---------------------------------------------------------------------------
 
+// Every test of this held tool's page carries its tag (hold-phase-2-tools, design decision 9): @held while the tool is held
+// back, so they run in the full test build's projects only, and move to the published build when it is released. Not
+// re-indented, so every multi-line string keeps its bytes.
+test.describe('Flatten PDF', heldTag('flatten-pdf'), () => {
 test.describe('choosing a file', () => {
   test('one row with its first page, pages and size; "Getting ready" first; then focus on the main button and the status line said once', async ({ page }) => {
     await openPage(page);
@@ -584,4 +589,5 @@ test.describe('nothing is uploaded', () => {
     await expectNothingHeld(page, context, secrets, heard.said);
     expect(heard.errors).toEqual([]);
   });
+});
 });

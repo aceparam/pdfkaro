@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { heldTag, heldTagFor } from './pages';
 import { damagedCopy } from '../unit/repair-helpers';
 import { fieldsFile } from '../unit/flatten-files';
 import { sharedXObjectPdf } from '../unit/extract-hostile-helpers';
@@ -168,7 +169,7 @@ test('Extract pages: listing, scrolling, taking pages and extracting from the 50
   expect(long.filter((duration) => duration > 100)).toEqual([]);
 });
 
-test('Extract images: 1,000 pictures on 10,000 pages, extracted and zipped, block the page for no more than 100 ms at a time', async ({ page }) => {
+test('Extract images: 1,000 pictures on 10,000 pages, extracted and zipped, block the page for no more than 100 ms at a time', heldTag('extract-images'), async ({ page }) => {
   test.setTimeout(240_000);
   const path = join(tmpdir(), 'pdfkaro-extract-1000-pictures.pdf');
   if (!existsSync(path)) writeFileSync(path, sharedXObjectPdf(10_000, 1000, 1000, { listed: false }));
@@ -192,7 +193,7 @@ test('Extract images: 1,000 pictures on 10,000 pages, extracted and zipped, bloc
   expect(long.filter((duration) => duration > 100)).toEqual([]);
 });
 
-test('PDF to text: listing and converting the 500-page file blocks the page for no more than 100 ms at a time', async ({ page }) => {
+test('PDF to text: listing and converting the 500-page file blocks the page for no more than 100 ms at a time', heldTag('pdf-to-text'), async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto('/pdf-to-text');
   await page.waitForLoadState('networkidle');
@@ -253,7 +254,7 @@ test('Sign PDF: drawing a signature with the mouse blocks a CPU slowed four time
   expect(long.filter((duration) => duration > 100)).toEqual([]);
 });
 
-test('Crop PDF: listing and cropping the 500-page file blocks the page for no more than 100 ms at a time', async ({ page }) => {
+test('Crop PDF: listing and cropping the 500-page file blocks the page for no more than 100 ms at a time', heldTag('crop-pdf'), async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto('/crop-pdf');
   await page.waitForLoadState('networkidle');
@@ -275,7 +276,7 @@ test('Crop PDF: listing and cropping the 500-page file blocks the page for no mo
   expect(long.filter((duration) => duration > 100)).toEqual([]);
 });
 
-test('Resize pages: listing and resizing the 500-page file blocks the page for no more than 100 ms at a time', async ({ page }) => {
+test('Resize pages: listing and resizing the 500-page file blocks the page for no more than 100 ms at a time', heldTag('resize-pdf'), async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto('/resize-pdf');
   await page.waitForLoadState('networkidle');
@@ -299,7 +300,7 @@ test('Resize pages: listing and resizing the 500-page file blocks the page for n
   expect(long.filter((duration) => duration > 100)).toEqual([]);
 });
 
-test('Grayscale PDF: listing and converting the 500-page file blocks the page for no more than 100 ms at a time', async ({ page }) => {
+test('Grayscale PDF: listing and converting the 500-page file blocks the page for no more than 100 ms at a time', heldTag('grayscale-pdf'), async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto('/grayscale-pdf');
   await page.waitForLoadState('networkidle');
@@ -321,7 +322,7 @@ test('Grayscale PDF: listing and converting the 500-page file blocks the page fo
   expect(long.filter((duration) => duration > 100)).toEqual([]);
 });
 
-test('Compress to a target size: listing and compressing a scans file on the 200 KB page blocks the page for no more than 100 ms at a time', async ({ page }) => {
+test('Compress to a target size: listing and compressing a scans file on the 200 KB page blocks the page for no more than 100 ms at a time', heldTag('compress-to-target'), async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto('/compress-pdf-to-200kb');
   await page.waitForLoadState('networkidle');
@@ -344,7 +345,7 @@ test('Compress to a target size: listing and compressing a scans file on the 200
   expect(long.filter((duration) => duration > 100)).toEqual([]);
 });
 
-test('Repair PDF: reading and repairing a damaged 500-page file blocks the page for no more than 100 ms at a time', async ({ page }) => {
+test('Repair PDF: reading and repairing a damaged 500-page file blocks the page for no more than 100 ms at a time', heldTag('repair-pdf'), async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto('/repair-pdf');
   await page.waitForLoadState('networkidle');
@@ -368,7 +369,7 @@ test('Repair PDF: reading and repairing a damaged 500-page file blocks the page 
   expect(long.filter((duration) => duration > 100)).toEqual([]);
 });
 
-test('Flatten PDF: flattening a 500-page file of 50 fields a page blocks the page for no more than 100 ms at a time', async ({ page }) => {
+test('Flatten PDF: flattening a 500-page file of 50 fields a page blocks the page for no more than 100 ms at a time', heldTag('flatten-pdf'), async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto('/flatten-pdf');
   await page.waitForLoadState('networkidle');
@@ -410,7 +411,7 @@ const longOnes = async (page: Page) => {
   return all.filter((duration) => duration > 100);
 };
 
-test('Fill a form: a 2,000-field form blocks a CPU slowed four times for no more than 100 ms at a time', async ({ page, browserName }) => {
+test('Fill a form: a 2,000-field form blocks a CPU slowed four times for no more than 100 ms at a time', heldTag('fill-pdf-form'), async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
   test.setTimeout(400_000);
   // Written to disk first, so Playwright does not decode a buffer inside the page.
@@ -453,7 +454,7 @@ test('Fill a form: a 2,000-field form blocks a CPU slowed four times for no more
   expect(await longOnes(page)).toEqual([]);
 });
 
-test('Fill a form: a form at the page check’s limits, every word emoji, blocks a CPU slowed four times for no more than 100 ms at a time', async ({ page, browserName }) => {
+test('Fill a form: a form at the page check’s limits, every word emoji, blocks a CPU slowed four times for no more than 100 ms at a time', heldTag('fill-pdf-form'), async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
   test.setTimeout(400_000);
   const path = await madeFile('pdfkaro-fill-emoji-limits-v1.pdf', emojiLimitForm);
@@ -546,7 +547,7 @@ async function twoHundred(kind: 'webp-tiff' | 'jpg'): Promise<string[]> {
   });
 }
 
-test('WebP and TIFF to PDF: listing and converting a 20,001-page TIFF blocks a CPU slowed four times for no more than 100 ms', async ({ page, browserName }) => {
+test('WebP and TIFF to PDF: listing and converting a 20,001-page TIFF blocks a CPU slowed four times for no more than 100 ms', heldTag('webp-tiff-to-pdf'), async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
   test.setTimeout(600_000);
   const { buildTiff, plainEntries } = await import('../unit/tiff-helpers');
@@ -576,7 +577,7 @@ for (const [path, kind] of [
   ['/tiff-to-pdf', 'webp-tiff'],
   ['/jpg-to-pdf', 'jpg'],
 ] as const) {
-  test(`${path}: 200 pictures as two picks of 100 block a CPU slowed four times for no more than 100 ms from each change handler on`, async ({ page, browserName }) => {
+  test(`${path}: 200 pictures as two picks of 100 block a CPU slowed four times for no more than 100 ms from each change handler on`, heldTagFor(path), async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
     test.setTimeout(600_000);
     const files = await twoHundred(kind);
@@ -598,7 +599,7 @@ for (const [path, kind] of [
     expect(own.filter((duration) => duration > 100)).toEqual([]);
   });
 
-  test(`${path}: 200 pictures in one pick block a CPU slowed four times for no more than 100 ms from the change handler on`, async ({ page, browserName }) => {
+  test(`${path}: 200 pictures in one pick block a CPU slowed four times for no more than 100 ms from the change handler on`, heldTagFor(path), async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
     test.setTimeout(600_000);
     const files = await twoHundred(kind);
@@ -618,7 +619,7 @@ for (const [path, kind] of [
   });
 }
 
-test('Edit PDF: with 100 items on a page, dragging a box for two seconds and typing 200 characters block a CPU slowed four times for no more than 100 ms (add-edit-pdf)', async ({ page, browserName }) => {
+test('Edit PDF: with 100 items on a page, dragging a box for two seconds and typing 200 characters block a CPU slowed four times for no more than 100 ms (add-edit-pdf)', heldTag('edit-pdf'), async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
   test.setTimeout(240_000);
   await page.goto('/edit-pdf');

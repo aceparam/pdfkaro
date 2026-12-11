@@ -436,9 +436,9 @@ export const optionPlacements: PlacementTable = {
       },
     },
   },
-  // `typeof import.meta.env` first: Node (the end-to-end tests read the engines, and so this file, with no bundler) has
-  // no import.meta.env, and reads no harness line. The bundler and Vitest replace the flag itself.
-  ...(typeof import.meta.env !== 'undefined' && import.meta.env.PDFKARO_HARNESS
+  // `typeof` first: Node (the end-to-end tests read the engines, and so this file, with no bundler) defines no flag, and
+  // reads no harness line. The bundler and Vitest replace the flag itself.
+  ...(typeof __PDFKARO_HARNESS__ !== 'undefined' && __PDFKARO_HARNESS__
     ? {
         'harness-placement': { places: { maxItems: 5, minSide: 12, initial: { width: 144, height: 48 }, keepShape: false } },
         'harness-placement-shape': { places: { maxItems: 5, minSide: 12, initial: { width: 144, height: 48 }, keepShape: true } },

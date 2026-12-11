@@ -18,6 +18,7 @@ import { formatSize } from '../../src/widget/format';
 import { changed, pictures, texts } from '../unit/stamp-helpers';
 import { expectNothingStored, headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
+import { heldTag } from './pages';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -158,6 +159,10 @@ async function everyKind(page: Page, text = 'Paid in full') {
 
 // ---------------------------------------------------------------------------
 
+// Every test of this held tool's page carries its tag (hold-phase-2-tools, design decision 9): @held while the tool is held
+// back, so they run in the full test build's projects only, and move to the published build when it is released. Not
+// re-indented, so every multi-line string keeps its bytes.
+test.describe('Edit PDF', heldTag('edit-pdf'), () => {
 test.describe('the page', () => {
   test('opened: the heading, sentence and title, the picker, and nothing else of the tool', async ({ page }) => {
     await open(page);
@@ -792,4 +797,5 @@ test.describe('nothing is uploaded', () => {
     expect(violations(seen, new URL(baseURL!).origin, secrets, filesAfterPick())).toEqual([]);
     await expectNothingHeld(page, context, secrets, consoleText);
   });
+});
 });

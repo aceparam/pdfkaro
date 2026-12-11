@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { headersRead, traces, violations, watch } from './no-upload';
-import { expectRepairLink, repairLink, repairSentence } from './repair-link';
+import { damagedStatus, expectRepairLink, repairLink, repairShown } from './repair-link';
+import { heldTag, heldTagFor } from './pages';
 import { toolFiles } from './tool-files';
 import { craftedTrees, flatFour, pdfjsPages, treeFile } from '../unit/page-tree-helpers';
 import { tools as drawingTools } from '../unit/thumbnail-helpers';
@@ -47,14 +48,13 @@ test.describe('a page tree that lies is a damaged file', () => {
     await pick(page, 'page-tree-lies.pdf');
     await expect(page.getByRole('heading', { name: 'page-tree-lies.pdf is damaged and cannot be read.' })).toBeVisible({ timeout: 60000 });
     await expectRepairLink(page);
-    await expect(status(page)).toContainText('page-tree-lies.pdf is damaged and cannot be read.');
-    await expect(status(page)).toContainText(repairSentence);
+    await expect(status(page)).toContainText(damagedStatus('page-tree-lies.pdf'));
     await expect(page.locator('astro-island ol > li')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Delete and download' })).toHaveCount(0);
-    await tabsTo(page, page.getByRole('button', { name: 'Choose another file' }).last(), repairLink(page));
+    if (repairShown()) await tabsTo(page, page.getByRole('button', { name: 'Choose another file' }).last(), repairLink(page));
   });
 
-  test('on Edit PDF: no preview, so no item can be placed', async ({ page }) => {
+  test('on Edit PDF: no preview, so no item can be placed', heldTag('edit-pdf'), async ({ page }) => {
     await open(page, '/edit-pdf');
     await pick(page, 'page-tree-lies.pdf');
     await expect(page.getByRole('heading', { name: 'page-tree-lies.pdf is damaged and cannot be read.' })).toBeVisible({ timeout: 60000 });
@@ -95,7 +95,7 @@ test.describe('a file too large inside to check', () => {
     ['/unlock-pdf', 'Remove protection and download'],
     ['/flatten-pdf', 'Flatten and download'],
   ] as const) {
-    test(`compress-json-bomb.pdf on ${path}: the shared words, never the tool's own, no Repair link and no main button`, async ({ page }) => {
+    test(`compress-json-bomb.pdf on ${path}: the shared words, never the tool's own, no Repair link and no main button`, heldTagFor(path), async ({ page }) => {
       test.setTimeout(120_000);
       await open(page, path);
       await pick(page, 'compress-json-bomb.pdf');
@@ -110,7 +110,7 @@ test.describe('a file too large inside to check', () => {
     });
   }
 
-  test("compress-json-bomb.pdf on Fill a form: its own advice, never the advice to print, and no field list", async ({ page }) => {
+  test("compress-json-bomb.pdf on Fill a form: its own advice, never the advice to print, and no field list", heldTag('fill-pdf-form'), async ({ page }) => {
     test.setTimeout(120_000);
     await open(page, '/fill-pdf-form');
     await pick(page, 'compress-json-bomb.pdf');
@@ -132,7 +132,7 @@ test.describe('a file too large inside to check', () => {
     await expect(page.getByRole('button', { name: 'Merge and download' })).toBeVisible();
   });
 
-  test('compress-json-bomb.pdf on Repair PDF: turned away, never "no damage" @desktop', async ({ page }) => {
+  test('compress-json-bomb.pdf on Repair PDF: turned away, never "no damage" @desktop', heldTag('repair-pdf'), async ({ page }) => {
     test.setTimeout(120_000);
     await open(page, '/repair-pdf');
     await pick(page, 'compress-json-bomb.pdf');
@@ -144,7 +144,7 @@ test.describe('a file too large inside to check', () => {
 });
 
 test.describe('repaired, then used', () => {
-  test('Repair PDF repairs page-tree-lies.pdf, and the download reads as ready with its four pages on Delete pages', async ({ page }) => {
+  test('Repair PDF repairs page-tree-lies.pdf, and the download reads as ready with its four pages on Delete pages', heldTag('repair-pdf'), async ({ page }) => {
     test.setTimeout(120_000);
     await open(page, '/repair-pdf');
     await pick(page, 'page-tree-lies.pdf');
@@ -184,7 +184,7 @@ test.describe('a linearization dictionary that lies', () => {
     });
   }
 
-  test("Edit PDF previews qpdf's page 2, never the decoy page", async ({ page }) => {
+  test("Edit PDF previews qpdf's page 2, never the decoy page", heldTag('edit-pdf'), async ({ page }) => {
     test.setTimeout(120_000);
     const decoy = await secondPreview(page, asFile('linearized.pdf', craftedTrees.ready['linearized decoy']()));
     // The same pages without a linearization dictionary: page 2 draws "two".
@@ -195,7 +195,7 @@ test.describe('a linearization dictionary that lies', () => {
 
 test.describe('nothing is uploaded while a tree is checked', () => {
   for (const [path, toolId] of [['/delete-pdf-pages', 'delete-pdf-pages'], ['/edit-pdf', 'edit-pdf']] as const) {
-    test(`${path}: the lying file and a ready file, under telling names, fetch only the listed files and send nothing of either`, async ({ page, context, baseURL }) => {
+    test(`${path}: the lying file and a ready file, under telling names, fetch only the listed files and send nothing of either`, heldTagFor(path), async ({ page, context, baseURL }) => {
       const consoleText: string[] = [];
       page.on('console', (message) => consoleText.push(message.text()));
       await open(page, path);
@@ -220,7 +220,7 @@ test.describe('nothing is uploaded while a tree is checked', () => {
 
   // PDF to JPG and PNG and PDF to text jobs now walk the page tree with qpdf first (owner, 7 Dec, "Accept").
   for (const [path, toolId] of [['/pdf-to-jpg', 'pdf-to-images'], ['/pdf-to-text', 'pdf-to-text']] as const) {
-    test(`${path}: a job, which now walks the page tree with qpdf first, sends, keeps and logs nothing of the file`, async ({ page, context, baseURL }) => {
+    test(`${path}: a job, which now walks the page tree with qpdf first, sends, keeps and logs nothing of the file`, heldTagFor(path), async ({ page, context, baseURL }) => {
       const consoleText: string[] = [];
       page.on('console', (message) => consoleText.push(message.text()));
       await open(page, path);
