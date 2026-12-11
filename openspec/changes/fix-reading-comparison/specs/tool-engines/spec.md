@@ -2,7 +2,7 @@
 
 ### Requirement: PDF.js finds pages as qpdf does
 
-The shipped PDF.js worker SHALL ignore a file's linearization dictionary. At every reading that gives a ready outcome with a walk, the tool worker SHALL wait for the pick set to settle, held to the same limit as a reading failure, and then compare PDF.js's page count and first and last pages with the walked ones before posting the outcome, which SHALL be posted once and never taken back. Every page PDF.js draws in the worker that read the file, or in a job, SHALL be the walked page of its number; a difference SHALL make the file damaged, or stop a job with "The pages could not be read.". (SPEC.md: Privacy, limits and security; States every tool handles; CLAUDE.md: Owner decisions, 2, 7 and 11 Dec 2026)
+The shipped PDF.js worker SHALL ignore a file's linearization dictionary. At every reading that gives a ready outcome with a walk, the tool worker SHALL wait for the pick set to settle, held to the same limit as a reading failure, and then compare PDF.js's page count and first and last pages with the walked ones before posting the outcome; that comparison SHALL never change an outcome after it is posted. Past the hold, the outcome SHALL be posted uncompared, and the first and last pages are then compared only when drawn. Every page PDF.js draws in the worker that read the file, or in a job, SHALL be the walked page of its number; a difference SHALL make the file damaged, or stop a job with "The pages could not be read.". (SPEC.md: Privacy, limits and security; States every tool handles; CLAUDE.md: Owner decisions, 2, 7 and 11 Dec 2026)
 
 #### Scenario: A linearization dictionary that lies
 
@@ -29,6 +29,11 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. At eve
 - **WHEN** PDF.js's set has not settled within the hold (60 s)
 - **THEN** the outcome is posted once, decided by the qpdf check, and each page drawn later in that worker is compared
 
+#### Scenario: One hold for the whole worker
+
+- **WHEN** two files are read in one worker whose PDF.js set never settles, or a password is typed again after the hold has passed
+- **THEN** the first reading waits the hold once; the later readings, and any reading failure, are posted at once, uncompared, without a second hold
+
 #### Scenario: PDF.js's set fails to load
 
 - **WHEN** the thumbnail code fails to load
@@ -42,7 +47,7 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. At eve
 #### Scenario: A reading worker started afresh
 
 - **WHEN** a reading worker is started again (after a job, a thumbnail's time limit or Cancel) and draws a file another worker read
-- **THEN** it has no walk for that file and its drawings are not compared; the comparison at reading has been made for that file unless its reading passed the hold
+- **THEN** it has no walk for that file and its drawings are not compared; the comparison at reading has been made for that file unless its reading passed the hold or PDF.js could not compare it (the set failed to load, the file could not be opened within its bounds, or a page could not be found)
 
 #### Scenario: Jobs that draw with PDF.js
 

@@ -14,14 +14,15 @@ It refines `SPEC.md` "Privacy, limits and security" (hostile files) and "States 
 ## What Changes
 
 - **Always compare at reading.** A reading whose outcome is ready with a walk waits for the pick set to settle, held to the same limit (`settleHoldMs`, 60 s) a reading failure already waits for, and then compares, before the outcome is posted. Same, unknown (PDF.js could not open the file within its bounds, or a page could not be found, or PDF.js's set failed to load) and different behave exactly as the comparison does today: different makes the outcome damaged, with the Repair link.
-- **Nothing is taken back.** The outcome is posted once, after the comparison. A page drawn later in that worker is still compared as today (`tree-mismatch`); with the comparison always made first, that path is reached only past the hold or by a page other than the first and last.
+- **The reading's comparison never changes a posted outcome.** The outcome is posted once, after the comparison. Separately, as since `fix-page-tree-counts`, a page drawn later in that worker is still compared (`tree-mismatch`) and can still mark the file damaged: that can happen for a page other than the first and last, or, past the hold, for any page, the one case where the first and last pages are compared only at drawing.
+- **One hold per worker.** The wait is held to one 60 s deadline for the whole worker, shared with reading failures, so a several-file tool or a password typed again never waits a second hold.
 - **Past the hold** (PDF.js's set not settled within 60 s, a very slow link) the outcome is posted uncompared, decided by the qpdf check, and drawings in that worker are compared as today: a named rare case, the same one the reading-failure path already has.
 - **Tests.** `tests/unit/page-tree-worker.test.ts`'s "a reading never waits for PDF.js" becomes "a reading waits for PDF.js's set, held to the limit": posted only after the set arrives, compared; posted uncompared after the hold. The existing comparison cases keep their outcomes. Every fixture's reading outcome is unchanged.
 
 Out of scope, each with its reason:
 
 - **Comparing every page at reading:** opening every page costs time on long files; first, last and the count are what the check was built on, and drawings are compared as they are drawn.
-- **A walk in a restarted worker:** it would need a second qpdf reading; with the comparison always made at reading, the restart gap is closed for every reading that settles within the hold.
+- **A walk in a restarted worker:** it would need a second qpdf reading; with the comparison always made at reading, the restart gap is closed for every reading that settles within the hold and that PDF.js can compare.
 - **The page side:** no message, word, state or component changes. The row stays on "Getting ready" until the outcome is posted, as today.
 - Any change to what the walk checks, the bounds, the words, or which files are turned away.
 
