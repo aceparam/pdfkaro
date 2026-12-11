@@ -31,26 +31,26 @@ No registry entry, tool engine, page text, dependency or `LICENSES.md` line: thi
 
 ## 4. Every fixture, every engine
 
-- [ ] 4.1 Run every engine against every file in `tests/fixtures/` (the `engine-loads` shards and each engine's fixture loop) and record that every reading outcome, page count and output is what it was on `main` (trailer `/ID` aside, `Date.now` fixed); record in `tests/fixtures/README.md` the crafted file's new reading time on every tool and in each engine given it straight (spec "Ordinary files", "The engine given the crafted file in a job", "Repair PDF").
+- [x] 4.1 Run every engine against every file in `tests/fixtures/` (the `engine-loads` shards and each engine's fixture loop) and record that every reading outcome, page count and output is what it was on `main` (trailer `/ID` aside, `Date.now` fixed); record in `tests/fixtures/README.md` the crafted file's new reading time on every tool and in each engine given it straight (spec "Ordinary files", "The engine given the crafted file in a job", "Repair PDF").
 - [x] 4.2 Record, for every fixture, whether the estimate gave an answer or which doubt rule stopped it, and its bound against the real listing length, in the design's "As built".
 
 ## 5. End-to-end and no-upload
 
-- [ ] 5.1 The uniform-requests e2e (`tests/e2e/uniform-requests.spec.ts`) picks `compress-json-bomb.pdf` on every PDF tool page as today and passes unchanged (spec "Requests on every PDF tool page"); add a check that the too-many-parts notice shows within a bound timed against a ready small file's reading in the same run (`1.5 × reference + 1 s`), in Chromium and Firefox, for the crafted file and for a trailing-data shape (design decision 3, browsers differ: outcome the same, time may differ); add a slow-mode pair `text.pdf` then `compress-json-bomb.pdf` (stage 1, privacy).
-- [ ] 5.2 The no-upload tests that pick `compress-json-bomb.pdf` or a damaged file pass unchanged; nothing of the file in requests, titles, addresses or the console; the worker's console is empty on the crafted, a damaged and a ready file (stage 1, security and privacy).
-- [ ] 5.3 Add to issue #7 a hand check in Safari and iOS Safari on one PDF tool page: `compress-json-bomb.pdf` turned away quickly, and an ordinary file reads as before (stage 1, program manager).
+- [ ] 5.1 (Chromium done, 41 and 30 passed; Firefox runs in CI, not installed here) The uniform-requests e2e (`tests/e2e/uniform-requests.spec.ts`) picks `compress-json-bomb.pdf` on every PDF tool page as today and passes unchanged (spec "Requests on every PDF tool page"); add a check that the too-many-parts notice shows within a bound timed against a ready small file's reading in the same run (`1.5 × reference + 1 s`), in Chromium and Firefox, for the crafted file and for a trailing-data shape (design decision 3, browsers differ: outcome the same, time may differ); add a slow-mode pair `text.pdf` then `compress-json-bomb.pdf` (stage 1, privacy).
+- [x] 5.2 (Chromium; Firefox in CI) The no-upload tests that pick `compress-json-bomb.pdf` or a damaged file pass unchanged; nothing of the file in requests, titles, addresses or the console; the worker's console is empty on the crafted, a damaged and a ready file (stage 1, security and privacy).
+- [ ] 5.3 (text drafted in design.md "As built"; posted after merge) Add to issue #7 a hand check in Safari and iOS Safari on one PDF tool page: `compress-json-bomb.pdf` turned away quickly, and an ordinary file reads as before (stage 1, program manager).
 
 ## 6. Measurements
 
-- [ ] 6.1 Reading time with and without the estimate on `pages-500.pdf`, `multilingual.pdf`, the 110 MB file, the 120,000-page file, the 585,000-dictionary file (`node tests/fixtures/make-large.mjs --dictionaries`), and the 120,000-page and 110 MB files rewritten with `qpdf --object-streams=generate`, in Node (`maxRSS` too) and in Chromium; stop and ask if over the stop rule (design decision 8).
-- [ ] 6.2 The crafted file's reading in Node and Chromium, with CPU ×4 in Chromium for a phone estimate; the hostile shapes of task 2.4 in Chromium (time and memory), the ~300,000-stream file and the full-budget doubt path also with CPU ×4.
+- [x] 6.1 Reading time with and without the estimate on `pages-500.pdf`, `multilingual.pdf`, the 110 MB file, the 120,000-page file, the 585,000-dictionary file (`node tests/fixtures/make-large.mjs --dictionaries`), and the 120,000-page and 110 MB files rewritten with `qpdf --object-streams=generate`, in Node (`maxRSS` too) and in Chromium; stop and ask if over the stop rule (design decision 8).
+- [x] 6.2 The crafted file's reading in Node and Chromium, with CPU ×4 in Chromium for a phone estimate; the hostile shapes of task 2.4 in Chromium (time and memory), the ~300,000-stream file and the full-budget doubt path also with CPU ×4.
 
 ## 7. Checks and weight
 
-- [ ] 7.1 `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run check:harness`, `npm run e2e -- --trace off`, `npm run spec`.
-- [ ] 7.2 Weight: `inspect-*.js` before and after, most fetched after a pick, every page before a pick unchanged; stop and ask over 4 KB gzip more after a pick (design decision 7).
-- [ ] 7.3 Fill in "As built" in `design.md` (departures, measurements, weight, checks, and whether Fill a form's and Flatten PDF's qpdf instance counts change for any fixture) and update `CLAUDE.md` "Where the project stands" after merge.
-- [ ] 7.4 Confirm no built page changes before a pick (byte-identical HTML and CSS) and no page words change, so no screenshots are needed and the banned-pattern check finds nothing new.
+- [x] 7.1 `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run check:harness`, `npm run e2e -- --trace off`, `npm run spec`.
+- [x] 7.2 Weight: `inspect-*.js` before and after, most fetched after a pick, every page before a pick unchanged; stop and ask over 4 KB gzip more after a pick (design decision 7).
+- [ ] 7.3 ("As built" filled in; `CLAUDE.md` "Where the project stands" after merge) Fill in "As built" in `design.md` (departures, measurements, weight, checks, and whether Fill a form's and Flatten PDF's qpdf instance counts change for any fixture) and update `CLAUDE.md` "Where the project stands" after merge.
+- [x] 7.4 Confirm no built page changes before a pick (byte-identical HTML and CSS) and no page words change, so no screenshots are needed and the banned-pattern check finds nothing new.
 
 ## 8. Review
 
