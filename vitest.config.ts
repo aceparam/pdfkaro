@@ -6,7 +6,8 @@ export default defineConfig({
   // The harness build's flag, true here so unit tests see the harness tool's placement line (add-page-placement,
   // decisions 2 and 9, option (a)). That the published build folds it away is proven by the build guard and
   // check:harness, never by Vitest.
-  define: { 'import.meta.env.PDFKARO_HARNESS': 'true' },
+  // The full test build's flag (hold-phase-2-tools), false here: unit tests pass toolsInBuild either value themselves.
+  define: { 'import.meta.env.PDFKARO_HARNESS': 'true', 'import.meta.env.PDFKARO_ALL_TOOLS': 'false' },
   test: {
     environment: 'node',
     include: ['tests/unit/**/*.test.{ts,tsx}'],

@@ -18,7 +18,7 @@ export const sitePages = footerLinks.map((link) => link.href);
 export const unwrittenPages = footerLinks.filter((link) => !link.written).map((link) => link.href);
 
 /** Each group's hub page, for the groups with a published tool, with what it lists. */
-export const hubs = registryHubs(groups, tools, '/');
+export const hubs = registryHubs(groups, tools, tools, '/');
 
 /** The hub page URLs. */
 export const hubPages = hubs.map((hub) => `/${hub.slug}`);

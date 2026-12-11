@@ -21,7 +21,7 @@ const workerStarts = [
 }));
 
 export default defineConfig(
-  { ignores: ['dist/', 'dist-base/', 'dist-harness/', '.astro/', 'node_modules/', 'design/', 'test-results/', 'playwright-report/'] },
+  { ignores: ['dist/', 'dist-base/', 'dist-harness/', 'dist-all/', 'dist-base-all/', '.astro/', 'node_modules/', 'design/', 'test-results/', 'playwright-report/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...astro.configs.recommended,
@@ -196,6 +196,28 @@ export default defineConfig(
     },
   },
   {
+    // The Privacy page's body (hold-phase-2-tools) is server-rendered only, with no client directive, and follows the
+    // build through the published tools it is given: it may use the plain rules of src/tools/queries.ts (showsTool,
+    // joinNames), never the registry's tools.
+    files: ['src/components/PrivacyDraft/**'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/tools/*', '!**/tools/filter', '!**/tools/queries'],
+              allowTypeImports: true,
+              message: 'The Privacy draft may import only the filter and query rules and types from src/tools/. It takes the published tools as a prop.',
+            },
+            { group: ['**/engines/*'], allowTypeImports: true, message: 'Components and pages do not import engines.' },
+            { group: ['**/workers/*'], allowTypeImports: true, message: 'Components and pages do not import workers.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Every end-to-end test runs under the Content Security Policy watch, which comes with `test` from ./fixtures.
     files: ['tests/e2e/**/*.spec.ts'],
     rules: {
@@ -215,6 +237,13 @@ export default defineConfig(
           patterns: [
             { group: ['**/engines/*'], allowTypeImports: true, message: 'Pages do not import engines.' },
             { group: ['**/workers/*'], allowTypeImports: true, message: 'Pages do not import workers.' },
+            // hold-phase-2-tools: a page takes the build's tools from one rule, so it can never publish a held tool.
+            {
+              group: ['**/tools/registry'],
+              importNames: ['tools'],
+              allowTypeImports: true,
+              message: 'Pages and layouts take tools from src/tools/published.ts (publishedTools, declaredTools), never the registry\'s tools.',
+            },
           ],
         },
       ],

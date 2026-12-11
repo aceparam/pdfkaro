@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Group, Tool, ToolWidgetWords } from '../../src/tools/registry';
-import { acceptsFor, allPages, findPage, groupOf, groupsWithItems, hubLink, hubPages, nextStepItems, pageWords, relatedItems, repairLink } from '../../src/tools/queries';
-import { tools as registryTools } from '../../src/tools/registry';
+import { acceptsFor, allPages, findPage, groupOf, groupsWithItems, hubLink, hubPages, joinNames, nextStepItems, pageWords, relatedItems, repairLink, showsTool, toolsInBuild } from '../../src/tools/queries';
+import { groups as registryGroups, tools as registryTools } from '../../src/tools/registry';
+import { sitemapPaths } from '../../src/tools/seo';
 
 const group = (id: Group['id'], name: string, slug: Group['slug']): Group => ({
   id,
@@ -196,18 +197,18 @@ describe('page words', () => {
 
 describe('hubPages', () => {
   it('gives the same groups as groupsWithItems, in the same order, with the same items', () => {
-    const hubs = hubPages(groups, tools, '/');
+    const hubs = hubPages(groups, tools, tools, '/');
     const shown = groupsWithItems(groups, tools, '/');
     expect(hubs.map((hub) => hub.id)).toEqual(shown.map((each) => each.id));
     expect(hubs.map((hub) => hub.items)).toEqual(shown.map((each) => each.items));
   });
 
   it('leaves out a group with no published page', () => {
-    expect(hubPages(groups, tools, '/').map((hub) => hub.slug)).toEqual(['make-smaller-and-fix', 'organise-pages']);
+    expect(hubPages(groups, tools, tools, '/').map((hub) => hub.slug)).toEqual(['make-smaller-and-fix', 'organise-pages']);
   });
 
   it("carries each group's words and its address under the base", () => {
-    const [smaller] = hubPages(groups, tools, '/pdfkaro');
+    const [smaller] = hubPages(groups, tools, tools, '/pdfkaro');
     expect(smaller).toMatchObject({
       name: 'Make smaller and fix',
       slug: 'make-smaller-and-fix',
@@ -217,7 +218,7 @@ describe('hubPages', () => {
       sentence: 'Make smaller and fix sentence.',
     });
     expect(smaller?.items[0]?.href).toBe('/pdfkaro/compress-pdf');
-    expect(hubPages(groups, tools, '/')[0]?.href).toBe('/make-smaller-and-fix');
+    expect(hubPages(groups, tools, tools, '/')[0]?.href).toBe('/make-smaller-and-fix');
   });
 
   it('adds no address to the groups the home page lists', () => {
@@ -261,5 +262,77 @@ describe('the damaged notice’s link to Repair PDF', () => {
     for (const tool of registryTools.filter((each) => each.accepts.includes('application/pdf') && each.id !== 'repair-pdf')) {
       expect(repairLink(registryTools, tool, '/'), tool.id).toBe('/repair-pdf');
     }
+  });
+});
+
+describe('the build rule (hold-phase-2-tools)', () => {
+  const realGroups = registryGroups;
+  const launch = toolsInBuild(registryTools, false);
+  const full = toolsInBuild(registryTools, true);
+  const held = registryTools.filter((tool) => tool.held);
+  const pageCount = (list: readonly Tool[]) => allPages([...list]).length;
+
+  it('leaves out held tools in the published build and keeps every tool in the full build, in registry order', () => {
+    expect(full).toEqual(registryTools);
+    expect(full).not.toBe(registryTools);
+    expect(launch).toEqual(registryTools.filter((tool) => !tool.held));
+    expect(pageCount(launch)).toBe(pageCount(registryTools) - pageCount(held));
+    expect(launch.some((tool) => tool.held)).toBe(false);
+    // Today: 17 pages of 14 tools and 33 of 25; the counts come from the rule, never pinned elsewhere.
+    expect(held.length).toBeGreaterThan(0);
+  });
+
+  it('chooses the launch words only while a group has a declared tool out of the build', () => {
+    const smaller = realGroups.find((each) => each.id === 'smaller')!;
+    const launchHub = hubPages(realGroups, launch, registryTools, '/').find((hub) => hub.id === 'smaller')!;
+    expect(launchHub).toMatchObject(smaller.launchWords!);
+    expect(launchHub.items.map((item) => item.href)).toEqual(['/compress-pdf']);
+    const fullHub = hubPages(realGroups, full, registryTools, '/').find((hub) => hub.id === 'smaller')!;
+    expect(fullHub).toMatchObject({ title: smaller.title, description: smaller.description, sentence: smaller.sentence });
+    // A group with no launch words keeps its own words even while partly held.
+    const plain = realGroups.map((each) => (each.id === 'smaller' ? { ...each, launchWords: undefined } : each));
+    expect(hubPages(plain, launch, registryTools, '/').find((hub) => hub.id === 'smaller')).toMatchObject({ sentence: smaller.sentence });
+  });
+
+  it('gives no PDF tool a Repair address while Repair PDF is held, and every one of them one in the full build', () => {
+    const pdfTools = registryTools.filter((each) => each.accepts.includes('application/pdf') && each.id !== 'repair-pdf');
+    for (const tool of pdfTools) {
+      expect(repairLink(launch, tool, '/'), tool.id).toBeUndefined();
+      expect(repairLink(full, tool, '/'), tool.id).toBe('/repair-pdf');
+    }
+  });
+
+  it('publishes a released tool with no other edit: Repair PDF with its mark removed', () => {
+    const released = registryTools.map((tool) => {
+      if (tool.id !== 'repair-pdf') return tool;
+      const copy = { ...tool };
+      delete copy.held;
+      return copy;
+    });
+    const published = toolsInBuild(released, false);
+    expect(allPages(published).map((entry) => entry.page.slug)).toContain('repair-pdf');
+    const smallerHub = hubPages(realGroups, published, released, '/').find((hub) => hub.id === 'smaller')!;
+    expect(smallerHub.items.map((item) => item.href)).toContain('/repair-pdf');
+    const paths = sitemapPaths(hubPages(realGroups, published, released, '/'), published, []);
+    expect(paths).toContain('/repair-pdf');
+    for (const tool of published.filter((each) => each.accepts.includes('application/pdf') && each.id !== 'repair-pdf')) {
+      expect(repairLink(published, tool, '/'), tool.id).toBe('/repair-pdf');
+    }
+    // The other held tools stay held.
+    expect(allPages(published).map((entry) => entry.page.slug)).not.toContain('crop-pdf');
+  });
+
+  it('tells whether a tool is published in a build', () => {
+    expect(showsTool(launch, 'merge-pdf')).toBe(true);
+    expect(showsTool(launch, 'repair-pdf')).toBe(false);
+    expect(showsTool(full, 'repair-pdf')).toBe(true);
+    expect(showsTool([], 'merge-pdf')).toBe(false);
+  });
+
+  it('joins names as a sentence lists them', () => {
+    expect(joinNames([])).toBe('');
+    expect(joinNames(['A'])).toBe('A');
+    expect(joinNames(['A', 'B'])).toBe('A and B');
+    expect(joinNames(['A', 'B', 'C', 'D'])).toBe('A, B, C and D');
   });
 });

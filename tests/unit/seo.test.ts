@@ -101,7 +101,7 @@ describe('jsonForScript', () => {
 });
 
 describe('sitemapPaths', () => {
-  const hubs = hubPages(groups, tools, '/');
+  const hubs = hubPages(groups, tools, tools, '/');
   const paths = sitemapPaths(hubs, tools, footerLinks);
 
   it('lists the home page, the six hub pages and every tool page', () => {

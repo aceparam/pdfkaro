@@ -5,7 +5,8 @@ import Base from '../layouts/Base.astro';
 import { ToolShell } from '../components/ToolShell/ToolShell';
 import { ToolWidget } from '../components/ToolWidget/ToolWidget';
 import { ToolList } from '../components/ToolList/ToolList';
-import { groups, tools } from '../tools/registry';
+import { groups } from '../tools/registry';
+import { declaredTools, publishedTools } from '../tools/published';
 import { allPages, groupOf, hubLink, hubPages, nextStepItems, pageWords, relatedItems, repairLink } from '../tools/queries';
 import type { HubPage, PageWithTool } from '../tools/queries';
 import { toolStructuredData } from '../tools/seo';
@@ -14,8 +15,8 @@ import { siteName } from '../site';
 export function getStaticPaths() {
   const base = import.meta.env.BASE_URL;
   return [
-    ...allPages(tools).map((entry) => ({ params: { slug: entry.page.slug }, props: { kind: 'tool' as const, ...entry } })),
-    ...hubPages(groups, tools, base).map((hub) => ({ params: { slug: hub.slug }, props: { kind: 'hub' as const, hub } })),
+    ...allPages(publishedTools).map((entry) => ({ params: { slug: entry.page.slug }, props: { kind: 'tool' as const, ...entry } })),
+    ...hubPages(groups, publishedTools, declaredTools, base).map((hub) => ({ params: { slug: hub.slug }, props: { kind: 'hub' as const, hub } })),
   ];
 }
 
@@ -59,7 +60,7 @@ const group = entry && groupOf(groups, entry.tool);
       <ToolShell
         heading={entry.page.heading}
         sentence={entry.page.sentence}
-        related={relatedItems(tools, entry.tool, base, entry.page)}
+        related={relatedItems(publishedTools, entry.tool, base, entry.page)}
         group={hubLink(group, base)}
       >
         {
@@ -70,8 +71,8 @@ const group = entry && groupOf(groups, entry.tool);
               accepts={entry.page.accepts ?? entry.tool.accepts}
               words={words}
               preset={entry.page.preset}
-              repairHref={repairLink(tools, entry.tool, base)}
-              nextSteps={nextStepItems(tools, entry.tool, base)}
+              repairHref={repairLink(publishedTools, entry.tool, base)}
+              nextSteps={nextStepItems(publishedTools, entry.tool, base)}
             />
           )
         }

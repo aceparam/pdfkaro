@@ -2,7 +2,8 @@
 // Home: the site name, one sentence, the filter box and every tool. Nothing else.
 import Base from '../layouts/Base.astro';
 import { ToolDirectory } from '../components/ToolDirectory/ToolDirectory';
-import { groups, tools } from '../tools/registry';
+import { groups } from '../tools/registry';
+import { publishedTools } from '../tools/published';
 import { groupsWithItems } from '../tools/queries';
 import { siteName, tagline } from '../site';
 
@@ -15,5 +16,5 @@ const description =
 <Base path="/" title={title} description={description} layout="wide">
   <h1>{siteName}</h1>
   <p class="lede">{tagline}</p>
-  <ToolDirectory client:idle label="What do you need to do?" groups={groupsWithItems(groups, tools, import.meta.env.BASE_URL)} />
+  <ToolDirectory client:idle label="What do you need to do?" groups={groupsWithItems(groups, publishedTools, import.meta.env.BASE_URL)} />
 </Base>
