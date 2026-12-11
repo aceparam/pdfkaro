@@ -173,7 +173,7 @@ None: one shared step, no stored state. Rolling back is removing the `early` arg
 
 ## As built
 
-**The build stopped at the weight stop (decision 7).** `inspect-*.js` is 9,429 B gzip (2,697 B on `main`): the estimate adds about 6.7 KB after every pick on every PDF tool page, against 2.5 to 3.5 KB expected and the 4 KB stop. Shortening every property name to one letter in the built file saves only about 420 B, so the weight is the logic itself (the strict cross-reference reader, the dictionary reader for trailers and stream dictionaries, the object-stream scanner, the string rules), not its spelling. The most fetched after a pick is 2,135.8 KB (2,129.1 KB before); before a pick every page is unchanged (`/merge-pdf` 79.8 KB, `/sign-pdf` 81.2 KB). Tasks 5.x, 6.x and the full check run wait for the owner's answer (owner question 5 below).
+**The build stopped at the weight stop (decision 7), resolved by the owner on 11 Dec 2026 ("Accept 6.7 KB", owner question 5): the estimate is kept as built.** `inspect-*.js` is 9,429 B gzip (2,697 B on `main`): the estimate adds about 6.7 KB after every pick on every PDF tool page, against 2.5 to 3.5 KB expected and the 4 KB stop. Shortening every property name to one letter in the built file saves only about 420 B, so the weight is the logic itself (the strict cross-reference reader, the dictionary reader for trailers and stream dictionaries, the object-stream scanner, the string rules), not its spelling. The most fetched after a pick is 2,135.8 KB (2,129.1 KB before); before a pick every page is unchanged (`/merge-pdf` 79.8 KB, `/sign-pdf` 81.2 KB). Tasks 5.x, 6.x and the full check run were done after that answer (below).
 
 ### Task 0.2: qpdf 12.2 re-measured
 
@@ -257,4 +257,4 @@ On 300 seeded random files every bound is at most qpdf's listing, and all 300 ge
 
 ## Owner questions (added by the build)
 
-5. The estimate adds about 6.7 KB gzip after every pick on every PDF tool page (the design expected 2.5 to 3.5 KB and stops over 4 KB); a compact rewrite saves only about 0.4 KB. Accept 6.7 KB, or drop parts of the estimate (for example the classic-table reader, keeping xref streams only, or the dictionary reader's generality) to come nearer 4 KB, or not build it?
+5. **Answered 11 Dec 2026: "Accept 6.7 KB"; the estimate is kept as built.** The estimate adds about 6.7 KB gzip after every pick on every PDF tool page (the design expected 2.5 to 3.5 KB and stops over 4 KB); a compact rewrite saves only about 0.4 KB. Accept 6.7 KB, or drop parts of the estimate (for example the classic-table reader, keeping xref streams only, or the dictionary reader's generality) to come nearer 4 KB, or not build it?
