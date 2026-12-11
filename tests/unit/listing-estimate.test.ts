@@ -352,39 +352,44 @@ describe('bounds on hostile files', () => {
   }, 60_000);
 
   it('a stream of a million objects and a deeply nested value take time in line with their bytes', async () => {
-    // A million objects of a short string each.
-    let header = '';
-    let body = '';
-    for (let n = 0; n < 1_000_000; n++) {
-      header += `${n + 100} ${body.length} `;
-      body += '(ab) ';
-    }
-    const entries = Array.from({ length: 1_000_000 }, (_, n) => ({ num: n + 100, type: 2 as const, a: 20, b: n }));
-    const million = buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [], n: 1_000_000, first: header.length, packed: deflateBytes(header + body) }], entries }] });
-    // One object nesting 64 levels, many times over.
-    const unit = `${'['.repeat(63)}(nested)${']'.repeat(63)}`;
-    const nested = `[${unit.repeat(40_000)}]`;
-    const deep = buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: nested }] }] }] });
-    for (const [name, file] of [
-      ['a million objects', million],
-      ['deep nesting', deep],
-    ] as const) {
-      const times: { estimate: number; reference: number }[] = [];
-      for (let round = 0; round < 2; round++) {
-        let at = performance.now();
-        for (const packed of flateStreamsOf(file)) await plainUnpack(packed);
-        const reference = performance.now() - at;
-        at = performance.now();
-        const bound = await listingBound(file, nodeInflate);
-        const estimate = performance.now() - at;
-        expect(bound, name).toBeGreaterThan(0);
-        times.push({ estimate, reference });
+    // Judged against the estimate itself on the same shape at a quarter of the size, timed back to back in the same run
+    // (CLAUDE.md entries 53 and 54): four times the bytes must take at most 1.5 times four times as long, plus 200 ms.
+    // Plain unpacking was the reference at first, but it does not read the cross-reference entries or parse the
+    // objects, so the estimate sits at 1.6 to 2.4 times it by its nature and passed the bound under CI's load.
+    /** A million objects of a short string each (or `count`), in one object stream, each placed by an xref entry. */
+    const objects = (count: number) => {
+      let header = '';
+      let body = '';
+      for (let n = 0; n < count; n++) {
+        header += `${n + 100} ${body.length} `;
+        body += '(ab) ';
       }
-      const estimate = Math.min(...times.map((t) => t.estimate));
-      const reference = Math.min(...times.map((t) => t.reference));
-      console.log(`${name}: estimate ${Math.round(estimate)} ms, plain unpacking ${Math.round(reference)} ms`);
-      expect(estimate, name).toBeLessThanOrEqual(1.5 * reference + 200);
-      expect(Math.max(...times.map((t) => t.estimate))).toBeLessThan(10_000);
+      const entries = Array.from({ length: count }, (_, n) => ({ num: n + 100, type: 2 as const, a: 20, b: n }));
+      return buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [], n: count, first: header.length, packed: deflateBytes(header + body) }], entries }] });
+    };
+    /** One object nesting 64 levels, `units` times over. */
+    const nested = (units: number) => {
+      const unit = `${'['.repeat(63)}(nested)${']'.repeat(63)}`;
+      return buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: `[${unit.repeat(units)}]` }] }] }] });
+    };
+    for (const [name, small, large] of [
+      ['a million objects', objects(250_000), objects(1_000_000)],
+      ['deep nesting', nested(10_000), nested(40_000)],
+    ] as const) {
+      const times: { small: number; large: number }[] = [];
+      for (let round = 0; round < 3; round++) {
+        let at = performance.now();
+        expect(await listingBound(small, nodeInflate), name).toBeGreaterThan(0);
+        const smallTime = performance.now() - at;
+        at = performance.now();
+        expect(await listingBound(large, nodeInflate), name).toBeGreaterThan(0);
+        times.push({ small: smallTime, large: performance.now() - at });
+      }
+      const smallTime = Math.min(...times.map((t) => t.small));
+      const largeTime = Math.min(...times.map((t) => t.large));
+      console.log(`${name}: ${Math.round(largeTime)} ms, a quarter of it ${Math.round(smallTime)} ms`);
+      expect(largeTime, name).toBeLessThanOrEqual(1.5 * 4 * smallTime + 200);
+      expect(Math.max(...times.map((t) => t.large))).toBeLessThan(10_000);
     }
   }, 120_000);
 
@@ -653,19 +658,6 @@ async function plainUnpack(packed: Uint8Array): Promise<number> {
   }
   await writing;
   return total;
-}
-
-/** The packed data of every Flate stream in a file built here (object streams and xref streams), by its /Length. */
-function flateStreamsOf(file: Uint8Array): Uint8Array[] {
-  const text = textOf(file);
-  const found: Uint8Array[] = [];
-  for (const match of text.matchAll(/obj\n(<<.*?>>)\nstream\n/gs)) {
-    if (!match[1]!.includes('/FlateDecode')) continue;
-    const length = Number(/\/Length (\d+)/.exec(match[1]!)![1]);
-    const start = match.index! + match[0].length;
-    found.push(file.subarray(start, start + length));
-  }
-  return found;
 }
 
 /** The packed data of every object stream in a file, found by its dictionary. */
