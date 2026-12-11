@@ -375,7 +375,8 @@ export function createHandler(deps: WorkerDeps) {
       const last = ids.length > 1 ? await samePage(documentKey, doc, ids.length) : first;
       if (last === 'differs') return 'differs';
       // Marked only once both ends agree, so an end PDF.js could not give this time is asked again at the next drawing.
-      if (first === 'same' && last === 'same') comparedEnds.add(documentKey);
+      // Marked only if no new reading replaced the walk while the ends were being asked.
+      if (first === 'same' && last === 'same' && walkedFor.get(documentKey) === ids) comparedEnds.add(documentKey);
     }
     return samePage(documentKey, doc, page);
   }
