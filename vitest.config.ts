@@ -12,7 +12,7 @@ export default defineConfig({
         // check:harness, never by Vitest. The full test build's flag (hold-phase-2-tools), false here: unit tests pass
         // toolsInBuild either value themselves. Set on this project only, so the Astro project's config, which reads
         // the real environment, never sees them.
-        define: { 'import.meta.env.PDFKARO_HARNESS': 'true', 'import.meta.env.PDFKARO_ALL_TOOLS': 'false' },
+        define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false' },
         test: {
           name: 'unit',
           environment: 'node',

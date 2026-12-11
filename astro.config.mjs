@@ -42,6 +42,12 @@ if (!isSiteOrigin(origin)) {
   );
 }
 
+/** The build flags as Vite defines them: each a boolean written as JSON, under a name outside import.meta.env. */
+export function buildFlags(harness, allTools) {
+  if (typeof harness !== 'boolean' || typeof allTools !== 'boolean') throw new Error('The build flags must be booleans.');
+  return { __PDFKARO_HARNESS__: JSON.stringify(harness), __PDFKARO_ALL_TOOLS__: JSON.stringify(allTools) };
+}
+
 // Every built page gets its Content Security Policy as a meta tag, straight
 // after the character set tag, with the hashes of that page's own inline
 // blocks taken from the file as written (scripts/csp.mjs). It runs on the
@@ -109,7 +115,9 @@ export default defineConfig({
     // The harness build's flag (add-page-placement, design decision 9), always defined as a constant, so the published
     // build sees a literal false and folds every branch on it away, in the page and the worker bundles alike.
     // The full test build's flag (hold-phase-2-tools), a constant too; read only by src/tools/published.ts at build time.
-    define: { 'import.meta.env.PDFKARO_HARNESS': JSON.stringify(harness), 'import.meta.env.PDFKARO_ALL_TOOLS': JSON.stringify(allTools) },
+    // Both named outside import.meta.env, so Astro's env plugin can never put a .env file's text in their place past the
+    // checks above (stage 2 security); tests/unit/build-flags.test.ts holds them to booleans.
+    define: buildFlags(harness, allTools),
     // Workers are ES modules, so each tool's engine stays its own file and is
     // fetched only when that tool runs.
     // PDF.js's worker is shipped with PDFkaro's bounds added (scripts/pdfjs-guard-plugin.mjs). The tool worker imports it,

@@ -318,7 +318,7 @@ for (const [, specifier] of workerSource.matchAll(/\bimport\s*\(\s*['"`]([^'"`]+
   // The harness tools' test engine, imported only under the harness build's flag (add-page-placement), which the
   // published build folds away: allowed in the source only inside that branch, and never in the built worker.
   if (specifier === '../harness/engine') {
-    if (!/if \(import\.meta\.env\.PDFKARO_HARNESS\) \{\s*const \{ harnessEngines \} = await import\('\.\.\/harness\/engine'\);/.test(workerSource)) {
+    if (!/if \(__PDFKARO_HARNESS__\) \{\s*const \{ harnessEngines \} = await import\('\.\.\/harness\/engine'\);/.test(workerSource)) {
       problems.push("src/workers/tool.worker.ts imports the harness engine outside its flag's branch.");
     }
     continue;

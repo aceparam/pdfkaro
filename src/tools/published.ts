@@ -9,4 +9,4 @@ import { toolsInBuild } from './queries';
 export const declaredTools = tools;
 
 /** The tools this build publishes. */
-export const publishedTools = toolsInBuild(tools, import.meta.env.PDFKARO_ALL_TOOLS);
+export const publishedTools = toolsInBuild(tools, __PDFKARO_ALL_TOOLS__);

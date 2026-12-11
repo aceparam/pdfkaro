@@ -231,6 +231,16 @@ export default defineConfig(
     // Pages read the registry and pass it on, but never load an engine or a worker.
     files: ['src/pages/**', 'src/layouts/**'],
     rules: {
+      // hold-phase-2-tools: no import() of the registry either, so a page cannot reach the registry's tools past the rule
+      // below; the worker-start selectors repeat, as this block replaces the src/** setting.
+      'no-restricted-syntax': [
+        'error',
+        ...workerStarts,
+        {
+          selector: 'ImportExpression[source.value=/tools\\/registry/]',
+          message: 'Pages and layouts take tools from src/tools/published.ts, never by import() of the registry.',
+        },
+      ],
       '@typescript-eslint/no-restricted-imports': [
         'error',
         {
@@ -239,7 +249,7 @@ export default defineConfig(
             { group: ['**/workers/*'], allowTypeImports: true, message: 'Pages do not import workers.' },
             // hold-phase-2-tools: a page takes the build's tools from one rule, so it can never publish a held tool.
             {
-              group: ['**/tools/registry'],
+              group: ['**/tools/registry', '**/tools/registry.*'],
               importNames: ['tools'],
               allowTypeImports: true,
               message: 'Pages and layouts take tools from src/tools/published.ts (publishedTools, declaredTools), never the registry\'s tools.',

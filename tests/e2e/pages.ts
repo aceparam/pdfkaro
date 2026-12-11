@@ -78,7 +78,7 @@ export const staticPages = [...toolPages.filter((path) => !widgetPages.includes(
 export const allPages = ['/', ...toolPages, ...hubPages, ...sitePages, notFoundPage];
 
 /** Every page a build has. */
-export const allPagesIn = (build: Build) => ['/', ...toolPagesIn(build), ...hubPages, ...sitePages, notFoundPage];
+export const allPagesIn = (build: Build) => ['/', ...toolPagesIn(build), ...hubsIn(build).map((hub) => `/${hub.slug}`), ...sitePages, notFoundPage];
 
 // Words that SPEC.md bans from every page.
 export const bannedWords = [

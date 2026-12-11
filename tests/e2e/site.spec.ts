@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { expectNothingStored } from './no-upload';
 import { draftSentence } from '../../src/site';
@@ -35,51 +36,64 @@ function builtFileOf(address: string, base: string): string {
   return /\.[a-z0-9]+$/i.test(pathname.slice(pathname.lastIndexOf('/'))) ? pathname : `${pathname}.html`;
 }
 
+/** The look and the rules every page keeps, checked against the running test's build (hold-phase-2-tools). */
+async function keepsTheRules(page: Page, context: BrowserContext, baseURL: string | undefined, path: string) {
+  const builtPaths = builtPathsOf(buildFolder(test.info()));
+  const requests: { url: string; type: string; method: string; body: string | null }[] = [];
+  page.on('request', (request) => requests.push({ url: request.url(), type: request.resourceType(), method: request.method(), body: request.postData() }));
+  await page.goto(path);
+  await page.waitForLoadState('networkidle');
+
+  // One heading, and words that follow the rules.
+  await expect(page.locator('h1')).toHaveCount(1);
+  const text = (await page.locator('body').innerText()).toLowerCase();
+  for (const word of bannedWords) expect(text, `banned word "${word}"`).not.toContain(word);
+  expect(text).not.toContain('!');
+
+  // 17px text, a header that scrolls away, five footer links.
+  expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('17px');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('header')!).position)).toBe('static');
+  await expect(page.locator('footer a')).toHaveCount(5);
+
+  // The real site, at the root of its address, asks search engines to stay away only from a page
+  // that still shows an owner placeholder or an agent's draft.
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(unwrittenPages.includes(path) ? 1 : 0);
+
+  // Nothing scrolls sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // Everything comes from the site itself, and no font or image is fetched.
+  for (const request of requests) {
+    expect(new URL(request.url).origin, request.url).toBe(new URL(baseURL!).origin);
+    expect(['font', 'image'], request.url).not.toContain(request.type);
+    // The social image, the sitemap and robots.txt are for crawlers and link previews only.
+    expect(new URL(request.url).pathname, request.url).not.toMatch(/\/(social\.png|sitemap\.xml|robots\.txt)$/);
+    // A plain GET with nothing sent: no body, no query string, and a file that is in the build. The page
+    // with no file of its own is served the 404 page.
+    expect(request.method, request.url).toBe('GET');
+    expect(request.body, request.url).toBeNull();
+    expect(new URL(request.url).search, request.url).toBe('');
+    const served = builtFileOf(request.url, new URL(baseURL!).pathname);
+    const file = path === notFoundPage && served === `${notFoundPage}.html` ? '/404.html' : served;
+    expect(builtPaths.has(file), `${request.url} is not a file in the build`).toBe(true);
+  }
+
+  // No cookie, and nothing in the browser's storage.
+  await expectNothingStored(page, context);
+}
+
 test.describe('every page', () => {
   for (const path of allPages) {
     test(`${path} keeps to the look and the rules`, heldTagFor(path), async ({ page, context, baseURL }) => {
-      const builtPaths = builtPathsOf(buildFolder(test.info()));
-      const requests: { url: string; type: string; method: string; body: string | null }[] = [];
-      page.on('request', (request) => requests.push({ url: request.url(), type: request.resourceType(), method: request.method(), body: request.postData() }));
-      await page.goto(path);
-      await page.waitForLoadState('networkidle');
+      await keepsTheRules(page, context, baseURL, path);
+    });
+  }
 
-      // One heading, and words that follow the rules.
-      await expect(page.locator('h1')).toHaveCount(1);
-      const text = (await page.locator('body').innerText()).toLowerCase();
-      for (const word of bannedWords) expect(text, `banned word "${word}"`).not.toContain(word);
-      expect(text).not.toContain('!');
-
-      // 17px text, a header that scrolls away, five footer links.
-      expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('17px');
-      expect(await page.evaluate(() => getComputedStyle(document.querySelector('header')!).position)).toBe('static');
-      await expect(page.locator('footer a')).toHaveCount(5);
-
-      // The real site, at the root of its address, asks search engines to stay away only from a page
-      // that still shows an owner placeholder or an agent's draft.
-      await expect(page.locator('meta[name="robots"]')).toHaveCount(unwrittenPages.includes(path) ? 1 : 0);
-
-      // Nothing scrolls sideways.
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-
-      // Everything comes from the site itself, and no font or image is fetched.
-      for (const request of requests) {
-        expect(new URL(request.url).origin, request.url).toBe(new URL(baseURL!).origin);
-        expect(['font', 'image'], request.url).not.toContain(request.type);
-        // The social image, the sitemap and robots.txt are for crawlers and link previews only.
-        expect(new URL(request.url).pathname, request.url).not.toMatch(/\/(social\.png|sitemap\.xml|robots\.txt)$/);
-        // A plain GET with nothing sent: no body, no query string, and a file that is in the build. The page
-        // with no file of its own is served the 404 page.
-        expect(request.method, request.url).toBe('GET');
-        expect(request.body, request.url).toBeNull();
-        expect(new URL(request.url).search, request.url).toBe('');
-        const served = builtFileOf(request.url, new URL(baseURL!).pathname);
-        const file = path === notFoundPage && served === `${notFoundPage}.html` ? '/404.html' : served;
-        expect(builtPaths.has(file), `${request.url} is not a file in the build`).toBe(true);
-      }
-
-      // No cookie, and nothing in the browser's storage.
-      await expectNothingStored(page, context);
+  // The full test build's own words (hold-phase-2-tools, stage 2): its home page, hubs and Privacy page differ from the
+  // published build's, so they are checked there too; its held tool pages are checked by the loop above.
+  for (const path of ['/', ...hubsIn('all').map((hub) => `/${hub.slug}`), '/privacy']) {
+    test(`${path} keeps to the look and the rules, in the full test build`, { tag: '@held' }, async ({ page, context, baseURL }) => {
+      await keepsTheRules(page, context, baseURL, path);
     });
   }
 
