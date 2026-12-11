@@ -28,13 +28,13 @@
 
 import type * as PdfLib from '@cantoo/pdf-lib';
 import { decodeContent, decodesContent, maxContentBytes, PageTooLarge } from '../content';
-import { certificateEncrypted, readPdf } from '../inspect';
+import { certificateEncrypted, inflateFrom, readPdf } from '../inspect';
 import { pageTree, pageTreeCounts } from '../page-tree';
 import { freshQpdf, passwordFrom } from '../plain';
 import { cappedWrite, finished, oneFileLimit, OutputLimit, rewrite, type Qpdf } from '../qpdf';
 import { callWithArgumentFile, entryText, isDict, isRef, listBounded, maxDictionaryJson, maxListingGrowth, opening, passwordArgsFor, rawBatches, readDictionaries, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
 import { rebuild } from '../rebuild';
-import type { Engine, EngineModule, EngineTools, InspectOutcome, Inspector } from '../types';
+import type { Engine, EngineModule, EngineTools, InflateStart, InspectOutcome, Inspector } from '../types';
 import { inflateReadable, isZlib, type Fflate } from '../zlib';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
@@ -953,9 +953,11 @@ async function sweep(
  * check finishes with exit 0 and only its own lines, the file starts with `%PDF-` and ends with `%%EOF`, and its page
  * tree passes the shared check (nothing to repair); `yes` when qpdf reads it otherwise (its check finishes, or it counts
  * its pages); `no` when it cannot. A clean file whose listing passes the cap, or whose pages are listed too many times
- * (turned away at reading), stops the job with `RepairFailed` before any plain copy.
+ * (turned away at reading), stops the job with `RepairFailed` before any plain copy. With `start` (the browser's
+ * decompressor), the listing after a clean check makes the early estimate first (fix-listing-estimate); the listing
+ * after a check refused its memory makes none, as qpdf did not read the file cleanly.
  */
-function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly string[]): 'sound' | 'yes' | 'no' {
+async function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly string[], start: InflateStart | undefined): Promise<'sound' | 'yes' | 'no'> {
   // Every call here reads the file's own bytes, so all of them share this qpdf's one memory budget (`maxListingGrowth`,
   // as at reading). A count or listing refused its growth is a file the reading turned away as too many parts; a job
   // sent one anyway stops before any plain copy. The check also reads every page's drawing whole, which the reading
@@ -964,10 +966,10 @@ function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly strin
   // count (a drawing past 64 MiB then stops in the sweep, naming its page).
   const bounded = { growth: maxListingGrowth };
   const checked = checker.call([...passwordArgs, '--check', '/in.pdf'], bounded);
-  if (checked.refusedGrowth && listBounded(checker, passwordArgs) === 'over') throw new RepairFailed();
+  if (checked.refusedGrowth && (await listBounded(checker, passwordArgs)) === 'over') throw new RepairFailed();
   if (!checked.refusedGrowth && checked.code === 0 && onlyCheckLines(checked.printed) && startsWithHeader(file) && endsWithEof(file)) {
     // Nothing to repair also needs the page tree to pass (fix-page-tree-counts), listed on this same qpdf after its check.
-    const listed = listBounded(checker, passwordArgs);
+    const listed = await listBounded(checker, passwordArgs, undefined, start ? { file, start } : undefined);
     // Turned away at reading as too many parts; a job sent one anyway stops before qpdf copies any page.
     if (listed === 'over') throw new RepairFailed();
     if (typeof listed !== 'string') {
@@ -1024,7 +1026,7 @@ export function makeRun(given: Limits = limits, { route }: { route?: 'pdflib' } 
     const writing = (from: number, to: number) => (percent: number) => onProgress({ stage: 'writing', percent: from + ((to - from) * percent) / 100 });
 
     // The qpdf route: a file qpdf reads with no warning, starting with %PDF- and ending with %%EOF, has nothing to repair.
-    const reads = route === undefined ? await qpdfReads(await fresh(file), file, passwordArgs) : 'no';
+    const reads = route === undefined ? await qpdfReads(await fresh(file), file, passwordArgs, await inflateFrom(tools)) : 'no';
     if (reads === 'sound') return [];
     const readable = reads === 'yes';
     // The plain copy, held in an object so it can be let go once the sweep has written its update.
@@ -1067,7 +1069,8 @@ export function makeRun(given: Limits = limits, { route }: { route?: 'pdflib' } 
     if (checked.refusedGrowth) throw new OutputLimit();
     if (!finished(checked.code)) throw new RepairFailed();
     // The result's page tree must pass the shared check, listed on the same qpdf (fix-page-tree-counts).
-    const listed = listBounded(final, []);
+    // No early estimate here: the result is qpdf's own output after its check (fix-listing-estimate, design decision 1).
+    const listed = await listBounded(final, []);
     if (listed === 'over') throw new OutputLimit();
     if (typeof listed === 'string' || !('pages' in pageTree(listed))) throw new RepairFailed();
     onProgress({ stage: 'writing', percent: 95 });

@@ -24,6 +24,7 @@ export const toolLibrary = {
   pdfjsGuard: 'always',
   canvas: 'always',
   decodePicture: 'always',
+  inflateStream: 'always',
 } as const satisfies Record<string, LibraryName | 'always'>;
 
 /** A key of the worker's `tools`. */

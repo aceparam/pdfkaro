@@ -619,6 +619,12 @@ test.describe('what the host sees of a file @desktop', () => {
         { label: 'one file', files: ['text.pdf'], job: false },
         { label: 'three files', files: ['text.pdf', 'rich.pdf', 'images.pdf'], job: false },
       ],
+      // The early listing estimate turns the crafted file away before PDF.js's files arrive (fix-listing-estimate,
+      // stage 1, privacy): still the same files, each once.
+      [
+        { label: 'text.pdf', files: ['text.pdf'], job: false },
+        { label: 'compress-json-bomb.pdf', files: ['compress-json-bomb.pdf'], job: false },
+      ],
     ] as [Input, Input][]) {
       test(`/merge-pdf: ${left.label} and ${right.label} ask for the same files, each once`, async ({ browser }) => {
         test.setTimeout(180_000);
