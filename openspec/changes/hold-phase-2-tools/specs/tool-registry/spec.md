@@ -7,7 +7,7 @@ A registry entry SHALL be able to carry one mark that holds its tool back. A hel
 #### Scenario: The tools held at launch
 
 - **WHEN** the registry is read after this change
-- **THEN** exactly Crop PDF, Resize pages to A4 or Letter, Compress to a target size, Grayscale PDF, Repair PDF, Flatten PDF, WebP and TIFF to PDF, PDF to text, Extract images, Fill a form and Edit PDF are held, and every Phase 1 tool is not
+- **THEN** exactly Crop PDF, Resize pages to A4 or Letter, Compress to a target size, Grayscale PDF, Repair PDF, Flatten PDF, WebP and TIFF to PDF, PDF to text, Extract images, Fill a form and Edit PDF are held, and every Phase 1 tool is not; this scenario records the set today, and a release edits it with its one line of code (no test pins the set)
 
 #### Scenario: A Phase 1 tool is marked held
 
@@ -45,7 +45,7 @@ Wherever a requirement speaks of a published tool or page, or of a tool that has
 
 ### Requirement: Bringing a held tool back is one line
 
-Releasing a held tool SHALL need only its hold mark removed: its page, hub listing, sitemap entry, related links and next steps that name it, the Repair link (for Repair PDF), its Privacy paragraphs and its end-to-end tests in the published build SHALL then follow with no other edit. (CLAUDE.md: Owner decisions, 11 Dec 2026)
+Releasing a held tool SHALL need only one line of code changed, its hold mark removed: its page, hub listing, sitemap entry, related links and next steps that name it, the Repair link (for Repair PDF), its Privacy paragraphs and its end-to-end tests in the published build SHALL then follow with no other edit. (CLAUDE.md: Owner decisions, 11 Dec 2026)
 
 #### Scenario: Repair PDF is released
 
@@ -59,12 +59,12 @@ Releasing a held tool SHALL need only its hold mark removed: its page, hub listi
 
 ### Requirement: A partly held group shows its launch words
 
-A group MAY declare launch words (title, description, sentence) naming only what its Phase 1 tools do. In a build where any of the group's declared tools is held, its hub page SHALL use its launch words; otherwise its own words. Both sets SHALL meet every rule for hub words. (SPEC.md: SEO, Site-wide; Rules for the code, 1)
+A group MAY declare launch words (title, description, sentence) naming only what its published tools do. In a build where any of the group's declared tools is held, its hub page SHALL use its launch words; otherwise its own words. A group with at least one held and one published tool SHALL declare them. Both sets SHALL meet every rule for hub words. (SPEC.md: SEO, Site-wide; Rules for the code, 1)
 
 #### Scenario: The five groups with held tools
 
 - **WHEN** the published build makes the "Organise pages", "Make smaller and fix", "Convert to PDF", "Convert from PDF" and "Edit and sign" hub pages
-- **THEN** each shows its launch words: they name only combining, splitting, copying out, removing, reordering and turning pages; making a file smaller by shrinking its pictures; JPG and PNG pictures; JPG or PNG pictures of pages; and page numbers, a watermark or a signature
+- **THEN** each shows its launch words: they name only combining, splitting, copying out, removing, reordering and turning pages; making a file smaller by shrinking its pictures ("A tool that makes a PDF file smaller.", true of its one launch tool); JPG and PNG pictures; JPG or PNG pictures of pages; and page numbers, a watermark or a signature
 
 #### Scenario: The full test build
 
@@ -73,8 +73,8 @@ A group MAY declare launch words (title, description, sentence) naming only what
 
 #### Scenario: A group with held tools and no launch words
 
-- **WHEN** a group has a held tool and no launch words, and its own words name a job only a held tool does
-- **THEN** the change that holds the tool is not done until the group has launch words; the registry test fails if a group with a held tool declares none
+- **WHEN** a group has at least one held and at least one published tool and declares no launch words
+- **THEN** the registry test fails and names the group; a group whose tools are all held has no hub page and needs none
 
 #### Scenario: Launch words checked like any hub words
 

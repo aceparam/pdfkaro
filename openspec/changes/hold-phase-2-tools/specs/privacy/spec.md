@@ -7,7 +7,7 @@ Each paragraph, sentence or phrase of the Privacy page that names a tool, or spe
 #### Scenario: The launch draft
 
 - **WHEN** the published build makes `/privacy` while the eleven Phase 2 tools are held
-- **THEN** it names no held tool and none of their pages (Crop PDF, Resize pages, the Compress PDF to 100 KB to 2 MB pages, Grayscale PDF, Repair PDF, Flatten PDF, WebP to PDF and TIFF to PDF, PDF to text, Extract images, Fill a form, Edit PDF), says nothing of form answers, placed items, whiteout or the Repair link, and keeps every sentence about the Phase 1 tools, passwords, text, drawings, pictures, the browser, the policy and the host
+- **THEN** it names no held tool and none of their pages (Crop PDF, Resize pages, the Compress PDF to 100 KB to 2 MB pages, Grayscale PDF, Repair PDF, Flatten PDF, WebP to PDF and TIFF to PDF, PDF to text, Extract images, Fill a form, Edit PDF), says nothing of form answers, placed items, whiteout, the Repair link or a text file result, and keeps every sentence about the Phase 1 tools, passwords, text, drawings, pictures, the browser, the policy and the host
 
 #### Scenario: Lists of tools in one sentence
 
@@ -26,8 +26,18 @@ Each paragraph, sentence or phrase of the Privacy page that names a tool, or spe
 
 #### Scenario: The guards follow the build
 
-- **WHEN** the unit tests read the Privacy page as each build renders it
-- **THEN** every guard that needs a tool's sentence checks it only where that tool is published, and a test fails if a held tool's name appears in the launch draft
+- **WHEN** the unit tests render the Privacy page's body once with the published build's tools and once with every declared tool
+- **THEN** every guard runs on each rendered text against that build's published tools (the next-steps, names and picture guards included, and the something-to-change list built by the page's own rule filtered to published tools), and a test fails if any phrase in the per-tool table of a tool not published in that build (its names, and held-only words such as "form answer", "where you place things", "the program that reads damaged files", "a text file") appears, or if the full build's text lacks any
+
+#### Scenario: Starting a job, said once for every tool
+
+- **WHEN** either build renders the Privacy page
+- **THEN** under "Who serves the site" it says, as a draft, that on every tool page a file that cannot be used when chosen starts no job, so when a job's programs are fetched GitHub can tell the file was not turned away, and that nothing of the file's contents, name or size goes with them
+
+#### Scenario: Lists keep their order
+
+- **WHEN** the full build renders a sentence that lists tools
+- **THEN** its words are exactly today's, in today's order
 
 #### Scenario: A screen reader user reads the launch draft
 

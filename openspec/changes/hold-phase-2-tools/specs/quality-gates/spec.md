@@ -57,7 +57,7 @@ The site SHALL meet these checks: the speed and Lighthouse targets of the `seo` 
 
 ### Requirement: Continuous checks
 
-CI SHALL run lint, type check, unit tests and end-to-end tests on every pull request. A preview of the site SHALL be published from the main branch and from the branches the owner allows, and only after the same checks pass on that push. There is one preview; it shows the latest such push, made by the published build, so it shows what launch ships. (SPEC.md: Build phases, phase 0; one shared preview on GitHub Pages by the owner's choice of 10 Nov 2026, recorded in CLAUDE.md; CLAUDE.md: Owner decisions, 11 Dec 2026)
+CI SHALL run lint, type check, unit tests and end-to-end tests on every pull request. A preview of the site SHALL be published from the main branch and from the branches the owner allows, and only after the same checks pass on that push. There is one preview; it shows the latest such push: the published build at the preview's address, so it shows what launch ships, and the full test build under `all/` beneath it, so held tools can still be checked by hand. (SPEC.md: Build phases, phase 0; one shared preview on GitHub Pages by the owner's choice of 10 Nov 2026, recorded in CLAUDE.md; CLAUDE.md: Owner decisions, 11 Dec 2026, "Both")
 
 #### Scenario: A pull request is opened
 
@@ -67,7 +67,12 @@ CI SHALL run lint, type check, unit tests and end-to-end tests on every pull req
 #### Scenario: A branch the owner allows is pushed
 
 - **WHEN** a push is made to the main branch or to a branch the owner has allowed to deploy
-- **THEN** the checks run, and if they pass the preview is replaced with the published build of that push, with no held tool's page
+- **THEN** the checks run, and if they pass the preview is replaced with that push's published build at `/pdfkaro/`, with no held tool's page, and its full test build at `/pdfkaro/all/`, each checked by the search, policy and harness checks before they are put together
+
+#### Scenario: The full build on the preview
+
+- **WHEN** a visitor opens `/pdfkaro/all/crop-pdf` on the preview
+- **THEN** the page works as in the full test build, carries `noindex`, its links and scripts stay under `/pdfkaro/all/`, its workers start under the page's policy, and the launch sitemap at `/pdfkaro/sitemap.xml` lists no address under `/pdfkaro/all/`
 
 #### Scenario: The checks fail on a push
 

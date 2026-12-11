@@ -29,6 +29,16 @@ A build check SHALL fail if any page lacks its canonical, social tags or a uniqu
 - **WHEN** a built page, a hub list, a related link, a next-step address in a page's island, or a sitemap entry of a build with no full-build setting names `/repair-pdf` or another held tool's address
 - **THEN** the check names the page and the address and fails
 
+#### Scenario: A launch sitemap naming the full build
+
+- **WHEN** the published build's `sitemap.xml` names an address under `all/`
+- **THEN** the check names the address and fails
+
+#### Scenario: The full build under a nested base
+
+- **WHEN** the full test build is made with `SITE_BASE=/pdfkaro/all`
+- **THEN** every page carries `noindex`, every link, stylesheet and script stays under `/pdfkaro/all/`, and the search and policy checks pass on it
+
 #### Scenario: The full test build's hubs and sitemap
 
 - **WHEN** the check runs on the full test build
