@@ -138,5 +138,5 @@ Apply these edits exactly. Verify with `git diff CLAUDE.md` that only these line
 
 ## Workflow follow-up
 
-- After the pull request is merged, archive the change (`/opsx:archive`) and add its entry to "Where the project stands" in CLAUDE.md as entry 63, as earlier changes did.
+- After the pull request is merged, archive the change (`/opsx:archive`) and add its entry to "Where the project stands" in CLAUDE.md as entry 64 (entry 63 is `fix-launch-audit`), as earlier changes did.
 - Releasing a held tool later is its own small change: delete its `held: true` line, update its group's launch words if wanted, and run the review panel.
