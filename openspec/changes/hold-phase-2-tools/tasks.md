@@ -130,6 +130,12 @@ Apply these edits exactly. Verify with `git diff CLAUDE.md` that only these line
   - Anything under "Open decisions" in `SPEC.md` belongs to the owner. Use the assumed default from that table. Where work needs more than the default, decide, record and continue (owner, 11 Dec 2026), except the licence and making the repo public, a domain or anything that costs money, and anything outside the repo that cannot be undone, which wait for the owner and are listed at the end of the report.
   ```
 
+- [x] 8.10 In "How the code is laid out", after the line on `src/components/`, add (stage 2, software-architect):
+
+  ```markdown
+  - `src/components/PrivacyDraft/PrivacyDraft.astro` is the one server-only Astro component under `src/components/`: the Privacy page's body, rendered by `src/pages/privacy.astro` with the build's published tools, and in Vitest through Astro's container API (`vitest.astro.config.ts`); lint lets it import `src/tools/queries.ts` (`hold-phase-2-tools`).
+  ```
+
 ## 9. Review
 
 - [x] 9.1 Run `npm run lint`, `npm run check`, `npm test`, `npm run spec` and the full CI sequence locally. Verify all pass.
