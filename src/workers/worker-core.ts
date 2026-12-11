@@ -209,11 +209,21 @@ export function createHandler(deps: WorkerDeps) {
     deps.post({ type: 'prepared', requestId: 0 });
   });
   const hold = deps.settleHoldMs ?? settleHoldMs;
-  /** Waits until the set has settled, or `hold` has passed, whichever is first. */
-  function settledOrHeld(): Promise<void> {
-    if (postedPrepared) return Promise.resolve();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    return Promise.race([settled, new Promise<void>((resolve) => (timer = setTimeout(resolve, hold)))]).finally(() => clearTimeout(timer));
+  // One hold for the whole worker (fix-reading-comparison, design decision 2): started at the first wait, and once it
+  // has passed every later reading or reading failure is posted at once, so a several-file tool or a password typed
+  // again never waits a second hold on a link that never delivers the set.
+  let holding: Promise<'settled' | 'held'> | null = null;
+  /** Waits until the set has settled, or this worker's one hold has passed, whichever is first, and says which. */
+  function settledOrHeld(): Promise<'settled' | 'held'> {
+    if (postedPrepared) return Promise.resolve('settled');
+    if (!holding) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      holding = Promise.race([
+        settled.then(() => 'settled' as const),
+        new Promise<'held'>((resolve) => (timer = setTimeout(() => resolve('held'), hold))),
+      ]).finally(() => clearTimeout(timer));
+    }
+    return holding.then((outcome) => (postedPrepared ? 'settled' : outcome));
   }
 
   type Phase = 'read' | 'job';
@@ -352,12 +362,15 @@ export function createHandler(deps: WorkerDeps) {
    * compares its page count and its first and last pages with the walk. The document is closed again here, so the page's
    * own record of the kept document stays true. Every PDF tool is compared, as every PDF tool's page draws each listed
    * file's first page as a thumbnail with PDF.js (Compress PDF, Protect, Remove a password and Fill a form too); only the
-   * picture tools, whose thumbnails are pictures, are not. It is made only once the thumbnail code has settled: a reading never waits for PDF.js (a slow link must not hold the main button), and the
-   * pages drawn later are each compared with the walk kept here. A document PDF.js cannot open, or a page it cannot
+   * picture tools, whose thumbnails are pictures, are not. Every such reading waits for the thumbnail code to settle,
+   * held to this worker's one hold, and is compared before its outcome is posted, whichever arrived first
+   * (fix-reading-comparison); past the hold it is decided by the qpdf check alone. The pages drawn later are each still
+   * compared with the walk kept here. A set that failed to load, a document PDF.js cannot open, or a page it cannot
    * find, has nothing to compare (no preview is shown for it), so the qpdf check alone decides.
    */
   async function pdfjsAgrees(data: { file: Blob; password?: string }, documentKey: string, engine: EngineModule): Promise<'same' | 'differs' | 'unknown'> {
-    if (!deps.openDocument || engine.drawThumbnail || engine.thumbnails !== undefined || !postedPrepared) return 'unknown';
+    if (!deps.openDocument || engine.drawThumbnail || engine.thumbnails !== undefined) return 'unknown';
+    if ((await settledOrHeld()) === 'held') return 'unknown';
     const { tools, refused } = gated([...engine.loads.read, ...drawSet(engine)]);
     return oneAtATime(async () => {
       await closeKept();
@@ -552,7 +565,8 @@ export function createHandler(deps: WorkerDeps) {
         if (!declared(engine, given)) throw new Error('The engine gave an outcome it did not declare.');
         let outcome: InspectOutcome = given;
         // A ready PDF whose walk was kept: PDF.js's own count and its first and last pages must be the walk's, or the file
-        // is damaged. The reading's qpdf has been let go (it lived inside the engine's reading); only the ids are kept.
+        // is damaged, decided before the one outcome is posted. The reading's qpdf has been let go (it lived inside the
+        // engine's reading); only the ids are kept.
         if (outcome.kind === 'ready' && walked && data.documentKey !== undefined) {
           walkedFor.set(data.documentKey, walked);
           if ((await pdfjsAgrees(data, data.documentKey, engine)) === 'differs') {

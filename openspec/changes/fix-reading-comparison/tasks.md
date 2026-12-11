@@ -4,7 +4,7 @@ No registry entry, engine, page, page text, dependency or `LICENSES.md` line cha
 
 ## 1. Worker
 
-- [ ] 1.1 In `src/workers/worker-core.ts`, give `settledOrHeld()` one deadline per worker, answering `'settled'` or `'held'`, started at its first call and latched once passed, shared by readings and reading failures (design decision 2); make `pdfjsAgrees` await it before checking `postedPrepared`, so every ready reading with a walk is compared once the set settles, held to the limit (design decisions 1 and 2); update its comment and the reading's comment.
+- [ ] 1.1 In `src/workers/worker-core.ts`, give `settledOrHeld()` one deadline per worker, answering `'settled'` or `'held'`, started at its first call and latched once passed, shared by readings and reading failures (design decision 2); make `pdfjsAgrees` await it and branch on its answer (design decision 1), so every ready reading with a walk is compared once the set settles, held to the limit (design decisions 1 and 2); update its comment and the reading's comment.
 
 ## 2. Unit tests
 

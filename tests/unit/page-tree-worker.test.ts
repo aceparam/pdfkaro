@@ -1,6 +1,6 @@
 // The worker's side of the page-tree check (fix-page-tree-counts, tasks 4.2 and 4.3): the walked page ids are taken off
 // a reading outcome before it is checked and posted, PDF.js's page count and first and last pages are compared with them
-// at reading, every thumbnail and preview is compared as it is drawn, and the new reason is accepted only in its exact
+// at every reading, once PDF.js's set has settled (held to one limit per worker, fix-reading-comparison), every thumbnail and preview is compared as it is drawn, and the new reason is accepted only in its exact
 // shape and only from an engine whose reading loads qpdf.
 
 import { describe, expect, it } from 'vitest';
@@ -112,27 +112,138 @@ describe('at reading', () => {
   });
 });
 
-describe('a reading never waits for PDF.js', () => {
-  it('posts the reading at once, compared with nothing, while the thumbnail code is still arriving', async () => {
-    const seen: string[] = [];
-    let arrive!: () => void;
-    const held = new Promise<void>((resolve) => (arrive = resolve));
-    const posted: FromWorker[] = [];
-    const handle = createHandler({
-      loadEngine: async () => ({ loads: { read: ['qpdf'], job: [] }, run: async () => [], inspect: async () => ({ kind: 'ready', pages: 3, walkedPages: walked }) }) as EngineModule,
-      libraries: { qpdf: async () => ({}), pdfjs: () => held },
-      tools: {},
-      post: (message) => posted.push(message),
-      settleHoldMs: 60_000,
-      openDocument: async () => {
-        seen.push('opened');
-        throw new Error('not reached');
-      },
-    });
-    await handle({ type: 'inspect', requestId: 1, toolId: 'delete-pdf-pages', file: blob('x'), documentKey: 'f1' });
-    expect(posted).toEqual([{ type: 'inspected', requestId: 1, outcome: { kind: 'ready', pages: 3 } }]);
-    expect(seen).toEqual([]);
-    arrive();
+/**
+ * A worker whose PDF.js set arrives only when `arrive()` is called, or fails on `fail()` (fix-reading-comparison). Its
+ * PDF.js document finds `refs`, and opens only once the set has arrived, as the real one needs PDF.js's code.
+ */
+function heldWorker({ refs = walked as string[], count = 3, hold = 50 } = {}) {
+  const events: string[] = [];
+  const posted: FromWorker[] = [];
+  let arrive!: () => void;
+  let fail!: () => void;
+  let arrived = false;
+  const set = new Promise<void>((resolve, reject) => {
+    arrive = () => {
+      arrived = true;
+      resolve();
+    };
+    fail = () => reject(new Error('refused'));
+  });
+  set.catch(() => {});
+  let reads = 0;
+  const handle = createHandler({
+    loadEngine: async () =>
+      ({
+        loads: { read: ['qpdf'], job: [] },
+        run: async () => [],
+        inspect: async () => {
+          reads += 1;
+          if (reads > 1 && failSecond) throw new Error('unreadable');
+          return { kind: 'ready', pages: 3, walkedPages: walked };
+        },
+      }) as EngineModule,
+    libraries: { qpdf: async () => ({}), pdfjs: () => set },
+    tools: {},
+    post: (message) => posted.push(message),
+    settleHoldMs: hold,
+    openDocument: async () => {
+      if (!arrived) throw new Error('PDF.js is not here');
+      events.push('opened');
+      return {
+        pages: count,
+        pageRef: async (page: number) => refs[page - 1]!,
+        render: async () => new Uint8Array([7]),
+        size: async () => ({ width: 595, height: 842 }),
+        preview: async () => new Uint8Array([8]),
+        close: async () => {
+          events.push('closed');
+        },
+      } satisfies KeptDocument;
+    },
+  });
+  let failSecond = false;
+  const read = (requestId: number, documentKey = 'f1') => handle({ type: 'inspect', requestId, toolId: 'delete-pdf-pages', file: blob('x'), documentKey });
+  const answers = () => posted.filter((message) => message.type === 'inspected' || message.type === 'failed');
+  return { handle, events, posted, read, answers, arrive: () => arrive(), fail: () => fail(), failNext: () => (failSecond = true) };
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('a reading waits for PDF.js, held to the limit', () => {
+  it('posts nothing while PDF.js is arriving, then opens, compares and posts once', async () => {
+    const w = heldWorker({ hold: 60_000 });
+    const reading = w.read(1);
+    await wait(20);
+    expect(w.answers()).toEqual([]);
+    expect(w.events).toEqual([]);
+    w.arrive();
+    await reading;
+    expect(w.answers()).toEqual([{ type: 'inspected', requestId: 1, outcome: { kind: 'ready', pages: 3 } }]);
+    expect(w.events).toEqual(['opened', 'closed']);
+  });
+
+  it('posts damaged once when PDF.js, arriving after the reading, counts other pages', async () => {
+    const w = heldWorker({ hold: 60_000, count: 4 });
+    const reading = w.read(1);
+    await wait(20);
+    w.arrive();
+    await reading;
+    expect(w.answers()).toEqual([{ type: 'inspected', requestId: 1, outcome: { kind: 'damaged' } }]);
+  });
+
+  it('past the hold, posts the qpdf outcome uncompared, and a later drawing in that worker is still compared', async () => {
+    const w = heldWorker({ refs: ['4 0 R', '7 0 R', '8 0 R'] });
+    await w.read(1);
+    expect(w.answers()).toEqual([{ type: 'inspected', requestId: 1, outcome: { kind: 'ready', pages: 3 } }]);
+    expect(w.events).toEqual([]);
+    // The set arrives just after the hold: drawings are compared with the walk kept.
+    w.arrive();
+    await wait(0);
+    w.posted.length = 0;
+    await w.handle({ type: 'thumbnail', requestId: 2, toolId: 'delete-pdf-pages', file: blob('x'), page: 2, box, documentKey: 'f1' });
+    expect(w.posted.filter((message) => message.type !== 'prepared')).toEqual([
+      { type: 'tree-mismatch', requestId: 2, documentKey: 'f1' },
+      { type: 'thumbnail', requestId: 2, image: null },
+    ]);
+  });
+
+  it('when the thumbnail code fails to load, the qpdf check decides, posted once the set has settled', async () => {
+    const w = heldWorker({ hold: 60_000, count: 4 });
+    const reading = w.read(1);
+    await wait(20);
+    expect(w.answers()).toEqual([]);
+    w.fail();
+    await reading;
+    expect(w.answers()).toEqual([{ type: 'inspected', requestId: 1, outcome: { kind: 'ready', pages: 3 } }]);
+  });
+
+  it('waits one hold for the whole worker: a second reading, and a failure, after it post at once', async () => {
+    const w = heldWorker({ hold: 80 });
+    const first = Date.now();
+    await w.read(1);
+    expect(Date.now() - first).toBeGreaterThanOrEqual(70);
+    const second = Date.now();
+    await w.read(2, 'f2');
+    w.failNext();
+    await w.read(3, 'f3');
+    expect(Date.now() - second).toBeLessThan(60);
+    expect(w.answers()).toEqual([
+      { type: 'inspected', requestId: 1, outcome: { kind: 'ready', pages: 3 } },
+      { type: 'inspected', requestId: 2, outcome: { kind: 'ready', pages: 3 } },
+      { type: 'failed', requestId: 3, kind: 'engine' },
+    ]);
+  });
+
+  it('a worker ended during the wait (Cancel): the file read again in a new worker is compared', async () => {
+    const ended = heldWorker({ hold: 60_000, count: 4 });
+    void ended.read(1);
+    await wait(10);
+    expect(ended.answers()).toEqual([]);
+    const fresh = heldWorker({ hold: 60_000, count: 4 });
+    fresh.arrive();
+    await fresh.read(2);
+    expect(fresh.answers()).toEqual([{ type: 'inspected', requestId: 2, outcome: { kind: 'damaged' } }]);
+    ended.arrive();
   });
 });
 
