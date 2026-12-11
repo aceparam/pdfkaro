@@ -11,7 +11,7 @@ import { Inflate } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { decodeContent } from '../../src/engines/decode';
 import { readPdf } from '../../src/engines/inspect';
-import { deflateRatio, estimateListing, estimateWork, listingBound, maxNumber, streamCharge, undoPredictor } from '../../src/engines/listing-estimate';
+import { deflateRatio, estimateListing, estimateWork, listingBound, maxDictKeys, maxNumber, streamCharge, undoPredictor } from '../../src/engines/listing-estimate';
 import type { Qpdf } from '../../src/engines/qpdf';
 import { listBounded, maxDictionaryJson } from '../../src/engines/qpdf-dicts';
 import type { EngineTools, InflateStart } from '../../src/engines/types';
@@ -197,6 +197,14 @@ describe('doubt gives no answer, and the listing runs', () => {
     const section = goodSections()[0]!;
     return buildPdf({ sections: [{ ...section, ...patch, streams: [{ ...section.streams![0]!, ...streamPatch }] }], ...build });
   };
+  /** The good file with a classic-table update whose entry for object 8 gives 2^32 plus its real offset. */
+  const wrappedOffset = () => {
+    const update = (entries: Section['entries']) => buildPdf({ sections: [...goodSections(), { xref: 'table', plain: [{ num: 8, text: '(t)' }], ...(entries ? { entries } : {}) }] });
+    const real = textOf(update(undefined)).lastIndexOf('8 0 obj');
+    const file = update([{ num: 8, type: 1, a: real + 2 ** 32, b: 0 }]);
+    expect(textOf(file).lastIndexOf('8 0 obj')).toBe(real);
+    return file;
+  };
   const cases: [string, () => Uint8Array][] = [
     // Decision 2: the file and its cross-reference.
     ['a file not starting with %PDF-', () => good({ head: ' %PDF-1.7\n' })],
@@ -250,6 +258,10 @@ describe('doubt gives no answer, and the listing runs', () => {
     ['a header object number past 32 bits', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big }], header: '4294967301 0 ' }] }] })],
     ['a header offset past 32 bits', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: 5, text: big }], header: '5 4294967296 ' }] }] })],
     ['an object number past 8,388,608', () => buildPdf({ sections: [{ xref: 'stream-flate', streams: [{ num: 20, objects: [{ num: maxNumber + 1, text: big }] }] }] })],
+    // A classic table's offset of ten digits was once kept cut to 32 bits, so 2^32 plus an object's real offset read as
+    // that offset, where qpdf finds nothing (exit 2, "expected n n obj").
+    ['a classic table offset past 32 bits', () => wrappedOffset()],
+    ['a classic table generation past 65,535', () => buildPdf({ sections: [...goodSections(), { xref: 'table', plain: [{ num: 8, text: '(t)' }], entries: [{ num: 9, type: 0, a: 0, b: 70_000 }] }] })],
   ];
   for (const [name, make] of cases) {
     it(name, async () => {
@@ -405,6 +417,62 @@ describe('bounds on hostile files', () => {
     expect(Math.max(...times.map((t) => t.crafted))).toBeLessThan(10_000);
   }, 120_000);
 
+  it('dictionaries of very many keys take time in line with their bytes, and one past the key cap gives no answer', async () => {
+    // The first build looked up a dictionary's last key and value by copying every key and value it held, after each
+    // value: a trailer of 80,000 keys took about 18 s. Nested dictionaries under the cap read in a pass; one dictionary
+    // past maxDictKeys gives no answer. The reference is the same file with the keys' bytes in one string.
+    const flat = Array.from({ length: 80_000 }, (_, i) => `/k${i} 1`).join(' ');
+    const nested = Array.from({ length: 25 }, (_, d) => `/X${d} << ${Array.from({ length: maxDictKeys - 10 }, (_, i) => `/k${i} 1`).join(' ')} >>`).join(' ');
+    const withTrailer = (trailer: string) => buildPdf({ sections: [{ ...goodSections()[0]!, trailer }] });
+    for (const [name, text, answer] of [
+      ['a trailer of 80,000 keys', flat, undefined],
+      ['25 nested dictionaries of almost the key cap each', nested, 'over'],
+    ] as const) {
+      const file = withTrailer(text);
+      const reference = withTrailer(`/Pad (${'x'.repeat(text.length - 7)})`);
+      const times: { file: number; reference: number }[] = [];
+      for (let round = 0; round < 2; round++) {
+        let at = performance.now();
+        expect(await estimateListing(reference, limit, nodeInflate)).toBe('over');
+        const referenceTime = performance.now() - at;
+        at = performance.now();
+        expect(await estimateListing(file, limit, nodeInflate), name).toBe(answer);
+        times.push({ file: performance.now() - at, reference: referenceTime });
+      }
+      const fileTime = Math.min(...times.map((t) => t.file));
+      const referenceTime = Math.min(...times.map((t) => t.reference));
+      console.log(`${name}: ${Math.round(fileTime)} ms, the same bytes in one string ${Math.round(referenceTime)} ms`);
+      expect(fileTime, name).toBeLessThanOrEqual(1.5 * referenceTime + 200);
+      expect(Math.max(...times.map((t) => t.file))).toBeLessThan(10_000);
+    }
+  }, 120_000);
+
+  it('very many empty classic-table subsections stop at the subsection cap, with little memory', async () => {
+    // Subsections of no entries ("4 0") were once each kept as an array and counted against nothing: 20 MB of them added
+    // 1.3 s and about 520 MB. Past maxSubsections, across all sections, no answer.
+    const head = '%PDF-1.7\nxref\n0 1\n0000000000 65535 f\r\n';
+    const body = '4 0\n'.repeat(5_000_000);
+    const start = head.length - 'xref\n0 1\n0000000000 65535 f\r\n'.length;
+    const file = bytesOf(`${head}${body}trailer\n<< /Size 5 >>\nstartxref\n${start}\n%%EOF\n`);
+    let peak = 0;
+    const sample = () => process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers;
+    const before = sample();
+    const timer = setInterval(() => (peak = Math.max(peak, sample())), 2);
+    const started = performance.now();
+    expect(await noAnswer(file, limit)).toBe(true);
+    const took = performance.now() - started;
+    clearInterval(timer);
+    peak = Math.max(peak, sample());
+    // The reference: one plain pass over the same bytes.
+    const at = performance.now();
+    let spaces = 0;
+    for (let i = 0; i < file.length; i++) spaces += file[i] === 32 ? 1 : 0;
+    const reference = performance.now() - at;
+    console.log(`5,000,000 empty subsections: ${Math.round(took)} ms (a plain pass ${Math.round(reference)} ms, ${spaces} spaces), ${((peak - before) / 1048576).toFixed(1)} MiB over the start`);
+    expect(took).toBeLessThanOrEqual(1.5 * reference + 200);
+    expect(peak - before).toBeLessThan(64 * 1024 * 1024);
+  }, 60_000);
+
   it('about 300,000 tiny object streams end with no answer at the per-stream charge', async () => {
     const file = manyStreams(300_000);
     let started = 0;
@@ -471,6 +539,9 @@ describe('bounds on hostile files', () => {
       for (let row = 0; row < rows; row++) data[row * (columns + 1)] = random.int(5);
       const decoded = decodeContent(deflateBytes(textOf(data)), { '/Filter': '/FlateDecode', '/DecodeParms': { '/Predictor': 15, '/Columns': columns } }, () => undefined, Inflate, () => {});
       expect(undoPredictor(data, columns)).toEqual((decoded as { data: Uint8Array }).data);
+      // The same rows fed in pieces of random sizes, as the decompressor hands them on, rows split anywhere.
+      const pieces = Array.from({ length: 1 + random.int(6) }, () => 1 + random.int(2 * (columns + 1)));
+      expect(undoPredictor(data, columns, pieces), `pieces ${pieces.join(',')}`).toEqual((decoded as { data: Uint8Array }).data);
       compared++;
     }
     expect(compared).toBeGreaterThan(50);

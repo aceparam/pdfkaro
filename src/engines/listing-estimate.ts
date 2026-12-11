@@ -29,6 +29,9 @@ export const maxDepth = 64;
 /** The most header pairs in one object stream, and the most dictionary keys open at once. */
 export const maxPairs = 1_000_000;
 export const maxOpenKeys = 1_000_000;
+/** The most keys in one dictionary of a trailer or a stream's dictionary, and the most subsections and `/Index` pairs across all sections. */
+export const maxDictKeys = 4096;
+export const maxSubsections = 65_536;
 /** Packed bytes written to the decompressor at a time. */
 const piece = 4096;
 
@@ -133,8 +136,11 @@ function skipString(file: Uint8Array, at: number): number | undefined {
  */
 function dictAt(file: Uint8Array, at: number): [Map<string, Value>, number] | undefined {
   if (file[at] !== 60 || file[at + 1] !== 60) return undefined;
-  type Open = { kind: 'dict'; map: Map<string, Value>; key: string | undefined } | { kind: 'array'; items: Value[] };
-  const stack: Open[] = [{ kind: 'dict', map: new Map(), key: undefined }];
+  // Each open dictionary keeps the key and value it was last given, so a reference after them is found at once.
+  type OpenDict = { kind: 'dict'; map: Map<string, Value>; key: string | undefined; lastKey: string | undefined; last: Value | undefined };
+  type Open = OpenDict | { kind: 'array'; items: Value[] };
+  const newDict = (): OpenDict => ({ kind: 'dict', map: new Map(), key: undefined, lastKey: undefined, last: undefined });
+  const stack: Open[] = [newDict()];
   let pos = at + 2;
   const put = (value: Value): boolean => {
     const top = stack[stack.length - 1]!;
@@ -143,8 +149,11 @@ function dictAt(file: Uint8Array, at: number): [Map<string, Value>, number] | un
       return top.items.length <= 2 * maxSections * 1024;
     }
     if (top.key === undefined) return false;
-    if (top.map.has(top.key)) return false;
-    top.map.set(top.key, stack.length > 2 ? otherValue : value);
+    if (top.map.has(top.key) || top.map.size >= maxDictKeys) return false;
+    const kept = stack.length > 2 ? otherValue : value;
+    top.map.set(top.key, kept);
+    top.lastKey = top.key;
+    top.last = kept;
     top.key = undefined;
     return true;
   };
@@ -161,7 +170,7 @@ function dictAt(file: Uint8Array, at: number): [Map<string, Value>, number] | un
       else if (!put({ name: name[0] })) return undefined;
     } else if (byte === 60 && file[pos + 1] === 60) {
       if (stack.length >= 32) return undefined;
-      stack.push({ kind: 'dict', map: new Map(), key: undefined });
+      stack.push(newDict());
       pos += 2;
     } else if (byte === 62 && file[pos + 1] === 62) {
       if (top.kind !== 'dict' || top.key !== undefined) return undefined;
@@ -207,12 +216,11 @@ function dictAt(file: Uint8Array, at: number): [Map<string, Value>, number] | un
     if (top.kind === 'dict' && top.key === undefined && stack[stack.length - 1] === top) {
       const save = pos;
       const gen = wholeAt(file, skipSpace(file, pos));
-      const last = [...top.map.values()].pop();
-      if (gen && typeof last === 'number') {
+      if (gen && typeof top.last === 'number' && top.lastKey !== undefined) {
         const r = skipSpace(file, gen[1]);
         if (file[r] === 82 && byteClass[file[r + 1] ?? 32] !== 0) {
-          const key = [...top.map.keys()].pop()!;
-          top.map.set(key, { ref: true });
+          top.last = { ref: true };
+          top.map.set(top.lastKey, top.last);
           pos = r + 1;
           continue;
         }
@@ -313,21 +321,27 @@ function indexEntries(entries: Entries, sectionStarts: number[]): { find: (num: 
 
 /**
  * Undoes PNG predictors on rows of `columns` bytes, one byte a pixel, each row led by its filter type: the data, or
- * undefined for a filter type past 4 or a cut row. Exported for its test against decode.ts's rows; the estimate itself
- * undoes rows one at a time as they are unpacked (`RowUndo`). A deliberate copy of decode.ts's rule, which is not in
- * the shared reading's file.
+ * undefined for a filter type past 4 or a cut row. Exported for its test against decode.ts's rows, fed whole or in
+ * `pieces` of the sizes given; the estimate itself undoes rows one at a time as they are unpacked (`RowUndo`). A
+ * deliberate copy of decode.ts's rule, which is not in the shared reading's file.
  */
-export function undoPredictor(data: Uint8Array, columns: number): Uint8Array | undefined {
+export function undoPredictor(data: Uint8Array, columns: number, pieces: readonly number[] = [data.length]): Uint8Array | undefined {
   if (data.length % (columns + 1) !== 0) return undefined;
   const undo = new RowUndo(columns);
   const out = new Uint8Array((data.length / (columns + 1)) * columns);
   let at = 0;
-  const ok = undo.feed(data, (row) => {
+  const take = (row: Uint8Array) => {
     out.set(row, at);
     at += columns;
     return true;
-  });
-  return ok && undo.pending === 0 ? out : undefined;
+  };
+  // Fed in pieces of the sizes given, in turn, as the decompressor hands them on.
+  for (let from = 0, k = 0; from < data.length; k++) {
+    const to = Math.min(data.length, from + Math.max(1, pieces[k % pieces.length]!));
+    if (!undo.feed(data.subarray(from, to), take)) return undefined;
+    from = to;
+  }
+  return undo.pending === 0 ? out : undefined;
 }
 
 /**
@@ -448,8 +462,11 @@ type Section =
   | { kind: 'table'; subsections: [number, number, number][]; size: number }
   | { kind: 'stream'; data: Uint8Array; flate: boolean; columns: number; w: [number, number, number]; index: number[]; size: number };
 
-/** Reads the section at `at`: its kind and where its entries are, with its trailer or stream dictionary. */
-function sectionAt(file: Uint8Array, at: number, num?: number): { section: Section; dict: Map<string, Value> } | undefined {
+/**
+ * Reads the section at `at`: its kind and where its entries are, with its trailer or stream dictionary. At most
+ * `subsectionsLeft` subsections (or `/Index` pairs) are kept; past that, undefined.
+ */
+function sectionAt(file: Uint8Array, at: number, subsectionsLeft: number, num?: number): { section: Section; dict: Map<string, Value> } | undefined {
   if (holds(file, at, kwXref)) {
     let pos = at + kwXref.length;
     if (byteClass[file[pos] ?? 0] !== 1) return undefined;
@@ -466,7 +483,7 @@ function sectionAt(file: Uint8Array, at: number, num?: number): { section: Secti
       if (file[pos] === 13 && file[pos + 1] === 10) pos += 2;
       else if (file[pos] === 10 || file[pos] === 13) pos++;
       else return undefined;
-      if (pos + count[0] * 20 > file.length) return undefined;
+      if (pos + count[0] * 20 > file.length || subsections.length >= subsectionsLeft) return undefined;
       subsections.push([start[0], count[0], pos]);
       pos += count[0] * 20;
     }
@@ -487,7 +504,7 @@ function sectionAt(file: Uint8Array, at: number, num?: number): { section: Secti
   if (!isWhole(size) || !Array.isArray(w) || w.length !== 3 || !w.every((n) => isWhole(n) && n <= 8) || (w[0] as number) < 1) return undefined;
   const widths = w as [number, number, number];
   const indexValue = dict.get('Index') ?? [0, size];
-  if (!Array.isArray(indexValue) || indexValue.length % 2 !== 0 || !indexValue.every(isWhole)) return undefined;
+  if (!Array.isArray(indexValue) || indexValue.length % 2 !== 0 || indexValue.length / 2 > subsectionsLeft || !indexValue.every(isWhole)) return undefined;
   const filter = dict.get('Filter');
   if (filter !== undefined && nameOf(filter) !== 'FlateDecode') return undefined;
   const parms = dict.get('DecodeParms');
@@ -796,7 +813,11 @@ class ObjectStreamScan {
       }
     }
     if (digits > 0 && dots <= 1) return this.value(dots === 0 && signs === 0 ? 2 : 3);
-    const is = (text: string) => n === text.length && Array.from(text).every((char, i) => w[i] === char.charCodeAt(0));
+    const is = (text: string) => {
+      if (n !== text.length) return false;
+      for (let i = 0; i < n; i++) if (w[i] !== text.charCodeAt(i)) return false;
+      return true;
+    };
     if (n === 1 && w[0] === 82) return this.value(4);
     if (is('true') || is('false') || is('null')) return this.value(3);
     return Stop.None;
@@ -1121,13 +1142,16 @@ async function estimate(file: Uint8Array, limit: number, start: InflateStart, ra
   const sections: Section[] = [];
   const seen = new Set<number>();
   let claimed = 0;
+  // Subsections and /Index pairs across every section, held to maxSubsections (an empty "4 0" subsection claims no entry).
+  let subsectionsLeft = maxSubsections;
   for (let at: number | undefined = first; at !== undefined; ) {
     if (seen.has(at) || sections.length >= maxSections) return undefined;
     seen.add(at);
-    const read = sectionAt(file, at);
+    const read = sectionAt(file, at, subsectionsLeft);
     if (!read) return undefined;
     const { section, dict } = read;
     if (dict.has('XRefStm') || dict.has('Encrypt')) return undefined;
+    subsectionsLeft -= section.kind === 'table' ? section.subsections.length : section.index.length / 2;
     sections.push(section);
     claimed += section.kind === 'table' ? section.subsections.reduce((sum, s) => sum + s[1], 0) : section.index.reduce((sum, n, i) => (i % 2 ? sum + n : sum), 0);
     if (claimed > maxEntries) return undefined;
@@ -1170,6 +1194,10 @@ async function estimate(file: Uint8Array, limit: number, start: InflateStart, ra
           const kind = file[e + 17];
           const end = (file[e + 18]! << 8) | file[e + 19]!;
           if (file[e + 16] !== 32 || (kind !== 110 && kind !== 102) || (end !== 0x200d && end !== 0x200a && end !== 0x0d0a)) return undefined;
+          // Kept in 32-bit arrays, an offset of ten digits would wrap (2^32 plus an offset read as that offset, where
+          // qpdf finds nothing): an offset past 2^32 - 1, an object's offset past the file's end, or a generation past
+          // 65,535 gives no answer.
+          if (offset > 0xffffffff || (kind === 110 && offset >= file.length) || gen > 65_535) return undefined;
           if (!add(from + k, kind === 110 ? 1 : 0, offset, gen)) return undefined;
         }
       }

@@ -2,8 +2,8 @@
 // tool page, compress-json-bomb.pdf (140 KB, a listing of about 70 MB) is turned away as too many parts to check within
 // a bound timed against a ready small file's reading in the same browser and run, instead of after qpdf writes the
 // listing to its cap. A file whose first object stream has bytes after its zlib checksum, which browsers' decompressors
-// treat differently, gets the same outcome in each browser; only its time may differ. Nothing of the file is sent, and
-// the worker's console says nothing.
+// treat differently, gets the same outcome in each browser; only its time may differ. Nothing of any file is sent (each
+// test watches the requests), and the worker's console says nothing.
 
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,31 +79,41 @@ test.describe('the early listing estimate @desktop', () => {
     });
   }
 
-  test('/merge-pdf: a first object stream with bytes after its checksum gets the same outcome in each browser, its time recorded', async ({ page }) => {
+  test('/merge-pdf: a first object stream with bytes after its checksum gets the same outcome in each browser, its time recorded', async ({ page, context }) => {
     test.setTimeout(240_000);
     const consoleLines: string[] = [];
     page.on('console', (message) => consoleLines.push(message.text()));
     page.on('worker', (worker) => worker.on('console', (message) => consoleLines.push(message.text())));
     await open(page, '/merge-pdf');
+    const seen = watch(context, page);
     const file = { name: 'trailing.pdf', mimeType: 'application/pdf', buffer: trailingDataFile() };
     const took = await timedPick(page, file, turnedAway(page, 'trailing.pdf'));
     console.log(`/merge-pdf (${test.info().project.name}): trailing-data shape turned away in ${took} ms`);
     expect(consoleLines).toEqual([]);
+    await headersRead(seen);
+    expect(violations(seen, new URL(page.url()).origin, ['trailing.pdf', 'trailing'], toolFiles('merge-pdf').all)).toEqual([]);
   });
 
-  test('/merge-pdf: the worker says nothing on the crafted, a damaged and a ready file', async ({ page }) => {
+  test('/merge-pdf: the worker says nothing on the crafted, a damaged and a ready file', async ({ page, context }) => {
     test.setTimeout(240_000);
     const consoleLines: string[] = [];
     page.on('console', (message) => consoleLines.push(message.text()));
     page.on('worker', (worker) => worker.on('console', (message) => consoleLines.push(message.text())));
+    const problems: string[] = [];
+    const secrets = ['compress-json-bomb.pdf', 'compress-json-bomb', 'damaged-xref.pdf', 'damaged-xref', 'text.pdf'];
     for (const [name, shown] of [
       ['compress-json-bomb.pdf', () => turnedAway(page, 'compress-json-bomb.pdf')],
       ['damaged-xref.pdf', () => page.getByRole('heading', { name: 'damaged-xref.pdf is damaged and cannot be read.' })],
       ['text.pdf', () => readyRow(page)],
     ] as const) {
       await open(page, '/merge-pdf');
+      // Watched from the pick on, as every no-upload test is: the page's own loading is not the file's.
+      const seen = watch(context, page);
       await timedPick(page, name, shown());
+      await headersRead(seen);
+      problems.push(...violations(seen, new URL(page.url()).origin, secrets, toolFiles('merge-pdf').all));
     }
     expect(consoleLines).toEqual([]);
+    expect(problems).toEqual([]);
   });
 });

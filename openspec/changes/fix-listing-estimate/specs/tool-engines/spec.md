@@ -55,7 +55,7 @@ The estimate SHALL count only what qpdf's listing is sure to hold: strings of ob
 
 #### Scenario: Doubt runs today's listing
 
-- **WHEN** a file is encrypted, does not start with `%PDF-`, is a hybrid file, has a cross-reference section that does not read in full, a loop or more than 64 sections, or an object stream with a filter other than one Flate, with decode parameters, with a stated length that is not a direct whole number, not followed by `endstream`, whose data does not unpack cleanly to its end, whose header does not read, whose objects overlap, or holding a repeated dictionary key, nesting past 64 levels or anything it does not read
+- **WHEN** a file is encrypted, does not start with `%PDF-`, is a hybrid file, has a cross-reference section that does not read in full, a loop or more than 64 sections, or an object stream with a filter other than one Flate, with decode parameters, with a stated length that is not a direct whole number, not followed by `endstream`, whose data read before the bound passes the limit does not unpack cleanly (data after that point is not read: qpdf still lists such a stream's decoded data, so the outcomes agree), whose header does not read, whose objects overlap, or holding a repeated dictionary key, nesting past 64 levels or anything it does not read
 - **THEN** the estimate gives no answer and the listing runs, with the outcome it gives today
 
 #### Scenario: No decompressor, or one that fails
@@ -65,7 +65,7 @@ The estimate SHALL count only what qpdf's listing is sure to hold: strings of ob
 
 #### Scenario: Shapes that read differently
 
-- **WHEN** an object-stream header gives an object number twice, offsets that do not rise in order, or a number past 2,147,483,647, a cross-reference section gives an object number twice or one past 8,388,608, an entry places object 0 or an object past the newest `/Size` in a stream, the object stream's own entry is not generation 0, or a counted object holds a comment or a hex string with a byte that is not a hex digit
+- **WHEN** an object-stream header gives an object number twice, offsets that do not rise in order, or a number past 2,147,483,647, a cross-reference section gives an object number twice or one past 8,388,608, a classic-table offset past 2^32 − 1 (or, for an object in use, at or past the file's end) or a generation past 65,535, the sections hold more than 65,536 subsections and `/Index` pairs, a trailer or stream dictionary holds more than 4,096 keys, an entry places object 0 or an object past the newest `/Size` in a stream, the object stream's own entry is not generation 0, or a counted object holds a comment or a hex string with a byte that is not a hex digit
 - **THEN** the estimate gives no answer, and the listing runs
 
 #### Scenario: Two `startxref` in the tail
