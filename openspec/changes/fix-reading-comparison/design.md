@@ -13,7 +13,7 @@ Thumbnails and previews drawn later in the reading worker are compared page by p
 **Goals:**
 
 - One behaviour every time: every ready reading with a walk is compared before its outcome is posted, whatever arrives first.
-- Close the restarted-worker gap for every reading that settles within the hold.
+- Close the restarted-worker gap for the page count and the first and last pages, for every reading that settles within the hold and PDF.js can compare. Middle pages drawn in a fresh worker stay uncompared (Risks; owner question 2).
 - No request, message, page, word or engine change.
 
 **Non-Goals:**
@@ -24,7 +24,7 @@ Thumbnails and previews drawn later in the reading worker are compared page by p
 
 ## Decisions
 
-1. **Compare at reading, after the set settles (held).** `pdfjsAgrees` first awaits `settledOrHeld()`; if the set has still not settled (`!postedPrepared`) it answers `'unknown'`, as today; otherwise it compares exactly as today. The reading's outcome is posted once, after it.
+1. **Compare at reading, after the set settles (held).** `pdfjsAgrees` first awaits `settledOrHeld()`, which answers `'settled'` or `'held'` (security, optional: branch on its answer, not on `postedPrepared`'s timing); on `'held'` it answers `'unknown'`; otherwise it compares exactly as today. The reading's outcome is posted once, after it.
    *Alternative: always compare only at the first drawing.* Readings would never wait for PDF.js, but a reading worker ended before its first drawing (a thumbnail past its 10 s limit, Cancel, a job) leaves the file never compared, and a mismatch found at drawing would turn a posted ready file damaged afterwards. Closing that would need a second qpdf reading in the new worker. Rejected as weaker and larger.
    *Alternative: wait without a hold.* A link that never delivers PDF.js would leave the row on "Getting ready" forever; the failure path's hold already answers this, so the same hold is used.
 
@@ -43,13 +43,19 @@ Thumbnails and previews drawn later in the reading worker are compared page by p
 
 ## Threats considered
 
-- **Malicious PDF built to show other pages than are written** (decoy linearization, lying counts, kids PDF.js and qpdf read differently): now compared at every reading that settles, not only when PDF.js happened to arrive first; closes the restarted-worker gap below the hold.
+- **Malicious PDF built to show other pages than are written** (decoy linearization, lying counts, kids PDF.js and qpdf read differently): now compared at every reading that settles, not only when PDF.js happened to arrive first, so the count and both ends are checked for every such file. Not closed: a middle page PDF.js reads differently (a broken cross-reference table PDF.js recovers) drawn in a fresh worker, reached after a job and "Go back to your file", Cancel, a new read stopping a drawing, or a thumbnail past its limit; a known limit (Risks).
+- **A page PDF.js finds but with no object of its own** gives `'unknown'` from `samePage` (and `pageRef`), so at reading `'same'` plus `'unknown'` lets the file through, as today. qpdf's walk refuses direct pages, so this means the readers disagree; telling "found, no object" from a cap refusal needs `pageRef` to say which, left for later (security, optional).
+- **A slow-to-open crafted file on a several-file tool** (within the cap's bounds) holds the later rows' readings behind it on the drawing chain; there is no page-side reading limit. Only the visitor's own tab is affected.
+- **Passwords:** a password reading now always gives the password to PDF.js's worker for the comparison, as it already did whenever PDF.js was ready; the Privacy draft already says both workers get it.
+- **A `forget` or a second read of the same file during the wait** makes that comparison `'unknown'`; harmless, as the page shows only the latest reading (`useToolRun` tickets).
 - **A file built to make the comparison slow:** the open and the two page lookups run under the thumbnail cap's bounds (`add-thumbnail-cap`), as the comparison does today; the reading waits for them. A file refused at opening is `'unknown'`.
 - **Oversized file:** opening a 110 MB file in PDF.js takes about 0.5 s (measured in `fix-listing-estimate`); it is held in the worker's memory only while compared and closed again, as today.
 - **Hostile file name:** not touched; no name reaches the worker's comparison.
 - **A slow or failing link:** the hold bounds the wait to 60 s, after which the qpdf check decides and drawings are compared.
 
 ## Risks / Trade-offs
+
+- **Middle pages in a fresh worker are not compared** (security M1, stated not closed): see Threats and owner question 2.
 
 - **First pick over a slow link waits for PDF.js.** The row stays on "Getting ready" until PDF.js's set arrives as well as qpdf's. Both are fetched at once after the pick, so the extra wait is the difference in their arrival; measured at build with a throttled link and recorded. Later picks find both cached. This reverses `fix-page-tree-counts`' "a reading never waits for PDF.js" (owner question 1).
 - **Every ready reading now opens the file in PDF.js** where before only some did (when PDF.js happened to be ready); on Merge PDF's many files each is opened in turn. Today's comparison already does this whenever PDF.js is ready, which on a cached second pick is nearly always.
@@ -58,6 +64,8 @@ Thumbnails and previews drawn later in the reading worker are compared page by p
 - **The 110 MB file's row** shows about 0.5 s after its reading, every time, as the owner accepted on 11 Dec 2026.
 
 ## Owner questions
+
+2. Middle pages drawn in a restarted worker are not compared with the walk (count and ends are). Close it in a later change by having the page hold the walked object numbers and send them with each drawing (object numbers only, no file content), or accept as a known limit? Default: a later change, after privacy review (the agent's choice).
 
 1. Readings now wait for PDF.js's set (held to 60 s) so the page-count comparison is made every time; the first pick over a slow link shows its row later by the difference in arrival (measured at build). Accept? Default: yes (the agent's choice under the owner's 11 Dec standing instruction).
 

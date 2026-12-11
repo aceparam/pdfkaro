@@ -22,7 +22,7 @@ It refines `SPEC.md` "Privacy, limits and security" (hostile files) and "States 
 Out of scope, each with its reason:
 
 - **Comparing every page at reading:** opening every page costs time on long files; first, last and the count are what the check was built on, and drawings are compared as they are drawn.
-- **A walk in a restarted worker:** it would need a second qpdf reading; with the comparison always made at reading, the restart gap is closed for every reading that settles within the hold and that PDF.js can compare.
+- **A walk in a restarted worker:** it would need a second qpdf reading; with the comparison always made at reading, a restarted worker never shows a file whose count, first or last page PDF.js reads differently, for every reading that settles within the hold and that PDF.js can compare. **Middle pages drawn in a fresh worker are still not compared** (after a job and "Go back to your file", Cancel, a new read stopping a drawing, or a thumbnail past its limit): a file whose count and ends agree but whose middle page PDF.js reads differently (the recovery reading of a broken cross-reference table, left for later in `fix-page-tree-counts`) can still be previewed wrongly there. Closing it (the page holding the walked object numbers and sending them with drawings) needs its own change with privacy review; recorded as a known limit and owner question 2 (security, stage 1).
 - **The page side:** no message, word, state or component changes. The row stays on "Getting ready" until the outcome is posted, as today.
 - Any change to what the walk checks, the bounds, the words, or which files are turned away.
 
