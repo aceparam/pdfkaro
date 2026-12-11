@@ -321,6 +321,7 @@ On 300 seeded random files every bound is at most qpdf's listing, and all 300 ge
 
 - **The `pdfjsAgrees` follow-up** (owner, 11 Dec 2026, "Accept, fix later"): a small change so the page-count comparison never holds a reading's outcome, choosing one behaviour every time (always compare at reading, or always at the first drawing), never posting an outcome and then taking it back.
 - **Move the cross-reference reader into `xref.ts`** if a second caller appears.
+- **A key cap across a whole dictionary tree** (security, stage 2 round 2, low): the 4,096-key cap is per dictionary, so a trailer holding many nested dictionaries of 4,095 keys builds about 4 to 6 bytes of map memory per file byte (1,000 of them, 36 MB: 1.4 s and +219 MB alone), linear and below qpdf's own reading of the same file. A 65,536 total across nested dictionaries would bound it; only `/DecodeParms` is a nested dictionary the estimate reads.
 - **`const enum Stop` must become an object** if it is ever exported (a `const enum` does not survive a module boundary under isolated builds).
 
 ### Hand check for issue #7 (task 5.3, drafted here, to be posted after merge)
