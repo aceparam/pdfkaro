@@ -3,14 +3,15 @@ import { defineConfig, devices, firefox } from '@playwright/test';
 
 // The Content Security Policy checks (csp.spec.ts) also run in Firefox. This project has no grepInvert, so
 // csp.spec.ts's @desktop tests (the tag on every page) run in it too, by intent. PDF.js's bounds (thumbnail-cap.spec.ts)
-// run in it as well, where PDF.js decodes pictures with its own decoders. CI installs Firefox; elsewhere it
+// run in it as well, where PDF.js decodes pictures with its own decoders, and the early listing estimate
+// (listing-estimate.spec.ts), where the browser's own decompressor differs. CI installs Firefox; elsewhere it
 // runs only where it is installed, so a machine with Chromium alone still runs every other test.
 // WebKit is not run (owner, 22 Nov 2026): Playwright's WebKit does not report a worker started inside a worker
 // (CI run 44998603164), so the policy in PDF.js's worker is checked by hand in Safari instead (issue #7).
 const firefoxHere = Boolean(process.env.CI) || existsSync(firefox.executablePath());
 const otherEngines = [{ name: 'firefox', browser: firefox, device: devices['Desktop Firefox'] }]
   .filter(() => firefoxHere)
-  .map(({ name, device }) => ({ name, use: { ...device, viewport: { width: 1280, height: 800 } }, testMatch: /(csp|thumbnail-cap)\.spec\.ts/ }));
+  .map(({ name, device }) => ({ name, use: { ...device, viewport: { width: 1280, height: 800 } }, testMatch: /(csp|thumbnail-cap|listing-estimate)\.spec\.ts/ }));
 
 // The port the built site is served on: 4321 by default, which must equal the origin a build with no SITE_ORIGIN writes
 // (defaultOrigin in src/site.ts). To run on another port, build with SITE_ORIGIN=http://localhost:<port> and set

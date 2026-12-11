@@ -135,8 +135,8 @@ describe('the listing of a file\'s own bytes holds qpdf\'s memory to a bound (se
 
   it('turns away a file whose object stream unpacks past the reading\'s bound, and lists the largest genuine shapes', async () => {
     expect(maxListingGrowth).toBe(384 * 1024 * 1024);
-    expect(listBounded(await holding(await objectStreamBomb(480)), [])).toBe('over');
-    for (const name of ['pages-500.pdf', 'text.pdf', 'multilingual.pdf']) expect(typeof listBounded(await holding(fixture(name)), []), name).toBe('object');
+    expect(await listBounded(await holding(await objectStreamBomb(480)), [])).toBe('over');
+    for (const name of ['pages-500.pdf', 'text.pdf', 'multilingual.pdf']) expect(typeof (await listBounded(await holding(fixture(name)), [])), name).toBe('object');
   });
 
   it('a call with a bound that is never reached gives no refusal', async () => {

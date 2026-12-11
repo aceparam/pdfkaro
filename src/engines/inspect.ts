@@ -1,12 +1,15 @@
 // Reads one PDF before a job: how many pages it has, or why it cannot be read. Shared by every tool that takes PDFs
 // and uses qpdf. Once qpdf counts the pages, the same qpdf lists every dictionary once and the page-tree check
 // (page-tree.ts, fix-page-tree-counts) walks the tree, so a file PDF.js and qpdf would read as different pages is
-// never listed as ready. It imports only the dictionary reader, never qpdf's update-writing steps.
+// never listed as ready. Before that listing, when qpdf counted the pages with no warning and no password was given,
+// the early estimate (listing-estimate.ts, fix-listing-estimate) may find from the file's own bytes that the listing
+// must pass its cap, and the file is turned away as too many parts without qpdf writing it. It imports only the
+// dictionary reader, never qpdf's update-writing steps.
 
 import { pageTree } from './page-tree';
 import { finished, qpdfFrom, saidInvalidPassword } from './qpdf';
 import { listBounded, maxListingGrowth } from './qpdf-dicts';
-import type { EngineTools, InspectOutcome, Inspector, WalkedPages } from './types';
+import type { EngineTools, InflateStart, InspectOutcome, Inspector, WalkedPages } from './types';
 
 /**
  * The page tree's state after reading: `sound` (it passed), `fails` (it failed the check), `unlisted` (qpdf counted the
@@ -44,7 +47,10 @@ export async function readPdf(
     if (!(Number.isInteger(pages) && pages > 0)) return { outcome: { kind: 'damaged' }, printed, tree: undefined, pageIds: undefined };
     // --show-npages writes no file, so this qpdf may still write its one JSON.
     // Its memory held to the same bound while it lists (`listBounded`): past it, as past the cap, too many parts to check.
-    const listing = listBounded(qpdf, args);
+    // The early estimate runs first only when no password was given and qpdf printed nothing but its answer, so it read
+    // the cross-reference as written (a rebuilt one can place objects differently from the file's own sections).
+    const start = password === undefined && /^\s*\d+\s*$/.test(printed) ? await inflateFrom(tools) : undefined;
+    const listing = await listBounded(qpdf, args, undefined, start ? { file, start } : undefined);
     if (listing === 'over') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'over', pageIds: undefined };
     // qpdf counted the pages but could not list the file, or wrote something else: damaged, with the Repair link.
     if (listing === 'failed') return { outcome: { kind: 'damaged' }, printed, tree: 'unlisted', pageIds: undefined };
@@ -62,6 +68,18 @@ export async function readPdf(
   }
   if (saidInvalidPassword(printed)) return { outcome: password === undefined ? { kind: 'needs-password' } : { kind: 'wrong-password' }, printed, tree: undefined, pageIds: undefined };
   return { outcome: { kind: 'damaged' }, printed, tree: undefined, pageIds: undefined };
+}
+
+/**
+ * The browser's decompressor from the tools the worker or a test passes in, read directly as `qpdfFrom` reads qpdf
+ * (never through shrink.ts's `need`, which would bring that file into the shared reading). None when the tools have
+ * no `inflateStream`: the listing then runs with no estimate.
+ */
+export async function inflateFrom(tools: EngineTools): Promise<InflateStart | undefined> {
+  const make = tools.inflateStream;
+  if (!make) return undefined;
+  const given = (await make()) as { start?: unknown } | undefined;
+  return typeof given?.start === 'function' ? (given.start as InflateStart) : undefined;
 }
 
 export const inspectPdf: Inspector = async (file, password, tools) => (await readPdf(file, password, tools)).outcome;

@@ -301,7 +301,7 @@ describe("Repair's job on a drawing bomb", { timeout: 300_000 }, () => {
     const largeQpdf = await makeQpdf();
     largeQpdf.write('/in.pdf', large);
     expect(largeQpdf.call(['--check', '/in.pdf'], { growth: maxListingGrowth }).refusedGrowth).toBe(true);
-    expect(typeof listBounded(largeQpdf, [])).not.toBe('string');
+    expect(typeof (await listBounded(largeQpdf, []))).not.toBe('string');
     const failed = (await run([large], {}, () => undefined, tools).catch((error: unknown) => error)) as Error;
     expect(failed.name).toBe('PageTooLarge');
   });

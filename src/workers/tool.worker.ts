@@ -99,6 +99,10 @@ const tools = {
       return { image: bitmap, close: () => bitmap.close() };
     },
   }),
+  // The browser's own decompressor, for the early listing estimate every PDF tool's reading makes
+  // (fix-listing-estimate): a new zlib inflater each time `start` is called, fed and read as byte streams. It fetches
+  // nothing; a browser without one throws when `start` is called, and the estimate then gives no answer.
+  inflateStream: async () => ({ start: () => new DecompressionStream('deflate') }),
 } satisfies Record<ToolKey, () => Promise<unknown>>;
 
 // Each library's files, by name, loaded for a step before any file is read (worker-core's `ready`): the same

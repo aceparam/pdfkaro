@@ -19,7 +19,8 @@ import { splitWalked } from '../../src/workers/worker-core';
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
 const makeQpdf = () => createQpdf(async () => require('@neslinesli93/qpdf-wasm'), wasm);
-const tools: EngineTools = { qpdf: makeQpdf };
+// The browser's decompressor too, as the worker hands it, so the reading makes the early listing estimate.
+const tools: EngineTools = { qpdf: makeQpdf, inflateStream: async () => ({ start: () => new DecompressionStream('deflate') }) };
 const fixturesDir = join(__dirname, '../fixtures');
 const fixture = (name: string) => new Uint8Array(readFileSync(join(fixturesDir, name)));
 const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
@@ -459,8 +460,9 @@ describe('the inspector, and the shared readPdf', () => {
       if (read.outcome.kind === 'ready') expect(read.printed).toContain(String(read.outcome.pages));
       // The engine's inspector gives the same outcome for every file in the set: none has a certificate.
       expect(await inspect(fixture(name), password, tools)).toEqual(read.outcome);
-      // Each reading now lists the file once more (fix-page-tree-counts): compress-json-bomb.pdf's listing runs to the
-      // 64 MB cap, about 7 s a reading in Node, three readings here.
+      // Each reading lists the file once more (fix-page-tree-counts); compress-json-bomb.pdf's listing would run to the
+      // 64 MB cap, about 10 s a reading in Node, but the early estimate turns it away first (fix-listing-estimate), so
+      // its three readings here take well under a second each.
     }, 60_000);
   }
 });

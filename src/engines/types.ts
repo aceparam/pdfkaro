@@ -30,6 +30,13 @@ export type Progress =
 export type EngineTools = Record<string, () => Promise<unknown>>;
 
 /**
+ * Starts the browser's own zlib inflater (`tools.inflateStream`, a key marked `'always'` in src/workers/libraries.ts,
+ * which fetches nothing): packed bytes are written to `writable` and unpacked bytes read from `readable`. Used by the
+ * early listing estimate (fix-listing-estimate); engines never start a decompressor themselves (lint).
+ */
+export type InflateStart = () => { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
+
+/**
  * Turns input files into output files. An engine may give no files, meaning the
  * input could not be improved; only a tool whose words say what that means
  * (`noSmaller` in the registry) may do so. For any other tool the page treats
