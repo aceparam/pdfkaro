@@ -1,0 +1,95 @@
+## ADDED Requirements
+
+### Requirement: The Privacy draft names only tools published in its build
+
+Each paragraph, sentence or phrase of the Privacy page that names a tool, or speaks of an input or behaviour only a held tool has, SHALL be shown only in a build that publishes that tool. The page built for launch SHALL describe the published tools only; the full test build SHALL show every paragraph. Releasing a tool SHALL show its words with no edit to the page. (SPEC.md: Whole site; CLAUDE.md: Owner decisions, 11 Dec 2026)
+
+#### Scenario: The launch draft
+
+- **WHEN** the published build makes `/privacy` while the eleven Phase 2 tools are held
+- **THEN** it names no held tool and none of their pages (Crop PDF, Resize pages, the Compress PDF to 100 KB to 2 MB pages, Grayscale PDF, Repair PDF, Flatten PDF, WebP to PDF and TIFF to PDF, PDF to text, Extract images, Fill a form, Edit PDF), says nothing of form answers, placed items, whiteout or the Repair link, and keeps every sentence about the Phase 1 tools, passwords, text, drawings, pictures, the browser, the policy and the host
+
+#### Scenario: Lists of tools in one sentence
+
+- **WHEN** a sentence lists several tools, such as the tools that give no new file when there is nothing to change
+- **THEN** it lists only the published ones, built from the same rule as the pages, and reads as a whole sentence in both builds (in the published build: Compress PDF and Remove a password)
+
+#### Scenario: The full test build
+
+- **WHEN** the full test build makes `/privacy`
+- **THEN** it shows every paragraph of the draft as it is before this change
+
+#### Scenario: A held tool is released
+
+- **WHEN** a tool's hold mark is removed
+- **THEN** its paragraphs and phrases show on the published build's Privacy page with no other edit, and the Privacy guards in the unit tests check them
+
+#### Scenario: The guards follow the build
+
+- **WHEN** the unit tests read the Privacy page as each build renders it
+- **THEN** every guard that needs a tool's sentence checks it only where that tool is published, and a test fails if a held tool's name appears in the launch draft
+
+#### Scenario: A screen reader user reads the launch draft
+
+- **WHEN** a screen reader user moves through the launch draft by headings
+- **THEN** every heading still has at least one paragraph under it, and no empty paragraph, list item or stray comma is left where words were removed
+
+## MODIFIED Requirements
+
+### Requirement: The Privacy draft says what following a link tells GitHub
+
+While it is a draft, the Privacy page SHALL say what following a next step, or the Repair link where Repair PDF is published, can tell GitHub, as the scenarios list, and that nothing of the file goes with it; each tool it names SHALL be published in that build. (SPEC.md: Whole site; CLAUDE.md: Owner decisions, 7 Dec 2026 and 11 Dec 2026)
+
+#### Scenario: The next-steps paragraph
+
+- **WHEN** the unit tests read the Privacy page's section on what GitHub can tell
+- **THEN** it says, as a draft, that a next step shows only when a job gave one file and never for a zip, text or no new file; that one file on Split PDF means the file had one page; where Compress to a target size is published, that on its pages the links show whether or not the target was reached; that the time of the request tells roughly when the job finished; and that nothing of the file goes with it
+
+#### Scenario: Pictures with next steps
+
+- **WHEN** the unit tests read the paragraph while PDF to JPG and PNG, and Extract images where it is published, name Image to PDF
+- **THEN** it also says that one file there means one page, and, where Extract images is published, exactly one picture this tool copies, and that Extract images uses the same link for a JPG and a PNG
+
+#### Scenario: Tools that give no new file when there is nothing to change
+
+- **WHEN** the unit tests read the paragraph while Compress PDF, Crop PDF, Resize pages, Grayscale PDF, Repair PDF, Flatten PDF or Remove a password is published and names a next step
+- **THEN** it also says that on each of those published pages a job gives a new file only when there was something to change, so following a link there can tell GitHub the file had something to change, and on Remove a password that it had a password or restrictions; a unit test fails if a tool with that outcome names a step and the sentence leaves its page out
+
+#### Scenario: How GitHub can tell
+
+- **WHEN** the unit tests read the next-steps paragraph, and the Repair paragraph where Repair PDF is published
+- **THEN** each says GitHub can tell this for example through the address the browser sends, and that dropping that address would not stop requests being linked by IP address and timing, with no absolute claim and no word from "Banned patterns"
+
+#### Scenario: Next steps are removed
+
+- **WHEN** no published tool names a next step but the paragraph is still on the page
+- **THEN** a unit test fails and says to remove or reword it
+
+### Requirement: The test of what the host sees
+
+An end-to-end test SHALL serve each built site (the published build, and the full test build for held tools) from a local server that sends GitHub Pages' cache headers and records each request it receives. For every tool page it SHALL pick several different inputs, each in a fresh browser, run a job where one can run, and fail unless the server's record after the pick and after the main button is the same for every input. A slow mode SHALL repeat key comparisons. Every request SHALL pass the no-upload watcher. (SPEC.md: Browser tools; Definition of done)
+
+#### Scenario: Every tool page is covered
+
+- **WHEN** the test runs
+- **THEN** it covers every tool page in the registry, each against the build that publishes it (Phase 1 pages against the published build, held pages against the full test build), and a tool page with no inputs listed in its table fails the test
+
+#### Scenario: An engine fetches something for some files only
+
+- **WHEN** a change makes a tool fetch a file for some inputs and not others, such as `fflate` only for files with lossless pictures
+- **THEN** the test fails, naming the page and the inputs, with the requests expected and those received
+
+#### Scenario: Slow mode
+
+- **WHEN** the server holds back PDF.js's files for longer than the thumbnail limit
+- **THEN** the test compares `text.pdf` with `damaged-xref.pdf` on one PDF page, and one file with three on Merge PDF, and fails if any request differs or is repeated
+
+#### Scenario: Each request is checked for file data
+
+- **WHEN** the test records the requests of a pick and a job
+- **THEN** each one passes the no-upload watcher against that tool's exact list of files, built from the engine's declared libraries and its static imports, with the file names and any password as secrets
+
+#### Scenario: Files the browser already holds
+
+- **WHEN** the browser answers a request from its own cache within the cache lifetime the server sends
+- **THEN** the server records nothing for it, as the host would record nothing, because no compared browser context routes or replays requests
