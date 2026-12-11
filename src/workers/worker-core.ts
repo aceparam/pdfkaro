@@ -209,9 +209,9 @@ export function createHandler(deps: WorkerDeps) {
     deps.post({ type: 'prepared', requestId: 0 });
   });
   const hold = deps.settleHoldMs ?? settleHoldMs;
-  // One hold for the whole worker (fix-reading-comparison, design decision 2): started at the first wait, and once it
-  // has passed every later reading or reading failure is posted at once, so a several-file tool or a password typed
-  // again never waits a second hold on a link that never delivers the set.
+  // One hold for the whole worker (fix-reading-comparison, design decision 4), used only before a reading failure is
+  // posted: started at the first wait, and once it has passed every later reading failure is posted at once, so a
+  // several-file tool or a password typed again never waits a second hold on a link that never delivers the set.
   let holding: Promise<void> | null = null;
   /** Waits until the set has settled, or this worker's one hold has passed, whichever is first. */
   function settledOrHeld(): Promise<void> {
@@ -546,16 +546,15 @@ export function createHandler(deps: WorkerDeps) {
         // A tool with no reader of its own is ready with 0 pages; a form engine must read, so for it that is a failure below.
         const read: unknown = inspect ? await guarded(async () => inspect(await bytesOf(data.file), data.password, tools)) : { kind: 'ready', pages: 0 };
         // The walked page ids are taken off before anything is checked or posted: they stay in this worker.
-        const { outcome: given, walked } = splitWalked(read);
+        const { outcome, walked } = splitWalked(read);
         if (data.documentKey !== undefined) {
           walkedFor.delete(data.documentKey);
           comparedEnds.delete(data.documentKey);
         }
         // Only an outcome in its exact shape and within the limits, so the page never drops it and leaves the row on
         // "Getting ready"; and one beyond the shared ones only from an engine that declared it, so the page has words for it.
-        if (!isInspectOutcome(given)) throw new Error('The engine gave an outcome of the wrong shape.');
-        if (!declared(engine, given)) throw new Error('The engine gave an outcome it did not declare.');
-        const outcome: InspectOutcome = given;
+        if (!isInspectOutcome(outcome)) throw new Error('The engine gave an outcome of the wrong shape.');
+        if (!declared(engine, outcome)) throw new Error('The engine gave an outcome it did not declare.');
         // A ready PDF whose walk was kept: before the file's first drawing in this worker, PDF.js's own count and its first
         // and last pages are compared with it (sameTree). The reading's qpdf has been let go (it lived inside the engine's
         // reading); only the ids are kept, and the outcome is posted at once, never waiting for PDF.js.

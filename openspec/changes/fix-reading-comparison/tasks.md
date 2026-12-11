@@ -5,7 +5,7 @@ No registry entry, engine, page, page text, dependency or `LICENSES.md` line cha
 ## 1. Worker
 
 - [x] 1.1 First route, built and dropped: every ready reading waited for the pick set (held) and compared before posting. The browser checks failed it against tool-page "A thumbnail never holds up the job" (design decision 1).
-- [x] 1.2 In `src/workers/worker-core.ts`, remove `pdfjsAgrees`; before every thumbnail and preview, compare the count and the first and last pages once per file (`sameTree`, `comparedEnds`, cleared by a new reading and by `forget`), on the kept document; give `settledOrHeld()` one deadline per worker, answering `'settled'` or `'held'` (design decisions 1 to 4); update the comments.
+- [x] 1.2 In `src/workers/worker-core.ts`, remove `pdfjsAgrees`; before every thumbnail and preview, compare the count and the first and last pages once per file (`sameTree`, `comparedEnds`, cleared by a new reading and by `forget`), on the kept document; give `settledOrHeld()` one deadline per worker (design decisions 1 to 4); update the comments.
 
 ## 2. Unit tests
 

@@ -32,7 +32,7 @@ The tool-page requirement "A thumbnail never holds up the job" (SPEC.md "States 
 
 3. **Unknown stays unknown.** A document PDF.js cannot open within its bounds, or an end it cannot find: no picture or a picture as before, and the qpdf check alone decides, as today.
 
-4. **One hold per worker for reading failures.** `settledOrHeld()` gets one deadline per worker, started at its first call and latched once passed, answering `'settled'` or `'held'`; later failures in that worker post at once (architect and security, stage 1, found the per-call timer; it matters now only for failures, which several damaged files on a slow link could meet one after another).
+4. **One hold per worker for reading failures.** `settledOrHeld()` gets one deadline per worker, started at its first call and latched once passed; later failures in that worker post at once (architect and security, stage 1, found the per-call timer; it matters now only for failures, which several damaged files on a slow link could meet one after another).
 
 ## Effect on weight, WebAssembly and requests
 
