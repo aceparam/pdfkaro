@@ -25,7 +25,7 @@ const words = {
   title: 'Convert PDF to text in your browser - PDFkaro',
   description: 'Copy the text of a PDF into a plain text file. The file stays on your device and is not uploaded.',
   heading: 'Convert PDF to text',
-  sentence: 'Copy the text of a PDF into a plain text file. Files stay on your device.',
+  sentence: 'Copy the text of a PDF into a plain text file. Your file stays on your device.',
   button: 'Convert to text and download',
   done: 'Your text file is ready',
   failed: 'The conversion did not finish.',

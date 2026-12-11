@@ -677,7 +677,7 @@ export const tools: Tool[] = [
         title: 'Split a PDF file in your browser - PDFkaro',
         description: 'Cut one PDF into several files at the pages you choose, or one file per page. The file stays on your device and is not uploaded.',
         heading: 'Split a PDF file',
-        sentence: 'Cut one PDF into several. Files stay on your device.',
+        sentence: 'Cut one PDF into several. Your file stays on your device.',
       },
     ],
     widget: {
@@ -724,7 +724,7 @@ export const tools: Tool[] = [
         title: 'Extract pages from a PDF in your browser - PDFkaro',
         description: 'Copy the pages you choose from a PDF into a new file. The file stays on your device and is not uploaded.',
         heading: 'Extract pages from a PDF',
-        sentence: 'Copy the pages you choose into a new PDF. Files stay on your device.',
+        sentence: 'Copy the pages you choose into a new PDF. Your file stays on your device.',
       },
     ],
     widget: {
@@ -770,7 +770,7 @@ export const tools: Tool[] = [
         title: 'Delete pages from a PDF in your browser - PDFkaro',
         description: 'Remove the pages you choose from a PDF. The file stays on your device and is not uploaded.',
         heading: 'Delete pages from a PDF',
-        sentence: 'Remove the pages you choose from a PDF. Files stay on your device.',
+        sentence: 'Remove the pages you choose from a PDF. Your file stays on your device.',
       },
     ],
     widget: {
@@ -1506,7 +1506,7 @@ export const tools: Tool[] = [
         title: 'Convert PDF to JPG in your browser - PDFkaro',
         description: 'Turn each page of a PDF into a JPG picture. The file stays on your device and is not uploaded.',
         heading: 'Convert PDF to JPG',
-        sentence: 'Turn each page of a PDF into a JPG picture. Files stay on your device.',
+        sentence: 'Turn each page of a PDF into a JPG picture. Your file stays on your device.',
         preset: { format: 'jpg' },
         words: {
           actionLabel: 'Convert to JPG and download',
@@ -1521,7 +1521,7 @@ export const tools: Tool[] = [
         title: 'Convert PDF to PNG in your browser - PDFkaro',
         description: 'Turn each page of a PDF into a PNG picture. The file stays on your device and is not uploaded.',
         heading: 'Convert PDF to PNG',
-        sentence: 'Turn each page of a PDF into a PNG picture. Files stay on your device.',
+        sentence: 'Turn each page of a PDF into a PNG picture. Your file stays on your device.',
         preset: { format: 'png' },
         words: {
           actionLabel: 'Convert to PNG and download',
@@ -1575,7 +1575,7 @@ export const tools: Tool[] = [
         title: 'Convert PDF to text in your browser - PDFkaro',
         description: 'Copy the text of a PDF into a plain text file. The file stays on your device and is not uploaded.',
         heading: 'Convert PDF to text',
-        sentence: 'Copy the text of a PDF into a plain text file. Files stay on your device.',
+        sentence: 'Copy the text of a PDF into a plain text file. Your file stays on your device.',
       },
     ],
     widget: {
@@ -1634,7 +1634,7 @@ export const tools: Tool[] = [
         title: 'Extract images from a PDF in your browser - PDFkaro',
         description: 'Save the pictures inside a PDF as JPG and PNG files. The file stays on your device and is not uploaded.',
         heading: 'Extract images from a PDF',
-        sentence: 'Save the pictures inside a PDF as JPG and PNG files. Files stay on your device.',
+        sentence: 'Save the pictures inside a PDF as JPG and PNG files. Your file stays on your device.',
       },
     ],
     widget: {

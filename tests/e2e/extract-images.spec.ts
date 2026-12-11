@@ -26,7 +26,7 @@ const words = {
   title: 'Extract images from a PDF in your browser - PDFkaro',
   description: 'Save the pictures inside a PDF as JPG and PNG files. The file stays on your device and is not uploaded.',
   heading: 'Extract images from a PDF',
-  sentence: 'Save the pictures inside a PDF as JPG and PNG files. Files stay on your device.',
+  sentence: 'Save the pictures inside a PDF as JPG and PNG files. Your file stays on your device.',
   button: 'Extract images and download',
   done: 'Your download is ready',
   failed: 'The pictures could not be copied out.',

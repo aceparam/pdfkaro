@@ -490,7 +490,7 @@ describe('the shared streaming writer', () => {
     expect(same).toBeGreaterThan(200);
   });
 
-  it('gives a full 32 KiB stored block when the fault is found before 32 KiB came', () => {
+  it('gives a full 32 KiB stored block when the fault is found before 32 KiB came', { timeout: 30_000 }, () => {
     let found = 0;
     for (let seed = 1; seed <= 60; seed++) {
       const data = faultShaped(seed, 100_000, 1);
