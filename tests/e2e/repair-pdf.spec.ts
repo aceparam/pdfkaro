@@ -21,6 +21,7 @@ import { headersRead, traces, violations, watch } from './no-upload';
 import { toolFiles } from './tool-files';
 import { bytesOf, damagedCopy, deflated, handPdf, hostile, latin1, onePage, streamBody, zeroBomb } from '../unit/repair-helpers';
 import { certificatePdf } from '../unit/unlock-helpers';
+import { heldTag } from './pages';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -189,6 +190,10 @@ async function routeEngine(context: BrowserContext, first: string, then: string)
 
 // ---------------------------------------------------------------------------
 
+// Every test of this held tool's page carries its tag (hold-phase-2-tools, design decision 9): @held while the tool is held
+// back, so they run in the full test build's projects only, and move to the published build when it is released. Not
+// re-indented, so every multi-line string keeps its bytes.
+test.describe('Repair PDF', heldTag('repair-pdf'), () => {
 test.describe('choosing a file', () => {
   test('the page: its words and the picker alone; "Getting ready" first; damaged-xref.pdf listed with 3 pages and its size, no damaged notice, focus on the main button and the status line said once', async ({ page }) => {
     await openPage(page);
@@ -638,4 +643,4 @@ test.describe('nothing is uploaded', () => {
     expect(heard.errors).toEqual([]);
   });
 });
-
+});

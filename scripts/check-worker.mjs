@@ -5,13 +5,15 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
-const assets = join('dist', '_astro');
+// The built folder: dist by default, or the one named (dist-all for the full test build, hold-phase-2-tools).
+const builtDir = process.argv[2] ?? 'dist';
+const assets = join(builtDir, '_astro');
 const fail = (message) => {
   console.error(message);
   process.exit(1);
 };
 
-if (!existsSync(assets)) fail('There is no dist/_astro folder. Run the build first.');
+if (!existsSync(assets)) fail(`There is no ${builtDir}/_astro folder. Run the build first.`);
 
 const files = readdirSync(assets);
 const workers = files.filter((name) => /^tool\.worker-[A-Za-z0-9_-]{8}\.js$/.test(name));
@@ -663,7 +665,7 @@ const { shippedWorker } = await import('./pdfjs-guard-plugin.mjs');
 const { changedFileNotice, pdfjsVersion } = await import('./pdfjs-guard.mjs');
 const walkDist = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walkDist(join(dir, entry.name)) : [join(dir, entry.name)]));
-const distFiles = walkDist('dist');
+const distFiles = walkDist(builtDir);
 let guardedNote = '';
 if (pdfjsWorker.length === 1) {
   const name = pdfjsWorker[0];

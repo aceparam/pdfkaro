@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test, type PolicyViolation } from './fixtures';
-import { allPages } from './pages';
+import { allPages, heldTag, heldTagFor } from './pages';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string) => join(here, '../fixtures', name);
@@ -40,7 +40,7 @@ async function otherOriginHits(context: BrowserContext, baseURL: string) {
 
 test.describe('every page carries the policy', () => {
   for (const path of allPages) {
-    test(`${path} has one policy tag, first after the character set tag @desktop`, async ({ page, request }) => {
+    test(`${path} has one policy tag, first after the character set tag @desktop`, heldTagFor(path), async ({ page, request }) => {
       const html = await (await request.get(path)).text();
       expect(html.match(/http-equiv="Content-Security-Policy"/g)).toHaveLength(1);
       expect(html).toMatch(/<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="([^"]+)">/);
@@ -196,7 +196,7 @@ test.describe('real jobs run under the policy, with no violation', () => {
     expect(workers.every((url) => url.startsWith('blob:'))).toBe(true);
   });
 
-  test('PDF to text (PDF.js reading text, a text file made)', async ({ page }) => {
+  test('PDF to text (PDF.js reading text, a text file made)', heldTag('pdf-to-text'), async ({ page }) => {
     const workers = startedWorkers(page);
     await open(page, '/pdf-to-text');
     await page.locator('input[type=file]').first().setInputFiles(fixture('multilingual.pdf'));
@@ -206,7 +206,7 @@ test.describe('real jobs run under the policy, with no violation', () => {
     expect(workers.every((url) => url.startsWith('blob:'))).toBe(true);
   });
 
-  test('Extract images (qpdf, the content reader, the PNG writer, a zip made)', async ({ page }) => {
+  test('Extract images (qpdf, the content reader, the PNG writer, a zip made)', heldTag('extract-images'), async ({ page }) => {
     const workers = startedWorkers(page);
     await open(page, '/extract-images-from-pdf');
     await page.locator('input[type=file]').first().setInputFiles(fixture('compress-scans.pdf'));
@@ -225,7 +225,7 @@ test.describe('real jobs run under the policy, with no violation', () => {
     await expect(page.getByRole('heading', { name: 'Your signed file is ready' })).toBeVisible({ timeout: 60000 });
   });
 
-  test('WebP and TIFF to PDF (the browser decoding a WebP in the worker, and a canvas JPG)', async ({ page }) => {
+  test('WebP and TIFF to PDF (the browser decoding a WebP in the worker, and a canvas JPG)', heldTag('webp-tiff-to-pdf'), async ({ page }) => {
     const workers = startedWorkers(page);
     await open(page, '/webp-to-pdf');
     await page.locator('input[type=file]').first().setInputFiles([fixture('webp-tiff/alpha-lossy.webp'), fixture('webp-tiff/jpeg-strips.tif')]);

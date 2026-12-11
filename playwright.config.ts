@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { defineConfig, devices, firefox } from '@playwright/test';
+import { allToolsOrigin } from './src/site';
 
 // The Content Security Policy checks (csp.spec.ts) also run in Firefox. This project has no grepInvert, so
 // csp.spec.ts's @desktop tests (the tag on every page) run in it too, by intent. PDF.js's bounds (thumbnail-cap.spec.ts)
@@ -9,9 +10,39 @@ import { defineConfig, devices, firefox } from '@playwright/test';
 // WebKit is not run (owner, 22 Nov 2026): Playwright's WebKit does not report a worker started inside a worker
 // (CI run 44998603164), so the policy in PDF.js's worker is checked by hand in Safari instead (issue #7).
 const firefoxHere = Boolean(process.env.CI) || existsSync(firefox.executablePath());
+const firefoxMatch = /(csp|thumbnail-cap|listing-estimate)\.spec\.ts/;
+
+// Two builds (hold-phase-2-tools): the published build in dist/, with no held tool, and the full test build in dist-all/,
+// every declared tool (npm run build:all). A test of a held tool's page carries the tag @held, read from the registry
+// (heldTag in tests/e2e/pages.ts), and runs only in the all-* projects, against dist-all/; every other test runs only in
+// the published build's projects, so each test runs in exactly one build. `metadata.build` tells a test which build it
+// is reading. In CI the full build always exists; elsewhere its projects and server run only where dist-all/ is built.
+const published = { build: 'published' };
+const full = { build: 'all' };
+const allPort = process.env.ALL_PORT ?? new URL(allToolsOrigin).port;
+const allOrigin = `http://localhost:${allPort}`;
+const allHere = Boolean(process.env.CI) || existsSync('dist-all');
+
 const otherEngines = [{ name: 'firefox', browser: firefox, device: devices['Desktop Firefox'] }]
   .filter(() => firefoxHere)
-  .map(({ name, device }) => ({ name, use: { ...device, viewport: { width: 1280, height: 800 } }, testMatch: /(csp|thumbnail-cap|listing-estimate)\.spec\.ts/ }));
+  .map(({ name, device }) => ({ name, use: { ...device, viewport: { width: 1280, height: 800 } }, testMatch: firefoxMatch, grepInvert: /@held/, metadata: published }));
+
+const allProjects = allHere
+  ? [
+      { name: 'all-phone', use: { baseURL: allOrigin, viewport: { width: 360, height: 740 } }, grep: /@held/, grepInvert: /@desktop/, testIgnore: [/performance\.spec\.ts/, /harness\//], metadata: full },
+      { name: 'all-desktop', use: { baseURL: allOrigin, viewport: { width: 1280, height: 800 } }, grep: /@held/, testIgnore: [/performance\.spec\.ts/, /harness\//], metadata: full },
+      ...(firefoxHere
+        ? [{ name: 'all-firefox', use: { ...devices['Desktop Firefox'], baseURL: allOrigin, viewport: { width: 1280, height: 800 } }, testMatch: firefoxMatch, grep: /@held/, metadata: full }]
+        : []),
+    ]
+  : [];
+
+// Timing checks run last and alone: the published build's after every other project of both builds, then the full
+// build's. Each list names only projects present on this machine.
+const beforeTiming = ['phone', 'desktop', ...otherEngines.map((project) => project.name), ...allProjects.map((project) => project.name)];
+const allTiming = allHere
+  ? [{ name: 'all-performance', use: { baseURL: allOrigin, viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, grep: /@held/, dependencies: ['performance'], metadata: full }]
+  : [];
 
 // The port the built site is served on: 4321 by default, which must equal the origin a build with no SITE_ORIGIN writes
 // (defaultOrigin in src/site.ts). To run on another port, build with SITE_ORIGIN=http://localhost:<port> and set
@@ -51,11 +82,13 @@ export default defineConfig({
   },
   projects: [
     // Tests tagged @desktop need a mouse or need to run only once.
-    { name: 'phone', use: { viewport: { width: 360, height: 740 } }, grepInvert: /@desktop/, testIgnore: [/performance\.spec\.ts/, /harness\//] },
-    { name: 'desktop', use: { viewport: { width: 1280, height: 800 } }, testIgnore: [/performance\.spec\.ts/, /harness\//] },
+    { name: 'phone', use: { viewport: { width: 360, height: 740 } }, grepInvert: /@desktop|@held/, testIgnore: [/performance\.spec\.ts/, /harness\//], metadata: published },
+    { name: 'desktop', use: { viewport: { width: 1280, height: 800 } }, grepInvert: /@held/, testIgnore: [/performance\.spec\.ts/, /harness\//], metadata: published },
     // Timing checks run last, at phone size, once the other projects are done, so no other browser competes for the machine.
-    { name: 'performance', use: { viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, dependencies: ['phone', 'desktop'] },
+    { name: 'performance', use: { viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, grepInvert: /@held/, dependencies: beforeTiming, metadata: published },
     ...otherEngines,
+    ...allProjects,
+    ...allTiming,
     ...harnessProjects,
   ],
   webServer: [
@@ -65,6 +98,16 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       env: { ASTRO_TELEMETRY_DISABLED: '1' },
     },
+    ...(allHere
+      ? [
+          {
+            command: `npm run preview -- --port ${allPort} --ignore-lock`,
+            url: `${allOrigin}/merge-pdf`,
+            reuseExistingServer: !process.env.CI,
+            env: { ASTRO_TELEMETRY_DISABLED: '1', PDFKARO_ALL_TOOLS: '1' },
+          },
+        ]
+      : []),
     ...(harnessHere
       ? [
           {
