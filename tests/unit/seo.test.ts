@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { footerLinks, siteName, type FooterLink } from '../../src/site';
 import { groups, tools, type Tool } from '../../src/tools/registry';
-import { allPages, findPage, hubPages } from '../../src/tools/queries';
+import { allPages, findPage, hubPages, toolsInBuild } from '../../src/tools/queries';
 import { jsonForScript, robotsTxt, sitemapPaths, sitemapXml, toolStructuredData } from '../../src/tools/seo';
 
 const origin = 'https://example.org';
@@ -116,6 +116,19 @@ describe('sitemapPaths', () => {
     expect(paths).not.toContain('/read-and-check');
     expect(paths).not.toContain('/404');
     for (const link of footerLinks.filter((each) => !each.written)) expect(paths).not.toContain(link.href);
+  });
+
+  it('lists, in each build, the home page, the six hubs and the pages that build publishes, and no held page in the published build (hold-phase-2-tools)', () => {
+    for (const all of [false, true]) {
+      const published = toolsInBuild(tools, all);
+      const built = sitemapPaths(hubPages(groups, published, tools, '/'), published, footerLinks);
+      // Counts derived from the rule, never pinned: today 24 for the published build and 40 for the full test build.
+      expect(built, String(all)).toHaveLength(1 + 6 + allPages(published).length);
+      expect(built.slice(1, 7), String(all)).toEqual(['/organise-pages', '/make-smaller-and-fix', '/convert-to-pdf', '/convert-from-pdf', '/edit-and-sign', '/protect']);
+      for (const link of footerLinks.filter((each) => !each.written)) expect(built).not.toContain(link.href);
+    }
+    const launch = sitemapPaths(hubPages(groups, toolsInBuild(tools, false), tools, '/'), toolsInBuild(tools, false), footerLinks);
+    for (const tool of tools.filter((each) => each.held)) for (const page of tool.pages) expect(launch, page.slug).not.toContain(`/${page.slug}`);
   });
 
   it('lists a footer page once it is written', () => {

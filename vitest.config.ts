@@ -3,16 +3,29 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   // As in astro.config.mjs: PDF.js's Type 1 fonts and decoders are bundled as data.
   assetsInclude: ['**/*.pfb', '**/*.wasm'],
-  // The harness build's flag, true here so unit tests see the harness tool's placement line (add-page-placement,
-  // decisions 2 and 9, option (a)). That the published build folds it away is proven by the build guard and
-  // check:harness, never by Vitest.
-  // The full test build's flag (hold-phase-2-tools), false here: unit tests pass toolsInBuild either value themselves.
-  define: { 'import.meta.env.PDFKARO_HARNESS': 'true', 'import.meta.env.PDFKARO_ALL_TOOLS': 'false' },
   test: {
-    environment: 'node',
-    include: ['tests/unit/**/*.test.{ts,tsx}'],
-    // PDF.js's worker guarded as the site ships it (scripts/pdfjs-guard.mjs): written once per run, loaded only when PDF.js asks for it (tests/unit/setup-pdfjs.ts).
-    globalSetup: ['tests/unit/global-pdfjs.ts'],
-    setupFiles: ['tests/unit/setup-pdfjs.ts'],
+    projects: [
+      {
+        extends: true,
+        // The harness build's flag, true here so unit tests see the harness tool's placement line (add-page-placement,
+        // decisions 2 and 9, option (a)). That the published build folds it away is proven by the build guard and
+        // check:harness, never by Vitest. The full test build's flag (hold-phase-2-tools), false here: unit tests pass
+        // toolsInBuild either value themselves. Set on this project only, so the Astro project's config, which reads
+        // the real environment, never sees them.
+        define: { 'import.meta.env.PDFKARO_HARNESS': 'true', 'import.meta.env.PDFKARO_ALL_TOOLS': 'false' },
+        test: {
+          name: 'unit',
+          environment: 'node',
+          include: ['tests/unit/**/*.test.{ts,tsx}'],
+          // Rendered through Astro's own pipeline, in the project below.
+          exclude: ['tests/unit/privacy-page.test.ts'],
+          // PDF.js's worker guarded as the site ships it (scripts/pdfjs-guard.mjs): written once per run, loaded only when PDF.js asks for it (tests/unit/setup-pdfjs.ts).
+          globalSetup: ['tests/unit/global-pdfjs.ts'],
+          setupFiles: ['tests/unit/setup-pdfjs.ts'],
+        },
+      },
+      // The Privacy page's body rendered with Astro's container API, once for each build (hold-phase-2-tools, design decision 7).
+      './vitest.astro.config.ts',
+    ],
   },
 });
