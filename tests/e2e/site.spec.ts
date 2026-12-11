@@ -332,8 +332,10 @@ async function sitemapPaths(request: import('@playwright/test').APIRequestContex
 
 async function expectBuildLists(page: import('@playwright/test').Page, request: import('@playwright/test').APIRequestContext, baseURL: string, build: Build) {
   const tools = toolPagesIn(build);
-  expect(await homeToolLinks(page)).toEqual(tools);
   const hubs = hubsIn(build);
+  // The home page lists the tools group by group, as the hubs do; the sitemap in registry order.
+  expect(await homeToolLinks(page)).toEqual(hubs.flatMap((hub) => hub.items.map((item) => item.href)));
+  expect([...(await homeToolLinks(page))].sort()).toEqual([...tools].sort());
   for (const hub of hubs) {
     await page.goto(`/${hub.slug}`);
     await expect(page).toHaveTitle(hub.title);
