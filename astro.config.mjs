@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { withPolicy } from './scripts/csp.mjs';
 import { pdfkaroGuardedPdfjs } from './scripts/pdfjs-guard-plugin.mjs';
 import { harnessGuard, harnessReport, reportProblems } from './scripts/harness-guard.mjs';
-import { defaultOrigin, isSiteBase, isSiteOrigin } from './src/site.ts';
+import { allToolsOrigin, defaultOrigin, isSiteBase, isSiteOrigin } from './src/site.ts';
 
 // The site normally sits at the root of its address. A preview on GitHub Pages
 // sits under the repo name instead, such as /pdfkaro, and sets SITE_BASE to say so.
@@ -14,6 +14,18 @@ const base = process.env.SITE_BASE || '/';
 
 // The harness build (npm run build:harness, add-page-placement): a test build only, into dist-harness/.
 const harness = process.env.PDFKARO_HARNESS === '1';
+
+// The full test build (npm run build:all, hold-phase-2-tools): every declared tool, held ones included, into dist-all/.
+// Only unset or "1" is taken, so a mis-set flag can never publish held pages by accident; the harness build is the
+// published registry plus its own pages, so the two flags never go together.
+const allToolsValue = process.env.PDFKARO_ALL_TOOLS;
+if (allToolsValue !== undefined && allToolsValue !== '1') {
+  throw new Error(`PDFKARO_ALL_TOOLS must be unset or "1", not "${allToolsValue}".`);
+}
+const allTools = allToolsValue === '1';
+if (allTools && harness) {
+  throw new Error('PDFKARO_ALL_TOOLS and PDFKARO_HARNESS cannot be set together: the harness build is the published build plus its test pages.');
+}
 
 // The base ends up in every link and script address, so only a plain path is taken.
 if (!isSiteBase(base)) {
@@ -23,11 +35,17 @@ if (!isSiteBase(base)) {
 // The origin goes in front of every absolute address the site writes: canonical tags,
 // social tags, the JSON-LD, the sitemap and robots.txt. With no setting it is the local
 // preview address, so no build names a domain the owner has not given.
-const origin = process.env.SITE_ORIGIN || defaultOrigin;
+const origin = process.env.SITE_ORIGIN || (allTools ? allToolsOrigin : defaultOrigin);
 if (!isSiteOrigin(origin)) {
   throw new Error(
     `SITE_ORIGIN must be a plain origin: "https://" and a lower-case host, with no port, path, query or trailing slash, such as "https://example.org", or "http://localhost:" and a port. It is "${origin}".`,
   );
+}
+
+/** The build flags as Vite defines them: each a boolean written as JSON, under a name outside import.meta.env. */
+export function buildFlags(harness, allTools) {
+  if (typeof harness !== 'boolean' || typeof allTools !== 'boolean') throw new Error('The build flags must be booleans.');
+  return { __PDFKARO_HARNESS__: JSON.stringify(harness), __PDFKARO_ALL_TOOLS__: JSON.stringify(allTools) };
 }
 
 // Every built page gets its Content Security Policy as a meta tag, straight
@@ -96,7 +114,10 @@ export default defineConfig({
   vite: {
     // The harness build's flag (add-page-placement, design decision 9), always defined as a constant, so the published
     // build sees a literal false and folds every branch on it away, in the page and the worker bundles alike.
-    define: { 'import.meta.env.PDFKARO_HARNESS': JSON.stringify(harness) },
+    // The full test build's flag (hold-phase-2-tools), a constant too; read only by src/tools/published.ts at build time.
+    // Both named outside import.meta.env, so Astro's env plugin can never put a .env file's text in their place past the
+    // checks above (stage 2 security); tests/unit/build-flags.test.ts holds them to booleans.
+    define: buildFlags(harness, allTools),
     // Workers are ES modules, so each tool's engine stays its own file and is
     // fetched only when that tool runs.
     // PDF.js's worker is shipped with PDFkaro's bounds added (scripts/pdfjs-guard-plugin.mjs). The tool worker imports it,
@@ -156,4 +177,6 @@ export default defineConfig({
   integrations: [react(), cspMeta(), ...(harness ? [harnessPages()] : [])],
   // The harness build writes to its own folder, so it never empties dist/ under a running server.
   ...(harness ? { outDir: './dist-harness' } : {}),
+  // The full test build writes to its own folder too.
+  ...(allTools ? { outDir: './dist-all' } : {}),
 });

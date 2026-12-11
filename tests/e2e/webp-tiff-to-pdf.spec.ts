@@ -17,6 +17,7 @@ import { toolFiles } from './tool-files';
 import { strictPdf } from '../unit/strict-flate';
 import { buildTiff, plainEntries } from '../unit/tiff-helpers';
 import { webpWithDetails } from '../unit/webp-helpers';
+import { heldTag } from './pages';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -99,6 +100,10 @@ async function decoded(bytes: Uint8Array) {
   return Buffer.from(tool.read('/q.pdf')).toString('latin1');
 }
 
+// Every test of this held tool's page carries its tag (hold-phase-2-tools, design decision 9): @held while the tool is held
+// back, so they run in the full test build's projects only, and move to the published build when it is released. Not
+// re-indented, so every multi-line string keeps its bytes.
+test.describe('WebP and TIFF to PDF', heldTag('webp-tiff-to-pdf'), () => {
 test.describe('the two pages', () => {
   for (const each of [
     { path: '/webp-to-pdf', title: 'Convert WebP to PDF in your browser - PDFkaro', heading: 'Convert WebP to PDF', sentence: 'Turn one or more WebP pictures into one PDF. Files stay on your device.' },
@@ -387,4 +392,5 @@ test.describe('nothing is uploaded', () => {
     expect(address.search).toBe('');
     expect(address.hash).toBe('');
   });
+});
 });

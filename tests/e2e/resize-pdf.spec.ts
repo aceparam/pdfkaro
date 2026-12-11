@@ -17,6 +17,7 @@ import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
+import { heldTag } from './pages';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -212,6 +213,10 @@ async function routeEngine(context: BrowserContext, first: string, then: string)
 
 // ---------------------------------------------------------------------------
 
+// Every test of this held tool's page carries its tag (hold-phase-2-tools, design decision 9): @held while the tool is held
+// back, so they run in the full test build's projects only, and move to the published build when it is released. Not
+// re-indented, so every multi-line string keeps its bytes.
+test.describe('Resize pages', heldTag('resize-pdf'), () => {
 test.describe('choosing a file', () => {
   test('"Getting ready" first; then one row with its first page, pages and size, no summary line; then "Paper size" with A4 chosen and focused, then the main button; the status line said once', async ({ page }) => {
     await openPage(page);
@@ -652,4 +657,5 @@ test.describe('nothing is uploaded', () => {
     await expectNothingHeld(page, context, secrets, heard.said);
     expect(heard.errors).toEqual([]);
   });
+});
 });

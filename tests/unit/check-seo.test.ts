@@ -31,6 +31,8 @@ const toolPage = (slug: string, name: string) => ({
 const tools = [
   { id: 'merge-pdf', group: 'organise', runsIn: 'browser', phase: 1, accepts: [], related: [], pages: [toolPage('merge-pdf', 'Merge PDF'), toolPage('split-pdf', 'Split PDF')] },
   { id: 'unlock-pdf', group: 'protect', runsIn: 'browser', phase: 1, accepts: [], related: [], pages: [toolPage('unlock-pdf', 'Remove a password')] },
+  // Held back from the published build (hold-phase-2-tools): the good site has no page for it.
+  { id: 'repair-pdf', group: 'organise', runsIn: 'browser', phase: 2, held: true, accepts: [], related: [], pages: [toolPage('repair-pdf', 'Repair PDF')] },
 ] as unknown as Tool[];
 
 const footer: FooterLink[] = [
@@ -158,10 +160,13 @@ describe('the search check', () => {
   });
 
   it('takes its settings as the build does, and refuses others', () => {
-    expect(settings({})).toEqual({ origin: 'http://localhost:4321', base: '/' });
-    expect(settings({ SITE_ORIGIN: origin, SITE_BASE: '/pdfkaro' })).toEqual({ origin, base: '/pdfkaro' });
+    expect(settings({})).toEqual({ origin: 'http://localhost:4321', base: '/', all: false });
+    expect(settings({ SITE_ORIGIN: origin, SITE_BASE: '/pdfkaro' })).toEqual({ origin, base: '/pdfkaro', all: false });
     expect(() => settings({ SITE_ORIGIN: 'https://example.org/x' })).toThrow();
     expect(() => settings({ SITE_BASE: 'x' })).toThrow();
+    // The full test build (hold-phase-2-tools): its own default origin, and only "1" is taken.
+    expect(settings({ PDFKARO_ALL_TOOLS: '1' })).toEqual({ origin: 'http://localhost:4393', base: '/', all: true });
+    expect(() => settings({ PDFKARO_ALL_TOOLS: 'yes' })).toThrow('PDFKARO_ALL_TOOLS');
   });
 
   describe('canonical tags', () => {
@@ -376,6 +381,53 @@ describe('the search check', () => {
     it('wants it on every page under a sub-path', () => {
       const problems = checkSite(goodSite(), { ...options, base: '/pdfkaro' });
       expect(problems).toContain('/merge-pdf: a page under a sub-path must carry noindex');
+    });
+  });
+
+  describe('held tools (hold-phase-2-tools)', () => {
+    const repairPage = () => toolHtml('repair-pdf', 'Repair PDF', 'Organise pages', 'organise-pages');
+
+    it('fail when a held tool\'s page is built in the published build', () => {
+      const site = goodSite();
+      site.set('repair-pdf.html', repairPage());
+      expect(checkSite(site, options)).toContain('/repair-pdf: a held tool\'s page is built in the published build');
+    });
+
+    it('fail when a page links to a held page in its main element', () => {
+      expect(problemsWith('merge-pdf.html', (page) => page.replace('<ul role="list"></ul>', '<ul role="list"><li><a href="/repair-pdf">Repair PDF</a></li></ul>'))).toContain(
+        '/merge-pdf: links to the held page /repair-pdf',
+      );
+    });
+
+    it('fail when a page\'s island props name a held page', () => {
+      const island = '<astro-island uid="a" props="{&quot;repairHref&quot;:[0,&quot;/repair-pdf&quot;]}"></astro-island>';
+      expect(problemsWith('merge-pdf.html', (page) => page.replace('<h1>Merge PDF</h1>', `<h1>Merge PDF</h1>${island}`))).toContain(
+        '/merge-pdf: its island props name the held page /repair-pdf',
+      );
+      // A longer address that starts the same is not the held page.
+      const other = '<astro-island uid="a" props="{&quot;href&quot;:[0,&quot;/repair-pdf-later&quot;]}"></astro-island>';
+      expect(problemsWith('merge-pdf.html', (page) => page.replace('<h1>Merge PDF</h1>', `<h1>Merge PDF</h1>${other}`)).filter((line) => line.includes('island props'))).toEqual([]);
+    });
+
+    it('fail when the sitemap lists a held page, or any address under all/', () => {
+      expect(problemsWith('sitemap.xml', (xml) => xml.replace('</urlset>', `  <url><loc>${origin}/repair-pdf</loc></url>\n</urlset>`))).toContain(
+        'sitemap.xml lists the held page /repair-pdf',
+      );
+      expect(problemsWith('sitemap.xml', (xml) => xml.replace('</urlset>', `  <url><loc>${origin}/all/merge-pdf</loc></url>\n</urlset>`))).toContain(
+        `sitemap.xml lists ${origin}/all/merge-pdf, under the full test build's all/ folder`,
+      );
+    });
+
+    it('pass the full test build with the flag, and fail it without', () => {
+      const site = goodSite();
+      site.set('repair-pdf.html', repairPage());
+      site.set('sitemap.xml', sitemap(['/', '/organise-pages', '/protect', '/merge-pdf', '/split-pdf', '/repair-pdf', '/unlock-pdf', '/contact']));
+      site.set(
+        'organise-pages.html',
+        (site.get('organise-pages.html') as string).replace('<li><a href="/split-pdf">Split PDF</a></li>', '<li><a href="/split-pdf">Split PDF</a></li><li><a href="/repair-pdf">Repair PDF</a></li>'),
+      );
+      expect(checkSite(site, { ...options, all: true })).toEqual([]);
+      expect(checkSite(site, options)).toContain('/repair-pdf: a held tool\'s page is built in the published build');
     });
   });
 });

@@ -14,6 +14,7 @@ import { expectNextStepAddresses, expectNextSteps, expectNoNextSteps } from './n
 import { expectRepairLink } from './repair-link';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
+import { buildFolder, heldTag } from './pages';
 import { formChainsPdf } from '../unit/extract-hostile-helpers';
 import { detailTexts, holds, jpegProblems, pictureKind } from '../unit/extract-helpers';
 
@@ -123,6 +124,10 @@ function slowFile(): string {
 
 // ---------------------------------------------------------------------------
 
+// Every test of this held tool's page carries its tag (hold-phase-2-tools, design decision 9): @held while the tool is held
+// back, so they run in the full test build's projects only, and move to the published build when it is released. Not
+// re-indented, so every multi-line string keeps its bytes.
+test.describe('Extract images', heldTag('extract-images'), () => {
 test.describe('the page', () => {
   test('has its title, description, heading, sentence, text below the tool and the picker for one PDF; nothing of the tool before a pick', async ({ page, request }) => {
     const fetched: string[] = [];
@@ -429,7 +434,7 @@ test.describe('nothing is uploaded', () => {
     }
     // The fax decoder is the file fetched under that name: its marker is in it.
     const ccitt = fetched.find((each) => /\/ccitt-[A-Za-z0-9_-]{8}\.js$/.test(each))!;
-    expect(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../dist/_astro', ccitt.split('/').pop()!), 'utf8')).toContain('The fax data is damaged.');
+    expect(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../..', buildFolder(test.info()), '_astro', ccitt.split('/').pop()!), 'utf8')).toContain('The fax data is damaged.');
     for (const other of [/\/pdflib-/, /\/stamp-/, /\/shrink-/, /\/picture-pages-/, /\/pdf-to-images-/, /\/webp-tiff-to-pdf-/]) {
       expect(fetched.some((each) => other.test(each)), String(other)).toBe(false);
     }
@@ -437,4 +442,5 @@ test.describe('nothing is uploaded', () => {
     await expect(page.locator('astro-island')).not.toContainText('qz7photo');
     await expectNothingHeld(page, context, secrets, consoleText);
   });
+});
 });

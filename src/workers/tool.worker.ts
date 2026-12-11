@@ -138,7 +138,7 @@ const handle = createHandler({
     // The harness tools' test engine, only in the harness build (add-page-placement, design decision 9): the published
     // build defines the flag as the constant false, so this import is folded away (and scripts/harness-guard.mjs fails
     // that build if it ever is not).
-    if (import.meta.env.PDFKARO_HARNESS) {
+    if (__PDFKARO_HARNESS__) {
       const { harnessEngines } = await import('../harness/engine');
       return Object.hasOwn(harnessEngines, toolId) ? harnessEngines[toolId] : undefined;
     }

@@ -1,6 +1,8 @@
 name: Preview on GitHub Pages
 
-# Publishes a preview of the site at https://<owner>.github.io/<repo>/.
+# Publishes a preview of the site at https://<owner>.github.io/<repo>/: the launch build, with no held tool
+# (hold-phase-2-tools), and under all/, at https://<owner>.github.io/<repo>/all/, the full test build with every tool,
+# so the held tools can still be checked by hand (owner, 11 Dec 2026, "Both"). Every page of both carries noindex.
 # The preview is public, even when the repo is private.
 # There is one preview: the last push to main or to a claude/ branch that passes
 # the checks is what it shows. Anyone who can push to those branches can change it.
@@ -55,11 +57,33 @@ jobs:
         run: echo "SITE_ORIGIN=https://${OWNER,,}.github.io" >> "$GITHUB_ENV"
       - name: Build for the preview address
         run: npm run build
+      # The full test build, every declared tool, into dist-all/, for the preview's all/ folder. After the launch
+      # build, never beside it. Every step that reads dist-all/ carries its base.
+      - name: Build the full test build for the preview's all/ address
+        env:
+          SITE_BASE: /${{ github.event.repository.name }}/all
+        run: npm run build:all
+      # Each build is checked on its own, before the two are put together: dist/all/ would otherwise look like extra
+      # pages to the launch checks. The launch check also refuses any held page and any sitemap entry under all/.
       - name: Search tags and sitemap
         run: npm run check:seo
       # The files that go public hold nothing of the harness (add-page-placement); a failure stops the upload.
       - name: No harness in the built site
         run: npm run check:harness
+      - name: Search tags and sitemap, full test build
+        env:
+          SITE_BASE: /${{ github.event.repository.name }}/all
+        run: PDFKARO_ALL_TOOLS=1 npm run check:seo -- dist-all
+      - name: Content Security Policy, full test build
+        env:
+          SITE_BASE: /${{ github.event.repository.name }}/all
+        run: npm run check:csp -- dist-all
+      - name: No harness in the full test build
+        env:
+          SITE_BASE: /${{ github.event.repository.name }}/all
+        run: npm run check:harness -- dist-all
+      - name: Put the full test build under all/
+        run: cp -r dist-all dist/all
       - name: Upload the built site
         uses: actions/upload-pages-artifact@v3
         with:

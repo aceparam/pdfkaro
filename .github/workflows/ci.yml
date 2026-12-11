@@ -38,6 +38,8 @@ jobs:
         run: npm run check:worker
       - name: Links work under a sub-path
         run: npm run check:base
+      - name: Links work under the preview's nested path, in the full test build with the held tools
+        run: PDFKARO_ALL_TOOLS=1 npm run check:base
       - name: Content Security Policy
         run: npm run check:csp
       - name: Search tags and sitemap
@@ -48,6 +50,20 @@ jobs:
       # node_modules/.vite, and a build beside a running server breaks the end-to-end tests.
       - name: Harness build, for the tests of shared pieces no published page uses yet
         run: npm run build:harness
+      # The full test build (hold-phase-2-tools): every declared tool, the held Phase 2 tools included, into dist-all/.
+      # It runs after the other builds and never beside them or a running end-to-end server, for the same reason.
+      - name: Full test build, with the held tools
+        run: npm run build:all
+      - name: Page weight, full test build
+        run: node scripts/page-weight.mjs dist-all
+      - name: Engines stay out of the worker file, full test build
+        run: node scripts/check-worker.mjs dist-all
+      - name: Content Security Policy, full test build
+        run: npm run check:csp -- dist-all
+      - name: Search tags and sitemap, full test build
+        run: PDFKARO_ALL_TOOLS=1 npm run check:seo -- dist-all
+      - name: No harness in the full test build
+        run: npm run check:harness -- dist-all
       - name: Install the test browsers
         run: npx playwright install --with-deps chromium firefox
       - name: End-to-end tests

@@ -8,10 +8,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type BrowserContext, type Page, type Request } from '@playwright/test';
 
+import { currentBuildFolder } from './build-folder';
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** The built files whose names match, as the addresses a page asks for, from dist/ or another build folder (dist-harness/). */
-export function builtFiles(pattern: RegExp, root = 'dist'): string[] {
+/**
+ * The built files whose names match, as the addresses a page asks for, from the running test's build (dist/ or dist-all/,
+ * hold-phase-2-tools) or another build folder (dist-harness/).
+ */
+export function builtFiles(pattern: RegExp, root: string = currentBuildFolder()): string[] {
   return readdirSync(join(here, '../..', root, '_astro'))
     .filter((name) => pattern.test(name))
     .map((name) => `/_astro/${name}`);

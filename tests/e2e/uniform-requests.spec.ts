@@ -17,7 +17,7 @@ import { tools } from '../../src/tools/registry';
 import { expect, test, watchPolicy } from './fixtures';
 import { startHostLog, type HostLog } from './host-log';
 import { headersRead, violations, watch } from './no-upload';
-import { widgetPages } from './pages';
+import { buildFolder, heldTag, heldTagFor, widgetPages } from './pages';
 import { acrossInputs, recordProblems, type InputRecord } from './request-record';
 import { targetFiles, targetPassword } from './target-files';
 import { toolFiles } from './tool-files';
@@ -578,8 +578,9 @@ function uniqueInputs(list: Input[]): Input[] {
 
 test.describe('what the host sees of a file @desktop', () => {
   let log: HostLog;
+  // The stand-in host serves the build of the project running these tests: dist/, or dist-all/ for held pages (hold-phase-2-tools).
   test.beforeAll(async () => {
-    log = await startHostLog();
+    log = await startHostLog(join(dirname(fileURLToPath(import.meta.url)), '../..', buildFolder(test.info())));
   });
   test.afterAll(async () => {
     await log.close();
@@ -590,7 +591,7 @@ test.describe('what the host sees of a file @desktop', () => {
   });
 
   for (const slug of widgetPages) {
-    test(`${slug}: the same files after every pick and every job`, async ({ browser }) => {
+    test(`${slug}: the same files after every pick and every job`, heldTagFor(slug), async ({ browser }) => {
       const list = inputs[slug];
       expect(list, `${slug} has no inputs in uniform-requests.spec.ts`).toBeDefined();
       test.setTimeout(30_000 + 40_000 * list!.length);
@@ -641,7 +642,7 @@ test.describe('what the host sees of a file @desktop', () => {
     }
 
     // Edit PDF also fetches the placer's code and styles at the pick (add-edit-pdf, task 5.3): the same files, PDF.js held back.
-    test('/edit-pdf: text.pdf and damaged-xref.pdf ask for the same files, each once, the placer among them', async ({ browser }) => {
+    test('/edit-pdf: text.pdf and damaged-xref.pdf ask for the same files, each once, the placer among them', heldTag('edit-pdf'), async ({ browser }) => {
       test.setTimeout(180_000);
       const problems: string[] = [];
       const records: InputRecord[] = [];

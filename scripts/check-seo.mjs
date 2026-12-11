@@ -17,7 +17,13 @@
 //     footer pages marked written, each a built page, and robots.txt naming it;
 //  8. noindex on exactly the footer pages not yet written at the root, each still
 //     showing its placeholder or draft line, a written page showing neither, and
-//     noindex on every page under a sub-path.
+//     noindex on every page under a sub-path;
+//  9. in the published build (no PDFKARO_ALL_TOOLS), no page at a held tool's address,
+//     no link in a page's main element or island props to one, no sitemap entry for one,
+//     and no sitemap entry under all/ (hold-phase-2-tools).
+//
+// With PDFKARO_ALL_TOOLS=1 it checks the full test build (npm run build:all), where every
+// declared tool is published; its own code filters the registry (`!tool.held || all`).
 //
 // It reads the registry and src/site.ts for data and the setting checks only, and
 // works out every expected value with its own code, never src/tools/seo.ts, so a
@@ -26,7 +32,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultOrigin, draftSentence, footerLinks, isSiteBase, isSiteOrigin, siteName, tagline } from '../src/site.ts';
+import { allToolsOrigin, defaultOrigin, draftSentence, footerLinks, isSiteBase, isSiteOrigin, siteName, tagline } from '../src/site.ts';
 import { groups, tools } from '../src/tools/registry.ts';
 
 /** The sentences a footer page shows while it is still a placeholder. */
@@ -362,12 +368,46 @@ export function checkNoindex(pages, { footer, base }) {
   return problems;
 }
 
+/** The island props of a page, decoded, as one text. */
+function islandProps(html) {
+  return tags(html, 'astro-island')
+    .map((attributes) => attributes.props ?? '')
+    .join('\n');
+}
+
+/**
+ * Check 9: nothing of a held tool in the published build. `held` lists the tools held back from this build; `pages`
+ * maps each built page's path to its HTML.
+ */
+export function checkHeld(pages, sitemapXml, { held, origin, base }) {
+  const problems = [];
+  const heldPaths = held.flatMap((tool) => tool.pages.map((page) => `/${page.slug}`));
+  for (const path of heldPaths) if (pages.has(path)) problems.push(`${path}: a held tool's page is built in the published build`);
+  for (const [path, html] of pages) {
+    const links = mainLinks(html).map(([href]) => href);
+    const props = islandProps(html);
+    for (const heldPath of heldPaths) {
+      const href = hrefOf(base, heldPath);
+      if (links.includes(href)) problems.push(`${path}: links to the held page ${heldPath}`);
+      if (props.includes(`"${href}"`)) problems.push(`${path}: its island props name the held page ${heldPath}`);
+    }
+  }
+  const locs = [...(sitemapXml ?? '').matchAll(/<loc>([\s\S]*?)<\/loc>/g)].map((match) => decode(match[1]));
+  for (const heldPath of heldPaths) if (locs.includes(addressOf(origin, base, heldPath))) problems.push(`sitemap.xml lists the held page ${heldPath}`);
+  const fullBuild = addressOf(origin, base, '/all/');
+  for (const address of locs) if (address.startsWith(fullBuild)) problems.push(`sitemap.xml lists ${address}, under the full test build's all/ folder`);
+  return problems;
+}
+
 /**
  * Every check over one built site, held in memory: `files` maps each file's path in the build
- * (such as "merge-pdf.html", "sitemap.xml") to its text, or to its bytes for social.png.
+ * (such as "merge-pdf.html", "sitemap.xml") to its text, or to its bytes for social.png. `tools` is every declared
+ * tool; the build publishes those not held, or all of them with `all` (the full test build).
  */
-export function checkSite(files, { origin, base, groups: groupList = groups, tools: toolList = tools, footer = footerLinks }) {
+export function checkSite(files, { origin, base, groups: groupList = groups, tools: declared = tools, footer = footerLinks, all = false }) {
   const problems = [];
+  const toolList = declared.filter((tool) => !tool.held || all);
+  const held = declared.filter((tool) => tool.held && !all);
   const pages = new Map();
   for (const [file, content] of files) {
     if (file.endsWith('.html')) pages.set(pathOfFile(file), content);
@@ -397,6 +437,7 @@ export function checkSite(files, { origin, base, groups: groupList = groups, too
     }),
   );
   problems.push(...checkNoindex(pages, { footer, base }));
+  if (!all) problems.push(...checkHeld(pages, files.get('sitemap.xml'), { held, origin, base }));
   return problems;
 }
 
@@ -407,17 +448,23 @@ function walk(dir) {
   });
 }
 
-/** The origin and base from SITE_ORIGIN and SITE_BASE, checked as the build checks them. */
+/**
+ * The origin, base and build from SITE_ORIGIN, SITE_BASE and PDFKARO_ALL_TOOLS, checked as the build checks them. The
+ * full test build's default origin is allToolsOrigin, as in astro.config.mjs.
+ */
 export function settings(env) {
-  const origin = env.SITE_ORIGIN || defaultOrigin;
+  const flag = env.PDFKARO_ALL_TOOLS;
+  if (flag !== undefined && flag !== '1') throw new Error(`PDFKARO_ALL_TOOLS must be unset or "1", not "${flag}".`);
+  const all = flag === '1';
+  const origin = env.SITE_ORIGIN || (all ? allToolsOrigin : defaultOrigin);
   const base = env.SITE_BASE || '/';
   if (!isSiteOrigin(origin)) throw new Error(`SITE_ORIGIN is not a plain origin: "${origin}".`);
   if (!isSiteBase(base)) throw new Error(`SITE_BASE is not a plain path: "${base}".`);
-  return { origin, base };
+  return { origin, base, all };
 }
 
 /** Reads a built directory and runs every check on it. */
-export function checkDirectory(dir, { origin, base }) {
+export function checkDirectory(dir, { origin, base, all = false }) {
   const files = new Map();
   for (const file of walk(dir)) {
     const name = relative(dir, file).split(sep).join('/');
@@ -425,19 +472,19 @@ export function checkDirectory(dir, { origin, base }) {
     else if (name === 'social.png') files.set(name, new Uint8Array(readFileSync(file)));
   }
   const pages = [...files.keys()].filter((name) => name.endsWith('.html')).length;
-  return { pages, problems: checkSite(files, { origin, base }) };
+  return { pages, problems: checkSite(files, { origin, base, all }) };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const dir = process.argv[2] ?? 'dist';
-  const { origin, base } = settings(process.env);
-  const { pages, problems } = checkDirectory(dir, { origin, base });
+  const { origin, base, all } = settings(process.env);
+  const { pages, problems } = checkDirectory(dir, { origin, base, all });
   if (problems.length > 0) {
     console.error('The search check failed:');
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(1);
   }
   console.log(
-    `${pages} pages in ${dir}, under ${addressOf(origin, base, '/')}, carry their canonical and social tags, unique titles and descriptions, the JSON-LD of each tool page and the hub links; the sitemap, robots.txt, social image and noindex tags agree with the registry.`,
+    `${pages} pages in ${dir} (${all ? 'the full test build, every declared tool' : 'the published build, no held tool'}), under ${addressOf(origin, base, '/')}, carry their canonical and social tags, unique titles and descriptions, the JSON-LD of each tool page and the hub links; the sitemap, robots.txt, social image and noindex tags agree with the registry.`,
   );
 }

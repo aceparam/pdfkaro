@@ -30,6 +30,13 @@ export function withBase(base: string, path: string): string {
 export const defaultOrigin = 'http://localhost:4321';
 
 /**
+ * The full test build's origin when no SITE_ORIGIN is set (PDFKARO_ALL_TOOLS=1, hold-phase-2-tools): the address the
+ * end-to-end tests serve dist-all/ on. astro.config.mjs and scripts/check-seo.mjs choose it under the flag, and
+ * playwright.config.ts derives its ALL_PORT default from it.
+ */
+export const allToolsOrigin = 'http://localhost:4393';
+
+/**
  * True for a plain origin the build may write into every absolute address: a lower-case
  * https host with no port, path, query, fragment or trailing slash, or localhost with a port.
  */

@@ -6,6 +6,7 @@
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { heldTag, heldTagFor } from './pages';
 import { headersRead, violations, watch } from './no-upload';
 import { toolFiles } from './tool-files';
 import * as bombs from '../unit/pdfjs-bombs';
@@ -62,7 +63,7 @@ test.describe('crafted files on a PDF tool page', () => {
       expect(violations(seen, new URL(baseURL!).origin, [`${name}.pdf`, name, 'qz7plain'], toolFiles('merge-pdf').all)).toEqual([]);
     });
 
-    test(`Flatten PDF lists ${name} with no picture and the page keeps answering`, async ({ page, context, baseURL }) => {
+    test(`Flatten PDF lists ${name} with no picture and the page keeps answering`, heldTag('flatten-pdf'), async ({ page, context, baseURL }) => {
       test.setTimeout(180_000);
       const file = await make();
       await open(page, '/flatten-pdf');
@@ -128,7 +129,7 @@ test.describe('a page past the bounds in a job', () => {
     ['/pdf-to-jpg', 'Convert to JPG and download', 'pdf-to-images'],
     ['/pdf-to-text', 'Convert to text and download', 'pdf-to-text'],
   ] as const) {
-    test(`${path}: page 2 past the bounds stops the job naming page 2, focus on the failure, the keyboard reaching "Go back to your file"`, async ({ page, context, baseURL }) => {
+    test(`${path}: page 2 past the bounds stops the job naming page 2, focus on the failure, the keyboard reaching "Go back to your file"`, heldTagFor(path), async ({ page, context, baseURL }) => {
       test.setTimeout(180_000);
       await open(page, path);
       const seen = watch(context, page);
@@ -176,7 +177,7 @@ test.describe('a page past the bounds in a job', () => {
     expect(violations(seen, new URL(baseURL!).origin, ['qz7opening.pdf', 'qz7opening'], toolFiles('pdf-to-images').all)).toEqual([]);
   });
 
-  test('/crop-pdf: pages 1 and 3 are cut and page 2, past the bounds, is left as it was', async ({ page, context, baseURL }) => {
+  test('/crop-pdf: pages 1 and 3 are cut and page 2, past the bounds, is left as it was', heldTag('crop-pdf'), async ({ page, context, baseURL }) => {
     test.setTimeout(180_000);
     await open(page, '/crop-pdf');
     const seen = watch(context, page);
