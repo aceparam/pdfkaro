@@ -22,7 +22,7 @@ The same instruction answers, with its default, every waiting question under CLA
 ### Record "accept all defaults"
 
 - CLAUDE.md gains the owner decisions "Hold back Phase 2 tools for the first version", "Every waiting question answered with its default", "The preview shows both builds" and "The agent decides and ships" (all 11 Dec 2026), and "How work flows" and the Open decisions rule say that a question the agent would ask is decided, recorded and carried on, except the three kinds the owner kept.
-- "Questions waiting for the owner" is rewritten, by one rule, to keep only the questions no default settles: approving the Privacy draft; the licence and whether the repo is public; hosting for launch; the working doc's look-and-feel rows and "Preact islands"; `.claude/agents/ux-designer.md`; and this change's question on held engine files (default applied). The social image and which pushes publish the preview are settled as built.
+- "Questions waiting for the owner" is rewritten, by one rule, to keep only the questions no default settles: approving the Privacy draft; the licence and whether the repo is public; hosting for launch; the working doc's look-and-feel rows and "Preact islands"; and this change's question on held engine files (default applied). The ux-designer agent's wording and the social image were settled by the owner on 11 Dec 2026 (787d552); which pushes publish the preview is settled as built.
 - The three "Needed from the owner before launch" items of `add-search-basics` are settled as built (hub addresses as listed, unwritten footer pages out of the sitemap with `noindex`, no "Read and check" hub until its first tool), and the Phase 1 status paragraph says so.
 
 ### Scope

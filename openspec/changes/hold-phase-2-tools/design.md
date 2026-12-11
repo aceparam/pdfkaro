@@ -180,8 +180,8 @@ One rule for every row: a question is settled by its stated default, or else by 
 | 53 | The 1 GB stop | Settled: keep |
 | 54 | Licence | **Kept**: `SPEC.md` gives defaults (AGPL-3.0, source public), but the AGPL default rested on Ghostscript, which the owner dropped on 13 Nov 2026, and the Source code default would make the repo public, which is the owner's to decide and hard to undo |
 | 55 | Working doc's Look and feel | **Kept**, merged with 58: an action only the owner can take (the working doc is outside the repo) |
-| 56 | The ux-designer agent's wording | **Kept**: an action only the owner can take, since agent files are not changed on an agent's word; leaving the file stale is not a product default but a contradiction of the owner's own 4 Dec 2026 decision |
-| 57 | Social image background | Settled as built: not remade |
+| 56 | The ux-designer agent's wording | Settled by the owner on 11 Dec 2026 (787d552): the agent file names the Tool workspace look |
+| 57 | Social image background | Settled by the owner on 11 Dec 2026 (787d552): remade on `#f4f5f7` |
 | 58 | Working doc ("Preact islands") | **Kept**, merged with 55 |
 | 59 | Which pushes publish to the preview | Settled as built: every push to `main` or a `claude/` branch that passes the checks publishes |
 | 60 | Pages for previews only, or for launch too? | **Kept**, as "Hosting for launch": a launch host and domain can cost money and are the owner's ("The agent decides and ships" leaves them to the owner) |

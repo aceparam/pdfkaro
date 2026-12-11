@@ -36,8 +36,8 @@ const html = `<!doctype html>
 <style>
   html, body { margin: 0; width: 1200px; height: 630px; }
   body {
-    background: #fbfaf6;
-    color: #1b1b1b;
+    background: #f4f5f7;
+    color: #16181d;
     font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     display: flex;
     flex-direction: column;
