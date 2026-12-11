@@ -123,12 +123,17 @@ The site SHALL meet these checks: the speed and Lighthouse targets of the `seo` 
 
 #### Scenario: The sitemap item rests on an open owner question
 
-- **WHEN** the site checks are reported while owner question 2 of `add-search-basics` (placeholders out of the sitemap) is open
-- **THEN** the "Definition of done, The site" item "the sitemap lists every page" is reported as not passed, because the rule that leaves placeholders out is the agent's default, not the owner's
+- **WHEN** the site checks are reported after the owner's "Accept all the defaults" of 11 Dec 2026
+- **THEN** leaving pages that still show a placeholder or a draft line out of the sitemap, with `noindex`, is the owner's rule (question 2 of `add-search-basics` is answered with this default, and no longer open), and the "Definition of done, The site" item "the sitemap lists every page" is judged on the published build by the search check
+
+#### Scenario: Site checks judge the published build
+
+- **WHEN** the site checks are run before launch
+- **THEN** they are run on the published build, which holds the Phase 1 tools only
 
 ### Requirement: Continuous checks
 
-CI SHALL run lint, type check, unit tests and end-to-end tests on every pull request. A preview of the site SHALL be published from the main branch and from the branches the owner allows, and only after the same checks pass on that push. There is one preview; it shows the latest such push. (SPEC.md: Build phases, phase 0; one shared preview on GitHub Pages by the owner's choice of 10 Nov 2026, recorded in CLAUDE.md)
+CI SHALL run lint, type check, unit tests and end-to-end tests on every pull request. One preview SHALL be published from the main branch and the branches the owner allows, only after the same checks pass on that push, showing the latest such push: the published build at its address, as launch ships it, and the full test build under `all/`, so held tools can be checked by hand. (SPEC.md: Build phases, phase 0; CLAUDE.md: Owner decisions, 10 Nov 2026 and 11 Dec 2026, "Both")
 
 #### Scenario: A pull request is opened
 
@@ -138,7 +143,12 @@ CI SHALL run lint, type check, unit tests and end-to-end tests on every pull req
 #### Scenario: A branch the owner allows is pushed
 
 - **WHEN** a push is made to the main branch or to a branch the owner has allowed to deploy
-- **THEN** the checks run, and if they pass the preview is replaced with a build of that push
+- **THEN** the checks run, and if they pass the preview is replaced with that push's published build at `/pdfkaro/`, with no held tool's page, and its full test build at `/pdfkaro/all/`, each checked by the search, policy and harness checks before they are put together
+
+#### Scenario: The full build on the preview
+
+- **WHEN** a visitor opens `/pdfkaro/all/crop-pdf` on the preview
+- **THEN** the page works as in the full test build, carries `noindex`, its links and scripts stay under `/pdfkaro/all/`, its workers start under the page's policy, and the launch sitemap at `/pdfkaro/sitemap.xml` lists no address under `/pdfkaro/all/`
 
 #### Scenario: The checks fail on a push
 
@@ -291,3 +301,32 @@ A shared component that must be tested by pointer, keyboard, layout or timing be
 
 - **WHEN** the preview workflow builds the site to publish it
 - **THEN** the harness check runs on that build before the files are uploaded, and a failure stops the upload
+
+### Requirement: Held tools keep being built and tested
+
+CI SHALL make, after the published build and the harness build and never beside either, a full test build into its own folder that publishes every declared tool, and SHALL run on it the page-weight, worker, policy, search and harness checks and the end-to-end tests of every held page. No held tool's unit or end-to-end test SHALL be dropped or skipped. (SPEC.md: Definition of done, Each tool; CLAUDE.md: Owner decisions, 11 Dec 2026)
+
+#### Scenario: Each test runs against the build that publishes its page
+
+- **WHEN** the end-to-end tests run in CI
+- **THEN** each held tool's own spec and each held page's runs of the shared specs (uniform requests, no-upload, policy, thumbnails, page tree, early listing estimate, thumbnail cap, performance) run against the full test build, in phone, desktop and performance projects (and Firefox where the published build's projects run Firefox), served from its own folder on its own port; every other test runs against the published build as before; no test runs in neither and none is skipped
+
+#### Scenario: The full test build's site checks
+
+- **WHEN** the full test build is checked
+- **THEN** a test confirms that its home page, hub pages and sitemap list every declared tool, that Merge PDF's damaged notice links to Repair PDF, and that its Privacy page shows every paragraph
+
+#### Scenario: The published build's site checks
+
+- **WHEN** the published build is tested end to end
+- **THEN** the home page, hubs and sitemap list the 17 Phase 1 pages only, `/repair-pdf` and every other held address answer with the 404 page, and no PDF tool's damaged notice shows the Repair sentence or link
+
+#### Scenario: Page weight of held pages
+
+- **WHEN** the page-weight check runs on the full test build
+- **THEN** every page, the held ones included, stays under 100 KB, so a held tool can be released without a weight surprise
+
+#### Scenario: The full build stays apart
+
+- **WHEN** `npm run build` writes `dist/`
+- **THEN** the full test build's folder is not touched, and a build of either never empties the folder a running end-to-end server reads
