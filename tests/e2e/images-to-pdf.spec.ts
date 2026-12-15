@@ -258,8 +258,11 @@ test.describe('converting', () => {
     await page.getByRole('button', { name: 'Move small.png up' }).click();
     // Hold the job: pdf-lib is fetched only once the job starts, so a fetch that never answers keeps it running.
     // Four small pictures otherwise can convert before Cancel is pressed on a busy machine.
-    await page.context().route(/\/_astro\/pdflib-[^/]+\.js$/, () => {});
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => (held = resolve));
+    await page.context().route(/\/_astro\/pdflib-[^/]+\.js$/, () => held());
     await mainButton(page).click();
+    await holding; // the job has asked for pdf-lib and is waiting, so Cancel meets a running job
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(mainButton(page)).toBeFocused();
     expect(await listed(page)).toEqual(['wide.jpg', 'tall.jpg', 'small.png', 'screenshot.png']);
