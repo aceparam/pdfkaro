@@ -456,7 +456,7 @@ While the browser keeps the copies the host's cache headers allow, the site file
 
 ### Requirement: The test of what the host sees
 
-An end-to-end test SHALL serve each built site (published and full) from a local server sending GitHub Pages' cache headers and recording each request. For every tool page it SHALL pick several different inputs, each in a fresh browser, run a job where one can, and fail unless the server's record after the pick and after the main button matches for each. A slow mode SHALL repeat key comparisons, and every request SHALL pass the no-upload watcher. (SPEC.md: Browser tools; Definition of done)
+An end-to-end test SHALL serve each built site (both builds) from a local server sending GitHub Pages' cache headers and recording each request. For every tool page it SHALL pick several different inputs, each in a new browser, run a job where one can and fail unless the server's record after the pick and after the main button is the same for every input. A slow mode SHALL repeat key comparisons, and every request SHALL pass the no-upload watcher. (SPEC.md: Browser tools; Definition of done)
 
 #### Scenario: Every tool page is covered
 
