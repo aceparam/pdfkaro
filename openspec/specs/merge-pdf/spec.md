@@ -165,7 +165,7 @@ When a file needs a password the page SHALL ask for it in a labelled field that 
 
 ### Requirement: A damaged file
 
-When a file cannot be read as a PDF the page SHALL say that the file is damaged, name it, and offer to carry on without it. It MUST NOT offer a link to a tool that is not published. (SPEC.md: States every tool handles; openspec: tool-registry, related tools)
+When a file cannot be read as a PDF the page SHALL say that the file is damaged, name it, and offer to carry on without it. It MUST NOT offer a link to a tool that is not published. (SPEC.md: States every tool handles; openspec: tool-registry, related tools and held tools)
 
 #### Scenario: A damaged file is chosen with others
 
@@ -184,8 +184,13 @@ When a file cannot be read as a PDF the page SHALL say that the file is damaged,
 
 #### Scenario: Repair PDF is not published
 
-- **WHEN** a file is damaged and Repair PDF is not in the registry
-- **THEN** no link to Repair PDF is shown
+- **WHEN** a file is damaged and Repair PDF is not published in the build: it has no registry entry, or it is held back (the published build while launch ships Phase 1 only)
+- **THEN** no Repair sentence or link to Repair PDF is shown
+
+#### Scenario: Repair PDF is published
+
+- **WHEN** a file is damaged in the full test build, where Repair PDF is published
+- **THEN** the notice shows the Repair sentence and link of the `tool-page` capability after "Leave this file out"
 
 ### Requirement: A job that fails
 

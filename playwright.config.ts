@@ -91,11 +91,15 @@ export default defineConfig({
     ...allTiming,
     ...harnessProjects,
   ],
+  // Every run starts its own servers and never reuses one already listening: a dev server on the same port serves other
+  // files, and another run's server stops when that run ends, which failed tests that fetch files late (thumbnails,
+  // engines) at random (PR #35). A port in use stops the run at once (`strictPort` in astro.config.mjs), so only one
+  // end-to-end run at a time per checkout and port.
   webServer: [
     {
       command: `npm run preview -- --port ${port} --ignore-lock`,
       url: origin,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       env: { ASTRO_TELEMETRY_DISABLED: '1' },
     },
     ...(allHere
@@ -103,7 +107,7 @@ export default defineConfig({
           {
             command: `npm run preview -- --port ${allPort} --ignore-lock`,
             url: `${allOrigin}/merge-pdf`,
-            reuseExistingServer: !process.env.CI,
+            reuseExistingServer: false,
             env: { ASTRO_TELEMETRY_DISABLED: '1', PDFKARO_ALL_TOOLS: '1' },
           },
         ]
@@ -113,7 +117,7 @@ export default defineConfig({
           {
             command: `npm run preview -- --port ${harnessPort} --ignore-lock`,
             url: `${harnessOrigin}/harness-placement`,
-            reuseExistingServer: !process.env.CI,
+            reuseExistingServer: false,
             env: { ASTRO_TELEMETRY_DISABLED: '1', PDFKARO_HARNESS: '1' },
           },
         ]

@@ -112,6 +112,9 @@ export default defineConfig({
   },
   devToolbar: { enabled: false },
   vite: {
+    // A preview on a port already taken fails instead of moving to the next one, so an end-to-end run never tests a
+    // server it did not start (see playwright.config.ts).
+    preview: { strictPort: true },
     // The harness build's flag (add-page-placement, design decision 9), always defined as a constant, so the published
     // build sees a literal false and folds every branch on it away, in the page and the worker bundles alike.
     // The full test build's flag (hold-phase-2-tools), a constant too; read only by src/tools/published.ts at build time.
