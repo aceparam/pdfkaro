@@ -41,4 +41,4 @@ The tests of section 2 are written first and seen failing against `main`'s readi
 
 ## 7. Review
 
-- [ ] 7.1 Run the review panel, stage 2: code, security, privacy, architect and program manager. Fix every must-fix finding behind a failing-first test, and put the verdicts in the pull request description.
+- [x] 7.1 Run the review panel, stage 2: code, security, privacy, architect and program manager. Fix every must-fix finding behind a failing-first test, and put the verdicts in the pull request description.
