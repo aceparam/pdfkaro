@@ -46,7 +46,7 @@ No fixture in `tests/fixtures/` has a filter array of two unpacking steps or a p
 
 **Non-Goals:**
 
-- Bounding qpdf's work on a single unpacking step, a stream referenced many times from pages' `/Contents`, or a progressive JPG's scans in the final `--check` (none can be judged from dictionaries; measured under "Out of scope" in the proposal). The follow-up `bound-final-check` bounds or replaces every writing tool's final `qpdf --check` by time and memory, and is a launch item.
+- Bounding qpdf's work on a single unpacking step (in `plainCopy`, the rewrites and the final `--check`), a stream referenced many times from pages' `/Contents`, or a progressive JPG's scans, including behind one unpacking step (`[/FlateDecode /DCTDecode]`, 1.7 KB → 20.6 s): none can be judged from dictionaries; measured under "Out of scope" in the proposal. The follow-up `bound-final-check` bounds by time and memory, not file size, every qpdf call in a job that unpacks streams, or replaces them, and is a launch item.
 - Changing `plainCopy`'s output (`--stream-data=preserve` would avoid the unpacking there, but every page tool relies on what `plainCopy` normalises, and `--check` would still unpack).
 - A check in jobs that do not already read the file.
 
@@ -142,4 +142,4 @@ Built as planned, with these results and departures (measured in Node on 17 Dec 
 - **`check:worker` (task 5.1, decision 8).** The minifier writes the decoder's marker with backticks, so the marker is now matched in any quote; `stream-filters.ts` and `page-tree.ts` share one import rule; the filter check's sentence must be in `inspect-*.js` and no other built file.
 - **Bound test.** The full-depth chain test uses 20,000 streams, as task 2.4 now says (the stage 1 draft planned 40,000, which took 6.5 s alone against its 10 s ceiling; stage 1 architect).
 - **End to end (task 4).** `tests/e2e/stream-filters.spec.ts` passes in the phone and desktop projects (3.6 s each).
-- **Left for `bound-final-check` (launch item):** every writing tool's final `qpdf --check` unpacks one stream named many times from pages' `/Contents`, single steps with large ratios and progressive JPG scans, with no bound of its own (proposal, "Out of scope").
+- **Left for `bound-final-check` (launch item):** every qpdf call in a job that unpacks streams (`plainCopy`, the rewrites, the final `qpdf --check`) has no bound of its own on one stream named many times from pages' `/Contents`, single steps with large ratios, and progressive JPG scans, also behind one Flate step (proposal, "Out of scope").
