@@ -985,7 +985,8 @@ describe('drawings with /DecodeParms are measured whatever the guess', { timeout
     const bytes = predictorForm('huge', { need: true, value: true });
     expect(await planOf(bytes)).toEqual({ kind: 'doubt', doubt: 'text-work' });
     const read = recordingTools();
-    expect(await inspect(bytes, undefined, read.tools)).toEqual({ kind: 'unsupported' });
+    // Since fix-filter-chains every tool's reading turns such a row away first, as too many parts to check.
+    expect(await inspect(bytes, undefined, read.tools)).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
     const job = recordingTools();
     await expect(makeRun()([bytes], {}, () => {}, job.tools)).rejects.toThrow(refusedSentence);
     for (const calls of [read.calls, job.calls]) expect(calls.flat().some((args) => args.some((arg) => arg.startsWith('--flatten-annotations')))).toBe(false);
