@@ -6,11 +6,11 @@ The tests of section 1 are written first and seen failing against `main` before 
 
 ## 0. Before the build
 
-- [ ] 0.1 Pin test: a second and later JSON raw read (`--json-stream-data=file`, `--decode-level=none`) on the listing's own qpdf instance gives the same raw bytes as a fresh instance, for plain and encrypted files and for 64 calls in a row. If it fails, follow design decision 4's fallback and record it.
+- [x] 0.1 Pin test: a second and later JSON raw read (`--json-stream-data=file`, `--decode-level=none`) on the listing's own qpdf instance gives the same raw bytes as a fresh instance, for plain and encrypted files and for 64 calls in a row. If it fails, follow design decision 4's fallback and record it.
 
 ## 1. Tests first
 
-- [ ] 1.1 Pin test for the counted set (decision 2). Each shape is written with `plainCopy`'s arguments:
+- [x] 1.1 Pin test for the counted set (decision 2). Each shape is written with `plainCopy`'s arguments:
   - `/FlateDecode`, `/Fl`, `[/FlateDecode]`, `[/Fl]`;
   - `[/FlateDecode]` with predictor parameters;
   - `/LZWDecode`, `/ASCII85Decode`, `/ASCIIHexDecode`;
@@ -20,13 +20,13 @@ The tests of section 1 are written first and seen failing against `main` before 
   - the catalog's `/Metadata` as `/FlateDecode`, in plain and AES-encrypted files.
 
   The rule counts a shape exactly when qpdf's output holds it unpacked.
-- [ ] 1.2 Crafted files, each turned away at reading as too many parts on `readPdf`. On `main` each costs well over a same-run reference in `plainCopy`, and each is shown failing first.
+- [x] 1.2 Crafted files, each turned away at reading as too many parts on `readPdf`. On `main` each costs well over a same-run reference in `plainCopy`, and each is shown failing first.
   - one per counted shape at 256 MiB;
   - `[/FlateDecode]` with `/Predictor 2` at 1 bit, 8 columns;
   - `[/FlateDecode /ASCII85Decode]`;
   - LZW with clear codes;
   - the 512 MiB metadata file, plain and encrypted.
-- [ ] 1.3 The count:
+- [x] 1.3 The count:
   - nothing is read when the bound fits after a clean listing (recorded qpdf calls);
   - a file with a rebuilt cross-reference table never takes the shortcut;
   - a Flate array just within and just past the budget;
@@ -38,8 +38,8 @@ The tests of section 1 are written first and seen failing against `main` before 
   - a count needed with no `inflateStream` (fails closed);
   - a protected file's raw data decrypted (inflated and compared);
   - no file contents in any error or console line.
-- [ ] 1.4 Counter differential tests: LZW (`/EarlyChange` 0 and 1, table full, out-of-range codes), ASCII85 (`z`, `~>`, whitespace) and ASCIIHex (odd digits). On random and crafted data, the count is never below `decode.ts`'s or qpdf's unpacked length.
-- [ ] 1.5 Repair PDF:
+- [x] 1.4 Counter differential tests: LZW (`/EarlyChange` 0 and 1, table full, out-of-range codes), ASCII85 (`z`, `~>`, whitespace) and ASCIIHex (odd digits). On random and crafted data, the count is never below `decode.ts`'s or qpdf's unpacked length.
+- [x] 1.5 Repair PDF:
   - a damaged copy of the Flate-array file and of the metadata file, read through pdf-lib: refused at reading and too damaged in the job, with no qpdf write of pdf-lib's bytes;
   - the same on qpdf's view in the job;
   - a slightly damaged Flate array within the budget still repairs.
@@ -57,17 +57,17 @@ The tests of section 1 are written first and seen failing against `main` before 
 
 ## 2. The re-pack count (decisions 1 to 6)
 
-- [ ] 2.1 Export `resolve` and `stepsOf` from `stream-filters.ts`.
-- [ ] 2.2 Add the same-instance raw reader to `qpdf-dicts.ts`.
-- [ ] 2.3 `src/engines/repack.ts`:
+- [x] 2.1 Export `resolve` and `stepsOf` from `stream-filters.ts`.
+- [x] 2.2 Add the same-instance raw reader to `qpdf-dicts.ts`.
+- [x] 2.3 `src/engines/repack.ts`:
   - `countedStreams` (with the catalog's metadata);
   - the dictionary bound;
   - the pipeline counters;
   - the failure rule;
   - `repackBudget(size)` and `metadataBudget(size)`;
   - `repackProblem`.
-- [ ] 2.4 `readPdf` keeps only the counted streams' records, lets the listing go after the tree walk, then counts. It makes `inflateStream` available whenever a count is needed, and gives TreeState `'packed'` past a budget, winning over a failed tree.
-- [ ] 2.5 Repair PDF runs the count in `judgedTree` and on `pdflibFilterSource`'s view.
+- [x] 2.4 `readPdf` keeps only the counted streams' records, lets the listing go after the tree walk, then counts. It makes `inflateStream` available whenever a count is needed, and gives TreeState `'packed'` past a budget, winning over a failed tree.
+- [x] 2.5 Repair PDF runs the count in `judgedTree` and on `pdflibFilterSource`'s view.
 - [ ] 2.6 `check:worker`: `repack.ts` imports only `qpdf-dicts`, `stream-filters` and `listing-estimate`, and its marker sits in `inspect-*.js` only.
 
 ## 3. Compress tools (decision 7)

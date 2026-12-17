@@ -28,6 +28,7 @@ export {
   maxDictionaryJson,
   maxListingGrowth,
   readDictionaries,
+  readRawHere,
   type Dict,
   type Dictionaries,
   type ObjectEntry,
