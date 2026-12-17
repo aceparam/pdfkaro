@@ -68,7 +68,7 @@ The tests of section 1 are written first and seen failing against `main` before 
   - `repackProblem`.
 - [x] 2.4 `readPdf` keeps only the counted streams' records, lets the listing go after the tree walk, then counts. It makes `inflateStream` available whenever a count is needed, and gives TreeState `'packed'` past a budget, winning over a failed tree.
 - [x] 2.5 Repair PDF runs the count in `judgedTree` and on `pdflibFilterSource`'s view.
-- [ ] 2.6 `check:worker`: `repack.ts` imports only `qpdf-dicts`, `stream-filters` and `listing-estimate`, and its marker sits in `inspect-*.js` only.
+- [x] 2.6 `check:worker`: `repack.ts` imports only `qpdf-dicts`, `stream-filters` and `listing-estimate`, and its marker sits in `inspect-*.js` only.
 
 ## 3. Compress tools (decision 7)
 
@@ -78,7 +78,7 @@ The tests of section 1 are written first and seen failing against `main` before 
 
 ## 4. Every fixture, every engine, and costs
 
-- [ ] 4.1 Every engine's fixture loop and the `engine-loads` shards pass. On every fixture:
+- [x] 4.1 Every engine's fixture loop and the `engine-loads` shards pass. On every fixture:
   - every reading's outcome, page count and qpdf instance count is unchanged;
   - every output is byte for byte as on `main` (trailer `/ID` aside, `Date.now` fixed);
   - every Compress job's qpdf instance count is unchanged.
@@ -89,7 +89,7 @@ The tests of section 1 are written first and seen failing against `main` before 
   - Compress PDF's 110 MB job, applying decision 7's stop rule;
   - level-9 and default packing on slow data, to confirm the per-unit cost;
   - a phone estimate (×3.5) for the ReportLab-shaped file.
-- [ ] 4.3 Weight: `npm run weigh` after a build. Name the growth of `inspect-*.js` and the compress engines.
+- [x] 4.3 Weight: `npm run weigh` after a build. Name the growth of `inspect-*.js` and the compress engines.
 
 ## 5. End-to-end and no-upload
 

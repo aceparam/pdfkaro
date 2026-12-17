@@ -8,7 +8,7 @@ import { readPdf } from '../../src/engines/inspect';
 import type { InflateStart } from '../../src/engines/types';
 import { nodeInflate } from './listing-estimate-helpers';
 import { protectedCopy, writePdf, type Objects } from './page-tree-helpers';
-import { craftedRepack, flateZeros, hex, latin1, metadataFile, once, password, shapeFile, withCryptStream } from './repack-helpers';
+import { ascii85, craftedRepack, flateZeros, hex, latin1, lzw, metadataFile, once, password, shapeFile, withCryptStream } from './repack-helpers';
 import { recordingTools } from './stamp-helpers';
 
 const packed = { kind: 'unsupported', reason: 'too-many-parts' };
@@ -29,34 +29,79 @@ const writes = (calls: string[][][]) => calls.flat().filter((args) => args.some(
 /** The raw reads made on the reading's qpdf. */
 const rawReads = (calls: string[][][]) => calls.flat().filter((args) => args.includes('--json-stream-data=file'));
 
-/** The shortest of two timed rounds of `step`, in ms. */
-async function shortest(step: () => Promise<unknown>): Promise<number> {
-  let best = Number.POSITIVE_INFINITY;
-  for (let round = 0; round < 2; round += 1) {
-    const begun = performance.now();
-    await step();
-    best = Math.min(best, performance.now() - begun);
-  }
-  return best;
-}
-
 /**
  * The same-run reference rule (as entries 53 and 54): the crafted reading within 1.5 times an ordinary reading of a
- * file of the same size, plus 200 ms, and under a 10 s ceiling.
+ * file of the same size, plus 200 ms, and under a 10 s ceiling. The two are timed back to back in three rounds, so
+ * both meet the same load, and the shortest of each is compared (the bound is unchanged).
  */
 async function expectWithinReference(crafted: () => Promise<unknown>, reference: () => Promise<unknown>): Promise<void> {
-  const ordinary = await shortest(reference);
-  const timed = await shortest(crafted);
+  let ordinary = Number.POSITIVE_INFINITY;
+  let timed = Number.POSITIVE_INFINITY;
+  for (let round = 0; round < 3; round += 1) {
+    let begun = performance.now();
+    await reference();
+    ordinary = Math.min(ordinary, performance.now() - begun);
+    begun = performance.now();
+    await crafted();
+    timed = Math.min(timed, performance.now() - begun);
+  }
   expect(timed).toBeLessThan(10_000);
   expect(timed).toBeLessThanOrEqual(1.5 * ordinary + 200);
 }
 
-/** An ordinary file of about the same size: one plain Flate step over the same zeros, which qpdf's write leaves packed. */
-const ordinaryLike = (bytes: Uint8Array) => once(`ordinary ${bytes.length}`, () => shapeFile('/Filter /FlateDecode', flateZeros(Math.max(1, (bytes.length - 400) * 1000))));
+/** Drawing-like text of `length` bytes, which Flate packs about ten to one (numbers from a fixed sequence). */
+function drawingLike(length: number): Buffer {
+  const out = Buffer.alloc(Math.floor(length));
+  let at = 0;
+  let seed = 7;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) % 1000;
+  while (at < out.length) at += out.write(`${next()} ${next()} ${next()} 10 re f\n`, at, 'latin1');
+  return out;
+}
+
+/**
+ * The reference for a crafted shape (design decision 4's rule, as a reading makes it): the same filter shape over
+ * drawing-like data that unpacks to nine tenths of what the crafted file's budget lets the count reach, so the reading
+ * must count it in full and reads it as ready. Turning a crafted file away should cost no more than reading a file just
+ * within its budget.
+ */
+function withinBudget(name: string, crafted: Uint8Array): Uint8Array {
+  return once(`within ${name}`, () => {
+    const room = Math.floor(0.9 * repackBudget(crafted.length));
+    const pack = (data: Buffer) => deflateSync(data, { level: 6 });
+    switch (name) {
+      case '[/FlateDecode]':
+        return shapeFile('/Filter [/FlateDecode]', pack(drawingLike(room)));
+      case '[/Fl]':
+        return shapeFile('/Filter [/Fl]', pack(drawingLike(room)));
+      case '[/ASCIIHexDecode /FlateDecode]':
+        return shapeFile('/Filter [/ASCIIHexDecode /FlateDecode]', hex(pack(drawingLike(room))));
+      case '[/ASCII85Decode /FlateDecode]':
+        return shapeFile('/Filter [/ASCII85Decode /FlateDecode]', ascii85(pack(drawingLike(room))));
+      case '[/FlateDecode /ASCII85Decode]': {
+        // Flate gives the ASCII85 text (5 bytes for 4), then ASCII85 output weighs 3: 4.25 units a byte drawn.
+        const drawn = drawingLike(Math.floor(room / 4.25));
+        return shapeFile('/Filter [/FlateDecode /ASCII85Decode]', pack(ascii85(drawn)));
+      }
+      case 'LZW with clear codes':
+        return shapeFile('/Filter /LZWDecode', lzw(drawingLike(room)));
+      case '[/FlateDecode] with /Predictor 2 at 1 bit, 8 columns':
+        // A predictor's output weighs 32.
+        return shapeFile('/Filter [/FlateDecode] /DecodeParms [<< /Predictor 2 /Colors 1 /BitsPerComponent 1 /Columns 8 >>]', pack(drawingLike(Math.floor(room / 32))));
+      case 'the catalog /Metadata of 512 MiB': {
+        // The metadata's own budget, 16 MiB and the file's size, is the smaller.
+        const xmp = drawingLike(Math.floor(0.9 * (16 * 1024 * 1024 + crafted.length)));
+        return metadataFile(pack(xmp));
+      }
+      default:
+        throw new Error(`No reference for ${name}.`);
+    }
+  });
+}
 
 describe('task 1.2: crafted files are turned away at reading', () => {
   const crafted = craftedRepack();
-  test.each(crafted.map((shape) => [shape.name, shape.bytes] as const))('%s', async (_name, make) => {
+  test.each(crafted.map((shape) => [shape.name, shape.bytes] as const))('%s', async (name, make) => {
     const bytes = make();
     const recorded = withInflate();
     const read = await readPdf(bytes, undefined, recorded.tools);
@@ -65,8 +110,11 @@ describe('task 1.2: crafted files are turned away at reading', () => {
     // One qpdf, asked to count the pages, list the dictionaries and read raw data: nothing writes the file.
     expect(recorded.made()).toBe(1);
     expect(writes(recorded.calls)).toEqual([]);
-    const reference = ordinaryLike(bytes);
-    expect((await readPdf(reference, undefined, recorded.tools)).outcome).toMatchObject({ kind: 'ready', pages: 1 });
+    const reference = withinBudget(name, bytes);
+    const referenceRead = withInflate();
+    expect((await readPdf(reference, undefined, referenceRead.tools)).outcome).toMatchObject({ kind: 'ready', pages: 1 });
+    // The reference was counted (raw data read), not judged by its dictionary alone.
+    expect(rawReads(referenceRead.calls).length).toBeGreaterThan(0);
     await expectWithinReference(
       () => readPdf(bytes, undefined, recorded.tools),
       () => readPdf(reference, undefined, recorded.tools),
@@ -81,7 +129,8 @@ describe('task 1.2: crafted files are turned away at reading', () => {
     const read = await readPdf(locked, password, recorded.tools);
     expect(read.outcome).toEqual(packed);
     expect(writes(recorded.calls)).toEqual([]);
-    const reference = await protectedCopy(ordinaryLike(locked), password);
+    const reference = await protectedCopy(withinBudget('the catalog /Metadata of 512 MiB', locked), password);
+    expect((await readPdf(reference, password, recorded.tools)).outcome).toMatchObject({ kind: 'ready', pages: 1 });
     await expectWithinReference(
       () => readPdf(locked, password, recorded.tools),
       () => readPdf(reference, password, recorded.tools),

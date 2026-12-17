@@ -8,7 +8,7 @@ import { countOver, countStream, LzwCount, metadataBudget, repackBudget, repackS
 import type { InflateStart } from '../../src/engines/types';
 import { nodeInflate } from './listing-estimate-helpers';
 import { makeQpdf } from './page-tree-helpers';
-import { ascii85, hex, lzwCodes, shapeFile } from './repack-helpers';
+import { ascii85, hex, lzwCodes, lzwZeroCodes, shapeFile } from './repack-helpers';
 
 const start: InflateStart = nodeInflate;
 
@@ -220,6 +220,30 @@ describe('task 1.4: the counters against qpdf', () => {
   function flateOf(): Step {
     return { kind: 'flate', predicted: false };
   }
+
+  test('one stream: the count stops soon after it passes its room, never unpacking the rest', async () => {
+    const zeros = Buffer.alloc(256 * 1024 * 1024);
+    const packedZeros = deflateSync(zeros, { level: 9 });
+    const room = 8 * 1024 * 1024;
+    // Each shape stops within a few pieces of the room (the decompressor gives at most a few hundred KiB a piece).
+    const shapes: { name: string; raw: Uint8Array; steps: Step[] }[] = [
+      { name: 'Flate', raw: packedZeros, steps: [flateOf()] },
+      { name: 'ASCIIHex then Flate', raw: new Uint8Array(hex(packedZeros)), steps: [{ kind: 'ahx', predicted: false }, flateOf()] },
+      { name: 'Flate then ASCII85', raw: deflateSync(Buffer.alloc(64 * 1024 * 1024, 'z'), { level: 9 }), steps: [flateOf(), { kind: 'a85', predicted: false }] },
+
+      { name: 'ASCIIHex alone', raw: new Uint8Array(Buffer.alloc(64 * 1024 * 1024, '0')), steps: [{ kind: 'ahx', predicted: false }] },
+    ];
+    for (const shape of shapes) {
+      const counted = await countStream(shape.raw, shape.steps, room, start);
+      expect(counted.work, shape.name).toBeGreaterThan(room);
+      expect(counted.work, shape.name).toBeLessThan(room + 4 * 1024 * 1024);
+    }
+    // LZW is counted a 64 KiB piece of codes at a time, without making its output, so it stops within one piece's
+    // output (here about 88 MiB) of 1 GiB.
+    const lzwCounted = await countStream(lzwCodes(lzwZeroCodes(1024 * 1024 * 1024)), [{ kind: 'lzw', predicted: false }], room, start);
+    expect(lzwCounted.work).toBeGreaterThan(room);
+    expect(lzwCounted.work).toBeLessThan(128 * 1024 * 1024);
+  }, 60_000);
 
   test('the budgets', () => {
     expect(repackBudget(1_000_000)).toBe(32 * 1024 * 1024 + 64 * 1_000_000);

@@ -939,7 +939,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
       <Result
         heading={words.noSmaller.heading}
         advice={words.noSmaller.advice}
-        notes={state.result.kept && words.keptNote ? [words.keptNote] : []}
+        notes={[]}
+        afterAdvice={state.result.kept ? words.keptNote : undefined}
         onStartAgain={startAgain}
         headingRef={resultRef}
       />
