@@ -1,0 +1,108 @@
+# Tasks
+
+This is a shared fix to how every PDF tool reads a file and how the two compress tools write it. There is no registry entry, tool engine, dependency or `LICENSES.md` line. The only page text added is the compress tools' one result note, a draft for the owner.
+
+The tests of section 1 are written first and seen failing against `main` before the step they cover is called done. Timing checks are judged against a same-run reference with a ceiling (as in entries 53 and 54), never against a fixed limit alone.
+
+## 0. Before the build
+
+- [ ] 0.1 Pin test: a second and later JSON raw read (`--json-stream-data=file`, `--decode-level=none`) on the listing's own qpdf instance gives the same raw bytes as a fresh instance, for plain and encrypted files and for 64 calls in a row. If it fails, follow design decision 4's fallback and record it.
+
+## 1. Tests first
+
+- [ ] 1.1 Pin test for the counted set (decision 2). Each shape is written with `plainCopy`'s arguments:
+  - `/FlateDecode`, `/Fl`, `[/FlateDecode]`, `[/Fl]`;
+  - `[/FlateDecode]` with predictor parameters;
+  - `/LZWDecode`, `/ASCII85Decode`, `/ASCIIHexDecode`;
+  - `[/ASCIIHexDecode /FlateDecode]`, `[/ASCII85Decode /FlateDecode]`, `[/FlateDecode /ASCII85Decode]`;
+  - `[/Crypt /FlateDecode]` in a protected file;
+  - `/RunLengthDecode`, `[/ASCIIHexDecode /RunLengthDecode]`, `/DCTDecode`, `[/FlateDecode /DCTDecode]`;
+  - the catalog's `/Metadata` as `/FlateDecode`, in plain and AES-encrypted files.
+
+  The rule counts a shape exactly when qpdf's output holds it unpacked.
+- [ ] 1.2 Crafted files, each turned away at reading as too many parts on `readPdf`. On `main` each costs well over a same-run reference in `plainCopy`, and each is shown failing first.
+  - one per counted shape at 256 MiB;
+  - `[/FlateDecode]` with `/Predictor 2` at 1 bit, 8 columns;
+  - `[/FlateDecode /ASCII85Decode]`;
+  - LZW with clear codes;
+  - the 512 MiB metadata file, plain and encrypted.
+- [ ] 1.3 The count:
+  - nothing is read when the bound fits after a clean listing (recorded qpdf calls);
+  - a file with a rebuilt cross-reference table never takes the shortcut;
+  - a Flate array just within and just past the budget;
+  - largest-first stopping;
+  - a stream qpdf does not give;
+  - the decompressor failure rule on trailing junk, concatenated members and a missing checksum, compared with qpdf's output;
+  - Chromium's 128 KiB refusal stand-in;
+  - enough tiny counted streams to reach the 64-call cap;
+  - a count needed with no `inflateStream` (fails closed);
+  - a protected file's raw data decrypted (inflated and compared);
+  - no file contents in any error or console line.
+- [ ] 1.4 Counter differential tests: LZW (`/EarlyChange` 0 and 1, table full, out-of-range codes), ASCII85 (`z`, `~>`, whitespace) and ASCIIHex (odd digits). On random and crafted data, the count is never below `decode.ts`'s or qpdf's unpacked length.
+- [ ] 1.5 Repair PDF:
+  - a damaged copy of the Flate-array file and of the metadata file, read through pdf-lib: refused at reading and too damaged in the job, with no qpdf write of pdf-lib's bytes;
+  - the same on qpdf's view in the job;
+  - a slightly damaged Flate array within the budget still repairs.
+- [ ] 1.6 Merge PDF: 20 files each just within its budget; the job takes at most 20 × one file's job plus the reference margin.
+- [ ] 1.7 Compress PDF and Compress to a target size on the 70 KB predictor file:
+  - no `--recompress-flate` (recorded arguments);
+  - the note first;
+  - the output passes real `qpdf --check`;
+  - a no-smaller-file case shows the sentence after the advice;
+  - an over-target result shows the note;
+  - a file whose `readDictionaries` gives nothing is written without the option.
+
+  On `main` each fails by time.
+- [ ] 1.8 Privacy guard (decision 8): removing the kept-resources sentence from each of the three pages or from the Privacy draft fails the test, naming the page.
+
+## 2. The re-pack count (decisions 1 to 6)
+
+- [ ] 2.1 Export `resolve` and `stepsOf` from `stream-filters.ts`.
+- [ ] 2.2 Add the same-instance raw reader to `qpdf-dicts.ts`.
+- [ ] 2.3 `src/engines/repack.ts`:
+  - `countedStreams` (with the catalog's metadata);
+  - the dictionary bound;
+  - the pipeline counters;
+  - the failure rule;
+  - `repackBudget(size)` and `metadataBudget(size)`;
+  - `repackProblem`.
+- [ ] 2.4 `readPdf` keeps only the counted streams' records, lets the listing go after the tree walk, then counts. It makes `inflateStream` available whenever a count is needed, and gives TreeState `'packed'` past a budget, winning over a failed tree.
+- [ ] 2.5 Repair PDF runs the count in `judgedTree` and on `pdflibFilterSource`'s view.
+- [ ] 2.6 `check:worker`: `repack.ts` imports only `qpdf-dicts`, `stream-filters` and `listing-estimate`, and its marker sits in `inspect-*.js` only.
+
+## 3. Compress tools (decision 7)
+
+- [ ] 3.1 `recompressProblem` beside `losslessOptions` in `shrink.ts`, counting on `readDictionaries`' instance with `repack.ts`'s counters. Add `losslessOptionsFor(over)`.
+- [ ] 3.2 Compress PDF and Compress to a target size use it before their first write. Their `ToolWidgetWords` gain the note, marked as a draft. The result shows it first, on an over-target result, and after the no-smaller advice.
+
+## 4. Every fixture, every engine, and costs
+
+- [ ] 4.1 Every engine's fixture loop and the `engine-loads` shards pass. On every fixture:
+  - every reading's outcome, page count and qpdf instance count is unchanged;
+  - every output is byte for byte as on `main` (trailer `/ID` aside, `Date.now` fixed);
+  - every Compress job's qpdf instance count is unchanged.
+- [ ] 4.2 Measure and record:
+  - scan-shaped files (mostly white 1-bit and grey scans as `[/FlateDecode]` at 300 and 600 ppi), a 2 MB ReportLab-shaped file, and a file shaped like an Illustrator or Photoshop export with large XMP metadata. All must read as ready, and the multiplier is set per decision 3. Any real file still refused at 256 is listed in the pull request and in issue #7, for the owner to name on Known problems;
+  - the 110 MB file rewritten with arrays, which must read as ready within the growth budget, with Chromium memory measured;
+  - readings of `pages-500.pdf`, the 110 MB file and the 120,000-page file against `main`;
+  - Compress PDF's 110 MB job, applying decision 7's stop rule;
+  - level-9 and default packing on slow data, to confirm the per-unit cost;
+  - a phone estimate (×3.5) for the ReportLab-shaped file.
+- [ ] 4.3 Weight: `npm run weigh` after a build. Name the growth of `inspect-*.js` and the compress engines.
+
+## 5. End-to-end and no-upload
+
+- [ ] 5.1 On Rotate PDF, in phone and desktop (Firefox in CI): pick the one-step Flate array file built in the test, and see the too-many-parts notice; then pick an ordinary file, which reads as ready. This runs under the shared no-upload watch, with the worker's console empty.
+- [ ] 5.2 Compress PDF e2e on the predictor file: the result shows the note first. Screenshots at 360px and 1280px go in the pull request.
+- [ ] 5.3 `uniform-requests.spec.ts` stays green on every page, with the crafted file included on `/rotate-pdf`.
+
+## 6. Checks, review and records
+
+- [ ] 6.1 Run every command under "Commands" in CLAUDE.md and `openspec validate --all --strict`.
+- [ ] 6.2 Run the review panel stage 2 (review-panel skill) and resolve every finding.
+- [ ] 6.3 Write the design's "As built" and add the compress note to the page text review in issue #7. After merging, add the CLAUDE.md entry and update entry 67's lines:
+  - `bound-stream-unpacking` done;
+  - `bound-object-streams` still blocks launch;
+  - `bound-jpeg-scans` and `bound-own-pruning` are left for later and do not block launch;
+  - the guard test is done;
+  - the Privacy approval covers the kept-resources sentence.
