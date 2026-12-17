@@ -37,7 +37,7 @@ This is a shared fix to how every PDF tool checks and selects pages in a job. Th
 - [x] 6.1 Job time on `pages-500.pdf`, the 110 MB file and the 120,000-page file for Rotate, Split, Extract and Protect, before and after; stop if Rotate or Protect grows by more than 5% plus 50 ms; record Split's and Extract's added listing time.
 - [x] 6.2 Weight: the Split, Extract and Delete engine files and any file split out, before and after; most fetched after a pick; stop over 3 KB gzip more on any page.
 - [x] 6.3 No built page changes before a pick.
-- [ ] 6.4 Fill in "As built" in `design.md`; after merge, add the entry in `CLAUDE.md`, and record `bound-stream-unpacking` (design decision 7) as the launch item that still blocks launch.
+- [x] 6.4 Fill in "As built" in `design.md`; after merge, add the entry in `CLAUDE.md`, and record `bound-stream-unpacking` (design decision 7) as the launch item that still blocks launch.
 - [x] 6.5 Stage 2 fixes, each behind a failing-first test in `bounded-check-steps.test.ts` (As built, "Stage 2"): forms counted per naming key, a `/Subtype` by reference answered `no`, the browser's decompressor through the shared `unpack` with any failure `no`, `/Contents` items charged, the reading instance started after the listing is let go, `checkWritten` taking call options, Repair's fast web view rule for appended files and for two dictionaries, and the page words for kept shared resources.
 
 ## 7. Review
