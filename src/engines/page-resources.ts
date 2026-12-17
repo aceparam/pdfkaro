@@ -30,13 +30,14 @@ export const pruneQueue = 1_000_000;
 /**
  * `auto` when qpdf's own test finds nothing shared (it then parses nothing), or when the drawing it would parse,
  * counted once per reference, is within `pruneBudget`; `no` otherwise and on any doubt. `fresh` gives a new qpdf
- * holding the plain copy as /in.pdf; it is called exactly twice, the second time only once the listing is let go, so
- * the two never hold their memory at once.
+ * holding the plain copy as /in.pdf; it is called exactly twice, the second time only once the listing is let go
+ * (the first qpdf's memory is freed when it is collected). A failure to start either qpdf is not caught.
  */
 export async function pruneMode(tools: EngineTools, fresh: () => Promise<Qpdf>): Promise<Removal> {
+  const lister = await fresh();
   let plan: Drawing[] | Removal;
   try {
-    plan = planFrom(await fresh());
+    plan = planFrom(lister);
   } catch {
     plan = 'no';
   }
