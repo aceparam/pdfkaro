@@ -237,6 +237,10 @@ The files over each of Compress to a target size's targets are made by `tests/e2
 
 Every file not named above reads as it did before the page-tree check, with the same page count.
 
+### The filter check at reading (fix-filter-chains)
+
+No file here meets the filter check: no stream holds two unpacking steps (Flate, LZW or RunLength) or a predictor row past 4 MiB, so every file reads with the same outcome and page count as before, with and without its password (`tests/unit/stream-filters.test.ts`, "every fixture"). The crafted shapes the check turns away are built in the tests (`tests/unit/stream-filters-helpers.ts`), not kept here.
+
 ### The page-tree check on every tool (fix-page-tree-counts)
 
 Every tool that reads PDFs now walks the page tree when it reads a file. The rows for `compress-json-bomb.pdf` in the sections below record what each engine does when its job is given the file straight; on the page, every tool turns it away at reading, and no job starts. Recorded on 8 Dec 2026 by running every engine on every fixture (every other outcome and output byte for byte as before, with `Date.now` fixed and the trailer `/ID` aside).

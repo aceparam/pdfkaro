@@ -57,12 +57,14 @@ const lateSources = [
   // shrink.ts's one sentence moved to picture.ts with encodeJpeg, so qpdf's lossless options it alone holds stand in.
   { what: 'the picture steps that make pictures smaller (shrink.ts)', path: join('src', 'engines', 'shrink.ts'), markers: ['--recompress-flate', '--remove-unreferenced-resources=yes'] },
   { what: 'the content reader (content.ts)', path: join('src', 'engines', 'content.ts') },
-  // The decoder holds no sentence of its own; the filter name only it spells with its slash stands in.
-  { what: 'the shared decoder (decode.ts)', path: join('src', 'engines', 'decode.ts'), markers: ['/RunLengthDecode'] },
+  // The decoder holds no sentence of its own; the step name only it spells stands in (the filter check at reading spells
+  // the filter names too, fix-filter-chains).
+  { what: 'the shared decoder (decode.ts)', path: join('src', 'engines', 'decode.ts'), markers: ['asciihex'] },
   // The shared zlib writer's fixed sentences (fix-zlib-writer) are named too, so the check fails if they are reworded away.
   { what: 'the shared zlib steps (zlib.ts)', path: join('src', 'engines', 'zlib.ts'), markers: ['A zlib stream was not the length it was given.', 'A zlib stream was given more data after its end.'] },
   { what: "Repair PDF's pre-pass (rebuild.ts)", path: join('src', 'engines', 'rebuild.ts') },
   { what: 'the early listing estimate (listing-estimate.ts)', path: join('src', 'engines', 'listing-estimate.ts') },
+  { what: 'the filter check at reading (stream-filters.ts)', path: join('src', 'engines', 'stream-filters.ts') },
 ];
 for (const { what, path, markers } of lateSources) {
   const source = readFileSync(path, 'utf8');
@@ -275,14 +277,15 @@ for (const specifier of decodeImports) {
     if (!specifier.startsWith('.') || targetOf(path, specifier) !== join(enginesDir, 'zlib')) problems.push(`src/engines/decode.ts imports ${specifier} at run time; the decoder may bring only the shared zlib steps (./zlib).`);
   }
 }
-// The page-tree check (page-tree.ts) brings only the dictionary reader at run time (fix-page-tree-counts, task 2.1), so
-// every PDF tool's reading fetches no update-writing step, library or other engine code with it.
-{
-  const path = join(enginesDir, 'page-tree.ts');
+// The page-tree check (page-tree.ts, fix-page-tree-counts, task 2.1) and the filter check (stream-filters.ts,
+// fix-filter-chains, task 5.1) bring only the dictionary reader at run time, so every PDF tool's reading fetches no
+// update-writing step, library or other engine code with them.
+for (const [file, what] of [['page-tree.ts', 'the page-tree check'], ['stream-filters.ts', 'the filter check']]) {
+  const path = join(enginesDir, file);
   const runtime = [...readFileSync(path, 'utf8').matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
-  if (runtime.length === 0) problems.push('No run-time import was found in src/engines/page-tree.ts, so the rule that it imports only the dictionary reader found nothing to check.');
+  if (runtime.length === 0) problems.push(`No run-time import was found in src/engines/${file}, so the rule that it imports only the dictionary reader found nothing to check.`);
   for (const specifier of runtime) {
-    if (!specifier.startsWith('.') || targetOf(path, specifier) !== join(enginesDir, 'qpdf-dicts')) problems.push(`src/engines/page-tree.ts imports ${specifier} at run time; the page-tree check may bring only the dictionary reader (./qpdf-dicts).`);
+    if (!specifier.startsWith('.') || targetOf(path, specifier) !== join(enginesDir, 'qpdf-dicts')) problems.push(`src/engines/${file} imports ${specifier} at run time; ${what} may bring only the dictionary reader (./qpdf-dicts).`);
   }
 }
 /** Every engine source that imports `module` (a path under src/engines/, without extension), by file. */
@@ -361,9 +364,11 @@ for (const name of faxHolders) {
 // one shared file of its own, named decode-[hash].js in astro.config.mjs: found by its marker in exactly one built file,
 // never in the worker file, an engine's file or the tokenizer's file (content-*.js). Flatten PDF's engine reaches the
 // decoder through its static imports and never the tokenizer (fix-field-drawing-reads, task 2.3).
-const decodeMarker = '/RunLengthDecode';
+const decodeMarker = 'asciihex';
 if (!readFileSync(join('src', 'engines', 'decode.ts'), 'utf8').includes(`'${decodeMarker}'`)) problems.push(`src/engines/decode.ts no longer holds "${decodeMarker}", so this check would find nothing.`);
-const decodeHolders = files.filter((name) => /\.js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(`"${decodeMarker}"`));
+// The minifier may write the marker in any quote (fix-filter-chains, design decision 8).
+const quotedDecodeMarker = new RegExp(`["'\`]${decodeMarker}["'\`]`);
+const decodeHolders = files.filter((name) => /\.js$/.test(name) && quotedDecodeMarker.test(readFileSync(join(assets, name), 'utf8')));
 if (decodeHolders.length !== 1) problems.push(`Expected the shared decoder (decode.ts) in one built file, found ${decodeHolders.length} (${decodeHolders.join(', ')}).`);
 for (const name of decodeHolders) {
   if (!/^decode-[A-Za-z0-9_-]{8}\.js$/.test(name)) problems.push(`The shared decoder (decode.ts) is in ${name}, not in decode-[hash].js.`);
@@ -512,9 +517,16 @@ for (const id of engineIds) {
   const treeSentence = 'The page tree was given something other than a listing.';
   if (!readFileSync(join('src', 'engines', 'page-tree.ts'), 'utf8').includes(treeSentence)) problems.push(`src/engines/page-tree.ts no longer holds "${treeSentence}", so this check would find nothing.`);
   if (inspectFiles.length !== 1) problems.push(`Expected the shared reading (inspect.ts) as one file of its own, inspect-[hash].js, found ${inspectFiles.length}.`);
+  // The filter check (fix-filter-chains, task 5.1) is built into the shared reading's file alone.
+  const filterSentence = 'The filter check was given something other than a listing.';
+  if (!readFileSync(join('src', 'engines', 'stream-filters.ts'), 'utf8').includes(filterSentence)) problems.push(`src/engines/stream-filters.ts no longer holds "${filterSentence}", so this check would find nothing.`);
+  for (const name of files.filter((file) => file.endsWith('.js') && !inspectFiles.includes(file))) {
+    if (readFileSync(join(assets, name), 'utf8').includes(filterSentence)) problems.push(`${name} holds the filter check ("${filterSentence}"); it belongs in the shared reading's file alone.`);
+  }
   for (const name of inspectFiles) {
     const text = readFileSync(join(assets, name), 'utf8');
     if (!text.includes(treeSentence)) problems.push(`${name} does not hold the page-tree check ("${treeSentence}").`);
+    if (!text.includes(filterSentence)) problems.push(`${name} does not hold the filter check ("${filterSentence}").`);
     for (const option of ['--update-from-json=', '--json-stream-prefix=']) if (text.includes(option)) problems.push(`${name}, the shared reading, holds qpdf's update-writing steps ("${option}").`);
     // Nothing from the tool worker's own file (stage 2, architect: a run-time key in types.ts made it import the
     // worker's file for one string).
@@ -541,8 +553,8 @@ for (const id of engineIds) {
     for (const imported of staticImports(name)) {
       if (/^(zlib|decode|fflate|shrink)-[A-Za-z0-9_-]{8}\.js$/.test(imported)) problems.push(`${name}, the shared reading, imports ${imported}; the early listing estimate unpacks with the browser's own decompressor only.`);
     }
-    for (const marker of ['--recompress-flate', '--remove-unreferenced-resources=yes', '[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]', '/RunLengthDecode']) {
-      if (text.includes(marker)) problems.push(`${name}, the shared reading, holds code from shrink.ts, fflate or the decoder ("${marker}").`);
+    for (const marker of ['--recompress-flate', '--remove-unreferenced-resources=yes', '[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]', quotedDecodeMarker]) {
+      if (typeof marker === 'string' ? text.includes(marker) : marker.test(text)) problems.push(`${name}, the shared reading, holds code from shrink.ts, fflate or the decoder ("${marker}").`);
     }
   }
   if (!/inflateStream\s*:/.test(worker) || !worker.includes('DecompressionStream')) problems.push(`${workers[0]} does not give engines the browser's decompressor as inflateStream.`);

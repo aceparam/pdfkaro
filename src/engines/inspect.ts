@@ -4,20 +4,24 @@
 // never listed as ready. Before that listing, when qpdf counted the pages with no warning and no password was given,
 // the early estimate (listing-estimate.ts, fix-listing-estimate) may find from the file's own bytes that the listing
 // must pass its cap, and the file is turned away as too many parts without qpdf writing it. It imports only the
-// dictionary reader, never qpdf's update-writing steps.
+// dictionary reader, never qpdf's update-writing steps. Before the walk, the filter check (stream-filters.ts,
+// fix-filter-chains) turns away a file holding a stream qpdf would unpack without bound in a job's write or check.
 
 import { pageTree } from './page-tree';
 import { finished, qpdfFrom, saidInvalidPassword } from './qpdf';
 import { listBounded, maxListingGrowth } from './qpdf-dicts';
+import { filterProblem } from './stream-filters';
 import type { EngineTools, InflateStart, InspectOutcome, Inspector, WalkedPages } from './types';
 
 /**
- * The page tree's state after reading: `sound` (it passed), `fails` (it failed the check), `unlisted` (qpdf counted the
- * pages but could not list the file, so its repeated listings are not known), `repeats` (too many repeated page listings), `deep` (pages more than 64 levels below the root), `over`
- * (its listing passed the cap, or counting or listing grew qpdf's memory past its bound), or undefined when qpdf
- * did not read the file as ready. Repair PDF reads the file by it; every other tool by `outcome`.
+ * The reading's state: `sound` (the page tree passed), `fails` (the tree failed the check), `unlisted` (qpdf counted the
+ * pages but could not list the file, so its repeated listings are not known), `repeats` (too many repeated page
+ * listings), `deep` (pages more than 64 levels below the root), `over` (the listing passed the cap, or counting or
+ * listing grew qpdf's memory past its bound), `packed` (a stream holds several unpacking steps or too large a predictor
+ * row, so the tree was not walked; fix-filter-chains), or undefined when qpdf did not read the file as ready. Repair PDF
+ * reads the file by it; every other tool by `outcome`.
  */
-export type TreeState = 'sound' | 'fails' | 'unlisted' | 'repeats' | 'deep' | 'over' | undefined;
+export type TreeState = 'sound' | 'fails' | 'unlisted' | 'repeats' | 'deep' | 'over' | 'packed' | undefined;
 
 /**
  * Reads one PDF with qpdf: the outcome, what qpdf printed (for an engine that tells kinds of failure apart: Remove a
@@ -54,6 +58,10 @@ export async function readPdf(
     if (listing === 'over') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'over', pageIds: undefined };
     // qpdf counted the pages but could not list the file, or wrote something else: damaged, with the Repair link.
     if (listing === 'failed') return { outcome: { kind: 'damaged' }, printed, tree: 'unlisted', pageIds: undefined };
+    // A stream qpdf would unpack without bound in a job (several unpacking steps, or too large a predictor row): too
+    // many parts to check, before the walk, so a file that also fails the walk gets no Repair link (whose check would
+    // meet the same stream).
+    if (filterProblem(listing) === 'packed') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'packed', pageIds: undefined };
     const tree = pageTree(listing);
     if ('problem' in tree) {
       // Too many repeated listings, or a tree deeper than 64 levels: Repair PDF could not fix either, so it is too many
