@@ -43,7 +43,7 @@ The tests of section 1 are written first and seen failing against `main` before 
   - a damaged copy of the Flate-array file and of the metadata file, read through pdf-lib: refused at reading and too damaged in the job, with no qpdf write of pdf-lib's bytes;
   - the same on qpdf's view in the job;
   - a slightly damaged Flate array within the budget still repairs.
-- [ ] 1.6 Merge PDF: 20 files each just within its budget; the job takes at most 20 × one file's job plus the reference margin.
+- [x] 1.6 Merge PDF: 20 files each just within its budget; the job takes at most 20 × one file's job plus the reference margin.
 - [ ] 1.7 Compress PDF and Compress to a target size on the 70 KB predictor file:
   - no `--recompress-flate` (recorded arguments);
   - the note first;
