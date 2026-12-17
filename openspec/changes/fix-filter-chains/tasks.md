@@ -30,7 +30,7 @@ The tests of section 2 are written first and seen failing against `main`'s readi
 ## 5. Checks
 
 - [x] 5.1 `check:worker`: the marker sentence is in `inspect-*.js` only; `stream-filters.ts` imports only `./qpdf-dicts` at run time; the shared decoder's marker is `asciihex` (decision 8).
-- [ ] 5.2 `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run check:harness`, `npm run build:all`, `npm run e2e -- --trace off` (the specs this touches, all of them in CI), `npm run spec`.
+- [x] 5.2 `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run check:harness`, `npm run build:all`, `npm run e2e -- --trace off` (the specs this touches, all of them in CI), `npm run spec`.
 
 ## 6. Measurements and record
 

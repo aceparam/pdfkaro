@@ -49,10 +49,16 @@ describe('field drawings that would make qpdf unpack them whole', { timeout: 300
     baseline = peak();
   });
 
-  for (const [label, bytes] of [
-    ['a drawing that unpacks to 1 GiB', bomb],
-    ['a predictor asking for rows of 500,000,000 columns', huge],
-  ] as const) {
+  // Since fix-filter-chains, every tool's reading turns away a predictor row past 4 MiB as too many parts to check,
+  // so the 500,000,000-column form no longer reaches Fill a form's own field rules.
+  it('Fill a form: a predictor asking for rows of 500,000,000 columns is turned away at reading as too many parts, small', async () => {
+    const read = await measured(() => fillRead(huge));
+    expect(read.result).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
+    expect(read.growth, 'read').toBeLessThan(allowedGrowth);
+    expect(read.seconds, 'read').toBeLessThan(2);
+  });
+
+  for (const [label, bytes] of [['a drawing that unpacks to 1 GiB', bomb]] as const) {
     it(`Fill a form: ${label} leaves its field, and the read and a job filling the other field stay small`, async () => {
       const read = await measured(() => fillRead(bytes));
       expect(read.growth, 'read').toBeLessThan(allowedGrowth);
@@ -75,9 +81,10 @@ describe('field drawings that would make qpdf unpack them whole', { timeout: 300
     expect(read.seconds).toBeLessThan(2);
   });
 
-  it('Flatten PDF: a predictor asking for rows of 500,000,000 columns is measured, so the read turns the file away and the job refuses it, small', async () => {
+  it('Flatten PDF: a predictor asking for rows of 500,000,000 columns is turned away at reading, and the job refuses it, small', async () => {
     const read = await measured(() => flatten.inspect(hugeDrawn, undefined, tools));
-    expect(read.result).toEqual({ kind: 'unsupported' });
+    // Turned away by every tool's reading first, since fix-filter-chains.
+    expect(read.result).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
     expect(read.growth, 'read').toBeLessThan(allowedGrowth);
     expect(read.seconds, 'read').toBeLessThan(2);
     const job = await measured(() => flatten.run([hugeDrawn], {}, () => {}, tools));
