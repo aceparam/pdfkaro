@@ -12,7 +12,7 @@
 // inside `--password=`, never into an error, and never into a file when it
 // holds a line break. Document text never goes into an error message.
 
-import { cappedWrite, finished, type Qpdf } from './qpdf';
+import { cappedWrite, checkWritten, finished, type Qpdf } from './qpdf';
 import { callWithPassword, idOfKey, isDict, isRef, type Dict } from './qpdf-dicts';
 
 // The dictionary reader and its small helpers live in qpdf-dicts.ts, so a step that only reads dictionaries (the
@@ -219,7 +219,7 @@ export type WriteLimit = { bytes: number; onWriting?: (percent: number) => void 
  * password, so a protected file keeps its password and restrictions), after
  * replacing the streams in `replacements` (each taken out of the map once it
  * is in qpdf's memory), then checks the result with
- * `qpdf --check`, with the password. The data files go under paths made here.
+ * qpdf's structural check (`checkWritten`), with the password. The data files go under paths made here.
  * With `limit`, the write goes through `cappedWrite` with qpdf's `--progress`,
  * and a file past `limit.bytes` throws `OutputLimit`; what qpdf printed is
  * never passed on. Without it (Compress PDF), the write is as it always was.
@@ -252,6 +252,6 @@ export function writeUpdate(
     ? cappedWrite(qpdf, limit.bytes, (capped) => callWithPassword(capped, passwordArgs, ['--progress', ...args]), limit.onWriting)
     : callWithPassword(qpdf, passwordArgs, args);
   if (!finished(written.code)) throw new Error(`qpdf could not write the new file (exit ${written.code}).`);
-  if (!finished(callWithPassword(qpdf, passwordArgs, ['--check', '/out.pdf']).code)) throw new Error("The new file did not pass qpdf's check.");
+  if (!finished(checkWritten(qpdf, '/out.pdf', passwordArgs).code)) throw new Error("The new file did not pass qpdf's check.");
   return qpdf.read('/out.pdf');
 }

@@ -183,10 +183,10 @@ describe('merging', () => {
 describe("qpdf's arguments", () => {
   it('uses made-up paths, and passes each password only inside --password=', () => {
     expect(mergeArgs(3, [undefined, '@secret', undefined])).toEqual([
-      '--progress', '--decrypt', '/in/0.pdf', '--pages', '.', '1-z',
+      '--progress', '--decrypt', '--remove-unreferenced-resources=no', '/in/0.pdf', '--pages', '.', '1-z',
       '/in/1.pdf', '--password=@secret', '1-z', '/in/2.pdf', '1-z', '--', '/out.pdf',
     ]);
-    expect(mergeArgs(2, ['pw'])).toEqual(['--progress', '--password=pw', '--decrypt', '/in/0.pdf', '--pages', '.', '1-z', '/in/1.pdf', '1-z', '--', '/out.pdf']);
+    expect(mergeArgs(2, ['pw'])).toEqual(['--progress', '--password=pw', '--decrypt', '--remove-unreferenced-resources=no', '/in/0.pdf', '--pages', '.', '1-z', '/in/1.pdf', '1-z', '--', '/out.pdf']);
   });
 });
 

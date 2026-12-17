@@ -25,6 +25,7 @@ import { madeFile, manyFields, xfaOnly } from './fill-files';
 import { hostile } from '../unit/repair-helpers';
 import * as bombs from '../unit/pdfjs-bombs';
 import { drawingBombForm, edgeDrawingsForm } from '../unit/flatten-files';
+import { repeatedDrawing } from '../unit/bounded-check-helpers';
 import { sizeTargets, type SizeTargetKey } from '../../src/widget/option-values';
 import { overHeading, pageTarget, underHeading } from '../../src/widget/target';
 
@@ -125,6 +126,13 @@ const capThree = await madeFile('pdfkaro-cap-three-1g-v1.pdf', () => bombs.three
 const capCrop = await madeFile('pdfkaro-cap-crop-300m-v1.pdf', () => bombs.threeCroppable(bombs.pageDrawing(300 * 2 ** 20)));
 
 /**
+ * Pages that share one resources dictionary and each name one 4 MiB drawing 7 times (28 MiB, past the 24 MiB budget) (bound-final-check, task 4.2): Split's
+ * check whether qpdf may drop unused resources reads it and answers `no`, where text.pdf's answers `auto` with no read,
+ * and each phase fetches the same files.
+ */
+const repeatedShared = await madeFile('pdfkaro-repeated-shared-v1.pdf', async () => repeatedDrawing({ pages: 2, refs: 7, resources: 'shared' }));
+
+/**
  * Each target page's inputs, over that page's target (target-files.ts): a file that fits once compressed, one still
  * over at the floor, a packed text-only file (no new file), a protected file with its password, the shared
  * failing-job file padded over the target (on these pages it ends with no new file, as on Compress PDF), and held
@@ -162,7 +170,7 @@ const inputs: Record<string, Input[]> = {
     { label: 'text.pdf + rich.pdf', files: ['text.pdf', 'rich.pdf'], job: true },
     { label: 'text.pdf + password.pdf with its password', files: ['text.pdf', 'password.pdf'], password, job: true },
   ],
-  '/split-pdf': [...pdfPicks, ...pdfJobs],
+  '/split-pdf': [...pdfPicks, ...pdfJobs, { label: 'one drawing named 7 times on each page under shared resources', files: [repeatedShared], job: true }],
   '/extract-pdf-pages': [...pdfPicks, ...pdfJobs],
   '/delete-pdf-pages': [...pdfPicks, lyingTree, ...pdfJobs],
   '/rearrange-pdf-pages': [...pdfPicks, ...pdfJobs],

@@ -346,14 +346,18 @@ describe('the guards on pdf-lib 2.11.1', () => {
 
 describe('a file past the listing cap', () => {
   const unlisted = makeRun({ ...limits, listingCap: 1024 });
-  it('is written as read with no sweep: a broken table alone gives a file, a damaged drawing is too damaged', async () => {
+  it('is written as read with no sweep: a broken table alone gives a file, a damaged drawing is kept as it was', async () => {
     const [out] = await one(fixture('damaged-xref.pdf'), undefined, unlisted);
     expect(await passesCheck(out!)).toBe(true);
     expect(await qpdfPages(out!)).toBe(3);
+    // The final check is structural (bound-final-check), so a damaged stream nothing judged is given as it was, never
+    // called sound; with the listing, the sweep cuts it back and the result passes qpdf's full check.
     const damaged = (await damagedKinds()).find((kind) => kind.name === 'bytes changed in a compressed drawing stream')!;
-    expect(await failure(() => one(damaged.bytes, undefined, unlisted))).toBeInstanceOf(RepairFailed);
-    // With the listing, the same file is repaired.
-    expect(await one(damaged.bytes)).toHaveLength(1);
+    const [kept] = await one(damaged.bytes, undefined, unlisted);
+    expect(await qpdfPages(kept!)).toBe(3);
+    expect(await passesCheck(kept!)).toBe(false);
+    const [swept] = await one(damaged.bytes);
+    expect(await passesCheck(swept!)).toBe(true);
   });
 });
 

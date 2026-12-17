@@ -18,7 +18,8 @@ import { inspectPdf } from '../inspect';
 import { carriesAttachment, outlineUpdate, pageRange, readStructure } from '../outline';
 import { updateJson } from '../qpdf-json';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
-import { finished } from '../qpdf';
+import { pruneMode } from '../page-resources';
+import { checkWritten, finished } from '../qpdf';
 import type { Engine, EngineModule, Inspector } from '../types';
 import { outputTally, zipMaxBytes } from '../../widget/zip-limits';
 
@@ -83,6 +84,8 @@ export function makeRun(maxBytes: (files: number) => number = zipMaxBytes): Engi
     const tally = outputTally(total, { zipBytes: maxBytes });
     const list = parts(pages, cuts);
     const structure = await readStructure(() => freshQpdf(tools, plain), []);
+    // Counted once for every part: qpdf parses only each part's own pages (bound-final-check, design decision 2).
+    const removal = await pruneMode(tools, () => freshQpdf(tools, plain));
 
     const outputs: Uint8Array[] = [];
     for (const [index, part] of list.entries()) {
@@ -95,9 +98,9 @@ export function makeRun(maxBytes: (files: number) => number = zipMaxBytes): Engi
         updateArgs.push('--update-from-json=/u.json');
       }
       const range = part.first === part.last ? `${part.first}` : `${part.first}-${part.last}`;
-      const written = qpdf.call(['/in.pdf', ...updateArgs, '--pages', '.', range, '--', '/out.pdf']);
+      const written = qpdf.call(['/in.pdf', ...updateArgs, `--remove-unreferenced-resources=${removal}`, '--pages', '.', range, '--', '/out.pdf']);
       if (!finished(written.code)) throw new Error(`qpdf could not write part ${index + 1} (exit ${written.code}).`);
-      if (!finished(qpdf.call(['--check', '/out.pdf']).code)) throw new Error(`Part ${index + 1} did not pass qpdf's check.`);
+      if (!finished(checkWritten(qpdf, '/out.pdf').code)) throw new Error(`Part ${index + 1} did not pass qpdf's check.`);
       const output = qpdf.read('/out.pdf');
       if (!isFirst && carriesAttachment(await freshQpdf(tools, output), '/in.pdf'))
         throw new Error(`Part ${index + 1} still carries an attached file.`);

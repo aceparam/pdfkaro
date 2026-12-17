@@ -93,7 +93,7 @@ describe('the update', { timeout: 60_000 }, () => {
       const shared = await write();
       expect(shared.calls).toEqual([
         ['--progress', '/in.pdf', '--update-from-json=/update.json', '--object-streams=generate', '/out.pdf'],
-        ['--check', '/out.pdf'],
+        ['--decode-level=none', '--stream-data=preserve', '/out.pdf', '/dev/null'],
       ]);
       expect(Buffer.from((await write({})).bytes).equals(Buffer.from(shared.bytes))).toBe(true);
       const own = await write({ flags: ['--flatten-annotations=print'], objectStreams: 'disable', intermediate: true });

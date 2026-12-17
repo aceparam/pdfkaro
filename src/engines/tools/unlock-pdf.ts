@@ -8,7 +8,8 @@
 // parsed object and qpdf's output are let go at once. A file with no encryption
 // gives no file ("nothing to remove"). Otherwise one capped qpdf write with
 // `--decrypt` makes the new file, and a fresh qpdf checks it before it is given
-// back: not encrypted, and `--check` passing, with no password given.
+// back: not encrypted, and qpdf's structural check passing (`checkWritten`),
+// with no password given.
 //
 // Only a password the visitor typed is used, once in the reading and once in the
 // write, and only in qpdf's in-memory argument list in the named form
@@ -23,7 +24,7 @@
 
 import { inspectPdfNamingCertificates } from '../inspect';
 import { freshQpdf, passwordFrom } from '../plain';
-import { finished, oneFileLimit, rewrite, rewriteArgs, saidInvalidPassword, type Qpdf } from '../qpdf';
+import { checkWritten, finished, oneFileLimit, rewrite, rewriteArgs, saidInvalidPassword, type Qpdf } from '../qpdf';
 import { isDict, passwordArgsFor } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, Inspector } from '../types';
 import { outOfMemory } from '../../widget/memory';
@@ -88,7 +89,7 @@ const notChecked = 'The unprotected file did not pass its check.';
 
 /**
  * Checks the new file with no password, moving progress to 55 and 100 as each step passes: it is read as not
- * encrypted (quick), then `--check` (reads every stream), both on a fresh qpdf holding only the new file.
+ * encrypted (quick), then the structural check (every object, no stream unpacked; bound-final-check), both on a fresh qpdf holding only the new file.
  */
 async function verify(tools: EngineTools, out: Uint8Array, onStep: (percent: number) => void): Promise<void> {
   // One fresh qpdf holds only the new file for both steps: the JSON reading first, as it must come before any write.
@@ -103,7 +104,7 @@ async function verify(tools: EngineTools, out: Uint8Array, onStep: (percent: num
   }
   if (encrypted !== false) throw new Error(notChecked);
   onStep(55);
-  if (!finished(checker.call(['--check', '/in.pdf']).code)) throw new Error(notChecked);
+  if (!finished(checkWritten(checker, '/in.pdf').code)) throw new Error(notChecked);
   onStep(100);
 }
 

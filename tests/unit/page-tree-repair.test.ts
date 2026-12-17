@@ -172,10 +172,11 @@ describe('repairing a page tree (task 7.2)', { timeout: 300_000 }, () => {
     const warned = recorded();
     await run([fixture('warning.pdf')], { passwords: [undefined] }, () => {}, warned.tools);
     expect(lying.made()).toBe(warned.made());
-    // A sound file is read once and needs nothing more, as before.
+    // A sound file now goes through the same steps as a repair before it is called sound (bound-final-check, design
+    // decision 3), so the instances tell nothing.
     const sound = recorded();
-    await run([fixture('text.pdf')], { passwords: [undefined] }, () => {}, sound.tools);
-    expect(sound.made()).toBe(1);
+    expect(await run([fixture('text.pdf')], { passwords: [undefined] }, () => {}, sound.tools)).toEqual([]);
+    expect(sound.made()).toBe(warned.made());
   });
 });
 
@@ -291,11 +292,13 @@ function drawingBomb(mib: number): Uint8Array {
 // not as nothing to repair. About 100 MiB still passes the check, and the file has nothing to repair.
 describe("Repair's job on a drawing bomb", { timeout: 300_000 }, () => {
   it('passes the check at 100 MiB, and at 200 MiB is refused there, listed within the budget and stopped in the sweep', async () => {
+    // Every readable file is swept now (bound-final-check), so a sound file past the sweep's 64 MiB page cap stops there,
+    // naming the page, where qpdf's --check once called it sound.
     const small = drawingBomb(100);
     const smallQpdf = await makeQpdf();
     smallQpdf.write('/in.pdf', small);
     expect(smallQpdf.call(['--check', '/in.pdf'], { growth: maxListingGrowth })).toMatchObject({ code: 0, refusedGrowth: false });
-    expect(await run([small], {}, () => undefined, tools)).toEqual([]);
+    expect(((await run([small], {}, () => undefined, tools).catch((error: unknown) => error)) as Error).name).toBe('PageTooLarge');
 
     const large = drawingBomb(200);
     const largeQpdf = await makeQpdf();
@@ -308,7 +311,7 @@ describe("Repair's job on a drawing bomb", { timeout: 300_000 }, () => {
 });
 
 // The final check (stage 2 round 3, task 12.15): a result whose check is refused its growth is the shared words for a
-// new file far larger than expected, not too damaged. A stand-in refuses the --check on every qpdf after the first, so
+// new file far larger than expected, not too damaged. A stand-in refuses the check on every qpdf after the first, so
 // only the final one is met; every other call reaches the real qpdf with its options.
 describe("Repair's final check refused its growth", { timeout: 120_000 }, () => {
   it('stops with OutputLimit, not RepairFailed', async () => {
@@ -321,7 +324,7 @@ describe("Repair's final check refused its growth", { timeout: 120_000 }, () => 
         const instance = made++;
         const call = qpdf.call.bind(qpdf);
         qpdf.call = (args: string[], options?: Parameters<typeof call>[1]) => {
-          if (instance > 0 && args.includes('--check')) {
+          if (instance > 0 && args.includes('--decode-level=none') && args.at(-1) === '/dev/null') {
             refused++;
             return { code: 2, out: '', printed: '', refusedGrowth: true };
           }
