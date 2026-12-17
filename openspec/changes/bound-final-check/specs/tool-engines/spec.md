@@ -6,8 +6,8 @@ No engine SHALL run `qpdf --check` in a job. Where a job checks a file it wrote 
 
 #### Scenario: One stream named many times
 
-- **WHEN** every engine that checked its result with `qpdf --check` before this change runs on a file of 4 pages whose `/Contents` name one 16 MiB stream ten times each
-- **THEN** each job finishes in under 5 s at under 200 MB more memory in Node, where `main` took over a minute in its final check, and its output passes `qpdf --check`
+- **WHEN** every engine that checked its result with `qpdf --check` before this change runs in Node on a file of 4 pages whose `/Contents` name one 4 MiB stream ten times each (160 MiB of drawing)
+- **THEN** each job finishes in under 5 s, where `main` took over a minute in its final check, and its output opens in qpdf
 
 #### Scenario: Same exits on every fixture
 
@@ -26,12 +26,12 @@ No engine SHALL run `qpdf --check` in a job. Where a job checks a file it wrote 
 
 ### Requirement: Page selection parses drawings only within a bound
 
-Merge PDF and Reorder pages SHALL write pages with `--remove-unreferenced-resources=no`. Split PDF, Extract pages and Delete pages SHALL let qpdf drop unused resources only when qpdf's own sharing test finds nothing shared, or when the drawing it would parse, counted once per reference, is within 24 MiB; otherwise, or on any doubt, they SHALL keep the shared resources as they are. Each of their jobs SHALL start the same qpdf instances for every file. (CLAUDE.md: entry 66)
+Merge PDF and Reorder pages SHALL write pages with `--remove-unreferenced-resources=no`. Split PDF, Extract pages and Delete pages SHALL let qpdf drop unused resources only when qpdf's own sharing test finds nothing shared, or when the drawing it would parse, counted once per reference or naming key, is within 24 MiB; otherwise, or on any doubt, they SHALL keep the shared resources as they are. Each job SHALL start the same qpdf instances for every file. (CLAUDE.md: entry 66)
 
 #### Scenario: A shared drawing named many times
 
-- **WHEN** Merge PDF, Reorder pages, Split PDF, Extract pages and Delete pages run on a file of 4 pages sharing one `/Resources` whose `/Contents` name one 16 MiB stream ten times each, and on a file whose root `/Pages` holds `/Resources` and whose pages have their own
-- **THEN** each job finishes in under 5 s, where `main` took over 15 s in page selection, and gives files that pass `qpdf --check`
+- **WHEN** Merge PDF, Reorder pages, Split PDF, Extract pages and Delete pages run in Node on a file of 4 pages sharing one `/Resources` whose `/Contents` name one 4 MiB stream ten times each, and on a file whose root `/Pages` holds `/Resources`
+- **THEN** each job finishes in under 5 s, where `main` took over 15 s in page selection, and gives files that open in qpdf
 
 #### Scenario: Shared resources within the bound
 
@@ -41,7 +41,12 @@ Merge PDF and Reorder pages SHALL write pages with `--remove-unreferenced-resour
 #### Scenario: Every fixture as before
 
 - **WHEN** every page tool runs on every fixture
-- **THEN** each output is byte for byte what it was before this change (trailer `/ID` aside, `Date.now` fixed)
+- **THEN** each output is byte for byte what it was before this change (trailer `/ID` aside, `Date.now` fixed), except Merge PDF on `page-tree-lies.pdf`, whose output is 23 bytes larger under `no`
+
+#### Scenario: Doubt keeps the shared resources
+
+- **WHEN** a form is named by ten keys of one shared `/XObject` dictionary past the budget, a form's `/Subtype` is given by reference, a `/Contents` array is shared by 20,000 pages, or the browser's decompressor fails after giving output
+- **THEN** the answer is to keep the shared resources, and a part can keep pictures, fonts and drawings only left-out pages showed, which the Split, Extract and Delete pages and the Privacy draft say
 
 #### Scenario: Same instances for every file
 

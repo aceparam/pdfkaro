@@ -126,7 +126,7 @@ const capThree = await madeFile('pdfkaro-cap-three-1g-v1.pdf', () => bombs.three
 const capCrop = await madeFile('pdfkaro-cap-crop-300m-v1.pdf', () => bombs.threeCroppable(bombs.pageDrawing(300 * 2 ** 20)));
 
 /**
- * Pages that share one resources dictionary and each name one 4 MiB drawing 7 times (28 MiB, past the 24 MiB budget) (bound-final-check, task 4.2): Split's
+ * Two pages that share one resources dictionary and each name one 4 MiB drawing 7 times (56 MiB counted, past the 24 MiB budget) (bound-final-check, task 4.2): Split's
  * check whether qpdf may drop unused resources reads it and answers `no`, where text.pdf's answers `auto` with no read,
  * and each phase fetches the same files.
  */

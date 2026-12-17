@@ -54,6 +54,13 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
   A new PDF can carry the old file’s title, author and other details, its accessibility tags and its attached files. The tags can bring along what was typed in form fields on pages you left out. In
   Merge PDF, the title, author, other details and attached files come from the first file.
 </p>
+{/* Draft words for the owner (bound-final-check, stage 2 privacy finding 1): tied to tests/unit/bounded-check-steps.test.ts, "keeps, under no, a picture that only a deleted page showed". */}
+{(shows('split-pdf') || shows('extract-pdf-pages') || shows('delete-pdf-pages')) && (
+  <p>
+    In Split PDF, Extract pages and Delete pages, when pages share their pictures, fonts and drawings, a new file can keep some that only pages you left out showed, mostly in large files. They are not
+    shown, but a program can find and copy them, with any text inside.
+  </p>
+)}
 {/* Draft words for the owner (add-crop-pdf): tied to its design, section 9, and to tests/unit/crop-pdf.test.ts. */}
 {shows('crop-pdf') && (
   <p>

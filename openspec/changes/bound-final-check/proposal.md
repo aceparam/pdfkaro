@@ -81,7 +81,7 @@ None.
 - **Changed:**
   - `src/engines/qpdf.ts` gains `checkWritten`;
   - `plain.ts` (`writePages` and `keepPages` take the mode), `pages.ts`, `qpdf-json.ts`, `split-pdf.ts`, `extract-pdf-pages.ts`, `delete-pdf-pages.ts`, `rearrange-pdf-pages.ts`, `merge-pdf.ts`, `protect-pdf.ts`, `unlock-pdf.ts`, `repair-pdf.ts`.
-- **No change to:** the reading, page words, registry, dependencies, `LICENSES.md`, or pages before a pick.
+- **No change to:** the reading, registry, dependencies, `LICENSES.md`, or pages before a pick. The Split PDF, Extract pages and Delete pages page text and the Privacy draft gain one sentence each (As built, departure 9).
 - **qpdf instances:**
   - Split, Extract and Delete jobs start two more instances for every file (the listing and the raw read), always.
   - Repair's job makes a repair's instances for a sound file.

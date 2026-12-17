@@ -31,7 +31,7 @@ import { decodeContent, decodesContent, maxContentBytes, PageTooLarge } from '..
 import { certificateEncrypted, inflateFrom, readPdf } from '../inspect';
 import { pageTree, pageTreeCounts } from '../page-tree';
 import { freshQpdf, passwordFrom } from '../plain';
-import { cappedWrite, checkArgs, finished, oneFileLimit, OutputLimit, rewrite, type Qpdf } from '../qpdf';
+import { cappedWrite, checkWritten, finished, oneFileLimit, OutputLimit, rewrite, type Qpdf } from '../qpdf';
 import { callWithArgumentFile, entryText, isDict, isRef, listBounded, maxDictionaryJson, maxListingGrowth, opening, passwordArgsFor, rawBatches, readDictionaries, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
 import { rebuild } from '../rebuild';
 import { filterProblem, filterProblemIn, type FilterSource } from '../stream-filters';
@@ -740,6 +740,8 @@ const checkLines = [
   /^No syntax or stream encoding errors found; the file may still contain$/,
   /^errors that qpdf cannot detect$/,
 ];
+// The structural check prints nothing on a sound file (it never reports the linearization); the lines above are the
+// ones `--check` printed, kept so that a future qpdf printing them is still read as sound.
 const onlyCheckLines = (printed: string) => printed.split('\n').every((line) => line === '' || checkLines.some((pattern) => pattern.test(line)));
 
 /** The cap on a plain copy, from the visitor's file: decrypting and unpacking object streams can grow it. */
@@ -1023,14 +1025,14 @@ async function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly
   // and a job sent one anyway stops before qpdf unpacks anything.
   const judged = await judgedTree(checker, file, passwordArgs, start);
   if (judged === 'no') return 'no';
-  const { walked, linearization } = judged;
+  const { walked, linearizations } = judged;
   // The structural check reads every object and parses no drawing (bound-final-check); a check refused its growth did
   // not finish, so the file is not clean and goes on to the count.
   const bounded = { growth: maxListingGrowth };
-  const checked = checker.call([...passwordArgs, ...checkArgs, '/in.pdf', '/dev/null'], bounded);
+  const checked = checkWritten(checker, '/in.pdf', passwordArgs, bounded);
   if (!checked.refusedGrowth && checked.code === 0 && onlyCheckLines(checked.printed) && startsWithHeader(file) && endsWithEof(file)) {
     // Nothing to repair also needs the page tree to pass (fix-page-tree-counts).
-    if ('pages' in walked) return linearizationAgrees(linearization, walked.pages, file.length) ? 'clean' : 'yes';
+    if ('pages' in walked) return linearizationAgrees(linearizations, walked.pages) ? 'clean' : 'yes';
     if (walked.problem === 'repeats' || walked.problem === 'depth') throw new RepairFailed();
     return 'yes';
   }
@@ -1051,7 +1053,7 @@ async function judgedTree(
   file: Uint8Array,
   passwordArgs: readonly string[],
   start: InflateStart | undefined,
-): Promise<{ walked: ReturnType<typeof pageTree>; linearization: Dict | undefined } | 'no'> {
+): Promise<{ walked: ReturnType<typeof pageTree>; linearizations: Dict[] } | 'no'> {
   // The early estimate runs before the check now, so on a damaged file it reads the file's own sections, which a
   // rebuilt cross-reference may not follow; its 'over' still stops the job, a refusal either way, crafted files only
   // (stage 2, code review; design decision 6).
@@ -1059,26 +1061,28 @@ async function judgedTree(
   if (listed === 'over') throw new RepairFailed();
   if (typeof listed === 'string') return 'no';
   if (filterProblem(listed) === 'packed') throw new RepairFailed();
-  let linearization: Dict | undefined;
+  // Only a linearization dictionary whose /L is the file's length counts: as in qpdf's `isLinearized`, one that does
+  // not match is a file appended to since (an incremental update), which no reader treats as linearized.
+  const linearizations: Dict[] = [];
   for (const entry of listed.objects.values()) {
-    if ('value' in entry && isDict(entry.value) && '/Linearized' in entry.value) {
-      linearization = entry.value;
-      break;
-    }
+    if ('value' in entry && isDict(entry.value) && '/Linearized' in entry.value && entry.value['/L'] === file.length) linearizations.push(entry.value);
   }
-  return { walked: pageTree(listed), linearization };
+  return { walked: pageTree(listed), linearizations };
 }
 
 /**
- * A linearization ("fast web view") dictionary, when there is one, that agrees with the walked tree: its page count
- * (`/N`), first page (`/O`) and file length (`/L`). qpdf's `--check` judged the whole linearization, reading its hint
+ * The linearization ("fast web view") dictionaries whose `/L` is the file's length agree with the walked tree: none,
+ * or exactly one whose page count (`/N`) and first page (`/O`) match it. qpdf's `--check` judged the whole linearization, reading its hint
  * stream; the structural check does not (bound-final-check), so a file whose linearization names a decoy first page or
  * another page count is not called sound, and its repair writes it without one. Nothing is unpacked here.
  */
-function linearizationAgrees(linearization: Dict | undefined, pages: readonly string[], length: number): boolean {
-  if (linearization === undefined) return true;
+function linearizationAgrees(linearizations: readonly Dict[], pages: readonly string[]): boolean {
+  if (linearizations.length === 0) return true;
+  // Two that both claim the whole file: a reader could take either, so the file is not called sound.
+  if (linearizations.length > 1) return false;
+  const [linearization] = linearizations as [Dict];
   const first = pages[0]?.split(' ')[0];
-  return linearization['/N'] === pages.length && String(linearization['/O']) === first && linearization['/L'] === length;
+  return linearization['/N'] === pages.length && String(linearization['/O']) === first;
 }
 
 /**
@@ -1168,7 +1172,7 @@ export function makeRun(given: Limits = limits, { route }: { route?: 'pdflib' } 
     // The check and the listing after it share this qpdf's one memory budget (`maxListingGrowth`). A result that would
     // grow qpdf past it, at either, or whose listing passes the cap, is not called too damaged: the shared words for a
     // new file far larger than expected (a job has no too-many-parts words; design departure 15).
-    const checked = final.call([...checkArgs, '/in.pdf', '/dev/null'], { growth: maxListingGrowth });
+    const checked = checkWritten(final, '/in.pdf', [], { growth: maxListingGrowth });
     if (checked.refusedGrowth) throw new OutputLimit();
     if (!finished(checked.code)) throw new RepairFailed();
     // The result's page tree must pass the shared check, listed on the same qpdf (fix-page-tree-counts).

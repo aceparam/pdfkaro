@@ -356,5 +356,13 @@ test.describe('nothing is uploaded', () => {
     await headersRead(seen);
     expect(violations(seen, new URL(baseURL!).origin, ['repeated.pdf', 'repeated'], filesAfterPick())).toEqual([]);
     expect(consoleText.filter((line) => line.startsWith('error') || line.startsWith('warning'))).toEqual([]);
+    // Nothing stored, and no trace of the file in the title or the address (stage 2, privacy 2).
+    const held = await traces(page, context);
+    expect(held).toMatchObject({ local: 0, session: 0, databases: 0, caches: 0, opfs: [], cookies: [] });
+    for (const secret of ['repeated.pdf', 'repeated']) {
+      expect(held.title).not.toContain(secret);
+      expect(decodeURIComponent(held.address)).not.toContain(secret);
+      for (const line of consoleText) expect(line).not.toContain(secret);
+    }
   });
 });

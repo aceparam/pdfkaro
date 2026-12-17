@@ -331,7 +331,9 @@ describe('a JPG whose header disagrees with its dictionary', () => {
     // no longer the job's failure: it goes into any new file as it was.
     const { output } = await compress(file);
     expect(pictureDecoder.calls).toBe(before);
-    if (output) expect((await qpdfOn(output, ['--check'])).code).toBe(2);
+    // qpdf repacks the rest of the file, so a new file is given; it keeps the bad JPG as stored.
+    expect(output).toBeDefined();
+    expect((await qpdfOn(output!, ['--check'])).code).toBe(2);
   });
 });
 

@@ -21,7 +21,7 @@ No. The pages you take are copied into a new file. Your original file stays as i
 
 ### What do I get?
 
-One PDF with the pages you chose, in their original order. If you take pages 7, 2 and 9, the new file has pages 2, 7 and 9, in that order. Taking pages from report.pdf gives report-extracted.pdf.
+One PDF with the pages you chose, in their original order. Taking pages 7, 2 and 9 gives pages 2, 7 and 9. Taking pages from report.pdf gives report-extracted.pdf.
 
 ### What happens to bookmarks and attached files?
 
@@ -29,7 +29,7 @@ The new file keeps the bookmarks that point to the pages you took, and drops the
 
 ### Does anything from the other pages come over?
 
-The pages you did not take are left out, with their text, and usually their form fields and notes. But some parts of a PDF belong to the whole document, and come over whole: its title, author and other details, its accessibility tags, the names of links inside it, and reading threads. These can still describe or name pages you did not take. In a file with accessibility tags, the tags can also bring along those pages' form fields, with what was typed in them, their notes, and their links with the web addresses they open. If that matters, check the new file before you share it.
+The pages you did not take are left out, with their text, and usually their form fields and notes. But some parts of a PDF belong to the whole document, and come over whole: its title, author and other details, its accessibility tags, the names of links inside it, and reading threads. These can still describe or name pages you did not take. In a file with accessibility tags, the tags can also bring along those pages' form fields, with what was typed in them, their notes, and their links with the web addresses they open. When pages share pictures, fonts and drawings, the new file can bring along some that only the other pages showed, mostly in large files. A program can find and copy them, with any text inside. If that matters, check the new file before you share it.
 
 ### Can I use a PDF that has a password?
 

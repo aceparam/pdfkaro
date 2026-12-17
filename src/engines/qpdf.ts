@@ -82,19 +82,17 @@ export type Qpdf = {
 /** Exit codes that mean qpdf finished: 0, or 3 when it finished with warnings. */
 export const finished = (code: number) => code === 0 || code === 3;
 
-/** The structural check's own arguments, after any password: no stream unpacked, no stream written, output discarded. */
-export const checkArgs = ['--decode-level=none', '--stream-data=preserve'] as const;
-
 /**
  * The structural check every job runs where it once ran `qpdf --check` (bound-final-check, design decision 1): qpdf
  * reads the file at `path` (its header, cross-reference table, trailer, encryption and password, and every object)
  * and writes it to `/dev/null`, unpacking no stream and parsing no page's drawing, so a stream named many times or
  * packed tightly costs nothing more. Judge its exit with `finished`, as `--check`'s was. The password arguments go only
  * into qpdf's in-memory argument list, never a file, so a password holding a line break works as it does elsewhere.
- * A write to `/dev/null` and qpdf's one JSON work on the same instance in either order (measured).
+ * A write to `/dev/null` and qpdf's one JSON work on the same instance in either order (measured). `options` go to
+ * `call` as they are (Repair PDF holds its checks to the listing's memory budget).
  */
-export function checkWritten(qpdf: Qpdf, path: string, passwordArgs: readonly string[] = []): ReturnType<Qpdf['call']> {
-  return qpdf.call([...passwordArgs, ...checkArgs, path, '/dev/null']);
+export function checkWritten(qpdf: Qpdf, path: string, passwordArgs: readonly string[] = [], options?: Parameters<Qpdf['call']>[1]): ReturnType<Qpdf['call']> {
+  return qpdf.call([...passwordArgs, '--decode-level=none', '--stream-data=preserve', path, '/dev/null'], options);
 }
 
 /**

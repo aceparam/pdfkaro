@@ -17,7 +17,7 @@ No. The file is read and split in your browser, on your device, and several new 
 
 ### How do I choose where to cut?
 
-Each page has a "Cut after" button under it, except the last page. A cut after page 3 means pages 1 to 3 become one file and the next file starts at page 4.
+Every page but the last has a "Cut after" button. A cut after page 3 makes pages 1 to 3 one file, and the next starts at page 4.
 
 ### What do I get if I mark no cuts?
 
@@ -29,11 +29,11 @@ They are named after your file. Splitting report.pdf gives report-split.zip, whi
 
 ### What happens to bookmarks and attached files?
 
-Each new file keeps the bookmarks that point to its own pages, and no others. Files attached to the document go with the first new file only. An attachment placed on a page stays on that page, in whichever file holds the page. Text, links and form fields stay as they were. Every new file keeps the document's title, author and other details, and its accessibility tags, which can describe pages that went into other files.
+Each new file keeps the bookmarks that point to its own pages, and no others. Files attached to the document go with the first new file only. An attachment placed on a page stays on that page, in whichever file holds the page. Text, links and form fields stay as they were. Every new file keeps the document's title, author and other details, and its accessibility tags, which can describe pages that went into other files. When pages share pictures, fonts and drawings, a new file can keep some that only other files' pages show, mostly in large files. A program can find and copy them, with any text inside.
 
 ### Can I split a PDF that has a password?
 
-Yes, if you know the password. The page asks for it when it reads the file, and the password stays in your browser. The new files have no password and no restrictions, even if your file had them. You can add a password afterwards.
+Yes, if you know the password. The page asks for it, and the password stays in your browser. The new files have no password and no restrictions. You can add a password afterwards.
 
 ### Is there a limit on size?
 

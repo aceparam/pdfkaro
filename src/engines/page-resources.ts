@@ -9,6 +9,7 @@
 // two qpdf instances, whatever the file, so the requests a job makes do not depend on it.
 
 import { inflateFrom } from './inspect';
+import { unpack } from './listing-estimate';
 import type { Removal } from './plain';
 import type { Qpdf } from './qpdf';
 import { isDict, isRef, readDictionaries, type Dict, type ObjectEntry } from './qpdf-dicts';
@@ -29,26 +30,59 @@ export const pruneQueue = 1_000_000;
 /**
  * `auto` when qpdf's own test finds nothing shared (it then parses nothing), or when the drawing it would parse,
  * counted once per reference, is within `pruneBudget`; `no` otherwise and on any doubt. `fresh` gives a new qpdf
- * holding the plain copy as /in.pdf; it is called exactly twice.
+ * holding the plain copy as /in.pdf; it is called exactly twice, the second time only once the listing is let go, so
+ * the two never hold their memory at once.
  */
 export async function pruneMode(tools: EngineTools, fresh: () => Promise<Qpdf>): Promise<Removal> {
-  const lister = await fresh();
-  const reader = await fresh();
+  let plan: Drawing[] | Removal;
   try {
-    const listing = readDictionaries(lister, []);
-    if (!listing) return 'no';
-    const value = valueOf(listing.objects);
-    const catalog = value(listing.trailer?.['/Root']);
-    if (!isDict(catalog)) return 'no';
-    const shared = sharedAsQpdfFinds(catalog['/Pages'], value, listing.objects);
-    if (shared === 'no') return 'no';
-    if (!shared) return 'auto';
-    const counts = drawingCounts(catalog['/Pages'], value, listing.objects);
-    if (counts === 'no') return 'no';
-    return await countWithin(counts, listing.objects, reader, await inflateFrom(tools));
+    plan = planFrom(await fresh());
+  } catch {
+    plan = 'no';
+  }
+  const reader = await fresh();
+  if (typeof plan === 'string') return plan;
+  try {
+    return await countWithin(plan, reader, await inflateFrom(tools));
   } catch {
     return 'no';
   }
+}
+
+/** One stream qpdf would parse: how many times, its stated length, and whether it is a lone Flate step. */
+type Drawing = { id: string; times: number; length: number; flate: boolean };
+
+/**
+ * The listing, judged and let go: `auto` or `no` when that settles it, otherwise the streams to count, with only
+ * what `countWithin` needs from their dictionaries. More than `pruneStreams` streams, a stated length that is not a
+ * whole number from 0, a sum of stated lengths already past the budget, or any filter but a lone Flate with no
+ * parameters gives `no` (the stated length of raw data is never much below what it unpacks to).
+ */
+function planFrom(lister: Qpdf): Drawing[] | Removal {
+  const listing = readDictionaries(lister, []);
+  if (!listing) return 'no';
+  const value = valueOf(listing.objects);
+  const catalog = value(listing.trailer?.['/Root']);
+  if (!isDict(catalog)) return 'no';
+  const shared = sharedAsQpdfFinds(catalog['/Pages'], value, listing.objects);
+  if (shared !== true) return shared === false ? 'auto' : 'no';
+  const counts = drawingCounts(catalog['/Pages'], value, listing.objects);
+  if (counts === 'no' || counts.size > pruneStreams) return 'no';
+  const plan: Drawing[] = [];
+  let stated = 0;
+  for (const [id, times] of counts) {
+    const dict = streamDict(listing.objects, id);
+    if (!dict) return 'no';
+    const length = dict['/Length'];
+    if (typeof length !== 'number' || !Number.isInteger(length) || length < 0) return 'no';
+    stated += length * times;
+    if (stated > pruneBudget) return 'no';
+    const filter = dict['/Filter'];
+    const flate = filter !== undefined;
+    if (flate && !((filter === '/FlateDecode' || filter === '/Fl') && dict['/DecodeParms'] === undefined && dict['/DP'] === undefined)) return 'no';
+    plan.push({ id, times, length, flate });
+  }
+  return plan;
 }
 
 /** A value with one level of reference followed; a stream gives its dictionary. */
@@ -62,6 +96,25 @@ function valueOf(objects: ReadonlyMap<string, ObjectEntry>): (item: unknown) => 
 }
 
 const isStream = (objects: ReadonlyMap<string, ObjectEntry>, id: unknown): id is string => isRef(id) && 'stream' in (objects.get(id) ?? {});
+
+/** A stream's dictionary, or undefined for anything else. */
+function streamDict(objects: ReadonlyMap<string, ObjectEntry>, id: string): Dict | undefined {
+  const entry = objects.get(id);
+  return entry && 'stream' in entry && isDict(entry.stream.dict) ? entry.stream.dict : undefined;
+}
+
+/**
+ * Whether an /XObject entry is a form as qpdf's `isFormXObject` finds it: a stream whose /Subtype is /Form. A
+ * /Subtype given by reference, which qpdf follows, is not followed here: such a file is answered `no` (`doubt`).
+ */
+function formKind(objects: ReadonlyMap<string, ObjectEntry>, entry: unknown): 'form' | 'other' | 'doubt' {
+  if (!isStream(objects, entry)) return 'other';
+  const dict = streamDict(objects, entry);
+  if (!dict) return 'doubt';
+  const subtype = dict['/Subtype'];
+  if (subtype === undefined || (typeof subtype === 'string' && !isRef(subtype))) return subtype === '/Form' ? 'form' : 'other';
+  return 'doubt';
+}
 
 /**
  * qpdf 12.2's `QPDFJob::shouldRemoveUnreferencedResources`, copied: a queue from the root /Pages node, each object
@@ -104,7 +157,9 @@ function sharedAsQpdfFinds(root: unknown, value: (item: unknown) => unknown, obj
     const xobjectDict = value(xobjects);
     if (!isDict(xobjectDict)) continue;
     for (const entry of Object.values(xobjectDict)) {
-      if (isStream(objects, entry) && value(entry) !== null && (value(entry) as Dict)['/Subtype'] === '/Form') queue.push(entry);
+      const kind = formKind(objects, entry);
+      if (kind === 'doubt') return 'no';
+      if (kind === 'form') queue.push(entry);
     }
   }
   return false;
@@ -113,7 +168,9 @@ function sharedAsQpdfFinds(root: unknown, value: (item: unknown) => unknown, obj
 /**
  * For every page, the streams qpdf would parse when it drops unused resources, each with how many times: the page's
  * /Contents (once per reference), and every form named through its resources (its own, else the nearest ancestor's,
- * as qpdf finds them), followed through forms' own resources, once per page. `no` past `pruneDepth` levels.
+ * as qpdf finds them), followed through forms' own resources: once for each key that names it, each resources
+ * dictionary walked once per page. `no` past `pruneDepth` levels, past `pruneQueue` items (/Contents entries and
+ * /XObject keys, so a list shared by many pages costs a bounded amount), or on a /Subtype given by reference.
  */
 function drawingCounts(root: unknown, value: (item: unknown) => unknown, objects: ReadonlyMap<string, ObjectEntry>): Map<string, number> | 'no' {
   const counts = new Map<string, number>();
@@ -138,11 +195,17 @@ function drawingCounts(root: unknown, value: (item: unknown) => unknown, objects
       for (let index = kids.length - 1; index >= 0; index--) stack.push({ node: kids[index], inherited: resources, depth: depth + 1 });
       continue;
     }
-    // A page: its drawing, once per reference.
+    // A page: its drawing, once per reference, each item charged (a /Contents array shared by many pages is listed
+    // once per page).
     const contents = value(dict['/Contents']);
     const list = Array.isArray(contents) ? contents : [dict['/Contents']];
-    for (const item of list) if (isStream(objects, item)) add(item);
-    // Its forms, each once for this page, followed through forms' own resources.
+    for (const item of list) {
+      if (++entries > pruneQueue) return 'no';
+      if (isStream(objects, item)) add(item);
+    }
+    // Its forms, as qpdf's `forEachXObject` walks them: each resources dictionary (the page's, then each distinct form
+    // reached) once for this page, and every key in it naming a form counted, so a form named by ten keys is parsed
+    // ten times, as qpdf parses it.
     const met = new Set<string>();
     const forms: { resources: unknown; depth: number }[] = [{ resources, depth: 0 }];
     while (forms.length > 0) {
@@ -154,12 +217,13 @@ function drawingCounts(root: unknown, value: (item: unknown) => unknown, objects
       if (!isDict(xobjectDict)) continue;
       for (const entry of Object.values(xobjectDict)) {
         if (++entries > pruneQueue) return 'no';
-        if (!isStream(objects, entry) || met.has(entry)) continue;
-        const form = value(entry) as Dict;
-        if (form['/Subtype'] !== '/Form') continue;
-        met.add(entry);
+        const kind = formKind(objects, entry);
+        if (kind === 'doubt') return 'no';
+        if (kind !== 'form' || !isStream(objects, entry)) continue;
         add(entry);
-        forms.push({ resources: form['/Resources'], depth: level + 1 });
+        if (met.has(entry)) continue;
+        met.add(entry);
+        forms.push({ resources: streamDict(objects, entry)?.['/Resources'], depth: level + 1 });
       }
     }
   }
@@ -167,64 +231,30 @@ function drawingCounts(root: unknown, value: (item: unknown) => unknown, objects
 }
 
 /**
- * Counts the unpacked drawing against `pruneBudget`. Unfiltered streams count their length; a lone /FlateDecode or
- * /Fl with no parameters is counted by the browser's decompressor, stopped at the budget; anything else is `no`.
- * More than `pruneStreams` streams, stated lengths already past the budget, or data missing give `no` (the stated
- * length of raw data is never much below what it unpacks to, so a raw sum past the budget is past it unpacked).
+ * Counts the unpacked drawing against `pruneBudget`: unfiltered streams count their length; a lone Flate step is
+ * unpacked by the browser's decompressor through `unpack` (4 KiB written at a time), stopped once past its room. Any
+ * failure of the decompressor, data missing, or no decompressor gives `no`.
  */
-async function countWithin(counts: Map<string, number>, objects: ReadonlyMap<string, ObjectEntry>, reader: Qpdf, start: InflateStart | undefined): Promise<Removal> {
-  if (counts.size > pruneStreams) return 'no';
-  let stated = 0;
-  const flate = new Set<string>();
-  for (const [id, times] of counts) {
-    const dict = (objects.get(id) as { stream: { dict: Dict } }).stream.dict;
-    const length = dict['/Length'];
-    if (typeof length !== 'number' || !Number.isInteger(length) || length < 0) return 'no';
-    stated += length * times;
-    if (stated > pruneBudget) return 'no';
-    const filter = dict['/Filter'];
-    if (filter === undefined) continue;
-    if ((filter === '/FlateDecode' || filter === '/Fl') && dict['/DecodeParms'] === undefined && dict['/DP'] === undefined) flate.add(id);
-    else return 'no';
-  }
-  if (flate.size > 0 && start === undefined) return 'no';
+async function countWithin(plan: readonly Drawing[], reader: Qpdf, start: InflateStart | undefined): Promise<Removal> {
   let found: Map<string, Uint8Array> | undefined;
-  for await (const batch of readRawStreams(async () => reader, [], [[...counts.keys()]])) found = batch;
+  for await (const batch of readRawStreams(async () => reader, [], [plan.map((drawing) => drawing.id)])) found = batch;
   if (!found) return 'no';
   let total = 0;
-  for (const [id, times] of counts) {
+  for (const { id, times, flate } of plan) {
     const raw = found.get(id);
     if (!raw) return 'no';
     const room = Math.floor((pruneBudget - total) / times);
-    const size = flate.has(id) ? await inflatedUpTo(raw, room, start!) : raw.length;
-    if (size === undefined || size > room) return 'no';
+    let size = raw.length;
+    if (flate) {
+      if (start === undefined) return 'no';
+      size = 0;
+      // A decompressor failure is thrown and answered `no` by `pruneMode`: Chromium's refuses some damaged data only
+      // after giving its output, so what came out before is never trusted as the whole drawing.
+      const ended = await unpack(start, raw, (chunk) => (size += chunk.byteLength) <= room);
+      if (!ended) return 'no';
+    }
+    if (size > room) return 'no';
     total += size * times;
-    if (total > pruneBudget) return 'no';
   }
   return 'auto';
-}
-
-/** The size `raw` (zlib) unpacks to, or `room + 1` once past `room`; undefined when it cannot be read at all. */
-async function inflatedUpTo(raw: Uint8Array, room: number, start: InflateStart): Promise<number | undefined> {
-  const { readable, writable } = start();
-  const writer = writable.getWriter();
-  const reader = readable.getReader();
-  // The write and close are not awaited: a stopped read cancels them, and damaged data rejects them (both handled).
-  writer.write(raw).catch(() => undefined);
-  writer.close().catch(() => undefined);
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return size;
-      size += value.byteLength;
-      if (size > room) {
-        await reader.cancel().catch(() => undefined);
-        return room + 1;
-      }
-    }
-  } catch {
-    // Damaged data: qpdf's parse stops where unpacking stops, so what came out is what counts.
-    return size;
-  }
 }

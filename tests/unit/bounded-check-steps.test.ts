@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { freshQpdf } from '../../src/engines/plain';
 import { pruneBudget, pruneMode, type Removal } from '../../src/engines/page-resources';
-import { checkArgs, checkWritten, finished, type Qpdf } from '../../src/engines/qpdf';
+import { checkWritten, finished, type Qpdf } from '../../src/engines/qpdf';
 import type { EngineModule, EngineTools } from '../../src/engines/types';
 import { flateStream, repeatedDrawing, timed } from './bounded-check-helpers';
 import { allTools, pdfFixtures } from './engine-loads-helpers';
@@ -80,7 +80,7 @@ describe('the structural check (task 2.3)', () => {
     expect(finished((await bothChecks(locked, ['--password=a'])).structural)).toBe(false);
   });
 
-  const isCheck = (args: string[]) => args.includes(checkArgs[0]) && args.at(-1) === '/dev/null';
+  const isCheck = (args: string[]) => args.includes('--stream-data=preserve') && args.at(-1) === '/dev/null';
   const label = (args: string[]) => (isCheck(args) ? (args.some((arg) => arg.startsWith('--password=')) ? 'check with password' : 'check') : args.find((arg) => arg.startsWith('--json')) ? 'json' : args.includes('--show-npages') ? 'npages' : 'other');
 
   it("pins the calls on Protect's and Remove a password's checking instances", async () => {
@@ -272,6 +272,106 @@ describe('pruneMode (task 2.4)', () => {
     }
   }, 120_000);
 
+  it('counts a form once for every key that names it, as qpdf parses it once per key (stage 2, security H1)', async () => {
+    // Two pages sharing one resources dictionary whose ten keys name one 3 MiB form: 60 MiB parsed, past the budget.
+    const form = flateStream('0 0 m ', 3 * 1024 * 1024, ' /Type /XObject /Subtype /Form /BBox [0 0 9 9]');
+    const keys = Array.from({ length: 10 }, (_, at) => `/X${at} 6 0 R`).join(' ');
+    const bytes = sharedPages({ contents: () => '5 0 R', extra: new Map([[5, plain('/X0 Do')], [6, form]]), xobjects: keys });
+    expect((await modeOf(bytes)).mode).toBe('no');
+    // Named by one key, the same form is 6 MiB parsed, within the budget.
+    const once = sharedPages({ contents: () => '5 0 R', extra: new Map([[5, plain('/X0 Do')], [6, form]]), xobjects: '/X0 6 0 R' });
+    expect((await modeOf(once)).mode).toBe('auto');
+  }, 60_000);
+
+  it('answers no for a form whose /Subtype is given by reference, which qpdf follows (stage 2, security H2)', async () => {
+    // Four pages with their own resources naming two large forms that share one resources dictionary: qpdf's test finds
+    // them shared only by following the /Subtype reference.
+    const objects: Objects = new Map();
+    objects.set(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    objects.set(2, '<< /Type /Pages /Kids [100 0 R 101 0 R 102 0 R 103 0 R] /Count 4 >>');
+    objects.set(3, '/Form');
+    objects.set(5, plain('/X Do /Y Do'));
+    objects.set(6, flateStream('0 0 m ', 8 * 1024 * 1024, ' /Type /XObject /Subtype 3 0 R /BBox [0 0 9 9] /Resources 9 0 R'));
+    objects.set(7, flateStream('0 0 m ', 8 * 1024 * 1024, ' /Type /XObject /Subtype 3 0 R /BBox [0 0 9 9] /Resources 9 0 R'));
+    objects.set(9, `<< /Font << /F1 ${font('Helvetica')} >> >>`);
+    for (let at = 0; at < 4; at++) objects.set(100 + at, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Resources << /XObject << /X 6 0 R /Y 7 0 R >> >> /Contents 5 0 R >>');
+    expect((await modeOf(writePdf(objects))).mode).toBe('no');
+  }, 60_000);
+
+  it("answers no when the decompressor fails after giving output, as Chromium's does, writing 4 KiB at a time (stage 2, security H3)", async () => {
+    // A drawing that does not pack, so its raw data is far larger than one piece.
+    let seed = 11;
+    const text = Array.from({ length: 200_000 }, () => '0123456789abcdef'[((seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31) >> 16) & 15]).join('');
+    const bytes = sharedPages({ contents: () => '5 0 R', extra: new Map([[5, flateStream(text, text.length)]]) });
+    expect((await modeOf(bytes)).mode).toBe('auto');
+    const writes: number[] = [];
+    // Like Chromium's on a bad Adler-32 or trailing data: 128 KiB of output, then an error.
+    const failing = () =>
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk) {
+          writes.push(chunk.byteLength);
+        },
+        flush(controller) {
+          controller.enqueue(new Uint8Array(128 * 1024));
+          controller.error(new TypeError('The compressed data was not valid.'));
+        },
+      });
+    const tools: EngineTools = { ...allTools, inflateStream: async () => ({ start: failing }) };
+    expect((await modeOf(bytes, tools)).mode).toBe('no');
+    expect(writes.length).toBeGreaterThan(1);
+    expect(Math.max(...writes)).toBeLessThanOrEqual(4096);
+  }, 60_000);
+
+  it('answers a /Contents array shared by every page quickly, charging each item (stage 2, security M1)', async () => {
+    const pages = 20_000;
+    const array = `[${Array.from({ length: pages }, () => '5 0 R').join(' ')}]`;
+    const shape = (contents: string) => {
+      const objects: Objects = new Map();
+      objects.set(1, '<< /Type /Catalog /Pages 2 0 R >>');
+      objects.set(2, `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, at) => `${100 + at} 0 R`).join(' ')}] /Count ${pages} >>`);
+      objects.set(3, `<< /Font << /F1 4 0 R >> >>`);
+      objects.set(4, font('Helvetica'));
+      objects.set(5, plain('0 0 m'));
+      objects.set(6, array);
+      for (let at = 0; at < pages; at++) objects.set(100 + at, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Resources 3 0 R /Contents ${contents} >>`);
+      return writePdf(objects);
+    };
+    const shared = shape('6 0 R');
+    const reference = shape('5 0 R');
+    const rounds = [0, 1].map(() => ({ shared: 0, reference: 0 }));
+    for (const round of rounds) {
+      const one = await timed(() => modeOf(reference));
+      round.reference = one.ms;
+      const two = await timed(() => modeOf(shared));
+      expect(two.value.mode).toBe('no');
+      round.shared = two.ms;
+    }
+    const best = (key: 'shared' | 'reference') => Math.min(...rounds.map((round) => round[key]));
+    expect(best('shared')).toBeLessThanOrEqual(1.5 * best('reference') + 200);
+  }, 120_000);
+
+  it('keeps, under no, a picture that only a deleted page showed (stage 2, privacy 1: the page words say so)', async () => {
+    // Two pages sharing one resources dictionary, each showing its own picture, both naming a drawing past the budget.
+    const picture = (marker: string) => `<< /Type /XObject /Subtype /Image /Width ${marker.length} /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length ${marker.length} >>\nstream\n${marker}\nendstream`;
+    const objects: Objects = new Map();
+    objects.set(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    objects.set(2, '<< /Type /Pages /Kids [100 0 R 101 0 R] /Count 2 >>');
+    objects.set(3, '<< /XObject << /A 7 0 R /B 8 0 R >> >>');
+    objects.set(5, flateStream('0 0 m ', 4 * 1024 * 1024));
+    objects.set(6, plain('q 9 0 0 9 0 0 cm /A Do Q'));
+    objects.set(9, plain('q 9 0 0 9 0 0 cm /B Do Q'));
+    objects.set(7, picture('keptA'));
+    objects.set(8, picture('leftB'));
+    objects.set(100, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Resources 3 0 R /Contents [6 0 R ${Array(10).fill('5 0 R').join(' ')}] >>`);
+    objects.set(101, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Resources 3 0 R /Contents [9 0 R ${Array(10).fill('5 0 R').join(' ')}] >>`);
+    const bytes = writePdf(objects);
+    expect((await modeOf(bytes)).mode).toBe('no');
+    const remove = (await import('../../src/engines/tools/delete-pdf-pages')) as EngineModule;
+    const [out] = await remove.run([bytes], { pages: [2] } as never, () => {}, allTools);
+    const pictures = Object.values((await jsonOf(out!)).objects).filter((entry) => (entry as { stream?: { dict: Record<string, unknown> } }).stream?.dict['/Subtype'] === '/Image');
+    expect(pictures).toHaveLength(2);
+  }, 60_000);
+
   it('keeps the budget it names', () => {
     expect(pruneBudget).toBe(24 * 1024 * 1024);
   });
@@ -303,6 +403,41 @@ describe('Repair PDF, nothing to repair (task 2.5)', () => {
     const checked = await qpdfOn(out[0]!, ['--check']);
     expect(checked.code).toBe(0);
   });
+
+  it('gives no file for a linearized file updated since, and a file when two linearization dictionaries claim it (stage 2)', async () => {
+    const base = await makeQpdf();
+    base.write('/in.pdf', fixture('text.pdf'));
+    expect(finished(base.call(['--linearize', '/in.pdf', '/lin.pdf']).code)).toBe(true);
+    const linearized = base.read('/lin.pdf');
+    const json = await jsonOf(linearized);
+    const trailer = json.objects['trailer']!.value as Record<string, unknown>;
+    const first = json.pages[0]!.object.split(' ')[0]!;
+    /** `linearized` with one incremental update adding the objects `make(length)` gives, `length` being the whole file's. */
+    const updated = (make: (length: string) => string[]) => {
+      const text = Buffer.from(linearized).toString('latin1');
+      const previous = Number(/startxref\s+(\d+)\s+%%EOF\s*$/.exec(text)![1]);
+      const size = trailer['/Size'] as number;
+      const build = (length: string) => {
+        const added = make(length);
+        let body = '';
+        const offsets: number[] = [];
+        for (const object of added) {
+          offsets.push(linearized.length + body.length);
+          body += `${size + offsets.length - 1} 0 obj\n${object}\nendobj\n`;
+        }
+        const entries = offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+        const xref = `xref\n${size} ${added.length}\n${entries}trailer\n<< /Size ${size + added.length} /Root ${trailer['/Root']} /Prev ${previous} >>\nstartxref\n${linearized.length + body.length}\n%%EOF\n`;
+        return Buffer.concat([Buffer.from(linearized), Buffer.from(body + xref, 'latin1')]);
+      };
+      // Lengths written as ten digits, so the file's length does not change with them.
+      const length = build('0000000000').length;
+      return build(String(length).padStart(10, '0'));
+    };
+    const claim = (length: string) => `<< /Linearized 1 /L ${length} /N 3 /O ${first} /H [0 0] /E 0 /T 0 >>`;
+    expect((await run(updated(() => ['<< /Note (added) >>']))).out).toEqual([]);
+    expect((await run(updated((length) => [claim(length)]))).out).toEqual([]);
+    expect((await run(updated((length) => [claim(length), claim(length)]))).out).toHaveLength(1);
+  }, 60_000);
 
   it('gives no file for a file whose only fault is corrupt JPG data, and a file for page-tree-lies.pdf', async () => {
     expect((await run(corruptJpg())).out).toEqual([]);
