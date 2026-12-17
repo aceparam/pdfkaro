@@ -78,6 +78,14 @@ describe('zip naming on a run', () => {
     expect(isFromWorker(done(undefined))).toBe(true);
     for (const parts of [1, 0, -2, 2.5, '3']) expect(isFromWorker(done(parts)), JSON.stringify(parts)).toBe(false);
   });
+
+  it('accepts the kept flag on a reply only as true, and never the kept note as progress (bound-stream-unpacking)', () => {
+    const done = (kept: unknown) => ({ type: 'done', requestId: 2, outputs: [], kept });
+    expect(isFromWorker(done(true))).toBe(true);
+    expect(isFromWorker(done(undefined))).toBe(true);
+    for (const kept of [false, 1, 'true', {}]) expect(isFromWorker(done(kept)), JSON.stringify(kept)).toBe(false);
+    expect(isFromWorker({ type: 'progress', requestId: 1, progress: { stage: 'kept' } })).toBe(false);
+  });
 });
 
 describe('messages from the worker', () => {

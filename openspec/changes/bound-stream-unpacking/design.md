@@ -195,6 +195,14 @@ The result then shows, first among its notes: "Some parts of this file were left
 - on Compress to a target size's over-target result;
 - after the "could not be made smaller" advice when no file is given.
 
+How the note reaches the page (added at the build, task 3.2; the design named the note but no way for an engine to say it):
+
+- The engine says it through its progress callback, `onProgress({ stage: 'kept' })`, a new `Progress` variant only the two compress engines send. The `Engine` type and every other engine are unchanged.
+- The worker never posts it as progress. It remembers it for the job and adds `kept: true` to that job's `done` message, with or without outputs. The message guard accepts `kept` only as `true`, only on `done`.
+- The client passes it on with the outputs; the widget state keeps it on the result, the no-new-file result included.
+- `ToolWidgetWords` gains an optional `keptNote`, given only by the two compress tools. `Result` shows it first among the notes, and after the advice when no file is given.
+- Nothing of the file goes with it: one fixed flag.
+
 Stop rule (task 4.2): if Compress PDF's job on the 110 MB file grows more than 25%, only streams whose bound passes 1 MiB, or which carry a predictor, are counted. The agent records it.
 
 ### 8. The kept-resources guard

@@ -114,8 +114,11 @@ export type FromWorker =
   | { type: 'form-fields'; requestId: number; fields: unknown[] }
   | { type: 'picture-inspected'; requestId: number; outcome: PictureOutcome }
   | { type: 'progress'; requestId: number; progress: Progress }
-  /** `parts` says how many files the one output, a zip, holds. */
-  | { type: 'done'; requestId: number; outputs: Uint8Array[]; parts?: number }
+  /**
+   * `parts` says how many files the one output, a zip, holds. `kept`, only `true`: the engine left some parts of the
+   * file as they were (bound-stream-unpacking, design decision 7), one fixed flag, nothing from the file.
+   */
+  | { type: 'done'; requestId: number; outputs: Uint8Array[]; parts?: number; kept?: true }
   /**
    * `page` only with kind `'page-too-large'`: the page whose drawing is too large, a whole number from 1, and nothing
    * else from the file. `file` only with kind `'file-damaged'`: the damaged file's place in the job, from 1. `limit`
@@ -504,12 +507,14 @@ export function isFromWorker(value: unknown): value is FromWorker {
     case 'picture-inspected':
       return isPictureOutcome(value.outcome);
     case 'progress':
-      return isRecord(value.progress) && typeof value.progress.stage === 'string';
+      // The kept note is never progress: the worker turns it into a flag on `done`.
+      return isRecord(value.progress) && typeof value.progress.stage === 'string' && value.progress.stage !== 'kept';
     case 'done':
       return (
         Array.isArray(value.outputs) &&
         value.outputs.every((output) => output instanceof Uint8Array) &&
-        (value.parts === undefined || (Number.isInteger(value.parts) && (value.parts as number) > 1))
+        (value.parts === undefined || (Number.isInteger(value.parts) && (value.parts as number) > 1)) &&
+        (value.kept === undefined || value.kept === true)
       );
     case 'failed':
       if (!failureKinds.includes(value.kind as FailureKind) || !hasOnly(value, ['type', 'requestId', 'kind', 'page', 'file', 'limit'])) return false;

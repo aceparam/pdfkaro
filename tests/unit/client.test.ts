@@ -68,6 +68,13 @@ describe('the tool client', () => {
     await expect(job).resolves.toEqual({ outputs: [new Uint8Array([80, 75])], parts: 3 });
   });
 
+  it('gives back the kept flag with the outputs (bound-stream-unpacking)', async () => {
+    const { client, workers } = setup();
+    const job = client.run([file], [undefined], {}, () => {});
+    workers[0]!.reply({ type: 'done', requestId: workers[0]!.sent[0]!.requestId, outputs: [new Uint8Array([1])], kept: true });
+    await expect(job).resolves.toEqual({ outputs: [new Uint8Array([1])], parts: undefined, kept: true });
+  });
+
   it('ends the worker when the job fails, and says how', async () => {
     const { client, workers } = setup();
     const job = client.run([file], [undefined], {}, () => {});

@@ -6,6 +6,9 @@
 // must pass its cap, and the file is turned away as too many parts without qpdf writing it. It imports only the
 // dictionary reader, never qpdf's update-writing steps. Before the walk, the filter check (stream-filters.ts,
 // fix-filter-chains) turns away a file holding a stream qpdf would unpack without bound in a job's write or check.
+// After the walk, once the listing is let go, the re-pack count (repack.ts, bound-stream-unpacking) counts the work a
+// job's first write would spend unpacking and packing again, reading raw data on this same qpdf only when it must, and
+// turns the file away as too many parts past a budget linear in its size.
 
 import { pageTree } from './page-tree';
 import { finished, qpdfFrom, saidInvalidPassword } from './qpdf';
@@ -19,7 +22,8 @@ import type { EngineTools, InflateStart, InspectOutcome, Inspector, WalkedPages 
  * pages but could not list the file, so its repeated listings are not known), `repeats` (too many repeated page
  * listings), `deep` (pages more than 64 levels below the root), `over` (the listing passed the cap, or counting or
  * listing grew qpdf's memory past its bound), `packed` (a stream holds several unpacking steps or too large a predictor
- * row, so the tree was not walked; fix-filter-chains), or undefined when qpdf did not read the file as ready. Repair PDF
+ * row, so the tree was not walked, fix-filter-chains; or a job's first write would unpack past the file's budgets,
+ * bound-stream-unpacking), or undefined when qpdf did not read the file as ready. Repair PDF
  * reads the file by it; every other tool by `outcome`.
  */
 export type TreeState = 'sound' | 'fails' | 'unlisted' | 'repeats' | 'deep' | 'over' | 'packed' | undefined;

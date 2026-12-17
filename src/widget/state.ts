@@ -123,8 +123,9 @@ export type ItemPictureEntry = {
  * result's next steps follow it (add-next-steps, `nextStepsFor` in next-steps.ts). `{ none: true }` is a job that ended
  * with no new file, because the file could not be improved (a tool with `noSmaller` words): it has no name, size or link.
  */
-export type ResultInfo = { name: string; size: number; pages?: number; parts?: number; was?: number; extension: OutputExtension | 'zip' } | NoNewFile;
-export type NoNewFile = { none: true };
+export type ResultInfo = { name: string; size: number; pages?: number; parts?: number; was?: number; extension: OutputExtension | 'zip'; kept?: true } | NoNewFile;
+/** `kept` on either: the engine left some parts of the file as they were, shown as the tool's `keptNote` (bound-stream-unpacking). */
+export type NoNewFile = { none: true; kept?: true };
 
 /** Whether a finished job gave no new file. */
 export const isNoNewFile = (result: ResultInfo | null): result is NoNewFile => result !== null && 'none' in result;

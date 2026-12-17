@@ -20,7 +20,13 @@ export type Progress =
        */
       writesAfter?: true;
     }
-  | { stage: 'writing'; percent: number };
+  | { stage: 'writing'; percent: number }
+  /**
+   * Said once by a compress engine whose writes leave out `--recompress-flate` (bound-stream-unpacking, design decision
+   * 7). Never progress the page is shown: the worker adds `kept: true` to the job's `done` message instead (the message
+   * guard refuses it as progress), and the result shows the tool's `keptNote`.
+   */
+  | { stage: 'kept' };
 
 /**
  * Libraries an engine may ask for. Each is loaded only when first asked for.

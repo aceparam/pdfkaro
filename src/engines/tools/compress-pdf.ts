@@ -23,11 +23,13 @@
 
 import { inspectPdf } from '../inspect';
 import { freshQpdf, passwordFrom } from '../plain';
-import { passwordArgsFor, rawBatches, readDictionaries, readRawStreams, writeUpdate, type StreamReplacement } from '../qpdf-json';
+import { passwordArgsFor, rawBatches, readRawStreams, writeUpdate, type Dictionaries, type StreamReplacement } from '../qpdf-json';
 import {
+  countHeld,
   keepBelow,
   listCandidates,
-  losslessOptions,
+  listedAndCounted,
+  losslessOptionsFor,
   need,
   pictureContext,
   pixelLimit,
@@ -54,11 +56,15 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   const replacements = new Map<string, StreamReplacement>();
   let max = 0;
   // Every dictionary, with no stream data. A JSON too large, or any problem, skips the pictures; the file is still written again.
-  const dicts = readDictionaries(await freshQpdf(tools, file), passwordArgs);
+  // The --recompress-flate count (bound-stream-unpacking, design decision 7) runs on the listing's qpdf: every Flate
+  // stream but the picture candidates, whose raw data this job reads itself and counts when it keeps one as it was.
+  const { dicts, count } = await listedAndCounted(tools, file, passwordArgs, (listed) =>
+    new Set(listed && pixelLimit(listed.objects) !== undefined ? candidatesOf(listed).map(({ id }) => id) : []),
+  );
   const limit = dicts ? pixelLimit(dicts.objects) : undefined;
   if (dicts && limit !== undefined) {
     max = dicts.max;
-    const candidates = listCandidates(dicts.objects, pictureContext(dicts.objects));
+    const candidates = candidatesOf(dicts);
     const total = candidates.length;
     if (total > 0) {
       const byId = new Map(candidates.map((each) => [each.id, each]));
@@ -85,6 +91,8 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
             replacement = undefined;
           }
           if (replacement) replacements.set(id, replacement);
+          // A picture kept as it was is unpacked again by --recompress-flate: counted from the raw data in hand.
+          else await countHeld(count, id, raw, tools);
           // The raw data is let go as soon as its picture is done.
           batch.delete(id);
         }
@@ -94,12 +102,19 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
     }
   }
 
+  // Past the count's budget, or with no listing, the file is written without --recompress-flate, and the result says so.
+  if (count.over) onProgress({ stage: 'kept' });
   onProgress({ stage: 'writing', percent: 75 });
   // A fresh qpdf, once the reading ones are let go.
-  const output = writeUpdate(await freshQpdf(tools, file), passwordArgs, max, replacements, losslessOptions);
+  const output = writeUpdate(await freshQpdf(tools, file), passwordArgs, max, replacements, losslessOptionsFor(count.over));
   replacements.clear();
   // No 100% here: the result follows at once, and a full bar beside "Writing" would say the work is done before it is.
   return output.length <= file.length * keepBelow ? [output] : [];
 };
+
+/** The picture candidates of a listing. */
+function candidatesOf(dicts: Dictionaries) {
+  return listCandidates(dicts.objects, pictureContext(dicts.objects));
+}
 
 export const inspect: Inspector = inspectPdf;

@@ -37,6 +37,7 @@ import { strictPdf } from './strict-flate';
 import { countingLossless, countingStandIns, flatJpeg, frameOnlyJpeg, losslessData, paddedJpeg, photoJpeg, picturePdf, rawPdf, streamObject, type Placed } from './target-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
 import { splitWalked } from '../../src/workers/worker-core';
+import { inflateStreamKey as inflateStream } from './listing-estimate-helpers';
 
 // ---------------------------------------------------------------------------
 // Tools: qpdf with its whole-file writes counted, and everything else as the worker gives it.
@@ -60,7 +61,8 @@ async function countingQpdf(patch?: (path: string, data: Uint8Array) => Uint8Arr
   }
   return qpdf;
 }
-const tools: EngineTools = { ...drawingTools, qpdf: () => countingQpdf() };
+// The browser's decompressor, which the worker always gives (the --recompress-flate count needs it, bound-stream-unpacking).
+const tools: EngineTools = { ...drawingTools, qpdf: () => countingQpdf(), inflateStream };
 const withTools = (more: Partial<Record<string, () => Promise<unknown>>>): EngineTools => ({ ...tools, ...more }) as EngineTools;
 
 let fetchWatch: ReturnType<typeof watchFetch>;

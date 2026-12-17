@@ -80,11 +80,21 @@ export function Result({ heading, file, advice, sentence, notes, nextSteps = [],
             </div>
           ) : null}
         </>
-      ) : advice ? (
-        <p id={adviceId} className={styles.note}>
-          {advice}
-        </p>
-      ) : null}
+      ) : (
+        <>
+          {advice ? (
+            <p id={adviceId} className={styles.note}>
+              {advice}
+            </p>
+          ) : null}
+          {/* With no file, notes follow the advice (a compress tool's kept note, bound-stream-unpacking). */}
+          {notes.map((note) => (
+            <p key={note} className={styles.note}>
+              {note}
+            </p>
+          ))}
+        </>
+      )}
       {onBack ? (
         <div>
           <button type="button" className="button-secondary" onClick={onBack}>

@@ -27,7 +27,8 @@ export function formatSize(bytes: number): string {
  * and a second percentage beside it would not agree with the bar.
  */
 export function progressLine(progress: Progress, writingLabel: string): string {
-  if (progress.stage === 'writing') return writingLabel;
+  // The kept note never reaches the page as progress (the worker turns it into a flag on `done`); typed here only.
+  if (progress.stage === 'writing' || progress.stage === 'kept') return writingLabel;
   // One file read before the work starts, with nothing counted yet (Compress PDF).
   if (progress.stage === 'reading' && progress.unit === 'file' && progress.done === 0 && progress.total === 1) return 'Reading the file';
   if (progress.unit === 'picture') return `Picture ${number(progress.done)} of ${number(progress.total)}`;
@@ -49,6 +50,7 @@ export function progressFraction(progress: Progress): number {
   const share = (part: number, whole: number) => (whole > 0 ? Math.min(1, Math.max(0, part / whole)) : 0);
   if (progress.stage === 'reading') return 0.2 * share(progress.done, progress.total);
   if (progress.stage === 'writing') return 0.2 + 0.8 * share(progress.percent, 100);
+  if (progress.stage === 'kept') return 0.2;
   if (progress.unit === 'picture' || progress.writesAfter) return 0.2 + 0.6 * share(progress.done, progress.total);
   return 0.2 + 0.8 * share(progress.done, progress.total);
 }
@@ -211,4 +213,12 @@ export function finerSize(bytes: number, unitOf: number): string {
   if (unitOf < 1024 * 1024) return `${number(bytes)} bytes`;
   if (unitOf < 1024 * 1024 * 1024) return `${number(Math.round(bytes / 1024))} KB`;
   return `${number(Math.round(bytes / (1024 * 1024)))} MB`;
+}
+
+/**
+ * A result's notes: the tool's own, with its kept note first when the engine left some parts of the file as they were
+ * (bound-stream-unpacking, design decision 7).
+ */
+export function resultNotesFor(words: { resultNotes: string[]; keptNote?: string }, kept: true | undefined): string[] {
+  return kept && words.keptNote ? [words.keptNote, ...words.resultNotes] : words.resultNotes;
 }

@@ -854,12 +854,12 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         return;
       }
       if (outcome.kind === 'no-new-file') {
-        dispatch({ type: 'finished', result: { none: true } });
+        dispatch({ type: 'finished', result: { none: true, ...(outcome.kept ? { kept: true as const } : {}) } });
         return;
       }
       // The job has made its file: from here Cancel does nothing (design decision 17).
       jobTurn.current.produced(turn);
-      const { output, parts } = outcome;
+      const { output, parts, kept } = outcome;
       const inputSize = inputs.reduce((sum, file) => sum + file.size, 0);
       const zipped = parts !== undefined && parts > 1;
       // The download's type follows its extension: a zip, or one output of the tool's own kind, or for a tool whose
@@ -887,6 +887,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
           parts: zipped ? parts : undefined,
           was: words.resultWas ? inputSize : undefined,
           extension: named,
+          ...(kept ? { kept } : {}),
         },
       });
     } catch (error) {

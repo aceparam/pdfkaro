@@ -13,11 +13,13 @@ import type { EngineTools } from '../../src/engines/types';
 import { strictPdf } from './strict-flate';
 import { picturePdf, seeded } from './target-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
+import { inflateStreamKey as inflateStream } from './listing-estimate-helpers';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
 const makeQpdf = () => createQpdf(async () => require('@neslinesli93/qpdf-wasm'), wasm);
-const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf };
+// The browser's decompressor, which the worker always gives (the --recompress-flate count needs it, bound-stream-unpacking).
+const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf, inflateStream };
 const seeds = Array.from({ length: 30 }, (_, index) => index + 1);
 
 /** A black-and-white grey scan of `size` pixels a side in square blocks of `block` pixels, each block by a seeded coin. */

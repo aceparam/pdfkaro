@@ -209,7 +209,17 @@ export type CountOptions = {
  * needed, or more calls than allowed.
  */
 export async function countOver(streams: readonly Counted[], options: CountOptions): Promise<boolean> {
-  if (streams.length === 0) return false;
+  return (await countWork(streams, options)).over;
+}
+
+/**
+ * As `countOver`, with the work found: when not over, `work` is at most the budget and at least the work the streams
+ * cost (the units counted plus the bounds not read), so a caller can add more streams to it (Compress's pictures, design
+ * decision 7). When over, `work` is past the budget or not finite.
+ */
+export async function countWork(streams: readonly Counted[], options: CountOptions): Promise<{ over: boolean; work: number }> {
+  const over = { over: true, work: Number.POSITIVE_INFINITY };
+  if (streams.length === 0) return { over: false, work: 0 };
   const bounded = streams.map((stream) => ({ stream, bound: boundOf(stream) }));
   const metaOver = (out: number) => out > options.metadataBudget;
   let total = 0;
@@ -219,7 +229,7 @@ export async function countOver(streams: readonly Counted[], options: CountOptio
     total += bound.work;
     if (stream.metadata && metaOver(bound.out)) metadataSettled = false;
   }
-  if (options.trusted && total <= options.budget && metadataSettled) return false;
+  if (options.trusted && total <= options.budget && metadataSettled) return { over: false, work: total };
   // Largest bound first; a metadata whose bound passes its own budget goes first, so it is always counted.
   bounded.sort((a, b) => {
     const first = (entry: (typeof bounded)[number]) => (entry.stream.metadata && metaOver(entry.bound.out) ? 1 : 0);
@@ -237,9 +247,9 @@ export async function countOver(streams: readonly Counted[], options: CountOptio
   let start: InflateStart | undefined | null = null;
   let at = 0;
   while (at < bounded.length) {
-    if (counted > options.budget) return true;
-    if (metadataSettled && unknown === 0 && counted + remaining <= options.budget) return false;
-    if (calls === maxRawCalls) return true;
+    if (counted > options.budget) return over;
+    if (metadataSettled && unknown === 0 && counted + remaining <= options.budget) return { over: false, work: counted + remaining };
+    if (calls === maxRawCalls) return over;
     // The next call's ids: at most rawCallIds, and stated bytes up to rawCallBytes (a stream of no known length alone).
     const batch: typeof bounded = [];
     let bytes = 0;
@@ -252,7 +262,7 @@ export async function countOver(streams: readonly Counted[], options: CountOptio
     }
     calls += 1;
     const read = await options.read(batch.map((entry) => entry.stream.id));
-    if (typeof read === 'string') return true;
+    if (typeof read === 'string') return over;
     for (const { stream, bound } of batch) {
       if (Number.isFinite(bound.work)) remaining -= bound.work;
       else if (options.trusted) unknown -= 1;
@@ -265,14 +275,14 @@ export async function countOver(streams: readonly Counted[], options: CountOptio
         found = await countStream(raw, stream.steps, options.budget - counted, start ?? undefined, stream.metadata ? options.metadataBudget : undefined);
       }
       counted += found.work;
-      if (counted > options.budget) return true;
+      if (counted > options.budget) return over;
       if (stream.metadata) {
-        if (metaOver(found.out)) return true;
+        if (metaOver(found.out)) return over;
         metadataSettled = true;
       }
     }
   }
-  return counted > options.budget;
+  return counted > options.budget ? over : { over: false, work: counted };
 }
 
 /**

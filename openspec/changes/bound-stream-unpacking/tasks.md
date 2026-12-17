@@ -44,7 +44,7 @@ The tests of section 1 are written first and seen failing against `main` before 
   - the same on qpdf's view in the job;
   - a slightly damaged Flate array within the budget still repairs.
 - [x] 1.6 Merge PDF: 20 files each just within its budget; the job takes at most 20 × one file's job plus the reference margin.
-- [ ] 1.7 Compress PDF and Compress to a target size on the 70 KB predictor file:
+- [x] 1.7 Compress PDF and Compress to a target size on the 70 KB predictor file:
   - no `--recompress-flate` (recorded arguments);
   - the note first;
   - the output passes real `qpdf --check`;
@@ -53,7 +53,7 @@ The tests of section 1 are written first and seen failing against `main` before 
   - a file whose `readDictionaries` gives nothing is written without the option.
 
   On `main` each fails by time.
-- [ ] 1.8 Privacy guard (decision 8): removing the kept-resources sentence from each of the three pages or from the Privacy draft fails the test, naming the page.
+- [x] 1.8 Privacy guard (decision 8): removing the kept-resources sentence from each of the three pages or from the Privacy draft fails the test, naming the page.
 
 ## 2. The re-pack count (decisions 1 to 6)
 
@@ -72,8 +72,9 @@ The tests of section 1 are written first and seen failing against `main` before 
 
 ## 3. Compress tools (decision 7)
 
-- [ ] 3.1 `recompressProblem` beside `losslessOptions` in `shrink.ts`, counting on `readDictionaries`' instance with `repack.ts`'s counters. Add `losslessOptionsFor(over)`.
-- [ ] 3.2 Compress PDF and Compress to a target size use it before their first write. Their `ToolWidgetWords` gain the note, marked as a draft. The result shows it first, on an over-target result, and after the no-smaller advice.
+- [x] 3.1 `recompressProblem` beside `losslessOptions` in `shrink.ts`, counting on `readDictionaries`' instance with `repack.ts`'s counters. Add `losslessOptionsFor(over)`.
+- [x] 3.2 Compress PDF and Compress to a target size use it before their first write. Their `ToolWidgetWords` gain the note, marked as a draft. The result shows it first, on an over-target result, and after the no-smaller advice.
+  - The note reaches the page as design decision 7 says (added at the build): `onProgress({ stage: 'kept' })`, `kept: true` on the worker's `done` message (guarded), kept on the result in the widget state, `keptNote` in `ToolWidgetWords`. Tested in `worker-core.test.ts`, the message guard tests and the state tests.
 
 ## 4. Every fixture, every engine, and costs
 

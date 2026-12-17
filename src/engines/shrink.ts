@@ -8,12 +8,15 @@
 // the file again without loss. Pure functions: no page, no network; the
 // decoder, the canvas and fflate come from `tools`.
 
+import { inflateFrom } from './inspect';
 import { outlineDepthLimit } from './outline';
 import { cannotRedo, encodeJpeg, jpegForPdf, walkJpeg, type Decoded, type DecodedJpeg } from './picture';
-import { isDict, isRef, type Dict, type ObjectEntry, type StreamReplacement } from './qpdf-json';
+import { qpdfFrom, type Qpdf } from './qpdf';
+import { isDict, isRef, readDictionaries, readRawHere, type Dict, type Dictionaries, type ObjectEntry, type StreamReplacement } from './qpdf-json';
+import { countedStreams, countStream, countWork, listingSource, recompressBudget, type Step } from './repack';
 import { fittedSize, scaleDown, unpredict } from './resample';
 import type { JpegCanvasMaker } from './thumbnail';
-import type { EngineTools } from './types';
+import type { EngineTools, InflateStart } from './types';
 import { inflateLimited, isZlib, zlibDeflate, type Fflate, type InflateClass } from './zlib';
 
 /** How sharp a picture may be, in pixels to the inch across the file's largest page. */
@@ -29,6 +32,90 @@ export const maxPixels = 50_000_000;
 
 /** qpdf's options for writing the file again without loss. No --decrypt: a protected file keeps its password. */
 export const losslessOptions = ['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--compression-level=9', '--remove-unreferenced-resources=yes'];
+
+/**
+ * qpdf's options for writing the file again without loss, with `--recompress-flate` left out when the count passed its
+ * budget (bound-stream-unpacking, design decision 7): pictures are still made smaller, uncompressed streams compressed,
+ * and Flate streams kept as packed.
+ */
+export const losslessOptionsFor = (over: boolean): string[] => (over ? losslessOptions.filter((option) => option !== '--recompress-flate') : losslessOptions);
+
+/**
+ * The work `--recompress-flate` would do on a file (design decision 7), counted with the re-pack counters against
+ * `recompressBudget` of its size: `over` once it passed the budget, or on any doubt. `held` gives the steps of the
+ * streams whose raw data the tool reads itself (its picture candidates), which the listing's count leaves out and the
+ * tool adds with `countHeld` when it keeps one as it was.
+ */
+export type RecompressCount = { over: boolean; work: number; readonly budget: number; readonly held: ReadonlyMap<string, readonly Step[]>; start?: InflateStart | null };
+
+/**
+ * Counts, on the qpdf that listed the file (`readDictionaries`' own instance, so no instance is added), every Flate
+ * stream `--recompress-flate` unpacks except those in `own`, whose raw data the tool reads itself. Raw reads pass the
+ * listing's growth bound; a refused growth, a failed read or no listing (`dicts` null) counts as past the budget.
+ */
+export async function recompressProblem(
+  qpdf: Qpdf,
+  passwordArgs: readonly string[],
+  dicts: Dictionaries | null,
+  own: ReadonlySet<string>,
+  size: number,
+  tools: EngineTools,
+): Promise<RecompressCount> {
+  const budget = recompressBudget(size);
+  const held = new Map<string, readonly Step[]>();
+  if (!dicts) return { over: true, work: Number.POSITIVE_INFINITY, budget, held };
+  const plan = countedStreams(listingSource(dicts), 'recompress');
+  if (plan === 'packed') return { over: true, work: Number.POSITIVE_INFINITY, budget, held };
+  const listed = plan.filter((stream) => {
+    if (!own.has(stream.id)) return true;
+    held.set(stream.id, stream.steps);
+    return false;
+  });
+  let call = 0;
+  let start: InflateStart | undefined | null = null;
+  const starter = async () => {
+    if (start === null) start = await inflateFrom(tools);
+    return start;
+  };
+  // The metadata's own budget is the reading's; here every stream is counted against the one budget.
+  const found = await countWork(listed, {
+    budget,
+    metadataBudget: Number.POSITIVE_INFINITY,
+    trusted: dicts.clean === true,
+    read: (ids) => readRawHere(qpdf, passwordArgs, ids, call++),
+    start: starter,
+  });
+  return { ...found, budget, held, start };
+}
+
+/**
+ * Lists the file's dictionaries on a fresh qpdf and runs the --recompress-flate count on it, leaving out the streams
+ * `ownOf` names (the tool's candidates, from the listing); the qpdf is let go when this returns.
+ */
+export async function listedAndCounted(
+  tools: EngineTools,
+  file: Uint8Array,
+  passwordArgs: readonly string[],
+  ownOf: (dicts: Dictionaries | null) => ReadonlySet<string>,
+): Promise<{ dicts: Dictionaries | null; count: RecompressCount }> {
+  const qpdf = await qpdfFrom(tools);
+  qpdf.write('/in.pdf', file);
+  const dicts = readDictionaries(qpdf, passwordArgs);
+  return { dicts, count: await recompressProblem(qpdf, passwordArgs, dicts, ownOf(dicts), file.length, tools) };
+}
+
+/**
+ * Adds one held stream the tool keeps as it was, from the raw data it read: its work counted as at reading. Once over,
+ * nothing more is counted.
+ */
+export async function countHeld(count: RecompressCount, id: string, raw: Uint8Array, tools: EngineTools): Promise<void> {
+  const steps = count.held.get(id);
+  if (count.over || !steps) return;
+  if (count.start === undefined || count.start === null) count.start = (await inflateFrom(tools)) ?? undefined;
+  const found = await countStream(raw, steps, count.budget - count.work, count.start ?? undefined);
+  count.work += found.work;
+  if (count.work > count.budget) count.over = true;
+}
 
 /** The only keys a candidate picture's dictionary may have. Anything else means it is left alone. */
 const allowedKeys = new Set([

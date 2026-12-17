@@ -494,6 +494,11 @@ export type ToolWidgetWords = {
   sizeTarget?: { overAdvice: string };
   /** Plain notes shown with the result, such as what was not carried over. */
   resultNotes: string[];
+  /**
+   * For a compress tool (bound-stream-unpacking, design decision 7): shown first among the result's notes, and after
+   * the no-smaller advice, when the engine left some parts of the file as they were (`kept` on the job's result).
+   */
+  keptNote?: string;
   /** The options the working area shows, in order. Left out, none. */
   options?: ToolOption[];
   /** What the list shows: one item per file, or the pages of one file. */
@@ -661,6 +666,12 @@ export const groups: Group[] = [
 
 // A tool is published when it has an entry here and is not held (hold-phase-2-tools). An entry is added in the
 // tool's first change. Wording below is a draft for the owner to review.
+/**
+ * The compress tools' note when some parts were left as they were (bound-stream-unpacking, design decision 7): a draft
+ * for the owner's page text review (issue #7).
+ */
+const keptNote = 'Some parts of this file were left as they were, because compressing them again would take too long.';
+
 export const tools: Tool[] = [
   {
     id: 'merge-pdf',
@@ -1175,6 +1186,8 @@ export const tools: Tool[] = [
         'Pages, text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid.',
         'If the file had a password or restrictions, it still has them.',
       ],
+      // Page text, a draft for the owner's review (bound-stream-unpacking, issue #7).
+      keptNote,
     },
   },
   {
@@ -1290,6 +1303,8 @@ export const tools: Tool[] = [
         'Pages, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid.',
         'If the file had a password or restrictions, it still has them.',
       ],
+      // Page text, a draft for the owner's review (bound-stream-unpacking, issue #7).
+      keptNote,
     },
   },
   {

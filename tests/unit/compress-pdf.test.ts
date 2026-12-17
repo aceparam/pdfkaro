@@ -24,6 +24,7 @@ import { progressFraction, progressLine } from '../../src/widget/format';
 import { strictPdf } from './strict-flate';
 import { jpegCanvasMaker, pictureDecoder, tools as drawingTools } from './thumbnail-helpers';
 import { splitWalked } from '../../src/workers/worker-core';
+import { inflateStreamKey as inflateStream } from './listing-estimate-helpers';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
@@ -46,7 +47,8 @@ class CountingInflate {
     this.inner.push(chunk, final);
   }
 }
-const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf, fflate: async () => ({ Inflate: CountingInflate, Deflate }) };
+// The browser's decompressor, which the worker always gives (the --recompress-flate count needs it, bound-stream-unpacking).
+const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf, fflate: async () => ({ Inflate: CountingInflate, Deflate }), inflateStream };
 
 async function compress(file: Uint8Array, passwords: (string | undefined)[] = []) {
   const progress: Progress[] = [];
