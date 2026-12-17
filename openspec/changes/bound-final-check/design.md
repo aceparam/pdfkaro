@@ -116,7 +116,9 @@ A guard test scans `src/engines` and allows no `'--check'` outside comments.
    - A queue past 1,000,000 entries or 64 levels: `no`.
 3. **Counting, with sharing.** The work counted is:
    - the unpacked length of every page's `/Contents` streams, once per reference;
-   - every form named through its resources (forms' own resources followed, 64 levels), once per page.
+   - every form named through the page's resources, once per page, whether or not the form has resources of its own; forms' own resources are followed to 64 levels.
+
+   A page's resources are found as qpdf finds them: its own `/Resources`, else the nearest ancestor's, climbing `/Parent` at most 64 levels as Flatten's page-copy count does (past it: `no`). qpdf parses forms named only in an ancestor's resources: an 8 MiB form named from the root's `/Resources`, pages with none, took 1,955 ms for one page (stage 1 security, round 2).
    
    qpdf parses only the selected pages (measured), so counting every page bounds every selection, and Split's parts together parse each page once.
 
@@ -164,7 +166,7 @@ Every engine's fixture loop keeps running real `qpdf --check` on its outputs in 
 - The reading is unchanged.
 - Split, Extract and Delete jobs always start the listing and raw instances, so their count does not depend on the file.
 - Repair's job makes a repair's instances for every readable file.
-- No file is added or fetched anew. The browser's decompressor fetches nothing.
+- The browser's decompressor fetches nothing. If the build splits `page-resources.ts` into a file of its own, it is a new built file fetched after every pick on `/split-pdf`, `/extract-pdf-pages` and `/delete-pdf-pages`, the same for every file; "As built" records it and its weight (stage 1, architect).
 
 ### 7. What moves to `bound-stream-unpacking`
 
@@ -198,7 +200,7 @@ Each is linear in the file's size, with flat memory, inside the worker that Canc
 
 ## Weight and loading
 
-- `page-resources.ts` sits in the Split, Extract and Delete engine files, or in a shared file fetched only by those three jobs. No page fetches it after a pick beyond those three.
+- `page-resources.ts` sits in the Split, Extract and Delete engine files, or in a shared file of its own fetched after every pick on those three pages (engines load on every pick). No other page fetches it.
 - `check:worker` gains:
   - `page-resources.ts` imports nothing under `tools/`;
   - it is imported only by those three engines;
