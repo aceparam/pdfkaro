@@ -81,3 +81,39 @@ The filter check SHALL run in the tool worker on the reading's listing; it SHALL
 
 - **WHEN** the no-upload test picks the two-step crafted file and then a ready file on Compress PDF
 - **THEN** no request carries the file, its name or a password, nothing is stored, and the worker's console is empty
+
+## MODIFIED Requirements
+
+### Requirement: A listing that must pass the cap is found before qpdf writes it
+
+When the qpdf call before a reading's listing read the file with no warning and no password, the engine SHALL first work out a lower bound on the listing's size from the file's own bytes, and SHALL give the listing's too-large outcome at once, without asking qpdf for the listing, when the bound passes the limit. Otherwise the listing SHALL run as before. (SPEC.md: Privacy, limits and security; States every tool handles; CLAUDE.md: Owner decisions, 9 Dec 2026, "Build early estimate first")
+
+#### Scenario: Where the estimate runs
+
+- **WHEN** a file is listed by every PDF tool's reading, by the PDF to JPG and PNG and PDF to text jobs through it, or by Repair PDF's job before its check of the file (since fix-filter-chains, before `--check` rather than after a clean one)
+- **THEN** the estimate is made before the listing, and the listing is not asked for when the estimate gives the too-large outcome
+
+#### Scenario: The crafted listing file is turned away at once
+
+- **WHEN** any PDF tool reads `compress-json-bomb.pdf` (140 KB, a listing of about 70 MB)
+- **THEN** the reading outcome is unsupported, too large inside to check, as before; qpdf is not asked for the listing; and the reading takes no more than 1.5 times a reference timed in the same run (the page count and one unpacking of the file's object streams) plus 0.2 s, and well under a second in Node
+
+#### Scenario: The engine given the crafted file in a job
+
+- **WHEN** the PDF to JPG and PNG or PDF to text engine is run on `compress-json-bomb.pdf` without reading it first
+- **THEN** the job stops as it did before this change, and qpdf is not asked for the listing
+
+#### Scenario: Repair PDF
+
+- **WHEN** Repair PDF reads and is given `compress-json-bomb.pdf`, and is given every other fixture
+- **THEN** each outcome is the one it gave before this change; for the crafted file the job stops before qpdf's check runs (fix-filter-chains), and qpdf is not asked for the listing
+
+#### Scenario: A reading that was not clean
+
+- **WHEN** the qpdf call before the listing printed a warning, needed a password, or was refused its memory
+- **THEN** no estimate is made and the listing runs as before
+
+#### Scenario: Ordinary files
+
+- **WHEN** every tool reads every file in `tests/fixtures/`, and every engine runs on every fixture
+- **THEN** every outcome, page count and output is what it was before this change (trailer `/ID` aside, `Date.now` fixed), and for every fixture but `compress-json-bomb.pdf` the listing still runs

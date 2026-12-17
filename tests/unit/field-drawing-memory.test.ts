@@ -56,6 +56,14 @@ describe('field drawings that would make qpdf unpack them whole', { timeout: 300
     expect(read.result).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
     expect(read.growth, 'read').toBeLessThan(allowedGrowth);
     expect(read.seconds, 'read').toBeLessThan(2);
+    // A job given the file straight (Fill a form's job does not read it again) still stays small. Its form key and field
+    // count come from a twin of the same two fields' kinds, the drawing-bomb form, read as ready.
+    const twin = await fillRead(bomb);
+    expect(twin.kind).toBe('ready');
+    const job = await measured(() => fill.run([huge], { answers: [[1, 'Hello']], fieldCount: twin.fields!.length, formKey: twin.formKey }, () => {}, tools));
+    expect(job.result).not.toBeInstanceOf(Error);
+    expect(job.growth, 'job').toBeLessThan(allowedGrowth);
+    expect(job.seconds, 'job').toBeLessThan(2);
   });
 
   for (const [label, bytes] of [['a drawing that unpacks to 1 GiB', bomb]] as const) {

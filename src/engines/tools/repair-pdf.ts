@@ -596,14 +596,18 @@ export function pdflibFilterSource(lib: typeof PdfLib, doc: PdfLib.PDFDocument):
   const converted = new Map<string, unknown>();
   const indirect = doc.context.enumerateIndirectObjects();
   function* streams(): Generator<Dict> {
-    for (const [, object] of indirect) if (object instanceof PDFStream) yield convert(object.dict, 0) as Dict;
+    for (const [, object] of indirect) {
+      if (!(object instanceof PDFStream)) continue;
+      const dict = convert(object.dict, 0);
+      if (isDict(dict)) yield dict;
+    }
   }
   return {
     streams: streams(),
     value: (ref) => {
       if (converted.has(ref)) return converted.get(ref);
-      const [number, generation] = ref.split(' ').map(Number);
-      const object = doc.context.lookup(PDFRef.of(number!, generation!));
+      const parts = /^(\d+) (\d+) R$/.exec(ref);
+      const object = parts ? doc.context.lookup(PDFRef.of(Number(parts[1]), Number(parts[2]))) : undefined;
       const value = object === undefined || object instanceof PDFStream ? undefined : convert(object, 0);
       converted.set(ref, value);
       return value;
@@ -1040,6 +1044,9 @@ async function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly
  * cannot list the file; a listing past its bounds or a stream qpdf would unpack without bound stops the job.
  */
 async function judgedTree(checker: Qpdf, file: Uint8Array, passwordArgs: readonly string[], start: InflateStart | undefined): Promise<ReturnType<typeof pageTree> | 'no'> {
+  // The early estimate runs before the check now, so on a damaged file it reads the file's own sections, which a
+  // rebuilt cross-reference may not follow; its 'over' still stops the job, a refusal either way, crafted files only
+  // (stage 2, code review; design decision 6).
   const listed = await listBounded(checker, passwordArgs, undefined, start ? { file, start } : undefined);
   if (listed === 'over') throw new RepairFailed();
   if (typeof listed === 'string') return 'no';
