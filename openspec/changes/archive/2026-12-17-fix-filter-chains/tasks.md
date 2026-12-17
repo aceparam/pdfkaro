@@ -37,7 +37,7 @@ The tests of section 2 are written first and seen failing against `main`'s readi
 - [x] 6.1 Reading time with and without the check on `pages-500.pdf`, the 110 MB file, the 120,000-page file and the 585,000-dictionary file, in Node; stop if any grows by more than 5% plus 50 ms.
 - [x] 6.2 Weight: `inspect-*.js` before and after, most fetched after a pick; stop over 1.5 KB gzip more.
 - [x] 6.3 No built page changes before a pick (byte-identical HTML and CSS).
-- [ ] 6.4 Fill in "As built" in `design.md`; after merge, add the entry in `CLAUDE.md` "Where the project stands", and record there `bound-final-check` as a launch item that still blocks launch: bound by time and memory, not file size, or replace every qpdf call in a job that unpacks streams (`plainCopy`, the rewrites in Protect, Remove a password and Repair, and the final `qpdf --check`), which have no bound of their own on one stream named many times from pages' `/Contents`, single steps with large ratios, and progressive JPG scans, also behind one Flate step (1.7 KB → 20.6 s) and through Sign PDF's signature JPG.
+- [x] 6.4 Fill in "As built" in `design.md`; after merge, add the entry in `CLAUDE.md` "Where the project stands", and record there `bound-final-check` as a launch item that still blocks launch: bound by time and memory, not file size, or replace every qpdf call in a job that unpacks streams (`plainCopy`, the rewrites in Protect, Remove a password and Repair, and the final `qpdf --check`), which have no bound of their own on one stream named many times from pages' `/Contents`, single steps with large ratios, and progressive JPG scans, also behind one Flate step (1.7 KB → 20.6 s) and through Sign PDF's signature JPG.
 
 ## 7. Review
 
