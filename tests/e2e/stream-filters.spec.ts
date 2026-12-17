@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { headersRead, violations, watch } from './no-upload';
+import { expectNothingStored, headersRead, violations, watch } from './no-upload';
 import { repairLink } from './repair-link';
 import { toolFiles } from './tool-files';
 import { layeredZeros, streamFile } from '../unit/stream-filters-helpers';
@@ -54,5 +54,6 @@ test.describe('the filter check at reading', () => {
     await headersRead(seen);
     expect(violations(seen, new URL(page.url()).origin, ['qz9layers', 'qz9plain'], toolFiles('compress-pdf').all)).toEqual([]);
     expect(consoleLines).toEqual([]);
+    await expectNothingStored(page, context);
   });
 });

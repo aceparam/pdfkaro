@@ -1014,10 +1014,8 @@ async function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly
   // Every call here reads the file's own bytes, so all of them share this qpdf's one memory budget (`maxListingGrowth`,
   // as at reading). The listing comes first: past its bounds it is a file the reading turned away as too many parts,
   // and a job sent one anyway stops before qpdf unpacks anything.
-  const listed = await listBounded(checker, passwordArgs, undefined, start ? { file, start } : undefined);
-  if (listed === 'over') throw new RepairFailed();
-  if (typeof listed === 'string') return 'no';
-  if (filterProblem(listed) === 'packed') throw new RepairFailed();
+  const walked = await judgedTree(checker, file, passwordArgs, start);
+  if (walked === 'no') return 'no';
   // The check also reads every page's drawing whole, which the listing does not; a check refused its growth did not
   // finish, so the file is not clean and goes on to the count (a drawing past 64 MiB then stops in the sweep, naming its
   // page).
@@ -1025,7 +1023,6 @@ async function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly
   const checked = checker.call([...passwordArgs, '--check', '/in.pdf'], bounded);
   if (!checked.refusedGrowth && checked.code === 0 && onlyCheckLines(checked.printed) && startsWithHeader(file) && endsWithEof(file)) {
     // Nothing to repair also needs the page tree to pass (fix-page-tree-counts).
-    const walked = pageTree(listed);
     if ('pages' in walked) return 'sound';
     if (walked.problem === 'repeats' || walked.problem === 'depth') throw new RepairFailed();
     return 'yes';
@@ -1035,6 +1032,19 @@ async function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly
   if (counted.refusedGrowth) throw new RepairFailed();
   const pages = Number(counted.out.split('\n').find((line) => /^\d+$/.test(line.trim())));
   return finished(counted.code) && Number.isInteger(pages) && pages > 0 ? 'yes' : 'no';
+}
+
+/**
+ * qpdf's own view, listed and judged (fix-filter-chains, decision 6), then walked: only the walk's result leaves this
+ * function, so the parsed listing is let go before `--check` grows qpdf's memory (stage 2, architect). `no` when qpdf
+ * cannot list the file; a listing past its bounds or a stream qpdf would unpack without bound stops the job.
+ */
+async function judgedTree(checker: Qpdf, file: Uint8Array, passwordArgs: readonly string[], start: InflateStart | undefined): Promise<ReturnType<typeof pageTree> | 'no'> {
+  const listed = await listBounded(checker, passwordArgs, undefined, start ? { file, start } : undefined);
+  if (listed === 'over') throw new RepairFailed();
+  if (typeof listed === 'string') return 'no';
+  if (filterProblem(listed) === 'packed') throw new RepairFailed();
+  return pageTree(listed);
 }
 
 /**
