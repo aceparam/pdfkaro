@@ -30,7 +30,7 @@ This is a shared fix to how every PDF tool checks and selects pages in a job. Th
 ## 5. Checks
 
 - [x] 5.1 `check:worker`: `page-resources.ts` imports nothing under `tools/`, is imported only by the Split, Extract and Delete engines, and its marker is in no `plain-*.js` or `inspect-*.js`.
-- [ ] 5.2 `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run check:harness`, `npm run build:all`, `npm run e2e -- --trace off` (the specs this touches; all of them in CI), `npm run spec`.
+- [x] 5.2 `npm run lint`, `npm run check`, `npm test`, `npm run build`, `npm run weigh`, `npm run check:worker`, `npm run check:base`, `npm run check:csp`, `npm run check:seo`, `npm run check:harness`, `npm run build:all`, `npm run e2e -- --trace off` (the specs this touches; all of them in CI), `npm run spec`.
 
 ## 6. Measurements and record
 
@@ -42,4 +42,4 @@ This is a shared fix to how every PDF tool checks and selects pages in a job. Th
 
 ## 7. Review
 
-- [ ] 7.1 Run the review panel, stage 2: code, security, privacy, architect and program manager. Fix every must-fix finding behind a failing-first test, and put the verdicts in the pull request description.
+- [x] 7.1 Run the review panel, stage 2: code, security, privacy, architect and program manager. Fix every must-fix finding behind a failing-first test, and put the verdicts in the pull request description.

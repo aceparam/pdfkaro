@@ -169,8 +169,8 @@ function sharedAsQpdfFinds(root: unknown, value: (item: unknown) => unknown, obj
 /**
  * For every page, the streams qpdf would parse when it drops unused resources, each with how many times: the page's
  * /Contents (once per reference), and every form named through its resources (its own, else the nearest ancestor's,
- * as qpdf finds them), followed through forms' own resources: once for each key that names it, each resources
- * dictionary walked once per page. `no` past `pruneDepth` levels, past `pruneQueue` items (/Contents entries and
+ * as qpdf finds them), followed through forms' own resources: once for each key that names it, the page's
+ * resources and each distinct form's walked once per page. `no` past `pruneDepth` levels, past `pruneQueue` items (/Contents entries and
  * /XObject keys, so a list shared by many pages costs a bounded amount), or on a /Subtype given by reference.
  */
 function drawingCounts(root: unknown, value: (item: unknown) => unknown, objects: ReadonlyMap<string, ObjectEntry>): Map<string, number> | 'no' {
