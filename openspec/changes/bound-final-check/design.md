@@ -208,4 +208,32 @@ Each is linear in the file's size, with flat memory, inside the worker that Canc
 
 ## As built
 
-(Filled in after the build.)
+What was built follows decisions 1 to 6, with these departures and findings.
+
+**Departures**
+
+1. **A password with a line break works; it is not refused** (decision 1). `checkWritten` passes the password only in qpdf's in-memory argument list, never in an argument file, so the line break needs no refusal. Refusing it would stop Protect's and Remove a password's checks on a file whose own password holds one, which every other step accepts. Tested in `bounded-check-steps.test.ts` (task 2.3).
+2. **Repair PDF, past the listing cap, keeps a damaged stream as it was** (`repair-pdf` delta, "How a file is repaired"). With no listing there is no sweep, and the structural check does not unpack streams, so a damaged Flate drawing in such a file is given as read, never called sound (`sweep` reports an unlisted copy as changed). Before, qpdf's `--check` unpacked every stream and called the file too damaged. Files past the cap have about 400,000 objects or more. A file within the cap is still cut back by the sweep and passes the full `qpdf --check` (tested).
+3. **Repair PDF judges fast web view itself** (`repair-pdf` delta, "A file with nothing to repair"). qpdf's `--check` read a linearized file's hint stream; the structural check does not. A clean candidate's linearization dictionary, when it has one, must agree with the walked tree (`/N` the page count, `/O` the first page, `/L` the file length), or the file is repaired, which writes it without fast web view. Nothing is unpacked. Found by `page-tree-repair.test.ts`'s "linearized, lying" shape.
+4. **Repair PDF sweeps every readable file**, so a sound file whose one page's drawing unpacks past the sweep's 64 MiB page cap stops naming the page, where `--check` once called it sound at 100 MiB (new scenario in the delta; `page-tree-repair.test.ts`).
+5. **A file's own damaged picture data no longer fails a job.** qpdf's `--check` decoded pictures and failed on a JPG whose data disagrees with its dictionary (`compress-pdf.test.ts`), so Compress PDF failed with "did not pass qpdf's check". The structural check decodes nothing, so the picture goes into the new file as stored, as in the input. Readers draw it as they drew the input's.
+6. **Crop PDF is judged on qpdf's share in task 2.2.** Crop measures each page with PDF.js, about 2 s a page on the repeated-drawing shape (11.4 s for four pages, qpdf 21 ms). That work is bounded by the thumbnail cap's reading units, not by this change; heavy operator lists are the known limit `fix-operator-list-weight` (CLAUDE.md entry 48).
+7. **`Removal` is declared in `plain.ts`** and re-exported by `page-resources.ts`, so `check:worker` can require that only the Split, Extract and Delete engines import `page-resources.ts`.
+8. **Fill a form in task 2.2** gets one empty text field on page 1 of the crafted file and its own reading's outcome, so its job runs.
+
+**Results**
+
+- Every engine's reading and job on every fixture (782 rows, `Date.now` fixed), against `main` at aaf826c: every reading's outcome and page count unchanged; every output byte for byte apart from the trailer `/ID`, with Compress PDF's three encrypted outputs compared decrypted with `--static-id` (identical). One exception: Merge PDF given `page-tree-lies.pdf` straight to its job writes 23 bytes more, an unused resource kept under `no`; the reading turns that file away as damaged.
+- qpdf instances: Split, Extract and Delete start two more on every file (`pruneMode`'s lister and reader, whatever the file). Repair PDF on a file it calls sound now starts a repair's instances (5 or 6 more than `main`'s one), so the count tells nothing. Every other tool unchanged.
+- Requests: `uniform-requests.spec.ts` passes for `/split-pdf` (with the shared-resources file), `/extract-pdf-pages` and `/delete-pdf-pages`.
+- Weight: a new built file `page-resources-*.js`, 1,379 B gzip, fetched by Split, Extract and Delete only (71 built files). `split-pdf-*.js` 1,026 → 1,076 B, `extract-pdf-pages-*.js` 336 → 373 B, `delete-pdf-pages-*.js` 446 → 483 B, `plain-*.js` 3,555 → 3,610 B (every PDF page), `repair-pdf-*.js` 9,914 → 9,990 B. Most fetched after a pick 2,136.8 → 2,137.2 KB. Every built page before a pick unchanged (compared with hashes and island ids set aside).
+- The crafted file: Rotate PDF's job about 40 s on `main` → under 1 s in Node; the e2e download in 3.7 to 3.9 s at phone and desktop width. Every engine of task 2.2 finishes both shapes in under 5 s.
+- Timings (task 6.1), in Node, shortest of two runs, `main` → this change:
+
+  | File | Rotate PDF | Protect | Split PDF | Extract pages |
+  | --- | --- | --- | --- | --- |
+  | `pages-500.pdf` | 167 → 144 ms | 163 → 158 ms | 353 → 421 ms | 169 → 240 ms |
+  | the 110 MB file | 1,309 → 1,093 ms | 4,423 → 3,589 ms | one page, not split | 1,179 → 1,346 ms |
+  | the 120,000-page file | 12,060 → 10,969 ms | 8,495 → 6,665 ms | not timed | not timed |
+
+  Rotate PDF and Protect are faster everywhere, so the stop rule is not met. Split's and Extract's added time is `pruneMode`'s listing: 68 ms on `pages-500.pdf`, 165 ms on the 110 MB file and 3.1 s on the 120,000-page file (each `auto`). On the 120,000-page file their own `--pages` selections ran over 20 minutes on `main` before the run was stopped; this change leaves those selections as they were, so they were not timed again.
