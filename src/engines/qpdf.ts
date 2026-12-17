@@ -83,6 +83,19 @@ export type Qpdf = {
 export const finished = (code: number) => code === 0 || code === 3;
 
 /**
+ * The structural check every job runs where it once ran `qpdf --check` (bound-final-check, design decision 1): qpdf
+ * reads the file at `path` (its header, cross-reference table, trailer, encryption and password, and every object)
+ * and writes it to `/dev/null`, unpacking no stream and parsing no page's drawing, so a stream named many times or
+ * packed tightly costs nothing more. Judge its exit with `finished`, as `--check`'s was. The password arguments go only
+ * into qpdf's in-memory argument list, never a file, so a password holding a line break works as it does elsewhere.
+ * A write to `/dev/null` and qpdf's one JSON work on the same instance in either order (measured). `options` go to
+ * `call` as they are (Repair PDF holds its checks to the listing's memory budget).
+ */
+export function checkWritten(qpdf: Qpdf, path: string, passwordArgs: readonly string[] = [], options?: Parameters<Qpdf['call']>[1]): ReturnType<Qpdf['call']> {
+  return qpdf.call([...passwordArgs, '--decode-level=none', '--stream-data=preserve', path, '/dev/null'], options);
+}
+
+/**
  * The new file, and the update that makes it, would pass their size budget.
  * Known to the worker by its name, so the page can say so in its own sentence.
  * Moved unchanged from stamp.ts, which re-exports it.
@@ -172,7 +185,11 @@ export async function rewrite(
   passwordArgs: readonly string[],
   extraArgs: readonly string[],
   onWriting: (percent: number) => void,
-  { failed, limit = oneFileLimit(bytes.length) }: { failed: string | (() => Error); limit?: number },
+  {
+    failed,
+    limit = oneFileLimit(bytes.length),
+    onCode,
+  }: { failed: string | (() => Error); limit?: number; /** Told qpdf's exit code once the write finished (0 or 3). */ onCode?: (code: number) => void },
 ): Promise<Uint8Array> {
   const writer = await qpdfFrom(tools);
   writer.write('/in.pdf', bytes);
@@ -182,6 +199,7 @@ export async function rewrite(
     // A function makes the tool's own error (Repair PDF's `RepairFailed`); a string is the tool's fixed sentence.
     throw typeof failed === 'string' ? new Error(failed) : failed();
   }
+  onCode?.(written.code);
   return writer.read('/out.pdf');
 }
 

@@ -21,7 +21,7 @@ const writeProgress = /write progress:\s*(\d+(?:\.\d+)?)%/;
 /** qpdf's arguments for a merge. Exported for the unit test. */
 export function mergeArgs(count: number, passwords: (string | undefined)[]): string[] {
   const withPassword = (index: number) => (passwords[index] === undefined ? [] : [`--password=${passwords[index]}`]);
-  const args = ['--progress', ...withPassword(0), '--decrypt', '/in/0.pdf', '--pages', '.', '1-z'];
+  const args = ['--progress', ...withPassword(0), '--decrypt', '--remove-unreferenced-resources=no', '/in/0.pdf', '--pages', '.', '1-z'];
   for (let index = 1; index < count; index++) args.push(`/in/${index}.pdf`, ...withPassword(index), '1-z');
   args.push('--', '/out.pdf');
   return args;

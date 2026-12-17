@@ -12,7 +12,7 @@
 // and checks the result; a tool that keeps every page (Reorder) calls it alone.
 
 import { outlineUpdate, readStructure } from './outline';
-import { finished, qpdfFrom, saidInvalidPassword, type Qpdf } from './qpdf';
+import { checkWritten, finished, qpdfFrom, saidInvalidPassword, type Qpdf } from './qpdf';
 import { callWithArgumentFile, updateJson } from './qpdf-json';
 import type { EngineTools } from './types';
 
@@ -80,6 +80,9 @@ export function pageList(pages: readonly number[]): string {
   return parts.join(',');
 }
 
+/** qpdf's choice for unused resources when it selects pages; `pruneMode` in page-resources.ts decides it. */
+export type Removal = 'auto' | 'no';
+
 /**
  * Writes the pages in `list` from the plain copy as one new file, in the order
  * given, and checks it with qpdf. The list may be in any order: a sorted, unique
@@ -87,18 +90,20 @@ export function pageList(pages: readonly number[]): string {
  * `update`, when given, is a qpdf JSON update written first (`keepPages` gives
  * its outline update; a tool that keeps every page gives none, so the file's
  * bookmarks and other document-level parts are left exactly as they were).
+ * `removal` is qpdf's choice for resources no kept page uses: `no` for a tool
+ * that keeps every page, else what `pruneMode` gives (bound-final-check).
  */
-export async function writePages(tools: EngineTools, plain: Uint8Array, list: readonly number[], update?: string): Promise<Uint8Array> {
+export async function writePages(tools: EngineTools, plain: Uint8Array, list: readonly number[], removal: Removal, update?: string): Promise<Uint8Array> {
   const qpdf = await freshQpdf(tools, plain);
   const args = ['/in.pdf'];
   if (update !== undefined) {
     qpdf.write('/u.json', new TextEncoder().encode(update));
     args.push('--update-from-json=/u.json');
   }
-  args.push('--pages', '.', pageList(list), '--', '/out.pdf');
+  args.push(`--remove-unreferenced-resources=${removal}`, '--pages', '.', pageList(list), '--', '/out.pdf');
   const written = callWithArgumentFile(qpdf, args);
   if (!finished(written.code)) throw new Error(`qpdf could not write the new file (exit ${written.code}).`);
-  if (!finished(qpdf.call(['--check', '/out.pdf']).code)) throw new Error("The new file did not pass qpdf's check.");
+  if (!finished(checkWritten(qpdf, '/out.pdf').code)) throw new Error("The new file did not pass qpdf's check.");
   return qpdf.read('/out.pdf');
 }
 
@@ -123,7 +128,7 @@ export async function writeTurned(tools: EngineTools, plain: Uint8Array, groups:
   args.push('--object-streams=generate', '/out.pdf');
   const written = callWithArgumentFile(qpdf, args);
   if (!finished(written.code)) throw new Error(`qpdf could not write the new file (exit ${written.code}).`);
-  if (!finished(qpdf.call(['--check', '/out.pdf']).code)) throw new Error("The new file did not pass qpdf's check.");
+  if (!finished(checkWritten(qpdf, '/out.pdf').code)) throw new Error("The new file did not pass qpdf's check.");
   return qpdf.read('/out.pdf');
 }
 
@@ -134,10 +139,10 @@ export async function writeTurned(tools: EngineTools, plain: Uint8Array, groups:
  * moved up, and the files attached to the document; it must pass qpdf's check.
  * Bookmark titles never go into an error.
  */
-export async function keepPages(tools: EngineTools, plain: Uint8Array, keep: readonly number[]): Promise<Uint8Array> {
+export async function keepPages(tools: EngineTools, plain: Uint8Array, keep: readonly number[], removal: Removal): Promise<Uint8Array> {
   const structure = await readStructure(() => freshQpdf(tools, plain), []);
   // Delete can keep almost every page of a long file, and the check runs once per bookmark.
   const kept = new Set(keep);
   const update = outlineUpdate(structure, (page) => kept.has(page), { dropAttachments: false });
-  return writePages(tools, plain, keep, update.size > 0 ? updateJson(structure.maxObjectId, update) : undefined);
+  return writePages(tools, plain, keep, removal, update.size > 0 ? updateJson(structure.maxObjectId, update) : undefined);
 }

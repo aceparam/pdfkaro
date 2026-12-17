@@ -385,7 +385,7 @@ describe('only the typed password', () => {
     expect(reading).toEqual([`--password=${open}`, '--json=2', '--json-key=encrypt', '/in.pdf']);
     expect(writing).toEqual(unprotectArgs(open));
     expect(checkRead).toEqual(['--json=2', '--json-key=encrypt', '/in.pdf']);
-    expect(check).toEqual(['--check', '/in.pdf']);
+    expect(check).toEqual(['--decode-level=none', '--stream-data=preserve', '/in.pdf', '/dev/null']);
     const all = instances.flat(2);
     expect(all.filter((arg) => arg.includes(open))).toEqual([`--password=${open}`, `--password=${open}`]);
   });

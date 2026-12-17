@@ -408,8 +408,9 @@ type Budget = { work: number };
  * is ready for it, while its output is read and handed to `take` alongside (never "write, then read", which can stall).
  * Gives true when the data ended cleanly, false when `take` said to stop; on a stop the reader is cancelled and the
  * writer aborted, with every promise handled. A failure of the decompressor is thrown, after both ends are let go.
+ * Also used by page-resources.ts (bound-final-check), so every engine counts the browser's unpacking the same way.
  */
-async function unpack(start: InflateStart, data: Uint8Array, take: (chunk: Uint8Array) => boolean): Promise<boolean> {
+export async function unpack(start: InflateStart, data: Uint8Array, take: (chunk: Uint8Array) => boolean): Promise<boolean> {
   const { readable, writable } = start();
   const writer = writable.getWriter();
   const reader = readable.getReader();

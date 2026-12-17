@@ -12,7 +12,7 @@
 // only a broken or crafted file reaches; past it the job stops with
 // `OutputLimit` (qpdf.ts).
 
-import { cappedWrite, finished, OutputLimit, type Qpdf } from './qpdf';
+import { cappedWrite, checkWritten, finished, OutputLimit, type Qpdf } from './qpdf';
 import { pageTree, treeDepthLimit } from './page-tree';
 import { freshQpdf } from './plain';
 import { callWithArgumentFile, entryText, isDict, isRef, opening, readDictionaries, type Dict, type ObjectEntry } from './qpdf-json';
@@ -347,7 +347,7 @@ export type PlainSource = { plain?: Uint8Array };
  * How `writePageUpdate` writes, for a tool that needs more than the shared write (Flatten PDF's in-between step):
  * qpdf options put after the update (fixed options made by the engine, never text from the file), the object-stream
  * mode, and `intermediate`, for a write whose result is only read again and written once more by a later, checked
- * write: it skips `qpdf --check`. Left out: no options, `generate`, and the check. An engine that writes an
+ * write: it skips the structural check. Left out: no options, `generate`, and the check. An engine that writes an
  * intermediate file always ends with a checked write (Flatten PDF's tests show its last write runs the check).
  */
 export type PageUpdateWrite = { flags?: readonly string[]; objectStreams?: 'generate' | 'disable'; intermediate?: true };
@@ -383,7 +383,7 @@ export function pageUpdateWriter(qpdf: Pick<Qpdf, 'append'>, max: number, limit:
 /**
  * Writes the update held in /update.json into the file held as /in.pdf, as
  * /out.pdf, capped at `limit`; removes /in.pdf and /update.json; checks the
- * result with `qpdf --check` (unless the write is `intermediate`); and gives its bytes. A write refused at the cap,
+ * result with qpdf's structural check, `checkWritten` (unless the write is `intermediate`); and gives its bytes. A write refused at the cap,
  * or a file past it, throws `OutputLimit`; any other failure is the engine's.
  */
 export function writePageUpdate(qpdf: Qpdf, limit: number, onWriting?: (percent: number) => void, write: PageUpdateWrite = {}): Uint8Array {
@@ -396,6 +396,6 @@ export function writePageUpdate(qpdf: Qpdf, limit: number, onWriting?: (percent:
   );
   if (!finished(written.code)) throw new Error(`qpdf could not write the new file (exit ${written.code}).`);
   qpdf.remove('/update.json');
-  if (!intermediate && !finished(qpdf.call(['--check', '/out.pdf']).code)) throw new Error("The new file did not pass qpdf's check.");
+  if (!intermediate && !finished(checkWritten(qpdf, '/out.pdf').code)) throw new Error("The new file did not pass qpdf's check.");
   return qpdf.read('/out.pdf');
 }

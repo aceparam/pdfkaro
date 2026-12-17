@@ -318,7 +318,7 @@ describe('a JPG whose header disagrees with its dictionary', () => {
     expect(pictureDecoder.calls).toBe(before);
   });
 
-  it('in a file: never decoded, and the job fails at qpdf --check, which the file itself fails', async () => {
+  it('in a file: never decoded, and kept as stored, so a new file fails qpdf --check as the file itself does', async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([36, 36]);
     const big = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0x4e, 0x20, 0x4e, 0x20, 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0]), Buffer.from([0xff, 0xda, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 63, 0, 0x12, 0x34, 0xff, 0xd9])]);
@@ -327,8 +327,13 @@ describe('a JPG whose header disagrees with its dictionary', () => {
     const file = await doc.save();
     expect((await qpdfOn(file, ['--check'])).code).toBe(2);
     const before = pictureDecoder.calls;
-    await expect(compress(file)).rejects.toThrow(/check/);
+    // The job's own check is structural (bound-final-check) and never decodes a picture, so the file's own bad JPG is
+    // no longer the job's failure: it goes into any new file as it was.
+    const { output } = await compress(file);
     expect(pictureDecoder.calls).toBe(before);
+    // qpdf repacks the rest of the file, so a new file is given; it keeps the bad JPG as stored.
+    expect(output).toBeDefined();
+    expect((await qpdfOn(output!, ['--check'])).code).toBe(2);
   });
 });
 
