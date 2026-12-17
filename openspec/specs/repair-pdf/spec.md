@@ -78,12 +78,12 @@ When the file needs a password, damaged or not, the page SHALL ask for it in a l
 
 ### Requirement: How a file is repaired
 
-A file qpdf can read SHALL be written again by qpdf; any other SHALL be read object by object from its start, ignoring its cross-reference table, then written by qpdf. When its dictionaries fit the shared listing cap, broken page parts SHALL be removed and damaged streams kept within budget or emptied, as the scenarios say. The file SHALL pass `qpdf --check` or not be given. (SPEC.md: Architecture; Definition of done; CLAUDE.md: Owner decisions, 28 Nov 2026)
+A file qpdf can read SHALL be written again by qpdf; any other SHALL be read object by object from its start, ignoring its cross-reference table, then written by qpdf. When its dictionaries fit the shared listing cap, broken page parts SHALL be removed and damaged streams kept within budget or emptied. The file SHALL pass qpdf's structural check, which unpacks no stream, or not be given. (SPEC.md: Definition of done, with `bound-final-check` departures 2 and 5; CLAUDE.md: 28 Nov 2026; entry 67)
 
 #### Scenario: The damaged kinds measured for this change
 
 - **WHEN** the engine repairs each of the 36 damaged files the unit tests make from `text.pdf`, `rich.pdf` and `pages-500.pdf` (wrong cross-reference offsets, a wrong or missing `startxref`, a missing table, trailer, tail or `/Root`, files cut off in four places, junk or inserted bytes, a missing header, a wrong or missing stream `/Length`, damaged compressed, object and cross-reference streams, a broken page dictionary, a missing `endobj`, a page tree pointing to a missing object, every line ending changed to CR LF, 4 KB zeroed, a wrong `/Prev`)
-- **THEN** every result passes `qpdf --check`, holds at least the pages, page text, bookmarks, link and attachment recorded for that file in the fixtures README, which are at least what desktop qpdf 12.4.2 recovered when this change was planned, and has as many pages as the page said before the job
+- **THEN** every result (none past the listing cap) passes `qpdf --check`, holds at least the pages, page text, bookmarks, link and attachment recorded for that file in the fixtures README, which are at least what desktop qpdf 12.4.2 recovered when this change was planned, and has as many pages as the page said before the job
 
 #### Scenario: A file qpdf reads with warnings
 
@@ -108,7 +108,7 @@ A file qpdf can read SHALL be written again by qpdf; any other SHALL be read obj
 #### Scenario: Dictionaries past the listing cap
 
 - **WHEN** a file's JSON of dictionaries passes the shared listing cap (64 MB, about 400,000 objects)
-- **THEN** the file is written as it was read, with no sweep; when the result passes `qpdf --check` it is given, otherwise the job says the file is too damaged
+- **THEN** the file is written as it was read, with no sweep; when the result passes qpdf's structural check it is given, otherwise the job says the file is too damaged; a damaged stream in it is kept as it was, as nothing judged it
 
 #### Scenario: A page whose drawing is missing
 
@@ -146,12 +146,12 @@ The new file SHALL keep every page and object that could be found and is still r
 
 ### Requirement: A file with nothing to repair
 
-When qpdf reads the file with no warning, `qpdf --check` passes, the file starts with `%PDF-` and ends with `%%EOF`, and its page tree passes the shared check, no new file SHALL be made, and the page SHALL say "This file has no damage this tool can find." with "No new file was made. You can use your file as it is. If it does not open in one program, try opening it in another." This is found only after the main button. (CLAUDE.md: owner question 4 of `add-repair-pdf`; Owner decisions, 7 Dec 2026)
+When qpdf's structural check of the file finishes with exit 0 and prints nothing, the file starts with `%PDF-` and ends with `%%EOF`, its page tree passes the shared check, its fast web view agrees with the tree (none, or one dictionary whose `/L` is the file's length, with its page count and first page), its plain copy has no warning and the sweep changes nothing, no new file SHALL be made and the page SHALL say so after the main button. (CLAUDE.md: entry 67)
 
 #### Scenario: A sound file
 
 - **WHEN** a visitor repairs `text.pdf`
-- **THEN** the page says "This file has no damage this tool can find." with the advice, shows no Download button, and offers "Start again"
+- **THEN** the page says "This file has no damage this tool can find." with "No new file was made. You can use your file as it is. If it does not open in one program, try opening it in another.", shows no Download button, and offers "Start again"
 
 #### Scenario: A sound file with junk before its header
 
@@ -162,6 +162,26 @@ When qpdf reads the file with no warning, `qpdf --check` passes, the file starts
 
 - **WHEN** a visitor repairs `page-tree-lies.pdf`, which `qpdf --check` passes
 - **THEN** a new file is made; the page does not say there is no damage
+
+#### Scenario: A file whose only fault is a stream's data
+
+- **WHEN** a visitor repairs a copy of `text.pdf` whose one page's Flate drawing is cut short
+- **THEN** a new file is made with the drawing that unpacks before the damage, and the page does not say there is no damage
+
+#### Scenario: A file whose only fault is a corrupt JPG
+
+- **WHEN** a visitor repairs a sound file whose one picture holds corrupt JPG data
+- **THEN** the page says there is no damage this tool can find, as qpdf's structural check and the sweep do not decode JPGs
+
+#### Scenario: A sound file whose fast web view names other pages
+
+- **WHEN** a visitor repairs a file qpdf reads cleanly whose linearization dictionary names a first page or a page count the page tree does not hold
+- **THEN** a new file is made, written without fast web view, and the page never says it has no damage
+
+#### Scenario: A sound file with a drawing past the sweep's page cap
+
+- **WHEN** a visitor repairs a file qpdf reads cleanly, one of whose pages has a drawing that unpacks past 64 MiB
+- **THEN** the job stops with "Page N has too much drawing on it to repair here. Delete that page, or split the file, and repair the rest.", naming the page, as every readable file is swept
 
 ### Requirement: A file past the listing cap is never called sound
 
@@ -410,17 +430,17 @@ A file whose page tree fails the shared check SHALL be read as ready, with the p
 
 ### Requirement: Repair's result passes the page-tree check
 
-Before a file is given, its page tree SHALL pass the shared check on the qpdf instance that runs the final `qpdf --check`; a result that fails SHALL not be given, and the job SHALL say the file is too damaged. A result too large inside to check or list within the reading's bounds SHALL not be given either, with the shared words for a new file far larger than expected, never "too damaged". (SPEC.md: Definition of done, Each tool)
+Before a file is given, its page tree SHALL pass the shared check on the qpdf instance that runs the final structural check; a result that fails SHALL not be given, and the job SHALL say the file is too damaged. A result too large inside to check or list within the reading's bounds SHALL not be given either, with the shared words for a new file far larger than expected, never "too damaged". (SPEC.md: Definition of done, Each tool)
 
 #### Scenario: Every result passes the check
 
 - **WHEN** Repair runs on every fixture, the 36 damaged kinds and every crafted page-tree shape in the unit tests
-- **THEN** every file it gives passes the shared check, and every file it gave before this change whose tree passed is given byte for byte as before (trailer `/ID` aside, `Date.now` fixed)
+- **THEN** every file it gives passes the shared check and `qpdf --check` (a file past the listing cap that keeps a damaged stream passes the structural check only), and every file it gave before this change is given byte for byte as before (trailer `/ID` aside, `Date.now` fixed)
 
 #### Scenario: Same requests and instances
 
 - **WHEN** Repair reads and repairs a lying file and a sound file
-- **THEN** each makes the qpdf instances it made before this change for a file qpdf reads, and the site's own files fetched are the same for both
+- **THEN** the site's own files fetched are the same for both, and a sound file makes the qpdf instances of a repair (the plain copy, the sweep and the final write) before it says there is nothing to repair, so the count does not tell whether the sweep changed anything
 
 #### Scenario: Large files
 
