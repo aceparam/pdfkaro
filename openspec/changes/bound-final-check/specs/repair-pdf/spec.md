@@ -24,6 +24,11 @@ When qpdf's structural check of the file finishes with exit 0 and prints nothing
 - **WHEN** a visitor repairs a copy of `text.pdf` whose one page's Flate drawing is cut short
 - **THEN** a new file is made with the drawing that unpacks before the damage, and the page does not say there is no damage
 
+#### Scenario: A file whose only fault is a corrupt JPG
+
+- **WHEN** a visitor repairs a sound file whose one picture holds corrupt JPG data
+- **THEN** the page says there is no damage this tool can find, as qpdf's structural check and the sweep do not decode JPGs
+
 ### Requirement: Repair's result passes the page-tree check
 
 Before a file is given, its page tree SHALL pass the shared check on the qpdf instance that runs the final structural check; a result that fails SHALL not be given, and the job SHALL say the file is too damaged. A result too large inside to check or list within the reading's bounds SHALL not be given either, with the shared words for a new file far larger than expected, never "too damaged". (SPEC.md: Definition of done, Each tool)
@@ -36,7 +41,7 @@ Before a file is given, its page tree SHALL pass the shared check on the qpdf in
 #### Scenario: Same requests and instances
 
 - **WHEN** Repair reads and repairs a lying file and a sound file
-- **THEN** the site's own files fetched are the same for both, and a sound file makes the qpdf instances of a repair (the plain copy and the sweep) before it says there is nothing to repair
+- **THEN** the site's own files fetched are the same for both, and a sound file makes the qpdf instances of a repair (the plain copy, the sweep and the final write) before it says there is nothing to repair, so the count does not tell whether the sweep changed anything
 
 #### Scenario: Large files
 
