@@ -9,7 +9,8 @@
 
 import { pageTree } from './page-tree';
 import { finished, qpdfFrom, saidInvalidPassword } from './qpdf';
-import { listBounded, maxListingGrowth } from './qpdf-dicts';
+import { listBounded, maxListingGrowth, readRawHere, type EarlyListing } from './qpdf-dicts';
+import { countedStreams, listingSource, repackProblem, type Counted } from './repack';
 import { filterProblem } from './stream-filters';
 import type { EngineTools, InflateStart, InspectOutcome, Inspector, WalkedPages } from './types';
 
@@ -54,15 +55,20 @@ export async function readPdf(
     // The early estimate runs first only when no password was given and qpdf printed nothing but its answer, so it read
     // the cross-reference as written (a rebuilt one can place objects differently from the file's own sections).
     const start = password === undefined && /^\s*\d+\s*$/.test(printed) ? await inflateFrom(tools) : undefined;
-    const listing = await listBounded(qpdf, args, undefined, start ? { file, start } : undefined);
-    if (listing === 'over') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'over', pageIds: undefined };
+    const judged = await judgedListing(qpdf, args, start ? { file, start } : undefined, printed);
+    if (judged === 'over') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'over', pageIds: undefined };
     // qpdf counted the pages but could not list the file, or wrote something else: damaged, with the Repair link.
-    if (listing === 'failed') return { outcome: { kind: 'damaged' }, printed, tree: 'unlisted', pageIds: undefined };
+    if (judged === 'failed') return { outcome: { kind: 'damaged' }, printed, tree: 'unlisted', pageIds: undefined };
     // A stream qpdf would unpack without bound in a job (several unpacking steps, or too large a predictor row): too
     // many parts to check, before the walk, so a file that also fails the walk gets no Repair link (whose check would
     // meet the same stream).
-    if (filterProblem(listing) === 'packed') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'packed', pageIds: undefined };
-    const tree = pageTree(listing);
+    if (judged === 'packed') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'packed', pageIds: undefined };
+    const { plan, trusted, tree } = judged;
+    let call = 0;
+    // Past a budget, too many parts to check, winning over a tree that fails the check (no Repair link: its rewrite
+    // would unpack the same streams). The decompressor is asked for only when a Flate stream must be counted.
+    const repacked = await repackProblem(plan, file.length, trusted, (ids) => readRawHere(qpdf, args, ids, call++), () => inflateFrom(tools));
+    if (repacked === 'packed') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'packed', pageIds: undefined };
     if ('problem' in tree) {
       // Too many repeated listings, or a tree deeper than 64 levels: Repair PDF could not fix either, so it is too many
       // parts to check on every tool, with no Repair link.
@@ -76,6 +82,25 @@ export async function readPdf(
   }
   if (saidInvalidPassword(printed)) return { outcome: password === undefined ? { kind: 'needs-password' } : { kind: 'wrong-password' }, printed, tree: undefined, pageIds: undefined };
   return { outcome: { kind: 'damaged' }, printed, tree: undefined, pageIds: undefined };
+}
+
+/**
+ * The reading's listing, judged and let go (only this function holds it, so it is collected before any raw data is read
+ * on the same qpdf): `'over'` or `'failed'` as `listBounded` gives them, `'packed'` when the filter check turns the
+ * file away, otherwise the walked tree and what the re-pack count needs (bound-stream-unpacking): the counted streams
+ * (`'packed'` past the reference depth) and whether stated lengths are trusted, which needs both the page count and
+ * the listing to have printed nothing but their answers (no rebuilt table, no warning).
+ */
+async function judgedListing(
+  qpdf: Awaited<ReturnType<typeof qpdfFrom>>,
+  args: readonly string[],
+  early: EarlyListing | undefined,
+  printed: string,
+): Promise<'over' | 'failed' | 'packed' | { plan: Counted[] | 'packed'; trusted: boolean; tree: ReturnType<typeof pageTree> }> {
+  const listing = await listBounded(qpdf, args, undefined, early);
+  if (typeof listing === 'string') return listing;
+  if (filterProblem(listing) === 'packed') return 'packed';
+  return { plan: countedStreams(listingSource(listing)), trusted: listing.clean === true && /^\s*\d+\s*$/.test(printed), tree: pageTree(listing) };
 }
 
 /**
