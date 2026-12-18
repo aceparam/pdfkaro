@@ -26,7 +26,7 @@ const password = 'open-sesame';
 const noSmaller = 'This file could not be made smaller.';
 const noSmallerAdvice = 'It may already be compressed, or its pictures are of a kind this tool leaves alone. The questions below say more.';
 
-/** One page and an 8 MiB stream stored unpacked, each byte "a" or "b" from a fixed sequence: slow for qpdf to pack. */
+/** One page and a 24 MiB stream stored unpacked, each byte "a" or "b" from a fixed sequence: slow for qpdf to pack. */
 // Built once per test worker (bound-qpdf-packing, design decision 10).
 let slowFile: Buffer | undefined;
 function slowToPack(): Buffer {

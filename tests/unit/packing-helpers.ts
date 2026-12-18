@@ -2,8 +2,9 @@
 // it, the crafted shapes of design decision 7 with their same-size references, and the same-run timing rule.
 
 import { createRequire } from 'node:module';
+import { appendFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 import { PackAllowance } from '../../src/engines/pack';
 import { createQpdf, grantedPack, type Qpdf } from '../../src/engines/qpdf';
 import type { EngineTools } from '../../src/engines/types';
@@ -85,7 +86,7 @@ export function twoLetters(bytes: number, period = bytes): Buffer {
 /** The 2,000-byte repeat of two letters that packs slowest at level 6 for what it holds. */
 export const slowData = (bytes: number) => twoLetters(bytes, 2000);
 
-/** The reference's data: one letter, of the same size, which packs quickly at every level. */
+/** The reference's data: zeros of the same size, which pack quickly at every level. */
 export const quickData = (bytes: number) => Buffer.alloc(bytes, 0);
 
 /** Zlib data of `data`, packed tightly here so a small file holds it. */
@@ -231,4 +232,20 @@ export function bound(rounds: readonly Round[]): { job: number; reference: numbe
   const granted = Math.min(...rounds.map((each) => each.granted));
   const levelOne = Math.min(...rounds.map((each) => each.levelOne));
   return { job, reference, granted, levelOne, limit: 1.5 * reference + granted + levelOne + 2000, slowest: Math.max(...rounds.map((each) => each.job)) };
+}
+
+/** No options: the jobs these shapes run take none. */
+export const noOptions = { passwords: [] } as never;
+
+/** Runs two rounds, checks the bound and the ceiling, and gives what was measured, for the record. */
+export async function judged(name: string, job: (file: Uint8Array) => Promise<unknown>, crafted: Uint8Array, reference: Uint8Array, ungranted?: Uint8Array): Promise<Round[]> {
+  const rounds: Round[] = [];
+  for (let at = 0; at < 2; at++) rounds.push(await round(job, crafted, reference, ungranted));
+  const found = bound(rounds);
+  // For the change's record: the file's size, each round's times and grants, and the bound.
+  const line = `[packing] ${name}: file ${crafted.length} B; job ${Math.round(found.job)} ms (slowest ${Math.round(found.slowest)}); reference ${Math.round(found.reference)} ms; granted ${rounds[0]!.grants.join('+') || 'none'} B = ${Math.round(found.granted)} ms; level 1 ${Math.round(found.levelOne)} ms; limit ${Math.round(found.limit)} ms`;
+  if (process.env.PACKING_LOG) appendFileSync(process.env.PACKING_LOG, `${line}\n`);
+  expect(found.slowest, `${name}: under the ceiling`).toBeLessThan(ceilingMs);
+  expect(found.job, `${name}: within the same-run bound`).toBeLessThanOrEqual(found.limit);
+  return rounds;
 }

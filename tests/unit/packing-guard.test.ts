@@ -4,7 +4,7 @@
 // capture below the wrapper runs every engine that uses qpdf and checks what reaches qpdf itself; a same-instance test
 // shows why the level is always passed.
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PackAllowance } from '../../src/engines/pack';
 import { plainCopy } from '../../src/engines/plain';
 import { grantedPack, quickPack } from '../../src/engines/qpdf';
@@ -136,6 +136,9 @@ describe('what reaches qpdf', { timeout: 300_000 }, () => {
   for (const id of qpdfEngines) {
     it(`${id}: every call starts with exactly one level, level 6 only with a grant, and its ungranted writes are the expected ones`, async () => {
       vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+      onTestFinished(() => {
+        vi.restoreAllMocks();
+      });
       const without = new Set<string>();
       for (const name of fixturesFor[id] ?? ['rich.pdf', 'text.pdf']) {
         const calls = await captured(id, name);
@@ -153,11 +156,10 @@ describe('what reaches qpdf', { timeout: 300_000 }, () => {
           if (kind === 'rewrite' && given) expect(args.slice(2, -2)).toEqual(['/in.pdf', '--object-streams=generate']);
         }
         for (const { args, given } of writes) if (!given && writeKind(args) !== 'plainCopy') without.add(writeKind(args));
-        // Every write that asked was granted on these ordinary files, so it packed at level 6.
+        // Every write given a grant packed at level 6.
         for (const { args, given } of writes) if (given) expect(args[0]).toBe(grantedPack[0]);
       }
       expect([...without].sort(), id).toEqual(ungranted[id] ?? []);
-      vi.restoreAllMocks();
     });
   }
 });
