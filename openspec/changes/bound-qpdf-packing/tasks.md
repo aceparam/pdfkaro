@@ -12,11 +12,11 @@
 
 ## 3. Engine unit tests
 
-- [ ] 3.1 Failing first: the timed tests of design decision 7, with zeros of the same size as each reference. Record each job's and reference's time on `main` and after, and at the ×3.5 phone estimate.
+- [x] 3.1 Failing first: the timed tests of design decision 7, with zeros of the same size as each reference. Record each job's and reference's time on `main` and after, and at the ×3.5 phone estimate.
 - [x] 3.2 The guard (including `as PackGrant`), the argument-capture test recorded below the wrapper, and the same-instance test (design decision 6). Move the scanner into `tests/unit/engine-code.ts`, keeping the `--check` guard's words. Give each refused form a positive control.
 - [x] 3.3 Update the `losslessOptions` pin (`compress-pdf.test.ts:567`) and point `qpdf-json.test.ts:226,277` at the import. Test that a compress write holds a grant on `compress-text.pdf` and none on the 240 MiB shape.
-- [ ] 3.4 Run every engine's unit tests. Update an exact size or chosen step moved only by the level, with the old and new figures in the commit message. Record any other failure here, and either update this change first ("How work flows" step 3) or leave it for its own change, without moving its expectation.
-- [ ] 3.5 Run the fixture comparison and the large-file runs of design decision 8. Record every changed output, split into published and held. Apply the stop rule.
+- [x] 3.4 Run every engine's unit tests. Update an exact size or chosen step moved only by the level, with the old and new figures in the commit message. Record any other failure here, and either update this change first ("How work flows" step 3) or leave it for its own change, without moving its expectation.
+- [x] 3.5 Run the fixture comparison and the large-file runs of design decision 8. Record every changed output, split into published and held. Apply the stop rule.
 
 ## 4. Worker wiring
 

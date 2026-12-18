@@ -2,33 +2,34 @@
 
 Measured in Node (Vitest, one machine, 18 Dec 2026). Phone estimates are ×3.5.
 
-**Status: stopped at task 3.5. The stop rule of design decision 8 triggered, and two timed tests of decision 7 cannot pass as designed.** Tasks 4 to 9 have not been run.
+**Status.** The build stopped at task 3.5. The design was settled in "Build decisions (task 3.5 stop, 18 Dec 2026)", and the build then went on.
 
 ### Timed tests (task 3.1)
 
-These are in `tests/unit/packing-timed.test.ts`. The bound is `1.5 × reference + granted + 2 s`, shortest of two rounds, under a 30 s ceiling. "main" is simulated in this tree: the wrapper passes no level, and `losslessOptions` gets `--compression-level=9` back. Every figure is in ms.
+These are in `tests/unit/packing-timed.test.ts`. The bound follows build decision 2: `1.5 × reference + granted level-6 time + level-1 time + 2 s`, shortest of two rounds, under a 30 s ceiling. The level-1 term is qpdf packing the data that the job's ungranted writes pack (the same MiB of the same shape, as a stored stream), timed in the same run. It is 0 where the job's only packing write is granted (8 MiB) or has no ungranted data (Repair). All 9 pass. Every figure is in ms; ×3.5 is the phone estimate.
 
-| Shape, tool | main job | branch job | branch reference | granted (level-6 time) | bound | branch ×3.5 | result |
+| Shape, tool | before | branch job | reference | granted level 6 | level 1 | bound | ×3.5 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 240 MiB 2,000 B repeat, `/FlateDecode`, Compress PDF | 5,879 (level 9) | 4,483 | 1,169 | none | 3,753 | 15,690 | **fails** |
-| same, Compress to a target size | 5,580 | stops with `OutputLimit` at write 1 | – | none | – | – | **fails** |
-| 8 MiB stored two letters, Compress PDF | about 65,000 (one run, level 9) | 1,892 | 74 | 8,391,458 B (1,696) | 3,807 | 6,622 | passes |
-| 200 MiB `[/FlateDecode]`, Rotate PDF (`plainCopy`) | about 45,000 (one run) | 3,282 | 972 | none | 3,458 | 11,487 | passes |
-| 30 MiB string in an object stream, Rotate PDF | 14,181 | 13,992 | 7,695 | 31,457,748 B (6,670) | 20,212 | 48,972 | passes (passes on main too) |
-| same, Add page numbers | 20,622 | 20,160 | 13,231 | 31,458,690 B (6,656) | 28,503 | 70,560 | passes (passes on main too) |
-| Repair PDF's sweep, 18 MiB recovered | 4,298 | 4,323 | 350 | 18,740,053 + 4,433,850 B (4,899) | 7,424 | 15,131 | passes (passes on main too) |
+| 240 MiB 2,000 B repeat, `/FlateDecode`, Compress PDF | 61,812 (level 6 unbounded); 5,879 (main, level 9) | 4,723 | 1,195 | none | 3,733 | 7,526 | 16,531 |
+| same, Compress to a target size (stops with `output-limit`, decision 3) | 61,915 (level 6 unbounded); 5,580 (main, gave a file) | 4,358 | 1,156 | none | 3,755 | 7,490 | 15,253 |
+| 8 MiB stored two letters, Compress PDF | about 65,000 (main, level 9, one run) | 2,060 | 117 | 8,391,458 B, 1,832 | 0 | 4,007 | 7,210 |
+| 200 MiB `[/FlateDecode]`, Rotate PDF (`plainCopy`) | about 45,000 (main, one run) | 3,491 | 1,011 | none | 3,182 | 6,698 | 12,219 |
+| 30 MiB string in an object stream, Rotate PDF | 14,181 (main) | 15,919 | 7,769 | 31,457,748 B, 6,796 | 457 | 20,908 | 55,717 |
+| same, Add page numbers | 20,622 (main) | 20,710 | 14,073 | 31,458,690 B, 7,060 | 504 | 30,673 | 72,485 |
+| Repair PDF's sweep, 18 MiB recovered | 4,298 (main) | 4,438 | 378 | 18,740,053 + 4,433,850 B, 5,108 | 0 | 7,675 | 15,533 |
 
-In the main simulation, the 8 MiB and 200 MiB tests failed on their level checks first. Their times come from the length of that one run.
+**Failing first.**
 
-Findings:
+- **The two 240 MiB tests** are shown failing against the unbounded level-6 write of the stage 1 plan (build decision 2). This was simulated by adding `--compression-level=6` to `losslessOptions`, after the wrapper's level, then reverted. Both fail the 30 s ceiling at 62 s. `main`'s level 9 happens to find this shape's repeat, which is why `main` took 5.9 s.
+- **The 8 MiB and 200 MiB tests** fail first against a simulation of `main`: no level from the wrapper, and level 9 back in `losslessOptions`. They fail on their level checks, at about 65 s and 45 s for one run.
+- **The 30 MiB string tests (Rotate PDF, Add page numbers) and Repair PDF's sweep do not fail first** (build decision 4). Each is charged within the allowance, so it packs at level 6 as `main` does, and takes the same time on `main`. They stay as bound tests.
+- Add page numbers on the string file runs about 20 s in Node, of which 14 s is the reference: the reading and unpacking that `bound-object-streams` covers.
 
-1. **Compress PDF, 240 MiB (bound cannot be met).** With no grant, the final write packs at level 1. Level 1 on this data costs about 13 ms/MiB (decision 1's table). On the zeros reference it costs about 4 ms/MiB. The difference over 240 MiB is about 2.2 to 3.3 s, and the formula has no term for it. The job is 4.5 s, well under the 30 s ceiling. The bound needs a level-1 term (for example the level-1 time of the ungranted bytes, timed in the same run), or a reference of the same data at level 1. Changing the bound is a design change, so it is not made here.
-2. **Compress to a target size, 240 MiB (behaviour change).** Level 1 packs the 2,000 B repeat only about 4.5 to 1, so write 1 comes to about 53 MB. Its cap is `oneFileLimit` (2 × 1.34 MB + 16 MiB ≈ 19.5 MB), so the job now fails with `output-limit` ("The file may be damaged…"). On main it gave a file. This is a crafted file and the failure is quick, but the design expected three writes. It needs a decision: accept the refusal, or raise this write's cap.
-3. **Three tests do not fail first.** The 30 MiB string (Rotate PDF, Add page numbers) and Repair's sweep are charged less than the allowance (32 MiB + 8 × input). They are granted level 6, as main packs at its default, so they take the same time on main and on the branch, and pass on both. They show the time is bounded. They do not show a change. Decision 7 says each fails first on main.
+**Other checks.**
 
-Task 3.3: `compress-text.pdf`'s Compress PDF write holds a grant (1 of 1 writes), and the 240 MiB shape's holds none (0 of 1). The charge's factor of two is pinned on 4 MiB of escaped random `(` and `)`: object text is larger than the listing, and at most twice it.
-
-The reference for the string shape is a string of the letter `a` (`Buffer.alloc(n, 97)`), not zeros, so qpdf does not write it as hex. This departs from "zeros of the same size".
+- Task 3.3: `compress-text.pdf`'s Compress PDF write holds a grant (1 of 1 writes), and the 240 MiB shape's holds none (0 of 1).
+- The charge's factor of two is pinned on 4 MiB of escaped random `(` and `)`: object text is larger than the listing, and at most twice it.
+- **Departure (build decision 5):** the string shapes' reference is a string of the letter `a`, not zeros, so qpdf does not write it as hex.
 
 ### Fixture comparison (task 3.5)
 
@@ -56,9 +57,45 @@ The single files that change by more than 1%:
 - Compress PDF: `scanned.pdf` 4,442 → 5,954 (+34.0%), `compress-lossless.pdf` 8,770 → 9,672 (+10.3%), as decision 1's stage 1 figures said. Smaller changes: `extract-kinds.pdf` +1.7%, `pages-500.pdf` +1.4%, `compress-scans.pdf` +1.1%.
 - Protect with a password: from +1.1% to +3.1% on 13 ordinary fixtures (`flatten-kinds.pdf` +3.1%).
 
-**Stop rule.** Read as "one published tool's fixture outputs grow by more than 5% in all", the rule triggers for Merge PDF, Protect and Rotate PDF. All of that growth comes from the one crafted fixture `compress-json-bomb.pdf`. Without it, the largest published growth is Compress PDF's +1.34%, and every published total grows +0.03%. Large-file runs were not done, because the rule says to stop first.
+**Stop rule (build decision 1: ordinary files only).** Read as "one published tool's fixture outputs grow by more than 5% in all", the rule first triggered for Merge PDF, Protect and Rotate PDF. All of that growth came from the one crafted fixture `compress-json-bomb.pdf`, which is now recorded and not judged. On ordinary fixtures the largest published growth is Compress PDF's +1.34%, and every published total grows +0.03%. The rule does not trigger.
 
-### Not done
+### Large ordinary files (task 3.5)
 
-- Task 3.4, the full unit suite (`npm test`), was not run. Only `pack.test.ts`, `packing-guard.test.ts` (35 tests, pass) and `packing-timed.test.ts` were run.
-- Tasks 3.5's large-file runs, and 4 to 9.
+Node, one job at a time. The branch was run first, then `main` (596d515) on the same machine. "Granted" counts the qpdf calls that were given a grant. The files:
+
+- the 110 MB file (one page, a 105 MB random attachment);
+- `make-large.mjs --lossless` (106.4 MB, 12 pages);
+- `pages-500.pdf`;
+- a 100-page, 21.2 MB file made from 34 copies of `compress-scans.pdf`;
+- `make-many-pages.mjs`'s 120,000-page file (16.6 MB).
+
+| Tool | File | Time on main → branch, ms | Granted on the branch | Output on main → branch, bytes |
+| --- | --- | --- | --- | --- |
+| Compress PDF | 110 MB | 9,718 → 9,792 | 1 (the final write) | no smaller file on both |
+| Compress to a target size, each target | 110 MB | 9,564–10,262 → 9,058–10,878 | 1 | no smaller file on both |
+| Rotate PDF | 110 MB | 1,702 → 2,034 | 1 | 110,124,059, the same |
+| Add page numbers | 110 MB | 1,719 → 1,773 | 1 | 110,124,682, the same |
+| Watermark | 110 MB | 1,423 → 1,747 | 1 | 110,124,801, the same |
+| Split PDF | 110 MB (1 part) | 1,666 → 2,510 | 1 of 1 part | 110,124,635, the same |
+| Compress PDF | lossless | 60,602 → 43,454 | 1 | 21,536,890 → 24,081,584 (+11.8%) |
+| Compress to a target size, 100 KB to 2 MB | lossless | 68,234–77,242 → 75,195–100,565 | 1 | 4,881,100 → 5,224,864 (+7.0%); the same step (7) and one write for every target; still over each target on both |
+| Rotate PDF | lossless | 1,662 → 1,667 | 1 | 106,438,506, the same |
+| Add page numbers | lossless | 1,801 → 1,965 | 1 | 106,442,781, the same |
+| Watermark | lossless | 1,779 → 1,772 | 1 | 106,444,159, the same |
+| Split PDF | lossless (12 parts) | 3,219 → 3,306 | 12 of 12 parts | 106,443,903, the same |
+| Split PDF | `pages-500.pdf` (500 parts) | 36,737 → 38,832 | 500 of 500 | 608,477, the same |
+| Split PDF | 100 pages, 21.2 MB (100 parts) | 4,552 → 4,554 | 100 of 100 | 21,223,944, the same |
+| Watermark | 120,000 pages | 72,514 → 78,530 | 1 | 54,354,861, the same |
+
+**Stop rule on large files:** no write on a large ordinary file, and no Split part, was refused a grant. The rule does not trigger.
+
+The lossless scans grow as decision 1 predicted for lossless pictures: level 6 under the grant replaces `main`'s level 9. Compress PDF is 17 s faster there. Compress to a target size took 7 to 30 s longer than on `main` in this run. Its counting before each write is new (`compressPackCharge`), but the variance between targets on `main` alone is 9 s, so the cause was not separated.
+
+### Unit tests (task 3.4)
+
+`npm test`: 4,685 passed and 4 failed before fixes, in 1,801 s (an earlier full run on `main` took 1,410 s; the 9 timed tests add about 6 min of work).
+
+- **`qpdf-growth.test.ts`, three tests.** Its stand-in for qpdf read `args[1]`, which is now the wrapper's level flag. The stand-in now reads past `--compression-level=`, a stand-in update task 2.2 names.
+- **`repair-pdf.test.ts`, the import list.** It now names `../pack`.
+
+No exact size or chosen step moved because of the level. The timed tests passed under the suite's full parallel load.
