@@ -177,7 +177,7 @@ export type FlattenPlan =
       /** Widgets qpdf draws itself, and entries left for the flattening, counted per page; for the size budget. */
       drawnWidgets: number;
       flattened: number;
-      /** The field-text work counted (at most the text work bound): what qpdf's new field drawings can hold, for the first write's packing grant. */
+      /** The field-text work counted (at most the text work bound), as the characters were given: the first write's packing grant charges it as qpdf escapes it (`pageUpdateCharge`). */
       textWork: number;
     };
 
@@ -1053,8 +1053,8 @@ async function flattenStep(
   firstUpdate(held.read!, chosen, first.entry);
   first.close();
   delete held.read;
-  // qpdf draws new field drawings of unfiltered text here and packs them: charged at the field-text work the plan counted.
-  return writePageUpdate(flattener, limit, allowance, onWriting, { flags: flattenFlags, objectStreams: 'disable', intermediate: true, fieldText: chosen.textWork });
+  // qpdf draws new field drawings of unfiltered text here and packs them: charged at four times the field-text work the plan counted, plus 64 B a flattened entry (`pageUpdateCharge`).
+  return writePageUpdate(flattener, limit, allowance, onWriting, { flags: flattenFlags, objectStreams: 'disable', intermediate: true, fieldText: { work: chosen.textWork, entries: chosen.flattened } });
 }
 
 /** Step 3: the flattened file read again, cleaned up, written with object streams and checked, on qpdfs made and let go here. */

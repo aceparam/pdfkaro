@@ -857,7 +857,7 @@ type Changes = {
   drawnCount: number;
   /** The bytes of the new resources and font objects, as JSON. */
   added: number;
-  /** The field-text work counted (at most the text work bound): what qpdf's redrawn boxes can hold, for the first write's packing grant. */
+  /** The field-text work counted (at most the text work bound), as the characters were given: the first write's packing grant charges it as qpdf escapes it, with each redrawn box (`pageUpdateCharge`). */
   textWork: number;
 };
 
@@ -1301,7 +1301,7 @@ async function drawStep(
   changes.objects.clear();
   changes.streams.clear();
   // qpdf redraws the changed boxes here as unfiltered text and packs them: charged at the field-text work counted.
-  return writePageUpdate(drawer, limit, allowance, onWriting, { flags: drawFlags, objectStreams: 'disable', intermediate: true, fieldText: changes.textWork });
+  return writePageUpdate(drawer, limit, allowance, onWriting, { flags: drawFlags, objectStreams: 'disable', intermediate: true, fieldText: { work: changes.textWork, entries: changes.redrawn.size } });
 }
 
 export const run: Engine<Options> = makeRun();

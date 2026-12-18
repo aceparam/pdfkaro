@@ -47,6 +47,8 @@ describe('the packing allowance', () => {
     expect(spendGrant(grant)).toBe(false);
     expect(spendGrant({ bytes: 10 })).toBe(false);
     expect(spendGrant(undefined)).toBe(false);
+    // A zero-byte charge is still a grant (stage 2, S2): it buys one call, at level 6.
+    expect(spendGrant(new PackAllowance(0).grant(0))).toBe(true);
     expect(Object.isFrozen(new PackAllowance(0).grant(1))).toBe(true);
   });
 });

@@ -357,11 +357,20 @@ export type PageUpdateWrite = {
   intermediate?: true;
   /**
    * For a write with `objectStreams: 'disable'` whose flags make qpdf draw new appearance streams of unfiltered text
-   * (Flatten PDF's and Fill a form's first writes): the field-text work the job measured, at most its 32 MiB, which
-   * those streams cannot pass. Left out, such a write asks no grant and packs at level 1.
+   * (Flatten PDF's and Fill a form's first writes): the field-text work the job measured (`work`, at most its 32 MiB,
+   * counted as the characters were given) and the annotation entries qpdf draws or flattens (`entries`). qpdf writes
+   * text escaped (`\(`, `\)`, `\\`, `\ddd`), so the charge counts each byte of the work `escapedText` times, plus
+   * `entryCharge` an entry for what qpdf writes around it (`pageUpdateCharge`). Left out, such a write asks no grant and
+   * packs at level 1.
    */
-  fieldText?: number;
+  fieldText?: { work: number; entries: number };
 };
+
+/** The most bytes qpdf writes for one byte of field text: four, as `\ddd` (bound-qpdf-packing, Build decision 9). */
+export const escapedText = 4;
+
+/** What a field-text write charges for each annotation entry qpdf draws or flattens, besides its text (bound-qpdf-packing, Build decision 9). */
+export const entryCharge = 64;
 
 /**
  * Writes an --update-from-json file into qpdf's memory as /update.json, in pieces, each counted against `limit` before
@@ -395,14 +404,15 @@ export function pageUpdateWriter(qpdf: Pick<Qpdf, 'append'>, max: number, limit:
  * What a page update's write packs, for its grant from the job's packing allowance (bound-qpdf-packing, design
  * decision 3): /in.pdf is a plain copy (or a write from one), whose every stream qpdf already packed, so a write packs
  * only the object text, when it generates object streams, and its update. So: the input's and the update's sizes with
- * `generate`; the update's and the measured field-text work with `disable`, or no charge (`undefined`) when that work
- * is not known.
+ * `generate`; with `disable`, the update's size plus four times the measured field-text work (qpdf may escape each
+ * character to four bytes) plus `entryCharge` a flattened or redrawn entry, or no charge (`undefined`) when that work is
+ * not known (bound-qpdf-packing, Build decision 9).
  */
 export function pageUpdateCharge(qpdf: Pick<Qpdf, 'size'>, write: PageUpdateWrite = {}): number | undefined {
   const { objectStreams = 'generate', fieldText } = write;
   const update = qpdf.size('/update.json');
   if (objectStreams === 'generate') return qpdf.size('/in.pdf') + update;
-  return fieldText === undefined ? undefined : update + fieldText;
+  return fieldText === undefined ? undefined : update + escapedText * fieldText.work + entryCharge * fieldText.entries;
 }
 
 /**
