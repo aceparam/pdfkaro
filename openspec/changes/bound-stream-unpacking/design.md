@@ -273,6 +273,8 @@ The same-instance pin test passed: the raw reader runs on the reading's own qpdf
   - The first reference was an uncounted file. Under the full suite it failed once (225 against 216 ms), because the crafted file's own bounded count takes 100 to 200 ms.
   - The new reference does not notice a count that never stops, except on Flate arrays. A new test in `repack.test.ts` covers that instead: each shape stops soon after its room, and the test fails with the stop removed.
 
+- **Compress PDF's Cancel test:** it cancelled during the write of `compress-bomb-attachment.pdf`'s 1 GB attachment. That attachment now passes the count, so the job ends in under a second: 9.4 s on `main` against 0.8 s here in Chromium, with the kept note after the advice. The test now cancels during the write of an 8 MiB stream stored unpacked whose bytes are each one of two letters, which qpdf packs slowly at level 9. The fixtures README row is updated.
+
 ### Fixtures (task 4.1)
 
 Every engine on every fixture, 850 rows, is identical to `main`: reading outcomes, qpdf instances at reading and in the job, and outputs, with the trailer `/ID` aside and `Date.now` fixed.
