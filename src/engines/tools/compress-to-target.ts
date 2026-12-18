@@ -13,7 +13,7 @@
 // by qpdf without loss; a password and restrictions are kept, as Compress PDF keeps them.
 
 import { inspectPdf } from '../inspect';
-import { PackAllowance } from '../pack';
+import { PackAllowance, type PackGrant } from '../pack';
 import { freshQpdf, passwordFrom } from '../plain';
 import { oneFileLimit, OutputLimit } from '../qpdf';
 import { passwordArgsFor, rawBatches, readDictionaries, readRawStreams, writeUpdate, type Dict, type StreamReplacement } from '../qpdf-json';
@@ -75,8 +75,23 @@ export const cutSteps: readonly number[] = [0, 3, 6];
  */
 export const pixelWorkBudget = 12_000_000_000;
 
-/** How many JPG pixels one lossless pixel counts as: inflating, area averaging and deflating run in our own JavaScript. */
-export const losslessPixelCost = 10;
+/**
+ * What each byte of the file adds to the plan's budget, in the same units (bound-fflate-packing, stage 2, as Compress
+ * PDF's lossless budget grows): a larger scanned file keeps its pictures, while a small crafted one stays bounded. 300
+ * lets the 106 MB lossless scans plan all 12 pictures at every step; a crafted file of the slowest shape adds about
+ * 0.5 s a MB in Node.
+ */
+export const pixelWorkPerByte = 300;
+
+/** The plan's budget for a file of `size` bytes. */
+export const pixelBudgetFor = (size: number): number => pixelWorkBudget + pixelWorkPerByte * size;
+
+/**
+ * How many JPG pixels one lossless pixel counts as, for each of its components: inflating, area averaging and deflating
+ * run in our own JavaScript. 25 since bound-fflate-packing (stage 2; was 10, counted by pixels): a plan filling the budget
+ * with lossless pictures of the slowest shape ends in about 20 s in Node, under the 30 s ceiling.
+ */
+export const losslessPixelCost = 25;
 
 /** A step is chosen when its estimate is at most this share of the target. */
 export const fitShare = 0.99;
@@ -97,8 +112,8 @@ const tooLargeSize = 'A picture step was asked for a size larger than the pictur
 
 type Size = { width: number; height: number };
 
-/** A candidate as the plan sees it: its kind and pixels from its dictionary, and its stated raw length. */
-export type Planned = { id: string; kind: Candidate['kind']; width: number; height: number; stated: number };
+/** A candidate as the plan sees it: its kind, pixels and components from its dictionary, and its stated raw length. */
+export type Planned = { id: string; kind: Candidate['kind']; width: number; height: number; components: number; stated: number };
 
 /** What the plan keeps: the steps to measure (counted from 0), the candidates kept, and the planned work. */
 export type Plan = { steps: number[]; kept: Planned[]; work: number };
@@ -115,7 +130,8 @@ const pixels = (size: Size) => size.width * size.height;
  * One candidate's planned work over the measuring pass and three writes, in JPG pixels. A JPG is decoded once per
  * pass (its frame's pixels) and encoded at each measured step, and at the step-1 size in each write. A lossless
  * picture is worked on only when some measured step scales it: inflated once per pass and scaled and deflated at
- * each distinct size, weighted by `losslessPixelCost`.
+ * each distinct size, weighted by `losslessPixelCost` for each component, as our own code works on every byte (an RGB
+ * picture three times a grey one's, as Compress PDF's `losslessWork` counts bytes; bound-fflate-packing, stage 2).
  */
 export function workOf(candidate: Planned, limits: readonly number[], steps: readonly number[]): number {
   const own = pixels(candidate);
@@ -133,7 +149,7 @@ export function workOf(candidate: Planned, limits: readonly number[], steps: rea
   if (scaled.size === 0) return 0;
   const largest = Math.max(...scaled.values());
   const encoded = [...scaled.values()].reduce((sum, each) => sum + each, 0);
-  return losslessPixelCost * (own + encoded + maxWrites * (own + largest));
+  return losslessPixelCost * candidate.components * (own + encoded + maxWrites * (own + largest));
 }
 
 /** The object number of an id `N G R`, for ties. */
@@ -225,7 +241,7 @@ export async function shrinkToBytes(
 ): Promise<Trace> {
   const trace: Trace = { output: undefined, step: null, estimates: ladder.map(() => undefined), writes: 0, plan: null, sizes: new Map(), passes: [] };
   if (file.length <= targetBytes) return trace;
-  const budget = knobs.budget ?? pixelWorkBudget;
+  const budget = knobs.budget ?? pixelBudgetFor(file.length);
   const lossless = knobs.lossless ?? { decode: realDecodeLossless, encode: realEncodeLossless };
   const progress = monotone(onProgress);
   onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
@@ -250,7 +266,7 @@ export async function shrinkToBytes(
       const found = listCandidates(listed.objects, pictureContext(listed.objects)).flatMap(({ id, dict, candidate }) => {
         const stated = statedLength(dict, listed.objects);
         if (stated === undefined || !Number.isFinite(stated) || stated < minPictureBytes) return [];
-        return [{ id, dict, candidate, kind: candidate.kind, width: candidate.width, height: candidate.height, stated }];
+        return [{ id, dict, candidate, kind: candidate.kind, width: candidate.width, height: candidate.height, components: candidate.components, stated }];
       });
       const largest = new Set(
         [...found]
@@ -277,6 +293,27 @@ export async function shrinkToBytes(
   const decoder = needsJpeg ? await need<PictureDecoder>(tools, 'decodePicture') : undefined;
   const canvases = needsJpeg ? await need<JpegCanvasMaker>(tools, 'canvas') : undefined;
   const fflate = needsLossless ? await need<Fflate>(tools, 'fflate') : undefined;
+  // Each lossless picture's packing level, settled once here, before the first deflate (bound-fflate-packing, design
+  // decision 4): one deflate grant covering every encode it may make (each distinct size measured once, and the
+  // largest written in each of the at most three writes), asked largest first. Every encode of the picture uses it,
+  // so its measured and written sizes are packed at the same level, under a grant or past the allowance.
+  const grants = new Map<string, PackGrant | undefined>();
+  if (limits) {
+    const encodes = kept.flatMap((picture) => {
+      if (picture.kind !== 'lossless') return [];
+      const sizes = new Map<string, number>();
+      for (const step of steps) {
+        if (Math.max(picture.width, picture.height) <= limits[step]!) continue;
+        const size = sizeUnder(picture, limits[step]!);
+        sizes.set(`${size.width}x${size.height}`, unpackedSize(size, picture.candidate));
+      }
+      if (sizes.size === 0) return [];
+      const each = [...sizes.values()];
+      return [{ id: picture.id, bytes: each.reduce((sum, bytes) => sum + bytes, 0) + maxWrites * Math.max(...each), uses: sizes.size + maxWrites }];
+    });
+    encodes.sort((a, b) => b.bytes - a.bytes || objectNumber(a.id) - objectNumber(b.id));
+    for (const { id, bytes, uses } of encodes) grants.set(id, allowance.deflateGrant(bytes, uses));
+  }
   // Pictures that threw, or that a step cannot redo, are left alone in every later pass.
   const skipped = new Set<string>();
   const rawLength = new Map<string, number>();
@@ -378,7 +415,7 @@ export async function shrinkToBytes(
       }
       const size = sizeAt(picture, step);
       const key = `${size.width}x${size.height}`;
-      if (!bySize.has(key)) bySize.set(key, lossless.encode(decoded, size, fflate!).length);
+      if (!bySize.has(key)) bySize.set(key, lossless.encode(decoded, size, fflate!, grants.get(picture.id)).length);
       sizes[step] = Math.min(raw.length, bySize.get(key)!);
     }
     return sizes;
@@ -491,7 +528,7 @@ export async function shrinkToBytes(
     const decoded = lossless.decode(raw, picture.candidate, fflate!.Inflate);
     if (!decoded) return undefined;
     const size = sizeAt(picture, step);
-    const data = lossless.encode(decoded, size, fflate!);
+    const data = lossless.encode(decoded, size, fflate!, grants.get(picture.id));
     if (data.length >= raw.length) return undefined;
     return { dict: newDictionary(picture.dict, size, '/FlateDecode'), data, unpacked: unpackedSize(size, picture.candidate) };
   }

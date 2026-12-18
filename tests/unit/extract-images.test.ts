@@ -7,7 +7,7 @@ import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { ObjectEntry } from '../../src/engines/qpdf-json';
 import { eventCost, findDrawn, kindOf, maxEvents, maxSide, pairCost, planCharge, rowCost, stringBytes, WorkCount, type Planned, type ScanPage } from '../../src/engines/tools/extract-images';
-import { workBudget } from '../../src/widget/budget';
+import { packWeight, workBudget } from '../../src/widget/budget';
 import { OutputTooLarge } from '../../src/widget/zip-limits';
 
 type Dict = Record<string, unknown>;
@@ -168,17 +168,18 @@ describe('qpdf JSON strings as bytes', () => {
 describe('the work charged before any picture data (design decision 5)', () => {
   const planned = (dict: Dict) => kind(dict) as Planned;
   it('charges a stored picture as if it fell back: unpacked twice and packed once, plus a cost for every row', () => {
+    // With what the PNG writer packs at packWeight a byte (bound-fflate-packing).
     const stored = planned(picture({ '/DecodeParms': { '/Predictor': 15, '/Colors': 3, '/Columns': 10 } }));
-    expect(planCharge(stored)).toBe(3 * 31 * 4 + rowCost * 4);
+    expect(planCharge(stored)).toBe((3 + packWeight) * 31 * 4 + rowCost * 4);
     const rows = planned(picture());
-    expect(planCharge(rows)).toBe(2 * 31 * 4 + rowCost * 4);
+    expect(planCharge(rows)).toBe((2 + packWeight) * 31 * 4 + rowCost * 4);
     const grey1 = planned(picture({ '/ColorSpace': '/DeviceGray', '/BitsPerComponent': 1, '/Width': 9 }));
-    expect(planCharge(grey1)).toBe(2 * 3 * 4 + rowCost * 4);
+    expect(planCharge(grey1)).toBe((2 + packWeight) * 3 * 4 + rowCost * 4);
   });
 
   it('charges a fax picture its rows decoded and packed and its stated length, and a JPG its stated length', () => {
     const fax = planned(picture({ '/Filter': '/CCITTFaxDecode', '/ColorSpace': '/DeviceGray', '/BitsPerComponent': 1, '/Width': 1, '/Height': 65_535, '/DecodeParms': { '/Columns': 1, '/K': -1 }, '/Length': 0 }));
-    expect(planCharge(fax)).toBe(2 * 2 * 65_535 + rowCost * 65_535);
+    expect(planCharge(fax)).toBe((2 + packWeight) * 2 * 65_535 + rowCost * 65_535);
     expect(planCharge(planned(picture({ '/Filter': '/DCTDecode', '/Length': 1234 })))).toBe(1234);
   });
 

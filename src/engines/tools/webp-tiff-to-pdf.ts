@@ -11,7 +11,7 @@
 // is decoded; the total for a job is checked again here before the first picture is decoded.
 
 import type * as PdfLib from '@cantoo/pdf-lib';
-import { decodeBudget, fitsBudget, workBudget } from '../../widget/budget';
+import { decodeBudget, fitsBudget, packWeight, workBudget } from '../../widget/budget';
 import { isHuge, jpegForPdf, orientedMatrix, pngDataFits, profileColourOnly, profileFits, readPicture, walkJpeg, type Decoded } from '../picture';
 import { addPicturePage, place } from '../picture-pages';
 import type { CanvasMaker, JpegCanvasMaker } from '../thumbnail';
@@ -64,9 +64,18 @@ type Drawing2d = {
   putImageData?(data: unknown, x: number, y: number): void;
 };
 
-/** A WebP's own cost against the shared budget: one browser decode, charged at 4 bytes a pixel, at least 64 KiB. */
-function webpCost(picture: Pick<WebpPicture, 'width' | 'height'>): FileCost {
-  return { work: Math.max(picture.width * picture.height * 4, tiffBounds.decodeCharge), decodes: 1 };
+/**
+ * A WebP's own cost against the shared budget: one browser decode, charged at 4 bytes a pixel, at least 64 KiB; and what
+ * our deflate packs for it, at `packWeight` a byte (bound-fflate-packing): exactly what `addWebp` deflates, at the size it
+ * draws on the canvas (`canvasSize`): a lossless picture's colour (3 bytes a pixel, never a lossy one's, saved as JPG),
+ * a see-through picture's alpha as a soft mask (1 byte a pixel, lossy or lossless), and its colour profile.
+ */
+export function webpCost(picture: Pick<WebpPicture, 'width' | 'height' | 'profile' | 'lossless' | 'alpha'>): FileCost {
+  const pixels = picture.width * picture.height;
+  const drawn = canvasSize(picture.width, picture.height);
+  const deflated = drawn.width * drawn.height;
+  const packed = (picture.lossless ? 3 * deflated : 0) + (picture.alpha ? deflated : 0) + (picture.profile?.length ?? 0);
+  return { work: Math.max(pixels * 4, tiffBounds.decodeCharge) + packWeight * packed, decodes: 1 };
 }
 
 /**
@@ -180,7 +189,8 @@ export class OutputLimit extends Error {
 }
 
 /**
- * Deflates rows pushed band by band into one zlib stream, as /FlateDecode reads, at level 6 (design decision 16).
+ * Deflates rows pushed band by band into one zlib stream, as /FlateDecode reads, at level 1 (design decision 16;
+ * bound-fflate-packing, design decision 2: no grant, so never level 6).
  * Nothing holds a whole page of rows: each band is deflated and let go, and the compressed pieces are kept as they
  * come, never joined into one buffer (they are written one after another by `piecesStream`). What it makes is counted
  * against `limit` as it comes; passing it throws the shared `OutputLimit`.
@@ -189,7 +199,7 @@ export function deflateBands(fflate: Fflate, limit: number): { push(band: Uint8A
   const pieces: Uint8Array[] = [];
   let size = 0;
   // The shared writer adds the header and the Adler-32 and checks the start (fix-zlib-writer); every piece is counted.
-  const writer = new ZlibWriter(fflate, 6, (piece) => {
+  const writer = new ZlibWriter(fflate, undefined, (piece) => {
     size += piece.length;
     if (size > limit) throw new OutputLimit();
     pieces.push(piece);

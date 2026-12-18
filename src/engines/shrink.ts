@@ -17,6 +17,7 @@ import { boundOf, countedStreams, countStream, countWork, listingSource, overlap
 import { fittedSize, scaleDown, unpredict } from './resample';
 import type { JpegCanvasMaker } from './thumbnail';
 import type { EngineTools, InflateStart } from './types';
+import type { PackAllowance, PackGrant } from './pack';
 import { inflateLimited, isZlib, zlibDeflate, type Fflate, type InflateClass } from './zlib';
 
 /** How sharp a picture may be, in pixels to the inch across the file's largest page. */
@@ -400,31 +401,83 @@ export function decodeLossless(raw: Uint8Array, candidate: Candidate, Inflate: I
  * without loss again, as zlib data /FlateDecode reads. `size` is never larger
  * than the picture.
  */
-export function encodeLossless(decoded: DecodedLossless, size: { width: number; height: number }, fflate: Fflate): Uint8Array {
+export function encodeLossless(decoded: DecodedLossless, size: { width: number; height: number }, fflate: Fflate, grant?: PackGrant): Uint8Array {
   const { samples, width, height, components } = decoded;
   if (!isWhole(size.width, 1) || !isWhole(size.height, 1) || size.width > width || size.height > height) throw new Error(cannotRedo);
-  return zlibDeflate(scaleDown(samples, width, height, components, size.width, size.height), fflate);
+  return zlibDeflate(scaleDown(samples, width, height, components, size.width, size.height), fflate, grant);
 }
 
 /**
  * A picture stored without loss, made smaller, or undefined to leave it. Only
  * a picture too large for the page is redone: inflated (`decodeLossless`),
  * scaled down by area averaging and stored without loss again
- * (`encodeLossless`). It replaces the old one only when smaller.
+ * (`encodeLossless`). It replaces the old one only when smaller, unless `repacked`: the final write packs it again
+ * (`--recompress-flate`), so what this pass packs at level 1 is not what the file keeps, and the whole file is judged
+ * instead (bound-fflate-packing, stage 2). Once it decodes, it asks `allowance`, when given, for a one-use deflate grant
+ * of its scaled unpacked size: level 6 when that fits, level 1 otherwise (bound-fflate-packing).
  */
-export function shrinkLossless(raw: Uint8Array, dict: Dict, candidate: Candidate, limit: number, fflate: Fflate): StreamReplacement | undefined {
+export function shrinkLossless(
+  raw: Uint8Array,
+  dict: Dict,
+  candidate: Candidate,
+  limit: number,
+  fflate: Fflate,
+  allowance?: PackAllowance,
+  repacked = false,
+): StreamReplacement | undefined {
   const { width, height } = candidate;
   if (Math.max(width, height) <= limit) return undefined;
   const decoded = decodeLossless(raw, candidate, fflate.Inflate);
   if (!decoded) return undefined;
   const size = fittedSize(width, height, limit);
-  const data = encodeLossless(decoded, size, fflate);
-  if (data.length >= raw.length) return undefined;
+  const data = encodeLossless(decoded, size, fflate, allowance?.deflateGrant(unpackedSize(size, candidate)));
+  if (!repacked && data.length >= raw.length) return undefined;
   return { dict: newDictionary(dict, size, '/FlateDecode'), data, unpacked: unpackedSize(size, candidate) };
 }
 
+/**
+ * Compress PDF's lossless work budget (bound-fflate-packing, design decision 6 and stage 2), in bytes of work counted
+ * from dictionaries before any raw data is read (`losslessWork`): every picture stored without loss that a job redoes is
+ * inflated and scaled (its source's unpacked bytes, weight 1) and packed by our deflate and again by qpdf's final write
+ * (its scaled bytes, weight `scaledWeight`). Measured in Node (task 3.4) on crafted two-valued pictures, about 22 ms of
+ * work a unit. The budget is `losslessWorkBase` and `losslessWorkPerByte` bytes for each byte of the file
+ * (`losslessBudgetFor`), so larger scanned files keep shrinking while a small crafted file stays bounded; the 106 MB
+ * lossless scans (12 A4 pages at 300 ppi) count 523 MiB and fit.
+ */
+export const losslessWorkBase = 576 * 1024 * 1024;
+/** What each byte of the file adds to the lossless work budget (stage 2). */
+export const losslessWorkPerByte = 16;
+/** The lossless work budget of a file of `size` bytes. */
+export const losslessBudgetFor = (size: number): number => losslessWorkBase + losslessWorkPerByte * size;
+/** What one scaled byte counts against the lossless work budget, against one byte of the source. */
+export const scaledWeight = 3;
+
+/** A lossless candidate's work against the lossless work budget under `limit`: 0 when it is not scaled, so not redone. */
+export function losslessWork(candidate: Candidate, limit: number): number {
+  const { width, height, components, predictor } = candidate;
+  if (candidate.kind !== 'lossless' || Math.max(width, height) <= limit) return 0;
+  const source = (width * components + (predictor ? 1 : 0)) * height;
+  return source + scaledWeight * unpackedSize(fittedSize(width, height, limit), candidate);
+}
+
+/**
+ * The lossless candidates a job leaves as they were, past `budget` (`losslessBudgetFor` the file's size): taken largest
+ * work first, each one whose work would pass what is left is left (ties by listing order).
+ */
+export function pastLosslessBudget(candidates: readonly Listed[], limit: number, budget: number): Set<string> {
+  const left = new Set<string>();
+  const order = candidates.map((each, index) => ({ id: each.id, index, work: losslessWork(each.candidate, limit) })).filter(({ work }) => work > 0);
+  order.sort((a, b) => b.work - a.work || a.index - b.index);
+  let spent = 0;
+  for (const { id, work } of order) {
+    if (spent + work > budget) left.add(id);
+    else spent += work;
+  }
+  return left;
+}
+
 /** The bytes `encodeLossless` packs for a picture of `size`: what `--recompress-flate` unpacks and packs again. */
-export const unpackedSize = (size: { width: number; height: number }, candidate: Pick<Candidate, 'components'>) => size.width * size.height * candidate.components;
+export const unpackedSize = (size: { width: number; height: number }, candidate: { components: number }) => size.width * size.height * candidate.components;
 
 /**
  * What a compress tool's final write packs, in bytes, for its grant from the job's packing allowance (bound-qpdf-packing,

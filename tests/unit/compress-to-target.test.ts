@@ -7,7 +7,8 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Deflate, Inflate } from 'fflate';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { PackAllowance } from '../../src/engines/pack';
 import type { Qpdf } from '../../src/engines/qpdf';
 import { decodeLossless, keepBelow, losslessOptions } from '../../src/engines/shrink';
 import {
@@ -18,7 +19,9 @@ import {
   losslessPixelCost,
   maxCandidates,
   minPictureBytes,
+  pixelBudgetFor,
   pixelWorkBudget,
+  pixelWorkPerByte,
   plan,
   run,
   shrinkToBytes,
@@ -33,6 +36,7 @@ import { shownProgress } from './signals';
 import { progressFraction } from '../../src/widget/format';
 import { sizeTargets } from '../../src/widget/option-values';
 import { watchFetch } from './resize-helpers';
+import { losslessPictures } from './packing-helpers';
 import { fixture, makeQpdf, pageStreams, password, qpdfOn, texts } from './stamp-helpers';
 import { strictPdf } from './strict-flate';
 import { countingLossless, countingStandIns, flatJpeg, frameOnlyJpeg, losslessData, paddedJpeg, photoJpeg, picturePdf, rawPdf, streamObject, type Placed } from './target-helpers';
@@ -174,7 +178,15 @@ describe('the ladder', () => {
       { ppi: 72, quality: 0.4 },
     ]);
     expect(cutSteps).toEqual([0, 3, 6]);
-    expect([pixelWorkBudget, losslessPixelCost, minPictureBytes, maxCandidates]).toEqual([pixelWorkBudget, 10, 4096, 10_000]);
+    expect([pixelWorkBudget, losslessPixelCost, minPictureBytes, maxCandidates]).toEqual([pixelWorkBudget, 25, 4096, 10_000]);
+  });
+
+  it('grows the plan budget with the file (bound-fflate-packing, stage 2)', () => {
+    expect(pixelWorkPerByte).toBe(300);
+    expect(pixelBudgetFor(0)).toBe(pixelWorkBudget);
+    expect(pixelBudgetFor(1_000_000)).toBe(pixelWorkBudget + 300_000_000);
+    // The 106 MB lossless scans plan 42,366,075,300 units at every step (record.md): the budget for their size holds it.
+    expect(pixelBudgetFor(106_440_092)).toBeGreaterThan(42_366_075_300);
   });
 
   it('never asks for a size larger than the picture', () => {
@@ -188,8 +200,8 @@ describe('the plan of pixel work', () => {
   // Limits for a page whose every step leaves a 1000-pixel picture alone, and for one whose steps all scale it.
   const roomy = [9000, 9000, 9000, 9000, 9000, 9000, 9000];
   const tight = [600, 600, 480, 400, 400, 340, 288];
-  const jpeg = (id: string, stated: number, side = 1000): Planned => ({ id, kind: 'jpeg', width: side, height: side, stated });
-  const lossless = (id: string, stated: number, side = 1000): Planned => ({ id, kind: 'lossless', width: side, height: side, stated });
+  const jpeg = (id: string, stated: number, side = 1000): Planned => ({ id, kind: 'jpeg', width: side, height: side, components: 3, stated });
+  const lossless = (id: string, stated: number, side = 1000, components = 1): Planned => ({ id, kind: 'lossless', width: side, height: side, components, stated });
 
   it('counts a JPG’s decodes and encodes over the measuring pass and three writes', () => {
     // Measuring: decoded once, encoded at seven steps; each write: decoded and encoded at the step-1 size.
@@ -203,6 +215,14 @@ describe('the plan of pixel work', () => {
     // Five distinct sizes: 600, 480, 400, 340 and 288 pixels across.
     const encoded = 600 ** 2 + 480 ** 2 + 400 ** 2 + 340 ** 2 + 288 ** 2;
     expect(workOf(lossless('1 0 R', 5000), tight, [0, 1, 2, 3, 4, 5, 6])).toBe(losslessPixelCost * (1e6 + encoded + 3 * (1e6 + 600 ** 2)));
+  });
+
+  it('weights lossless work by components, as our code works on every byte: RGB three times grey, a JPG by pixels (stage 2)', () => {
+    const grey = workOf(lossless('1 0 R', 5000), tight, [0, 1, 2, 3, 4, 5, 6]);
+    expect(workOf(lossless('1 0 R', 5000, 1000, 3), tight, [0, 1, 2, 3, 4, 5, 6])).toBe(3 * grey);
+    expect(workOf(lossless('1 0 R', 5000, 1000, 4), tight, cutSteps)).toBe(4 * workOf(lossless('1 0 R', 5000), tight, cutSteps));
+    // A JPG is counted in pixels whatever its components: the browser decodes and encodes it.
+    expect(workOf({ ...jpeg('1 0 R', 5000), components: 1 }, tight, cutSteps)).toBe(workOf(jpeg('1 0 R', 5000), tight, cutSteps));
   });
 
   it('cuts nothing under the budget', () => {
@@ -791,4 +811,43 @@ describe('a capped write', () => {
     expect(counted.caps).toEqual([2 * tiny.length + 16 * 1024 * 1024]);
     expect(trace.output === undefined || trace.output.length <= tiny.length * keepBelow).toBe(true);
   });
+});
+
+describe('measured and written at one packing level (bound-fflate-packing, task 3.6)', () => {
+  // Two lossless pictures that scale to 0 and 255 at random, and three of zeros: each measured, then written.
+  const file = losslessPictures(2, 3);
+
+  it('under deflate grants, each picture written is the size it was measured at', async () => {
+    const grants: (number | undefined)[] = [];
+    const real = PackAllowance.prototype.deflateGrant;
+    const spy = vi.spyOn(PackAllowance.prototype, 'deflateGrant').mockImplementation(function (this: PackAllowance, bytes: number, uses?: number) {
+      const made = real.call(this, bytes, uses);
+      grants.push(made?.bytes);
+      return made;
+    });
+    try {
+      const { trace } = await shrink(file, Math.floor(file.length / 2));
+      // The allowance (32 MiB and 8 times this small file) covers the largest pictures first; the rest pack at level 1.
+      expect(grants.length).toBe(5);
+      expect(grants.filter((bytes) => bytes !== undefined).length).toBeGreaterThan(0);
+      expect(trace.passes.length).toBeGreaterThan(0);
+      expect(trace.sizes.size).toBe(5);
+      expectExactEstimates(trace);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 120_000);
+
+  it('past the allowance (no grant), each picture written is the size it was measured at', async () => {
+    const spy = vi.spyOn(PackAllowance.prototype, 'deflateGrant').mockReturnValue(undefined);
+    try {
+      const { trace } = await shrink(file, Math.floor(file.length / 2));
+      expect(spy).toHaveBeenCalledTimes(5);
+      expect(trace.passes.length).toBeGreaterThan(0);
+      expect(trace.sizes.size).toBe(5);
+      expectExactEstimates(trace);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 120_000);
 });

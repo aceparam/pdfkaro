@@ -333,6 +333,7 @@ async function changesFor(
   tools: EngineTools,
   plain: Uint8Array,
   limits: Limits,
+  allowance: PackAllowance,
   onPage: (done: number, total: number) => void,
 ): Promise<Changes | null> {
   const fflate = await need<Fflate>(tools, 'fflate');
@@ -891,7 +892,8 @@ async function changesFor(
     const result = editContent(decoded.data, colourEditor(names, eligibleFor(drawing), uses), drawing.place, spend);
     if (result.kind === 'doubt') return { status: 'left' };
     if (result.kind === 'unchanged') return { status: 'unchanged' };
-    const data = zlibDeflate(result.data, fflate);
+    // Level 6 while the job's packing allowance holds the stream's length, level 1 past it (bound-fflate-packing).
+    const data = zlibDeflate(result.data, fflate, allowance.deflateGrant(result.data.length));
     count(data.length);
     dataBytes += data.length;
     return { status: 'edited', data, counts: result.edits > 0, uses };
@@ -1256,7 +1258,9 @@ export function makeRun(given: Partial<Limits> = {}): Engine<Options> {
     onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
     // The plain copy is handed over in an object and read only through it, so it can be let go once qpdf holds it.
     const source: PlainSource = { plain: (await plainCopy(tools, file, passwordFrom(options))).plain };
-    const changes = await changesFor(tools, source.plain!, limits, (done, total) => onProgress({ stage: 'working', unit: 'page', done, total, writesAfter: true } satisfies Progress));
+    // One packing allowance for the job, made before the first deflate: the edited streams and the final write share it.
+    const allowance = new PackAllowance(file.length);
+    const changes = await changesFor(tools, source.plain!, limits, allowance, (done, total) => onProgress({ stage: 'working', unit: 'page', done, total, writesAfter: true } satisfies Progress));
     if (!changes) return [];
 
     const qpdf = await freshQpdf(tools, source.plain!);
@@ -1292,7 +1296,7 @@ export function makeRun(given: Partial<Limits> = {}): Engine<Options> {
     }
     append('}]}');
     // The pages fill the bar to 0.8; qpdf's write is reported from 75% (0.8 of the bar) and held at 95% until the check is done.
-    const output = writePageUpdate(qpdf, changes.limit, new PackAllowance(file.length), (percent) => onProgress({ stage: 'writing', percent: Math.min(75 + percent / 5, 95) }));
+    const output = writePageUpdate(qpdf, changes.limit, allowance, (percent) => onProgress({ stage: 'writing', percent: Math.min(75 + percent / 5, 95) }));
     onProgress({ stage: 'writing', percent: 100 });
     return [output];
   };

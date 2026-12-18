@@ -16,7 +16,26 @@ import { Deflate, Inflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
 import type { ObjectEntry } from '../../src/engines/qpdf-json';
-import { canShrink, keepBelow, losslessOptions, newDictionary, pictureContext, pixelLimit, shrinkJpeg, shrinkLossless, type Candidate } from '../../src/engines/shrink';
+import { PackAllowance } from '../../src/engines/pack';
+import { scaleDown } from '../../src/engines/resample';
+import {
+  canShrink,
+  keepBelow,
+  losslessBudgetFor,
+  losslessOptions,
+  losslessWork,
+  losslessWorkBase,
+  losslessWorkPerByte,
+  newDictionary,
+  pastLosslessBudget,
+  pictureContext,
+  pixelLimit,
+  scaledWeight,
+  shrinkJpeg,
+  shrinkLossless,
+  unpackedSize,
+  type Candidate,
+} from '../../src/engines/shrink';
 import { openDocument } from '../../src/engines/thumbnail';
 import { inspect, run } from '../../src/engines/tools/compress-pdf';
 import type { EngineSignal, EngineTools } from '../../src/engines/types';
@@ -270,6 +289,131 @@ describe('data stored without loss', () => {
     const noisy = new Uint8Array(deflateSync(Buffer.from(Uint8Array.from({ length: 400 * 400 * 3 }, () => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 16) & 0xff))));
     expect(shrinkLossless(noisy, dict, candidate, 200, fflate)).toMatchObject({ dict: { '/Width': 200, '/Height': 200, '/Filter': '/FlateDecode' } });
   });
+});
+
+describe('lossless pictures under the packing allowance and the lossless work budget (bound-fflate-packing)', () => {
+  const candidate: Candidate = { kind: 'lossless', width: 400, height: 400, components: 3, deviceGray: false, predictor: false };
+  const dict = { '/Subtype': '/Image', '/Width': 400, '/Height': 400, '/ColorSpace': '/DeviceRGB', '/BitsPerComponent': 8, '/Filter': '/FlateDecode' };
+  const fflate = { Inflate, Deflate };
+  let seed = 3;
+  const noisy = new Uint8Array(deflateSync(Buffer.from(Uint8Array.from({ length: 400 * 400 * 3 }, () => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 16) & 0xff))));
+
+  it('asks one deflate grant of the scaled size once the picture is read, packing at level 6, and level 1 with none', () => {
+    const allowance = new PackAllowance(0);
+    const before = allowance.left;
+    const granted = shrinkLossless(noisy, dict, candidate, 200, fflate, allowance)!;
+    expect(before - allowance.left).toBe(200 * 200 * 3);
+    expect(granted.data[1]).toBe(0x9c);
+    const quick = shrinkLossless(noisy, dict, candidate, 200, fflate)!;
+    expect(quick.data[1]).toBe(0x01);
+    // Past the allowance: no grant, level 1, nothing taken.
+    const spent = new PackAllowance(0);
+    expect(spent.deflateGrant(spent.left)).toBeDefined();
+    expect(shrinkLossless(noisy, dict, candidate, 200, fflate, spent)!.data[1]).toBe(0x01);
+  });
+
+  it('asks no grant for a picture that cannot be read', () => {
+    const allowance = new PackAllowance(0);
+    const before = allowance.left;
+    expect(shrinkLossless(new Uint8Array(deflateSync(Buffer.alloc(10))), dict, candidate, 200, fflate, allowance)).toBeUndefined();
+    expect(allowance.left).toBe(before);
+  });
+
+  it('counts the source and three times the scaled size, and nothing for a picture not scaled', () => {
+    expect(losslessWork(candidate, 200)).toBe(400 * 400 * 3 + scaledWeight * 200 * 200 * 3);
+    expect(losslessWork({ ...candidate, predictor: true }, 200)).toBe((400 * 3 + 1) * 400 + scaledWeight * 200 * 200 * 3);
+    expect(losslessWork(candidate, 400)).toBe(0);
+    expect(losslessWork({ ...candidate, kind: 'jpeg' }, 200)).toBe(0);
+  });
+
+  it('leaves the pictures past the budget, largest work first, ties in listing order', () => {
+    const listed = (id: string, side: number) => ({ id, dict: {}, candidate: { ...candidate, width: side, height: side } });
+    const pictures = [listed('a', 400), listed('b', 800), listed('c', 400), listed('d', 300), listed('e', 100)];
+    const work = (side: number) => losslessWork({ ...candidate, width: side, height: side }, 200);
+    expect(pastLosslessBudget(pictures, 200, work(800) + work(400))).toEqual(new Set(['c', 'd']));
+    expect(pastLosslessBudget(pictures, 200, work(800) + work(400) + work(300))).toEqual(new Set(['c']));
+    // A picture past what is left is left, and smaller ones after it still fit.
+    expect(pastLosslessBudget(pictures, 200, work(800) - 1)).toEqual(new Set(['b', 'd']));
+    expect(pastLosslessBudget(pictures, 200, losslessBudgetFor(0))).toEqual(new Set());
+  });
+
+  it('fits the 106 MB lossless scans: 12 A4 pages of RGB at 300 ppi, with a predictor, on A4 pages', () => {
+    const scan = { id: '', dict: {}, candidate: { ...candidate, width: 2480, height: 3508, predictor: true } };
+    const limit = Math.ceil((842 / 72) * 150);
+    const pictures = Array.from({ length: 12 }, (_, at) => ({ ...scan, id: String(at) }));
+    expect(12 * losslessWork(scan.candidate, limit)).toBeLessThanOrEqual(losslessWorkBase);
+    expect(pastLosslessBudget(pictures, limit, losslessBudgetFor(106_440_092))).toEqual(new Set());
+  });
+
+  it('grows the budget with the file: 576 MiB and 16 bytes for each byte of the file (stage 2)', () => {
+    expect(losslessWorkBase).toBe(576 * 1024 * 1024);
+    expect(losslessWorkPerByte).toBe(16);
+    expect(losslessBudgetFor(0)).toBe(losslessWorkBase);
+    expect(losslessBudgetFor(21_193_495)).toBe(losslessWorkBase + 16 * 21_193_495);
+    // A picture that fits a larger file's budget but not a small one's.
+    const scan = { id: 's', dict: {}, candidate: { ...candidate, width: 2480, height: 3508, predictor: true } };
+    const limit = Math.ceil((842 / 72) * 150);
+    const pictures = Array.from({ length: 14 }, (_, at) => ({ ...scan, id: String(at) }));
+    expect(pastLosslessBudget(pictures, limit, losslessBudgetFor(0)).size).toBeGreaterThan(0);
+    expect(pastLosslessBudget(pictures, limit, losslessBudgetFor(14 * 8_870_000))).toEqual(new Set());
+  });
+
+  it('asks a deflate grant of exactly the bytes the scaled picture holds, for 1, 3 and 4 components (stage 2)', () => {
+    // A grant asked for fewer bytes than our deflate pushes would throw in `take`; for more, it would hold back bytes
+    // nothing packs. `unpackedSize` must be the length `scaleDown` gives, the length `encodeLossless` deflates.
+    for (const components of [1, 3, 4]) {
+      for (const [width, height, toWidth, toHeight] of [
+        [400, 400, 200, 200],
+        [401, 333, 157, 131],
+        [3300, 2550, 1650, 1275],
+        [7, 5, 1, 1],
+      ] as const) {
+        const samples = new Uint8Array(width * height * components);
+        for (let at = 0; at < samples.length; at++) samples[at] = (at * 37) & 255;
+        expect(scaleDown(samples, width, height, components, toWidth, toHeight).length, `${components} ${width}x${height}`).toBe(unpackedSize({ width: toWidth, height: toHeight }, { components }));
+      }
+    }
+  });
+});
+
+describe('lossless pictures the final write packs again (bound-fflate-packing, stage 2)', () => {
+  it('keeps a scaled picture larger than its stored data when the final write packs it again, and leaves it otherwise', async () => {
+    // A scan of clean text on white with no grain: the scanner's packing finds its repeated letters, but scaled, the
+    // letters' edges turn grey at two offsets, and our level 1 packs it larger than what the file stored. With the final
+    // write packing it again, the whole file is judged instead.
+    const { nearWhiteScan } = await import('./packing-helpers');
+    const raw = new Uint8Array(deflateSync(nearWhiteScan(5, 0), { level: 6 }));
+    const candidate: Candidate = { kind: 'lossless', width: 2480, height: 3508, components: 1, deviceGray: true, predictor: false };
+    const dict = { '/Subtype': '/Image', '/Width': 2480, '/Height': 3508, '/ColorSpace': '/DeviceGray', '/BitsPerComponent': 8, '/Filter': '/FlateDecode' };
+    const fflate = { Inflate, Deflate };
+    expect(shrinkLossless(raw, dict, candidate, 1755, fflate)).toBeUndefined();
+    const kept = shrinkLossless(raw, dict, candidate, 1755, fflate, undefined, true)!;
+    expect(kept.data.length).toBeGreaterThanOrEqual(raw.length);
+    expect(kept.dict['/Width']).toBe(1241);
+  });
+
+  it(
+    'gives a smaller file from 12 near-white grey A4 scans, every picture scaled, the final write granted and no picture deflate granted',
+    async () => {
+      const { nearWhiteScans, packingTools, withGrants } = await import('./packing-helpers');
+      const file = nearWhiteScans(12);
+      const capture = packingTools();
+      const { value: outputs, deflated } = await withGrants(() => run([file], {}, () => {}, { ...tools, qpdf: capture.tools.qpdf }));
+      expect(outputs).toHaveLength(1);
+      expect(outputs[0]!.length).toBeLessThanOrEqual(file.length * keepBelow);
+      // The final write repacks every picture (--recompress-flate), so the pictures pack at level 1 and ask no grant,
+      // and the write keeps the allowance for itself.
+      expect(deflated).toEqual([]);
+      expect(capture.grantedWrites()).toBe(1);
+      const qpdf = await makeQpdf();
+      qpdf.write('/s.pdf', outputs[0]!);
+      const objects = JSON.parse(qpdf.call(['--json=2', '--json-key=qpdf', '--json-stream-data=none', '/s.pdf']).out).qpdf[1] as Record<string, { stream?: { dict: Record<string, unknown> } }>;
+      const sizes = Object.values(objects).flatMap(({ stream }) => (stream?.dict['/Subtype'] === '/Image' ? [`${stream.dict['/Width']}x${stream.dict['/Height']}`] : []));
+      // Each scaled to 150 pixels to the inch across the page's longer side (841.89 points, rounded up: 1,755 pixels).
+      expect(sizes).toEqual(Array.from({ length: 12 }, () => '1241x1755'));
+    },
+    180_000,
+  );
 });
 
 describe('a large JPG that would come out bigger', () => {

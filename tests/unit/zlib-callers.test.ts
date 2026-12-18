@@ -11,6 +11,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { createCanvas } from '@napi-rs/canvas';
 import { Deflate, Inflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import { PackAllowance } from '../../src/engines/pack';
 import { createQpdf } from '../../src/engines/qpdf';
 import { run as extract } from '../../src/engines/tools/extract-images';
 import { run as grayscale } from '../../src/engines/tools/grayscale-pdf';
@@ -117,20 +118,25 @@ describe('WebP and TIFF to PDF writes only streams a strict reader reads', () =>
 });
 
 describe('the shared deflate steps alone', () => {
-  it('zlibDeflate at level 9 on two-valued data', { timeout: 60_000 }, () => {
-    const refused: string[] = [];
-    for (let seed = 1; seed <= 30; seed++) {
-      const data = twoValued(seed, 64 * 1024);
-      try {
-        expect(new Uint8Array(inflateSync(zlibDeflate(data, { Inflate, Deflate })))).toEqual(data);
-      } catch (caught) {
-        refused.push(`seed ${seed}: ${(caught as Error).message}`);
+  // bound-fflate-packing: level 9 is gone; zlibDeflate packs at level 1, or at level 6 under a deflate grant.
+  for (const granted of [false, true]) {
+    it(`zlibDeflate at level ${granted ? 6 : 1} on two-valued data`, { timeout: 60_000 }, () => {
+      const refused: string[] = [];
+      for (let seed = 1; seed <= 30; seed++) {
+        const data = twoValued(seed, 64 * 1024);
+        try {
+          const written = zlibDeflate(data, { Inflate, Deflate }, granted ? new PackAllowance(0).deflateGrant(data.length) : undefined);
+          expect(written[1]).toBe(granted ? 0x9c : 0x01);
+          expect(new Uint8Array(inflateSync(written))).toEqual(data);
+        } catch (caught) {
+          refused.push(`seed ${seed}: ${(caught as Error).message}`);
+        }
       }
-    }
-    expect(refused, `${refused.length} of 30 refused:\n${refused.join('\n')}`).toEqual([]);
-  });
+      expect(refused, `${refused.length} of 30 refused:\n${refused.join('\n')}`).toEqual([]);
+    });
+  }
 
-  it('a level-6 band writer as deflateBands uses it, on two-valued bands', { timeout: 60_000 }, () => {
+  it('a level-1 band writer as deflateBands uses it, on two-valued bands', { timeout: 60_000 }, () => {
     const refused: string[] = [];
     for (let seed = 1; seed <= 100; seed++) {
       const data = twoValued(seed, 100_000);
