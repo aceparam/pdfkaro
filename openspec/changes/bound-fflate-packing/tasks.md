@@ -53,5 +53,5 @@
 
 ## 10. Review
 
-- [ ] 10.1 Run the review panel (stage 2) and settle its findings.
+- [x] 10.1 Run the review panel (stage 2) and settle its findings.
 - [ ] 10.2 At archive: CLAUDE.md entry 70, carrying `bound-png-embedding` and `bound-object-streams` (still block launch); the design's "Left for later" list; Build decision 2 (Grayscale PDF `output-limit` on crafted text where `main` gave a file); Build decision 7 (Compress to a target size, held, +14.9% on the 21 MB scanned file); Build decision 9 (the narrowed WebP and TIFF limit); 7.1 waiting on CI; the Compress PDF page-text qualifier for issue #7.
