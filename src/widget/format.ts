@@ -27,8 +27,7 @@ export function formatSize(bytes: number): string {
  * and a second percentage beside it would not agree with the bar.
  */
 export function progressLine(progress: Progress, writingLabel: string): string {
-  // The kept note never reaches the page as progress (the worker turns it into a flag on `done`); typed here only.
-  if (progress.stage === 'writing' || progress.stage === 'kept') return writingLabel;
+  if (progress.stage === 'writing') return writingLabel;
   // One file read before the work starts, with nothing counted yet (Compress PDF).
   if (progress.stage === 'reading' && progress.unit === 'file' && progress.done === 0 && progress.total === 1) return 'Reading the file';
   if (progress.unit === 'picture') return `Picture ${number(progress.done)} of ${number(progress.total)}`;
@@ -50,7 +49,6 @@ export function progressFraction(progress: Progress): number {
   const share = (part: number, whole: number) => (whole > 0 ? Math.min(1, Math.max(0, part / whole)) : 0);
   if (progress.stage === 'reading') return 0.2 * share(progress.done, progress.total);
   if (progress.stage === 'writing') return 0.2 + 0.8 * share(progress.percent, 100);
-  if (progress.stage === 'kept') return 0.2;
   if (progress.unit === 'picture' || progress.writesAfter) return 0.2 + 0.6 * share(progress.done, progress.total);
   return 0.2 + 0.8 * share(progress.done, progress.total);
 }

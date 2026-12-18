@@ -11,7 +11,7 @@ import { deflateSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
 import { run as compressRun } from '../../src/engines/tools/compress-pdf';
 import { run as targetRun } from '../../src/engines/tools/compress-to-target';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { nodeInflate } from './listing-estimate-helpers';
 import { latin1, once } from './repack-helpers';
 import { protectedCopy, writePdf, type Objects } from './page-tree-helpers';
@@ -59,8 +59,8 @@ function predictorFile(predicted: boolean, rest: boolean): Uint8Array {
 }
 
 /** Runs `job`, gives its outputs, the progress it sent and how long it took. */
-async function timed(job: (onProgress: (progress: Progress) => void) => Promise<Uint8Array[]>): Promise<{ outputs: Uint8Array[]; progress: Progress[]; ms: number }> {
-  const progress: Progress[] = [];
+async function timed(job: (onProgress: (progress: EngineSignal) => void) => Promise<Uint8Array[]>): Promise<{ outputs: Uint8Array[]; progress: EngineSignal[]; ms: number }> {
+  const progress: EngineSignal[] = [];
   const begun = performance.now();
   const outputs = await job((step) => progress.push(step));
   return { outputs, progress, ms: performance.now() - begun };
@@ -72,7 +72,7 @@ function expectWithinReference(crafted: number, reference: number): void {
   expect(crafted).toBeLessThanOrEqual(1.5 * reference + 200);
 }
 
-const kept = (progress: Progress[]) => progress.filter((step) => (step.stage as string) === 'kept');
+const kept = (progress: EngineSignal[]) => progress.filter((step) => (step.stage as string) === 'kept');
 
 describe('task 1.7: the compress tools on the predictor file', () => {
   test('Compress PDF writes without --recompress-flate, says so first, and the result passes qpdf --check', async () => {
@@ -123,8 +123,8 @@ describe('task 1.7: the compress tools on the predictor file', () => {
     // A 140 KB file whose listing passes the 64 MiB cap (fix-listing-estimate's crafted file).
     const bomb = new Uint8Array(readFileSync(join(__dirname, '../fixtures/compress-json-bomb.pdf')));
     for (const job of [
-      (onProgress: (progress: Progress) => void, tools: EngineTools) => compressRun([bomb], {}, onProgress, tools),
-      (onProgress: (progress: Progress) => void, tools: EngineTools) => targetRun([bomb], { target: '100kb' }, onProgress, tools),
+      (onProgress: (progress: EngineSignal) => void, tools: EngineTools) => compressRun([bomb], {}, onProgress, tools),
+      (onProgress: (progress: EngineSignal) => void, tools: EngineTools) => targetRun([bomb], { target: '100kb' }, onProgress, tools),
     ]) {
       const recording = recorded();
       const done = await timed((onProgress) => job(onProgress, recording.tools));
@@ -190,7 +190,7 @@ function withoutBatches(): { tools: EngineTools; calls: string[][][]; refused: n
   recording.tools = {
     ...recording.tools,
     qpdf: async () => {
-      const made = (await qpdf()) as Awaited<ReturnType<NonNullable<EngineTools['qpdf']>>> & { call: (args: string[], options?: unknown) => unknown };
+      const made = (await qpdf()) as Awaited<ReturnType<NonNullable<EngineTools['qpdf']>>> & { call: (args: string[], options?: unknown) => unknown; read: (path: string) => Uint8Array };
       const call = made.call.bind(made);
       made.call = (args: string[], options?: unknown) => {
         // Arguments may come in an argument file (`@/args`), read here as the recording reads them.
@@ -212,8 +212,8 @@ describe('task 7.3: every held picture kept as it was is counted', () => {
   // budget (256 MiB plus 32 times about 170 KB), three do not. Everything else in the file is far within it.
   const pictures = 3;
   const side = 2000;
-  const run = { pdf: (file: Uint8Array, onProgress: (progress: Progress) => void, tools: EngineTools) => compressRun([file], {}, onProgress, tools),
-    target: (file: Uint8Array, onProgress: (progress: Progress) => void, tools: EngineTools) => targetRun([file], { target: '100kb' }, onProgress, tools) };
+  const run = { pdf: (file: Uint8Array, onProgress: (progress: EngineSignal) => void, tools: EngineTools) => compressRun([file], {}, onProgress, tools),
+    target: (file: Uint8Array, onProgress: (progress: EngineSignal) => void, tools: EngineTools) => targetRun([file], { target: '100kb' }, onProgress, tools) };
 
   test.each(['pdf', 'target'] as const)('%s: pictures kept as they were pass the budget, so no write recompresses', async (tool) => {
     // On a 1,000-point page 150 ppi is 2,084 pixels: Compress PDF keeps them, and Compress to a target size's first

@@ -19,7 +19,7 @@ import {
   run,
   type Limits,
 } from '../../src/engines/tools/repair-pdf';
-import type { Progress } from '../../src/engines/types';
+import type { EngineSignal } from '../../src/engines/types';
 import * as lib from '../../src/workers/pdflib';
 import { certificatePdf } from './unlock-helpers';
 import {
@@ -274,7 +274,7 @@ describe('the sweep', () => {
 
 describe('progress', () => {
   it('says it is reading the file, then fills the bar with the writes to half, and shows 55 then 95 during the check', async () => {
-    const seen: Progress[] = [];
+    const seen: EngineSignal[] = [];
     await run([fixture('damaged-xref.pdf')], { passwords: [undefined] }, (progress) => seen.push(progress), tools);
     expect(seen[0]).toEqual({ stage: 'reading', unit: 'file', done: 0, total: 1 });
     const percents = seen.filter((each): each is { stage: 'writing'; percent: number } => each.stage === 'writing').map((each) => each.percent);

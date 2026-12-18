@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { inspectPdf, readPdf } from '../../src/engines/inspect';
 import { createQpdf, finished, oneFileLimit as unprotectLimit, OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import { inspect, isEncrypted, run, unprotectArgs, unprotectedBytes } from '../../src/engines/tools/unlock-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { sharedStepCode, withSilentConsole } from './rewrite-helpers';
 import { certificatePdf } from './unlock-helpers';
 import { splitWalked } from '../../src/workers/worker-core';
@@ -33,7 +33,7 @@ const open = 'open-sesame';
 const ownerSecret = 'owner-secret';
 
 async function unprotect(file: Uint8Array, passwords: (string | undefined)[] = [], given: EngineTools = tools) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await run([file], { passwords }, (step) => progress.push(step), given);
   return { output: outputs[0], outputs, progress };
 }

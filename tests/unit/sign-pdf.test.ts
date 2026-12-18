@@ -17,7 +17,8 @@ import { pictureOutcome, pngDataSize } from '../../src/engines/picture';
 import { pdfLibWork, pictureWork } from '../../src/engines/picture-work';
 import { plainCopy } from '../../src/engines/plain';
 import { drawingContent, drawingLine, inspect, inspectPicture, pictureParts, run, signaturePlace, timesItalicReach, typedContent, type Position } from '../../src/engines/tools/sign-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
+import { shownProgress } from './signals';
 import { optionDrawings, optionPictures, pad, pictureRule } from '../../src/widget/option-values';
 import { failureKind } from '../../src/workers/worker-core';
 import { changed, fixture, jsonOf, makeQpdf, open, password, pictures, qpdfOn, rawJsonOf, storedPlaces, streamText, texts, tools as stampTools, type Picture } from './stamp-helpers';
@@ -39,7 +40,7 @@ const drawn = (drawing?: unknown, extra: Options = {}): Options => ({ source: 'd
 const pictured = (bytes?: unknown, extra: Options = {}): Options => ({ source: 'picture', picture: input(bytes, picture('alpha.png')), page: 'last', position: 'bottom-right', ...extra });
 
 async function sign(file: Uint8Array, options: Options, given: EngineTools = tools, passwords: (string | undefined)[] = []) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await run([file], { ...options, passwords }, (step) => progress.push(step), given);
   return { output: outputs[0]!, outputs, progress };
 }
@@ -633,7 +634,7 @@ describe('signing the shared test set with a typed name on the last page', { tim
     expect(writing.at(-1)).toBe(100);
     expect(writing.slice(0, -1).every((percent) => percent >= 75 && percent <= 95)).toBe(true);
     const { progressFraction } = await import('../../src/widget/format');
-    const fractions = progress.map(progressFraction);
+    const fractions = shownProgress(progress).map(progressFraction);
     expect(fractions.slice(0, -1).every((fraction) => fraction < 1)).toBe(true);
     let highest = 0;
     for (const fraction of fractions) {

@@ -3,7 +3,7 @@
 
 import { join } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { run } from '../../src/engines/tools/resize-pdf';
 import { makeQpdf } from './stamp-helpers';
 
@@ -34,7 +34,7 @@ export function pdf(bodies: readonly string[]): Uint8Array {
 
 /** Runs Resize pages on one file. */
 export async function resize(bytes: Uint8Array, paper: unknown, given?: string, engine = run) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await engine([bytes], { paper, passwords: given === undefined ? [] : [given] }, (step) => progress.push(step), tools);
   return { output: outputs[0], outputs, progress };
 }

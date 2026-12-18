@@ -28,7 +28,8 @@ import {
   type Planned,
   type Trace,
 } from '../../src/engines/tools/compress-to-target';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
+import { shownProgress } from './signals';
 import { progressFraction } from '../../src/widget/format';
 import { sizeTargets } from '../../src/widget/option-values';
 import { watchFetch } from './resize-helpers';
@@ -77,7 +78,7 @@ afterAll(() => {
 const argsFor = (given?: string) => (given === undefined ? [] : [`--password=${given}`]);
 
 async function shrink(file: Uint8Array, target: number, options: { given?: string; tools?: EngineTools; budget?: number; lossless?: LosslessSteps } = {}) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   counted.writes = 0;
   counted.caps = [];
   const trace = await shrinkToBytes(file, target, argsFor(options.given), options.tools ?? tools, (step) => progress.push(step), {
@@ -739,12 +740,12 @@ describe('progress', () => {
     const file = fixture('compress-scans.pdf');
     const { progress } = await shrink(file, 200_000);
     expect(progress[0]).toEqual({ stage: 'reading', unit: 'file', done: 0, total: 1 });
-    const pictures = progress.filter((step): step is Extract<Progress, { unit: unknown }> => step.stage === 'working');
+    const pictures = progress.filter((step): step is Extract<EngineSignal, { unit: unknown }> => step.stage === 'working');
     expect(pictures.map((step) => `${step.done} of ${step.total}`)).toEqual(['1 of 3', '2 of 3', '3 of 3']);
-    const writing = progress.filter((step): step is Extract<Progress, { stage: 'writing' }> => step.stage === 'writing');
+    const writing = progress.filter((step): step is Extract<EngineSignal, { stage: 'writing' }> => step.stage === 'writing');
     expect(writing[0]!.percent).toBe(75);
     expect(writing.every((step) => step.percent < 100)).toBe(true);
-    const fractions = progress.map(progressFraction);
+    const fractions = shownProgress(progress).map(progressFraction);
     for (let index = 1; index < fractions.length; index++) expect(fractions[index]!).toBeGreaterThanOrEqual(fractions[index - 1]!);
     // Every reading comes before every picture, and every picture before writing.
     const stages = progress.map((step) => step.stage);

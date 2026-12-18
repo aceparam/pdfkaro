@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { EngineModule, Progress } from '../../src/engines/types';
+import type { EngineModule, EngineSignal } from '../../src/engines/types';
 import { toolLibrary } from '../../src/workers/libraries';
 import { isFromWorker, type FromWorker } from '../../src/workers/messages';
 import { createHandler, failureKind, ownBuffers } from '../../src/workers/worker-core';
@@ -91,7 +91,7 @@ describe('the tool worker', () => {
 
   it('turns the kept note into a flag on done, never posting it as progress (bound-stream-unpacking)', async () => {
     const { handle, posted } = setup({
-      run: async (_files: Uint8Array[], _options: unknown, onProgress: (progress: Progress) => void) => {
+      run: async (_files: Uint8Array[], _options: unknown, onProgress: (progress: EngineSignal) => void) => {
         onProgress({ stage: 'kept' });
         onProgress({ stage: 'writing', percent: 75 });
         return [];

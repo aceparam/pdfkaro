@@ -9,14 +9,15 @@ import { plainCopy } from '../../src/engines/plain';
 import { describe, expect, it } from 'vitest';
 import { digitHeight, inspect, numberPlace, run, type Position } from '../../src/engines/tools/add-page-numbers';
 import { failureKind } from '../../src/workers/worker-core';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
+import { shownProgress } from './signals';
 import { optionValues } from '../../src/widget/option-values';
 import { fixture, jsonOf, lastTextPlaces, password, pageStreams, qpdfOn, storedPlaces, streamText, texts, tools } from './stamp-helpers';
 
 const positions = optionValues['add-page-numbers']!.position as readonly Position[];
 
 async function number(file: Uint8Array, position: unknown = 'bottom-centre', passwords: (string | undefined)[] = []) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await run([file], { position, passwords }, (step) => progress.push(step), tools);
   return { output: outputs[0]!, outputs, progress };
 }
@@ -139,7 +140,7 @@ describe('numbering the shared test set', { timeout: 60_000 }, () => {
     expect(writing.slice(0, -1).every((percent) => percent >= 75 && percent <= 95)).toBe(true);
     // The bar never goes back and is full only once the file is written.
     const { progressFraction } = await import('../../src/widget/format');
-    const fractions = progress.map(progressFraction);
+    const fractions = shownProgress(progress).map(progressFraction);
     expect(fractions.slice(0, -1).every((fraction) => fraction < 1)).toBe(true);
     let highest = 0;
     for (const fraction of fractions) {

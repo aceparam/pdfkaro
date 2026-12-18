@@ -197,7 +197,7 @@ The result then shows, first among its notes: "Some parts of this file were left
 
 How the note reaches the page (added at the build, task 3.2; the design named the note but no way for an engine to say it):
 
-- The engine says it through its progress callback, `onProgress({ stage: 'kept' })`, a new `Progress` variant only the two compress engines send. The `Engine` type and every other engine are unchanged.
+- The engine says it through its callback, `onProgress({ stage: 'kept' })`. Since stage 2 (task 7.4, architect) this is its own signal, not progress: the callback takes `EngineSignal = Progress | { stage: 'kept' }` from `types.ts`, and `Progress`, `FromWorker.progress` and `format.ts`'s `progressLine` and `progressFraction` are as on `main`. Only the two compress engines send it; every other engine's code is unchanged (tests that feed signals to the progress functions filter `kept` out first, as the worker does, through `tests/unit/signals.ts`).
 - The worker never posts it as progress. It remembers it for the job and adds `kept: true` to that job's `done` message, with or without outputs. The message guard accepts `kept` only as `true`, only on `done`.
 - The client passes it on with the outputs; the widget state keeps it on the result, the no-new-file result included.
 - `ToolWidgetWords` gains an optional `keptNote`, given only by the two compress tools. `Result` shows it first among the notes, and after the advice when no file is given.

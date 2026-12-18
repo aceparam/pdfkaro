@@ -604,9 +604,9 @@ export function createHandler(deps: WorkerDeps) {
         outputs = await engine.run(
           files,
           { ...data.options, ...pictureBytes, passwords: data.passwords },
-          (progress) => {
-            if (progress.stage === 'kept') kept = true;
-            else deps.post({ type: 'progress', requestId, progress });
+          (signal) => {
+            if (signal.stage === 'kept') kept = true;
+            else deps.post({ type: 'progress', requestId, progress: signal });
           },
           tools,
         );

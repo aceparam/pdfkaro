@@ -41,7 +41,7 @@ import {
   type RecompressCount,
 } from '../shrink';
 import type { JpegCanvasMaker } from '../thumbnail';
-import type { Engine, EngineModule, EngineTools, Inspector, Progress } from '../types';
+import type { Engine, EngineModule, EngineSignal, EngineTools, Inspector } from '../types';
 import type { Fflate } from '../zlib';
 import { acceptedTarget } from '../../widget/option-values';
 
@@ -186,7 +186,7 @@ export type Trace = {
 type Kept = Planned & { dict: Dict; candidate: Candidate };
 
 /** Gives progress, never backwards: a reading at or below the last given is dropped. */
-function monotone(onProgress: (progress: Progress) => void) {
+function monotone(onProgress: (signal: EngineSignal) => void) {
   let last = -1;
   return {
     picture(done: number, total: number) {
@@ -217,7 +217,7 @@ export async function shrinkToBytes(
   targetBytes: number,
   passwordArgs: readonly string[],
   tools: EngineTools,
-  onProgress: (progress: Progress) => void,
+  onProgress: (signal: EngineSignal) => void,
   knobs: TestKnobs = {},
 ): Promise<Trace> {
   const trace: Trace = { output: undefined, step: null, estimates: ladder.map(() => undefined), writes: 0, plan: null, sizes: new Map(), passes: [] };

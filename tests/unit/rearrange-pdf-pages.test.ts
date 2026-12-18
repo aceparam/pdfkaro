@@ -8,7 +8,7 @@ import { PDFDocument } from '@cantoo/pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
 import { pageOrder, run } from '../../src/engines/tools/rearrange-pdf-pages';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { deepOutline, headingWithoutPage, nestedOutline, outlineAliasingCatalog } from './outline-fixtures';
 
 const require = createRequire(import.meta.url);
@@ -18,7 +18,7 @@ const tools: EngineTools = { qpdf: makeQpdf };
 const fixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, '../fixtures', name)));
 
 async function reorder(file: Uint8Array, order: number[], passwords: (string | undefined)[] = []) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const [output] = await run([file], { order, passwords }, (step) => progress.push(step), tools);
   return { output: output!, progress };
 }

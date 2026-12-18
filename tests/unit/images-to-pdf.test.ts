@@ -15,7 +15,7 @@ import { jpegForPdf, profileColourOnly, readPicture } from '../../src/engines/pi
 import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
 import { openDocument } from '../../src/engines/thumbnail';
 import { a4, inspect, place, run, thumbnails } from '../../src/engines/tools/images-to-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { looksAccepted, sniffLength } from '../../src/widget/accept';
 import { tools as drawingTools } from './thumbnail-helpers';
 
@@ -29,7 +29,7 @@ const pdfFixture = (name: string) => new Uint8Array(readFileSync(join(__dirname,
 const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
 
 async function convert(names: string[]) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const [output] = await run(names.map(picture), {}, (step) => progress.push(step), tools);
   return { output: output!, progress };
 }

@@ -20,13 +20,15 @@ export type Progress =
        */
       writesAfter?: true;
     }
-  | { stage: 'writing'; percent: number }
-  /**
-   * Said once by a compress engine whose writes leave out `--recompress-flate` (bound-stream-unpacking, design decision
-   * 7). Never progress the page is shown: the worker adds `kept: true` to the job's `done` message instead (the message
-   * guard refuses it as progress), and the result shows the tool's `keptNote`.
-   */
-  | { stage: 'kept' };
+  | { stage: 'writing'; percent: number };
+
+/**
+ * What an engine may say while it runs: progress, or, once, that some parts of the file were left as they were. Only a
+ * compress engine whose writes leave out `--recompress-flate` says `kept` (bound-stream-unpacking, design decision 7).
+ * It is never progress: the worker adds `kept: true` to the job's `done` message instead, and the result shows the
+ * tool's `keptNote`.
+ */
+export type EngineSignal = Progress | { stage: 'kept' };
 
 /**
  * Libraries an engine may ask for. Each is loaded only when first asked for.
@@ -51,7 +53,7 @@ export type InflateStart = () => { readable: ReadableStream<Uint8Array>; writabl
 export type Engine<Options = Record<string, never>> = (
   files: Uint8Array[],
   options: Options,
-  onProgress: (progress: Progress) => void,
+  onProgress: (signal: EngineSignal) => void,
   tools: EngineTools,
 ) => Promise<Uint8Array[]>;
 
