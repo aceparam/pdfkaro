@@ -63,15 +63,20 @@ So `zlib-*.js` gains no import and `pack.ts` stays inlined in the qpdf wrapper's
 
 Its plan already counts, per candidate, the work of the measuring pass and three writes. For a lossless candidate it now sums the bytes our deflate would push (each distinct measured size once, plus the largest write size three times) and asks one deflate grant with that many bytes and as many uses as encodes, largest candidate first. The picture's level is then fixed for the job: measured and written sizes agree, under a grant and past the allowance (a test checks both). One `PackAllowance` serves the plan and the at most three qpdf writes. On the 106 MB lossless scans this may leave later qpdf writes ungranted; that is recorded, not a stop, if outputs stay correct.
 
-### 5. Narrower types
+### 5. Narrower types and imports
+
+`shrink.ts` reaches `pack.ts` for types only; the allowance object comes from the engine.
+
 
 `DeflateClass`'s `level` and `ZlibWriter`'s `levelFlags` become `1 | 6`; level 9 cannot be written.
 
 ### 6. Volume budgets
 
-**Compress PDF (published): a job-wide lossless work budget.** Counted from dictionaries before any raw data is read, as Compress to a target size's `pixelWorkBudget` is: for each lossless candidate, its source's unpacked bytes (inflate) plus its scaled output bytes (scale and pack), each weighted by its measured cost. Candidates are taken largest first; one past the budget is left as it was (as a picture that would not shrink is today). The budget is sized at the build so that its slowest measured shape (inflate, scale and level-1 pack) plus the allowance's granted level-6 time stays under 30 s in Node. Start from 256 MiB of scaled output; the record states the figure and its measurements. The 106 MB lossless scans must still shrink every picture they shrink today (stop rule, decision 8).
+**Compress PDF (published): a job-wide lossless work budget.** Counted from dictionaries before any raw data is read, as Compress to a target size's `pixelWorkBudget` is: for each lossless candidate, its source's unpacked bytes (inflate) plus its scaled output bytes (scale and pack), each weighted by its measured cost. Candidates are taken largest first; one past the budget is left as it was, and the job sends the existing `'kept'` signal (bound-stream-unpacking), so the existing note shows; no new words. The budget is sized at the build so that its slowest measured shape (inflate, scale and level-1 pack) plus the allowance's granted level-6 time stays under 30 s in Node. Start from 256 MiB of scaled output; the record states the figure and its measurements. The 106 MB lossless scans must still shrink every picture they shrink today (stop rule, decision 8).
 
-**WebP and TIFF to PDF and Extract images (held): packing joins the existing work budget.** Both already count decoding against `workBudget` (2 GiB, `src/widget/budget.ts`). Each byte our writer packs is now charged too, at a weight `w` set at the build so that the worst shape (two-valued rows repeating about 16,000 B, and zeros, to the full budget, over many pages) stays under 30 s in Node: decoding plus level-1 packing at about 29 ms per MiB. Where the size is known from headers (TIFF pages, Extract images' plan), past the budget is refused before decoding with the existing over-budget words. If this cannot be met without refusing ordinary files (the largest 256 MiB page, 100 MB of 25 pages, the 106 MB scans in Extract images), the measured figure is recorded as an accepted bound for these held tools, with the reason. Extract images is covered by this budget.
+**Grayscale PDF (held): its existing `contentBudget`** (`grayscale-pdf.ts:66`) bounds the drawing text it edits, and so what it deflates: its timed test fills the whole content budget and is judged with no free level-1 term (budget × measured worst ms per MiB). If that whole-job figure passes 30 s in Node, it is recorded as an accepted bound for this held tool, with the reason.
+
+**WebP and TIFF to PDF and Extract images (held): packing joins the existing work budget.** Both already count decoding against `workBudget` (2 GiB, `src/widget/budget.ts`). Each byte our writer packs is now charged too, at a weight `w` set at the build so that the worst shape (two-valued rows repeating about 16,000 B, and zeros, to the full budget, over many pages) stays under 30 s in Node: decoding plus level-1 packing at about 29 ms per MiB. Where the size is known from headers (TIFF pages, Extract images' plan), past the budget is refused before decoding with the existing over-budget words. If this cannot be met without refusing ordinary files (the largest 256 MiB page, 100 MB of 25 pages, the 106 MB scans in Extract images), the measured figure is recorded as an accepted bound for these held tools, with the reason; taking this fallback means updating the `webp-tiff-to-pdf` and `extract-images` deltas before stage 2. Extract images is covered by this budget. The packing weight is written once in `src/widget/budget.ts` beside `workBudget` and included in the read-time `cost`, so `overSharedBudget` at reading and the job agree.
 
 ### 7. Timed tests
 
@@ -81,7 +86,7 @@ One file per shape, as `bound-qpdf-packing` split them. Each job is judged again
 | --- | --- | --- | --- |
 | Many lossless two-valued pictures drawn at 300 ppi, a few MB of file | Compress PDF | `main`'s level 9 | `1.5 × reference + granted level-6 time + budget × measured worst ms per MiB + 2 s` (no free level-1 term) |
 | The same pictures | Compress to a target size | `main`'s level 9 | as above |
-| A drawing stream of two-valued string text, past the allowance | Grayscale PDF | `main`'s level 9 | `1.5 × reference + granted level-6 time + level-1 time + 2 s` |
+| Drawing streams of two-valued string text filling the whole `contentBudget` | Grayscale PDF | `main`'s level 9 | `1.5 × reference + granted level-6 time + budget × measured worst ms per MiB + 2 s`, or the recorded whole-job figure |
 | Many TIFF pages of two-valued rows at the full work budget | WebP and TIFF to PDF | `main`'s level 6 | under 30 s |
 | Many pictures of two-valued rows at the full work budget | Extract images | `main` (no packing charge) | under 30 s |
 

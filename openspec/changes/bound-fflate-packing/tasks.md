@@ -7,10 +7,10 @@
 - [ ] 2.1 `pack.ts`: the grant class (module-private constructor; private bytes left and uses left; kind single-use or deflate); `grant(bytes)` single-use as today; `deflateGrant(bytes, uses = 1)` (uses a safe integer ≥ 1, else none and nothing taken); `use()` and `take(n)` with the fixed sentence; `spendGrant` accepts single-use grants only (design decisions 1 and 3).
 - [ ] 2.2 `zlib.ts`: `quickLevel = 1`, `grantedLevel = 6`; `DeflateClass` level and `levelFlags` narrowed to `1 | 6`; `ZlibWriter(fflate, grant | undefined, ondata, options)` imports `PackGrant` as a type only, calls `grant.use()` once and `grant.take()` on each level-6 push; `StoredWindow` uses the writer's level; `zlibDeflate(data, fflate, grant?)`.
 - [ ] 2.3 `png.ts`: the writer passes no grant (level 1).
-- [ ] 2.4 `shrink.ts` and `compress-pdf.ts`: one `PackAllowance` made before the first deflate; `shrinkLossless` asks a one-use deflate grant for `unpackedSize` after `decodeLossless` succeeds; the same allowance goes to the final qpdf write. The lossless work budget counted from dictionaries, largest candidate first, pictures past it left as they were (decisions 2 and 6).
+- [ ] 2.4 `shrink.ts` and `compress-pdf.ts`: one `PackAllowance` made before the first deflate; `shrinkLossless` asks a one-use deflate grant for `unpackedSize` after `decodeLossless` succeeds; the same allowance goes to the final qpdf write. The lossless work budget counted from dictionaries, largest candidate first, pictures past it left as they were with the existing `'kept'` signal (decisions 2 and 6). `shrink.ts` imports `pack.ts` for types only.
 - [ ] 2.5 `compress-to-target.ts`: the plan asks one deflate grant per lossless candidate for every encode it may make, largest first; every encode of that picture uses it; the same allowance goes to the qpdf writes (decision 4). The lossless budget as in 2.4 where its plan does not already bound it.
 - [ ] 2.6 `grayscale-pdf.ts`: one `PackAllowance` made before the first deflate; each edited stream asks a one-use deflate grant for its length; the same allowance goes to the final qpdf write.
-- [ ] 2.7 `webp-tiff-to-pdf.ts`: no allowance and no `pack.ts` import; every deflate at level 1; what it packs charged against `workBudget` at the weight of decision 6, refused before decoding where headers give the size.
+- [ ] 2.7 `webp-tiff-to-pdf.ts`: no allowance and no `pack.ts` import; every deflate at level 1; what it packs charged against `workBudget` at the weight of decision 6, written once in `src/widget/budget.ts` and included in the read-time `cost` so `overSharedBudget` and the job agree, refused before decoding where headers give the size.
 - [ ] 2.8 `extract-images.ts`: what the PNG writer packs charged against its work budget at the same weight.
 
 ## 3. Engine unit tests
@@ -20,10 +20,11 @@
 - [ ] 3.3 The capture test that `ZlibWriter` constructions per picture never pass the grant's uses, on the lossless fixtures and the 106 MB lossless scans.
 - [ ] 3.4 Measure the costs that size the Compress PDF lossless budget and the packing weight (inflate, scale and level-1 pack per MiB; decoding per MiB for TIFF and Extract images), and record them with the chosen figures.
 - [ ] 3.5 The timed tests of decision 7, one file a shape, each shown failing first against `main` (or recorded as a bound only), with their times recorded.
+- [ ] 3.5a Grayscale PDF's timed test fills the whole `contentBudget` (decision 6); if past 30 s, the figure is recorded as an accepted bound. Compress PDF's crafted-pictures test checks the `'kept'` note.
 - [ ] 3.6 Compress to a target size: measured size equals written size, under a grant and past the allowance.
 - [ ] 3.7 Update `tests/unit/zlib.test.ts`, `zlib-callers.test.ts`, `webp-tiff-to-pdf.test.ts`, the `shrinkLossless` calls in `compress-pdf.test.ts` and `target-helpers.ts`, and the output pins that move; run `npm test` in full and record its time.
-- [ ] 3.8 Run every engine against every file in `tests/fixtures/` and compare with `main`: list every differing output with its size before and after, published or held, and run `qpdf --check` on every PDF output. Record held outputs growing more than 5% and any Compress to a target size target now missed. Apply the stop rule (decision 8).
-- [ ] 3.9 The large files of decision 8 (including a multi-page Group 4 TIFF), with every grant counted; measure again the entry 69 Compress to a target size slowdown on the 106 MB scans; record lost grants there. Apply the stop rule.
+- [ ] 3.8 Run every engine against every file in `tests/fixtures/` and compare with `main`: list every differing output with its size before and after, published or held, and run `qpdf --check` on every PDF output. Record held outputs growing more than 5% and any Compress to a target size target now missed. Record that no fixture run hits `take()`'s throw. Apply the stop rule (decision 8).
+- [ ] 3.9 The large files of decision 8 (including a multi-page Group 4 TIFF), with every grant counted; measure again the entry 69 Compress to a target size slowdown on the 106 MB scans; record lost grants there, and that no large-file run hits `take()`'s throw. Apply the stop rule.
 
 ## 4. Worker wiring
 

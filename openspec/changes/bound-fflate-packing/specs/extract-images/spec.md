@@ -7,7 +7,7 @@ Extract images SHALL charge the bytes its PNG writer packs, at level 1, against 
 #### Scenario: Pictures that pack slowly
 
 - **WHEN** a file of many pictures of two-valued rows, at the full work budget, is extracted
-- **THEN** the job ends, or stops, within 30 s in Node
+- **THEN** the job ends, or stops, within 30 s in Node, or within the bound recorded in the change's record
 
 #### Scenario: Ordinary scans
 
