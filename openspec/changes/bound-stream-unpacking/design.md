@@ -119,6 +119,7 @@ Each counted stream also costs 4 KiB, against qpdf's measured 32 µs a stream.
 - About 6 ms of qpdf time a unit-MiB.
 - A 1 MB file costs at most about 0.6 s a write; a 10 MB file about 4 s.
 - The 64 is the agent's starting value. Task 4.2 measures it against scan-shaped files (mostly white 1-bit and grey scans stored as `[/FlateDecode]` at 300 and 600 ppi) and real-producer files. The value is raised until they read as ready, but not past 256 (about 15 s a write for a 10 MB file). Past 256 the agent records which real files are refused. The chosen value is recorded with its cost in seconds per MB per write, on desktop and at the ×3.5 phone estimate, beside the real files that needed it. At 256 that is about 1.5 s per MB per write, so a crafted 100 MB file could cost about 150 s a write and about 7 minutes in Repair or Compress to a target size (three writes each). At 256, Compress to a target size's three writes on a 10 MB file reach about 45 s.
+- The `--recompress-flate` budget holds per write. Compress to a target size counts every kept picture again before each of its at most three writes, so its `--recompress-flate` work across a job is bounded at three times `recompressBudget`, not once (stage 2 security, round 2).
 
 **The metadata budget:** 16 MiB + the file's size, in unpacked bytes. The catalog's metadata also counts in the work budget, with the same weights (32 when its Flate has predictor parameters, as qpdf runs the predictor when it writes the stream unpacked).
 
