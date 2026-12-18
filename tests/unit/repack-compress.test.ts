@@ -14,7 +14,7 @@ import { run as targetRun } from '../../src/engines/tools/compress-to-target';
 import type { EngineTools, Progress } from '../../src/engines/types';
 import { nodeInflate } from './listing-estimate-helpers';
 import { latin1, once } from './repack-helpers';
-import { writePdf, type Objects } from './page-tree-helpers';
+import { protectedCopy, writePdf, type Objects } from './page-tree-helpers';
 import { qpdfOn } from './repair-helpers';
 import { recordingTools } from './stamp-helpers';
 import { pictureDecoder, jpegCanvasMaker } from './thumbnail-helpers';
@@ -78,10 +78,13 @@ describe('task 1.7: the compress tools on the predictor file', () => {
   test('Compress PDF writes without --recompress-flate, says so first, and the result passes qpdf --check', async () => {
     const file = predictorFile(true, true);
     expect(file.length).toBeGreaterThan(100 * 1024);
-    const reference = await timed((onProgress) => compressRun([predictorFile(false, true)], {}, onProgress, recorded().tools));
+    const referenceJob = recorded();
+    const reference = await timed((onProgress) => compressRun([predictorFile(false, true)], {}, onProgress, referenceJob.tools));
     const job = recorded();
     const crafted = await timed((onProgress) => compressRun([file], {}, onProgress, job.tools));
     expect(recompressing(job.calls)).toEqual([]);
+    // No qpdf instance is added or left out: the job's requests do not depend on the count (stage 2 privacy, task 7.7).
+    expect(job.calls.length).toBe(referenceJob.calls.length);
     // The note is said before anything is written: the first progress the job sends.
     expect(kept(crafted.progress)).toHaveLength(1);
     expect(crafted.progress.findIndex((step) => (step.stage as string) === 'kept')).toBeLessThan(crafted.progress.findIndex((step) => step.stage === 'writing'));
@@ -103,10 +106,12 @@ describe('task 1.7: the compress tools on the predictor file', () => {
 
   test('Compress to a target size: an over-target result with the note, and no write with --recompress-flate', async () => {
     const file = predictorFile(true, true);
-    const reference = await timed((onProgress) => targetRun([predictorFile(false, true)], { target: '100kb' }, onProgress, recorded().tools));
+    const referenceJob = recorded();
+    const reference = await timed((onProgress) => targetRun([predictorFile(false, true)], { target: '100kb' }, onProgress, referenceJob.tools));
     const job = recorded();
     const crafted = await timed((onProgress) => targetRun([file], { target: '100kb' }, onProgress, job.tools));
     expect(recompressing(job.calls)).toEqual([]);
+    expect(job.calls.length).toBe(referenceJob.calls.length);
     expect(kept(crafted.progress)).toHaveLength(1);
     expect(crafted.outputs).toHaveLength(1);
     expect(crafted.outputs[0]!.length).toBeGreaterThan(100_000);
@@ -128,3 +133,133 @@ describe('task 1.7: the compress tools on the predictor file', () => {
     }
   }, 120_000);
 });
+
+/**
+ * Stage 2 (task 7.3): `count` lossless Flate pictures of `side` × `side` grey pixels, zeros behind a PNG predictor
+ * (weighed 32), on a page of `page` points (150 ppi across it is the largest size Compress PDF keeps), drawn by the
+ * page, and 120 KB of random bytes stored as they are, so the file is over 100 KB.
+ */
+function heldPictures(count: number, side: number, page: number, noise = false): Uint8Array {
+  return once(`held ${count} ${side} ${page} ${noise}`, () => {
+    // With `noise`, random pixels: Flate barely packs them, so the dictionary bound is about 1,000 times the work.
+    const rows = noise ? randomBytes((side + 1) * side) : Buffer.alloc((side + 1) * side);
+    for (let row = 0; row < side; row += 1) rows[row * (side + 1)] = 2;
+    const data = deflateSync(rows, { level: 9 });
+    const objects: Objects = new Map([
+      [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+      [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+      [3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page} ${page}] /Contents 4 0 R /Resources << /XObject << /R 5 0 R ${Array.from({ length: count }, (_, at) => `/I${at} ${10 + at} 0 R`).join(' ')} >> >> >>`],
+      [4, stream('', Buffer.from(`/R Do\n${Array.from({ length: count }, (_, at) => `q 100 0 0 100 0 0 cm /I${at} Do Q`).join('\n')}`))],
+      [5, stream('/Type /XObject /Subtype /Form /BBox [0 0 1 1]', randomBytes(120 * 1024))],
+    ]);
+    for (let at = 0; at < count; at += 1) {
+      objects.set(
+        10 + at,
+        stream(`/Type /XObject /Subtype /Image /Width ${side} /Height ${side} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns ${side} >>`, data),
+      );
+    }
+    return writePdf(objects);
+  });
+}
+
+/**
+ * Stage 2 security's AES case: `count` pictures whose raw data, zeros at level 9, is under 4 KB while its stated length
+ * once encrypted (IV and padding) passes it, each unpacking to about 4 MB, in an AES-256 file.
+ */
+async function smallEncryptedPictures(count: number): Promise<Uint8Array> {
+  let size = 4_200_000;
+  let packed = deflateSync(Buffer.alloc(size), { level: 9 });
+  while (packed.length > 4095) {
+    size -= 20_000;
+    packed = deflateSync(Buffer.alloc(size), { level: 9 });
+  }
+  const objects: Objects = new Map([
+    [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+    [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+    [3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /XObject << ${Array.from({ length: count }, (_, at) => `/I${at} ${10 + at} 0 R`).join(' ')} >> >> >>`],
+    [4, stream('', Buffer.from(Array.from({ length: count }, (_, at) => `q 10 0 0 10 0 0 cm /I${at} Do Q`).join('\n')))],
+  ]);
+  for (let at = 0; at < count; at += 1) objects.set(10 + at, stream('/Type /XObject /Subtype /Image /Width 300 /Height 300 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode', packed));
+  return protectedCopy(writePdf(objects), 'held-pictures');
+}
+
+/** Recorded tools whose raw-data batches (not the count's raw reads on the listing) give nothing. */
+function withoutBatches(): { tools: EngineTools; calls: string[][][]; refused: number[] } {
+  const recording = { ...recorded(), refused: [0] };
+  const qpdf = recording.tools.qpdf!;
+  recording.tools = {
+    ...recording.tools,
+    qpdf: async () => {
+      const made = (await qpdf()) as Awaited<ReturnType<NonNullable<EngineTools['qpdf']>>> & { call: (args: string[], options?: unknown) => unknown };
+      const call = made.call.bind(made);
+      made.call = (args: string[], options?: unknown) => {
+        // Arguments may come in an argument file (`@/args`), read here as the recording reads them.
+        const given = args.flatMap((arg) => (arg.startsWith('@') ? new TextDecoder().decode(made.read(arg.slice(1))).split('\n') : [arg]));
+        if (given.includes('/raw.json')) {
+          recording.refused[0]! += 1;
+          throw new Error('A batch that gives nothing.');
+        }
+        return options === undefined ? call(args) : call(args, options);
+      };
+      return made;
+    },
+  } as EngineTools;
+  return recording;
+}
+
+describe('task 7.3: every held picture kept as it was is counted', () => {
+  // 3 pictures of 2,000 × 2,000 behind a predictor: each 4 MB unpacked, weighed 32, about 128 M units; two fit the
+  // budget (256 MiB plus 32 times about 170 KB), three do not. Everything else in the file is far within it.
+  const pictures = 3;
+  const side = 2000;
+  const run = { pdf: (file: Uint8Array, onProgress: (progress: Progress) => void, tools: EngineTools) => compressRun([file], {}, onProgress, tools),
+    target: (file: Uint8Array, onProgress: (progress: Progress) => void, tools: EngineTools) => targetRun([file], { target: '100kb' }, onProgress, tools) };
+
+  test.each(['pdf', 'target'] as const)('%s: pictures kept as they were pass the budget, so no write recompresses', async (tool) => {
+    // On a 1,000-point page 150 ppi is 2,084 pixels: Compress PDF keeps them, and Compress to a target size's first
+    // step does.
+    const file = heldPictures(pictures, side, 1000);
+    const job = recorded();
+    const done = await timed((onProgress) => run[tool](file, onProgress, job.tools));
+    expect(recompressing(job.calls)).toEqual([]);
+    expect(kept(done.progress)).toHaveLength(1);
+  }, 120_000);
+
+  test.each(['pdf', 'target'] as const)('%s: the opposite: pictures replaced at every step leave the option and say nothing', async (tool) => {
+    // On a 200-point page every step scales them down.
+    const file = heldPictures(pictures, side, 200);
+    const job = recorded();
+    const done = await timed((onProgress) => run[tool](file, onProgress, job.tools));
+    expect(recompressing(job.calls).length).toBeGreaterThan(0);
+    expect(kept(done.progress)).toEqual([]);
+  }, 120_000);
+
+  test.each(['pdf', 'target'] as const)('%s: a batch that gives nothing counts its pictures at their dictionary bound', async (tool) => {
+    const file = heldPictures(pictures, side, 1000);
+    const job = withoutBatches();
+    const done = await timed((onProgress) => run[tool](file, onProgress, job.tools));
+    // The batches were asked for, and gave nothing.
+    expect(job.refused[0]).toBeGreaterThan(0);
+    expect(recompressing(job.calls)).toEqual([]);
+    expect(kept(done.progress)).toHaveLength(1);
+  }, 120_000);
+
+  test.each(['pdf', 'target'] as const)('%s: a picture kept as it was counts its real work, not its bound', async (tool) => {
+    // One 1,000 × 1,000 noise picture: 1 MB unpacked, about 32 M units, within the budget; its bound, from about 1 MB
+    // stated, is far past it. Counted from its raw data, the file is still recompressed.
+    const file = heldPictures(1, 1000, 1000, true);
+    const job = recorded();
+    const done = await timed((onProgress) => run[tool](file, onProgress, job.tools));
+    expect(recompressing(job.calls).length).toBeGreaterThan(0);
+    expect(kept(done.progress)).toEqual([]);
+  }, 120_000);
+
+  test('Compress to a target size: AES pictures whose data is under 4 KB are counted', async () => {
+    const file = await smallEncryptedPictures(100);
+    const job = recorded();
+    const done = await timed((onProgress) => targetRun([file], { target: '100kb', passwords: ['held-pictures'] }, onProgress, job.tools));
+    expect(recompressing(job.calls)).toEqual([]);
+    expect(kept(done.progress)).toHaveLength(1);
+  }, 180_000);
+});
+

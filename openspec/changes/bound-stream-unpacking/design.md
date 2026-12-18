@@ -223,6 +223,16 @@ Stage 2 security found that the cross-reference table can place stream objects i
 
 **Untrusted listings (task 7.2, security should-fix 4).** After a listing that was not clean, a counted stream the raw read did not give now counts as past the budget, not its stated bound.
 
+### 10. Held pictures kept as they were (stage 2, tasks 7.3 and 7.5)
+
+Stage 2 code review found that both compress tools leave out of the `--recompress-flate` count every candidate picture whose raw data they read (a "held" picture), because the picture step unpacks it under its own budget. A held picture the job then keeps as it was is unpacked again by `--recompress-flate`, and was never charged. Compress to a target size also skipped pictures under 4 KB raw without counting them.
+
+**The rule.** `recompressProblem` remembers each held id with its listing entry. `countHeld` counts a held picture from its raw data, once (`charged`). After each pass, `chargeKept(count, replaced)` charges every held id neither replaced nor already counted at its dictionary bound (`boundOf`; `Infinity` with no known length, so a missing batch counts as past). Compress to a target size counts its under-4 KB pictures, charges after the measuring pass every picture no step makes smaller, and in each write counts a kept picture before the write, so a write never runs `--recompress-flate` over a picture left uncharged. Past the budget the job writes without the option and shows the kept note, once.
+
+**Where it counts (task 7.5).** `listedAndCounted` is gone. Each tool lists on its own `freshQpdf` with `readDictionaries`, plans in plain code, then calls `recompressProblem` on that same qpdf. qpdf instances and requests are unchanged; `repack-compress.test.ts` now checks each job's qpdf calls against the reference run's.
+
+**Tests, seen failing first.** In `repack-compress.test.ts`, for each tool: three 2,000-pixel predictor pictures on a 1,000-point page kept as they were (no `--recompress-flate`, kept note); the same on a 200-point page, where they are replaced (option kept, no note); a raw batch that gives nothing (no option, note); one noisy 1,000-pixel picture kept as it was, counted by its real work, which stays within the budget where its bound would not (option kept, no note); and for Compress to a target size 100 small AES pictures. On the code before this fix the missing-batch and AES tests failed; with `countHeld` disabled the two real-work tests failed; with `countHeld` and `chargeKept` both disabled five failed.
+
 ## Risks / Trade-offs
 
 - **Real files past the budget are turned away.**

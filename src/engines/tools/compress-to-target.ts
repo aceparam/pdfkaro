@@ -15,9 +15,11 @@
 import { inspectPdf } from '../inspect';
 import { freshQpdf, passwordFrom } from '../plain';
 import { oneFileLimit, OutputLimit } from '../qpdf';
-import { passwordArgsFor, rawBatches, readRawStreams, writeUpdate, type Dict, type StreamReplacement } from '../qpdf-json';
+import { passwordArgsFor, rawBatches, readDictionaries, readRawStreams, writeUpdate, type Dict, type StreamReplacement } from '../qpdf-json';
 import { fittedSize } from '../resample';
 import {
+  chargeKept,
+  countHeld,
   decodeJpeg,
   decodeLossless as realDecodeLossless,
   encodeJpeg,
@@ -25,18 +27,18 @@ import {
   jpegQuality,
   keepBelow,
   listCandidates,
-  countHeld,
-  listedAndCounted,
   losslessOptionsFor,
   need,
   newDictionary,
   pictureContext,
   pixelLimit,
   pixelsPerInch,
+  recompressProblem,
   statedLength,
   type Candidate,
   type DecodedJpeg,
   type PictureDecoder,
+  type RecompressCount,
 } from '../shrink';
 import type { JpegCanvasMaker } from '../thumbnail';
 import type { Engine, EngineModule, EngineTools, Inspector, Progress } from '../types';
@@ -225,37 +227,43 @@ export async function shrinkToBytes(
   const progress = monotone(onProgress);
   onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
 
-  // Every dictionary, with no stream data. A JSON too large, or any problem, leaves every picture alone; the file is still written again.
+  // Every dictionary, with no stream data. A JSON too large, or any problem, leaves every picture alone; the file is
+  // still written again. The listing's qpdf is held only in this block, so it is let go before any picture is read.
+  let dicts: ReturnType<typeof readDictionaries>;
   // Each step's limit, from a resolution of the fixed ladder only. All are undefined when no page has a usable box.
   let limits: number[] | undefined;
   // The candidates: Compress PDF's own, with a stated length of at least 4 KB, the 10,000 largest, then the plan.
   let kept: Kept[] = [];
-  // The --recompress-flate count (bound-stream-unpacking, design decision 7), once per job before the first write, on the
-  // listing's qpdf: every Flate stream but the kept pictures, whose raw data the measuring pass reads and counts.
-  const { dicts, count } = await listedAndCounted(tools, file, passwordArgs, (dicts) => {
+  let count: RecompressCount;
+  {
+    const listing = await freshQpdf(tools, file);
+    dicts = readDictionaries(listing, passwordArgs);
+    const listed = dicts;
     const limitByPpi = new Map<number, number | undefined>();
-    for (const { ppi } of ladder) if (!limitByPpi.has(ppi)) limitByPpi.set(ppi, dicts ? pixelLimit(dicts.objects, ppi) : undefined);
+    for (const { ppi } of ladder) if (!limitByPpi.has(ppi)) limitByPpi.set(ppi, listed ? pixelLimit(listed.objects, ppi) : undefined);
     const stepLimits = ladder.map(({ ppi }) => limitByPpi.get(ppi));
     limits = stepLimits.every((limit): limit is number => limit !== undefined) ? stepLimits : undefined;
-    if (dicts && limits) {
-      const listed = listCandidates(dicts.objects, pictureContext(dicts.objects)).flatMap(({ id, dict, candidate }) => {
-        const stated = statedLength(dict, dicts.objects);
+    if (listed && limits) {
+      const found = listCandidates(listed.objects, pictureContext(listed.objects)).flatMap(({ id, dict, candidate }) => {
+        const stated = statedLength(dict, listed.objects);
         if (stated === undefined || !Number.isFinite(stated) || stated < minPictureBytes) return [];
         return [{ id, dict, candidate, kind: candidate.kind, width: candidate.width, height: candidate.height, stated }];
       });
       const largest = new Set(
-        [...listed]
+        [...found]
           .sort((a, b) => b.stated - a.stated || objectNumber(a.id) - objectNumber(b.id))
           .slice(0, maxCandidates)
           .map((each) => each.id),
       );
-      const chosen = listed.filter((each) => largest.has(each.id));
+      const chosen = found.filter((each) => largest.has(each.id));
       trace.plan = plan(chosen, limits, budget);
       const keptIds = new Set(trace.plan.kept.map((each) => each.id));
       kept = chosen.filter((each) => keptIds.has(each.id));
     }
-    return new Set(kept.map(({ id }) => id));
-  });
+    // The --recompress-flate count (bound-stream-unpacking, design decision 7), once per job before the first write, on
+    // the listing's qpdf: every Flate stream but the kept pictures, whose raw data the measuring pass reads and counts.
+    count = await recompressProblem(listing, passwordArgs, dicts, new Set(kept.map(({ id }) => id)), file.length, tools);
+  }
   const max = dicts?.max ?? 0;
   const steps = trace.plan?.steps ?? [];
   const byId = new Map(kept.map((each) => [each.id, each]));
@@ -299,8 +307,11 @@ export async function shrinkToBytes(
         // The raw data is let go as soon as its picture is done.
         batch.delete(id);
         if (!picture || skipped.has(id)) continue;
-        // A picture whose real raw data is under 4 KB is left alone in every pass.
+        // A picture whose real raw data is under 4 KB is left alone in every pass, and is unpacked again by
+        // --recompress-flate: counted from the raw data in hand (stage 2, task 7.3; an AES stream's stated length
+        // passes 4 KB while its data is under it).
         if (raw.length < minPictureBytes) {
+          await countHeld(count, id, raw, tools);
           skipped.add(id);
           continue;
         }
@@ -331,6 +342,9 @@ export async function shrinkToBytes(
     }
     if (done < total) progress.picture(total, total);
   }
+  // Every held picture not yet counted is unpacked again by --recompress-flate in some write unless every planned step
+  // replaces it: one no pass gave counts at its dictionary bound (stage 2, task 7.3).
+  chargeKept(count, new Set([...trace.sizes].filter(([id, sizes]) => steps.every((step) => sizes[step]! < rawLength.get(id)!)).map(([id]) => id)));
 
   async function measure(picture: Kept, raw: Uint8Array): Promise<(number | undefined)[] | undefined> {
     const sizes: (number | undefined)[] = ladder.map(() => undefined);
@@ -365,8 +379,15 @@ export async function shrinkToBytes(
     return sizes;
   }
 
-  // Past the count's budget, or with no listing, every write leaves out --recompress-flate, and the result says so.
-  if (count.over) onProgress({ stage: 'kept' });
+  // Past the count's budget, or with no listing, every write leaves out --recompress-flate, and the result says so,
+  // once, before the first write that leaves it out.
+  let said = false;
+  const sayKept = () => {
+    if (!count.over || said) return;
+    said = true;
+    onProgress({ stage: 'kept' });
+  };
+  sayKept();
 
   // ---- Choose: estimate(s) = F + Σ size[i][s], with F0 = the input less the measured pictures' raw data.
   // A picture that cannot be redone in a write, though it was measured, leaves the measured set at once: its raw data
@@ -411,13 +432,20 @@ export async function shrinkToBytes(
         // The length handed over, recorded here, before writeUpdate empties the map.
         handed.set(picture.id, replacement ? replacement.data.length : raw.length);
         if (replacement) replacements.set(picture.id, replacement);
-        // Measured smaller than written, or thrown: no longer measured (it is written at its raw length).
-        else if (failed || trace.sizes.get(picture.id)![step]! < raw.length) dropped.push(picture.id);
+        else {
+          // A picture this write keeps as it was after a good measure is counted before the write (stage 2, task 7.3).
+          await countHeld(count, picture.id, raw, tools);
+          // Measured smaller than written, or thrown: no longer measured (it is written at its raw length).
+          if (failed || trace.sizes.get(picture.id)![step]! < raw.length) dropped.push(picture.id);
+        }
       }
     }
     for (const id of dropped) unmeasure(id);
     // A measured picture a pass gave no data for is still counted, at its raw length, so F stays exact.
     for (const id of measured) if (!handed.has(id)) handed.set(id, rawLength.get(id)!);
+    // Held pictures this write keeps as they were and no pass counted are counted at their dictionary bound.
+    chargeKept(count, new Set(replacements.keys()));
+    sayKept();
     progress.writing(band.qpdf[0]);
     // A fresh qpdf, once the reading ones are let go.
     const bytes = writeUpdate(await freshQpdf(tools, file), passwordArgs, max, replacements, losslessOptionsFor(count.over), {

@@ -11,9 +11,9 @@
 import { inflateFrom } from './inspect';
 import { outlineDepthLimit } from './outline';
 import { cannotRedo, encodeJpeg, jpegForPdf, walkJpeg, type Decoded, type DecodedJpeg } from './picture';
-import { qpdfFrom, type Qpdf } from './qpdf';
-import { isDict, isRef, readDictionaries, readRawHere, type Dict, type Dictionaries, type ObjectEntry, type StreamReplacement } from './qpdf-json';
-import { countedStreams, countStream, countWork, listingSource, overlapProblem, recompressBudget, type Step } from './repack';
+import type { Qpdf } from './qpdf';
+import { isDict, isRef, readRawHere, type Dict, type Dictionaries, type ObjectEntry, type StreamReplacement } from './qpdf-json';
+import { boundOf, countedStreams, countStream, countWork, listingSource, overlapProblem, recompressBudget, type Counted } from './repack';
 import { fittedSize, scaleDown, unpredict } from './resample';
 import type { JpegCanvasMaker } from './thumbnail';
 import type { EngineTools, InflateStart } from './types';
@@ -42,16 +42,25 @@ export const losslessOptionsFor = (over: boolean): string[] => (over ? losslessO
 
 /**
  * The work `--recompress-flate` would do on a file (design decision 7), counted with the re-pack counters against
- * `recompressBudget` of its size: `over` once it passed the budget, or on any doubt. `held` gives the steps of the
- * streams whose raw data the tool reads itself (its picture candidates), which the listing's count leaves out and the
- * tool adds with `countHeld` when it keeps one as it was.
+ * `recompressBudget` of its size: `over` once it passed the budget, or on any doubt. `held` gives the streams whose raw
+ * data the tool reads itself (its picture candidates), which the listing's count leaves out: the tool adds each one it
+ * keeps as it was with `countHeld`, from the raw data in hand, and every other one it did not replace with
+ * `chargeKept`, at its dictionary bound (stage 2, task 7.3). `charged` names the held streams already added.
  */
-export type RecompressCount = { over: boolean; work: number; readonly budget: number; readonly held: ReadonlyMap<string, readonly Step[]>; start?: InflateStart | null };
+export type RecompressCount = {
+  over: boolean;
+  work: number;
+  readonly budget: number;
+  readonly held: ReadonlyMap<string, Counted>;
+  readonly charged: Set<string>;
+  start?: InflateStart | null;
+};
 
 /**
- * Counts, on the qpdf that listed the file (`readDictionaries`' own instance, so no instance is added), every Flate
+ * Counts, on the qpdf that listed the file (the tool's own listing instance, so no instance is added), every Flate
  * stream `--recompress-flate` unpacks except those in `own`, whose raw data the tool reads itself. Raw reads pass the
- * listing's growth bound; a refused growth, a failed read or no listing (`dicts` null) counts as past the budget.
+ * listing's growth bound; a refused growth, a failed read, no listing (`dicts` null) or stated lengths that overlap
+ * count as past the budget.
  */
 export async function recompressProblem(
   qpdf: Qpdf,
@@ -62,14 +71,15 @@ export async function recompressProblem(
   tools: EngineTools,
 ): Promise<RecompressCount> {
   const budget = recompressBudget(size);
-  const held = new Map<string, readonly Step[]>();
+  const held = new Map<string, Counted>();
+  const charged = new Set<string>();
   // Streams whose stated lengths add up past the file (stage 2, task 7.1) are one more doubt.
-  if (!dicts || overlapProblem(dicts, size) === 'packed') return { over: true, work: Number.POSITIVE_INFINITY, budget, held };
+  if (!dicts || overlapProblem(dicts, size) === 'packed') return { over: true, work: Number.POSITIVE_INFINITY, budget, held, charged };
   const plan = countedStreams(listingSource(dicts), 'recompress');
-  if (plan === 'packed') return { over: true, work: Number.POSITIVE_INFINITY, budget, held };
+  if (plan === 'packed') return { over: true, work: Number.POSITIVE_INFINITY, budget, held, charged };
   const listed = plan.filter((stream) => {
     if (!own.has(stream.id)) return true;
-    held.set(stream.id, stream.steps);
+    held.set(stream.id, stream);
     return false;
   });
   let call = 0;
@@ -86,36 +96,36 @@ export async function recompressProblem(
     read: (ids) => readRawHere(qpdf, passwordArgs, ids, call++),
     start: starter,
   });
-  return { ...found, budget, held, start };
+  return { ...found, budget, held, charged, start };
 }
 
 /**
- * Lists the file's dictionaries on a fresh qpdf and runs the --recompress-flate count on it, leaving out the streams
- * `ownOf` names (the tool's candidates, from the listing); the qpdf is let go when this returns.
- */
-export async function listedAndCounted(
-  tools: EngineTools,
-  file: Uint8Array,
-  passwordArgs: readonly string[],
-  ownOf: (dicts: Dictionaries | null) => ReadonlySet<string>,
-): Promise<{ dicts: Dictionaries | null; count: RecompressCount }> {
-  const qpdf = await qpdfFrom(tools);
-  qpdf.write('/in.pdf', file);
-  const dicts = readDictionaries(qpdf, passwordArgs);
-  return { dicts, count: await recompressProblem(qpdf, passwordArgs, dicts, ownOf(dicts), file.length, tools) };
-}
-
-/**
- * Adds one held stream the tool keeps as it was, from the raw data it read: its work counted as at reading. Once over,
- * nothing more is counted.
+ * Adds one held stream the tool keeps as it was, from the raw data it read: its work counted as at reading. Each held
+ * stream is added once; once over, nothing more is counted.
  */
 export async function countHeld(count: RecompressCount, id: string, raw: Uint8Array, tools: EngineTools): Promise<void> {
-  const steps = count.held.get(id);
-  if (count.over || !steps) return;
+  const stream = count.held.get(id);
+  if (count.over || !stream || count.charged.has(id)) return;
+  count.charged.add(id);
   if (count.start === undefined || count.start === null) count.start = (await inflateFrom(tools)) ?? undefined;
-  const found = await countStream(raw, steps, count.budget - count.work, count.start ?? undefined);
+  const found = await countStream(raw, stream.steps, count.budget - count.work, count.start ?? undefined);
   count.work += found.work;
   if (count.work > count.budget) count.over = true;
+}
+
+/**
+ * Adds, at its dictionary bound (`Infinity` with no known length), every held stream not yet added and not in
+ * `replaced` (stage 2, task 7.3): a picture no raw-data pass gave, or one a pass left as it was uncounted, is still
+ * unpacked again by `--recompress-flate`, so the count fails closed.
+ */
+export function chargeKept(count: RecompressCount, replaced: ReadonlySet<string>): void {
+  for (const [id, stream] of count.held) {
+    if (count.over) return;
+    if (count.charged.has(id) || replaced.has(id)) continue;
+    count.charged.add(id);
+    count.work += boundOf(stream).work;
+    if (!(count.work <= count.budget)) count.over = true;
+  }
 }
 
 /** The only keys a candidate picture's dictionary may have. Anything else means it is left alone. */

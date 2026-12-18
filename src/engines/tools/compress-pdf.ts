@@ -23,20 +23,22 @@
 
 import { inspectPdf } from '../inspect';
 import { freshQpdf, passwordFrom } from '../plain';
-import { passwordArgsFor, rawBatches, readRawStreams, writeUpdate, type Dictionaries, type StreamReplacement } from '../qpdf-json';
+import { passwordArgsFor, rawBatches, readDictionaries, readRawStreams, writeUpdate, type Dictionaries, type StreamReplacement } from '../qpdf-json';
 import {
+  chargeKept,
   countHeld,
   keepBelow,
   listCandidates,
-  listedAndCounted,
   losslessOptionsFor,
   need,
   pictureContext,
   pixelLimit,
+  recompressProblem,
   shrinkJpeg,
   shrinkLossless,
   statedLength,
   type PictureDecoder,
+  type RecompressCount,
 } from '../shrink';
 import type { JpegCanvasMaker } from '../thumbnail';
 import type { Engine, EngineModule, Inspector } from '../types';
@@ -55,16 +57,24 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
 
   const replacements = new Map<string, StreamReplacement>();
   let max = 0;
-  // Every dictionary, with no stream data. A JSON too large, or any problem, skips the pictures; the file is still written again.
-  // The --recompress-flate count (bound-stream-unpacking, design decision 7) runs on the listing's qpdf: every Flate
-  // stream but the picture candidates, whose raw data this job reads itself and counts when it keeps one as it was.
-  const { dicts, count } = await listedAndCounted(tools, file, passwordArgs, (listed) =>
-    new Set(listed && pixelLimit(listed.objects) !== undefined ? candidatesOf(listed).map(({ id }) => id) : []),
-  );
-  const limit = dicts ? pixelLimit(dicts.objects) : undefined;
+  let dicts: Dictionaries | null;
+  let limit: number | undefined;
+  let candidates: ReturnType<typeof candidatesOf> = [];
+  let count: RecompressCount;
+  {
+    // Every dictionary, with no stream data. A JSON too large, or any problem, skips the pictures; the file is still
+    // written again. The qpdf is held only in this block, so it is let go before the candidates' raw data is read.
+    const listing = await freshQpdf(tools, file);
+    dicts = readDictionaries(listing, passwordArgs);
+    limit = dicts ? pixelLimit(dicts.objects) : undefined;
+    if (dicts && limit !== undefined) candidates = candidatesOf(dicts);
+    // The --recompress-flate count (bound-stream-unpacking, design decision 7), on the listing's qpdf: every Flate
+    // stream but the picture candidates, whose raw data this job reads itself and counts when it keeps one as it was.
+    count = await recompressProblem(listing, passwordArgs, dicts, new Set(candidates.map(({ id }) => id)), file.length, tools);
+  }
   if (dicts && limit !== undefined) {
     max = dicts.max;
-    const candidates = candidatesOf(dicts);
+    const { objects } = dicts;
     const total = candidates.length;
     if (total > 0) {
       const byId = new Map(candidates.map((each) => [each.id, each]));
@@ -73,7 +83,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
       const decoder = needsJpeg ? await need<PictureDecoder>(tools, 'decodePicture') : undefined;
       const canvases = needsJpeg ? await need<JpegCanvasMaker>(tools, 'canvas') : undefined;
       const fflate = needsLossless ? await need<Fflate>(tools, 'fflate') : undefined;
-      const batches = rawBatches(candidates.map(({ id, dict }) => ({ id, length: statedLength(dict, dicts.objects) })));
+      const batches = rawBatches(candidates.map(({ id, dict }) => ({ id, length: statedLength(dict, objects) })));
       let done = 0;
       for await (const batch of readRawStreams(() => freshQpdf(tools, file), passwordArgs, batches)) {
         for (const [id, raw] of batch) {
@@ -101,6 +111,9 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
       if (done < total) onProgress({ stage: 'working', unit: 'picture', done: total, total });
     }
   }
+  // Every candidate left as it was and not yet counted (a batch gave no data for it) counts at its dictionary bound
+  // (stage 2, task 7.3).
+  chargeKept(count, new Set(replacements.keys()));
 
   // Past the count's budget, or with no listing, the file is written without --recompress-flate, and the result says so.
   if (count.over) onProgress({ stage: 'kept' });
