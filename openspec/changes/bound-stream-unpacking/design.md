@@ -221,6 +221,8 @@ Stage 2 security found that the cross-reference table can place stream objects i
 
 **pdf-lib's view in Repair** is not checked this way: Repair's pre-pass rebuilds a damaged file linearly and records each object's end, so pdf-lib holds the outer object only, and its saved bytes, which qpdf then reads, overlap nothing (a damaged copy of 300 nested objects over 1 MB repairs to 615 bytes in 93 ms).
 
+**Checked after the stage 2 fixes (18 Dec 2026, Node).** Every engine on every fixture, 782 rows, against `main` run the same day: reading outcomes, qpdf instances at reading and in the job, and outputs identical, with the trailer `/ID` aside and `Date.now` fixed. The three encrypted Compress PDF outputs differ in bytes on every run (fresh AES salts); decrypted with `--static-id` they are identical to `main`'s. The five real forms (IRS 1040, W-9, W-4, 8822, OPM SF 2809), 115 rows on every engine, read as ready and give the same outputs and instance counts as on `main`. The 110 MB file reads in 77–92 ms against `main`'s 81–94 ms: the overlap sum costs nothing measurable. Crafted nested files are turned away at reading in 16–80 ms (the ASCIIHex shape took 6.9 s before the fix).
+
 **Untrusted listings (task 7.2, security should-fix 4).** After a listing that was not clean, a counted stream the raw read did not give now counts as past the budget, not its stated bound.
 
 ### 10. Held pictures kept as they were (stage 2, tasks 7.3 and 7.5)
@@ -407,16 +409,16 @@ gzip -9, `main` → this change:
 
 | File | `main` | This change |
 | --- | --- | --- |
-| `inspect-*.js` | 10,166 B | 13,108 B (+2.9 KB after every PDF pick) |
-| `compress-pdf-*.js` | 770 B | 863 B |
-| `shrink-*.js` | 2,857 B | 3,281 B |
-| `compress-to-target-*.js` (held) | 3,219 B | 3,300 B |
-| `repair-pdf-*.js` (held) | 10,105 B | 10,473 B |
-| the tool worker | 8,709 B | 8,746 B |
-| `ToolWorkspace-*.js` | 39,589 B | 39,693 B |
+| `inspect-*.js` | 10,166 B | 13,108 B (+2.9 KB after every PDF pick); 13,168 B after the stage 2 fixes |
+| `compress-pdf-*.js` | 770 B | 863 B; 897 B after stage 2 |
+| `shrink-*.js` | 2,857 B | 3,281 B; 3,292 B after stage 2 |
+| `compress-to-target-*.js` (held) | 3,219 B | 3,300 B; 3,406 B after stage 2 |
+| `repair-pdf-*.js` (held) | 10,105 B | 10,473 B; 10,498 B after stage 2 |
+| the tool worker | 8,709 B | 8,746 B; 8,740 B after stage 2 |
+| `ToolWorkspace-*.js` | 39,589 B | 39,693 B; 39,726 B after stage 2 (the kept note's id) |
 
 - Pages before a pick are unchanged.
-- The most fetched after a pick is 2,142.6 KB, against 2,138.6 KB.
+- The most fetched after a pick is 2,142.6 KB, against 2,138.6 KB; 2,142.8 KB after the stage 2 fixes (`npm run weigh`, 57 files with the WebAssembly).
 - No built file was added.
 
 ### End to end (section 5)
