@@ -11,5 +11,5 @@ The plan SHALL ask, per lossless candidate, one deflate grant covering every enc
 
 #### Scenario: Pictures that pack slowly
 
-- **WHEN** a file of a few MB holding many lossless pictures of two-valued pixels drawn at 300 ppi is made to fit 100 KB
+- **WHEN** a file of a few MB holding many lossless pictures of two-valued pixels drawn at 300 ppi is made to fit 20,000 bytes
 - **THEN** the job ends within its bound and under 30 s in Node

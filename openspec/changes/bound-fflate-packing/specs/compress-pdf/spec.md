@@ -7,7 +7,7 @@ Each lossless picture Compress PDF makes smaller SHALL be packed at level 6 when
 #### Scenario: Many pictures that pack slowly
 
 - **WHEN** a file of a few MB holding many lossless pictures of two-valued pixels drawn at 300 ppi is compressed
-- **THEN** the job ends within its bound (the reference, the granted level-6 time and the budget's measured worst time) and under 30 s in Node, the result carries the `'kept'` note, and the output passes `qpdf --check`
+- **THEN** the job ends within its bound (the reference, the granted level-6 time and the budget's measured worst time) and under 30 s in Node, the result carries the `'kept'` note, and any file given passes `qpdf --check`
 
 #### Scenario: Ordinary lossless scans
 

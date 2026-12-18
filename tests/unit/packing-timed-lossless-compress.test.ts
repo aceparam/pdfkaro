@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { losslessWork, losslessWorkBudget, shrinkLossless, type Candidate } from '../../src/engines/shrink';
 import { run as compress } from '../../src/engines/tools/compress-pdf';
 import { allTools } from './engine-loads-helpers';
+import { qpdfOn } from './stamp-helpers';
 import { greyPicture, judged, losslessPictures, noOptions, twoValuedBlocks } from './packing-helpers';
 
 // A Letter page's longer side at 150 ppi: what Compress PDF scales a picture to.
@@ -41,15 +42,19 @@ describe('Compress PDF on lossless pictures past its lossless work budget', { ti
 
   it('ends within its same-run bound, with the slow pictures packed under deflate grants and the note that some parts were left', async () => {
     let kept = 0;
+    const outputs: Uint8Array[] = [];
     const job = async (file: Uint8Array) => {
       const signals: string[] = [];
       const output = await compress([file], noOptions, (progress) => signals.push(progress.stage), allTools);
       if (signals.includes('kept')) kept += 1;
+      outputs.push(...output);
       return output;
     };
     const rounds = await judged('compress-pdf lossless pictures', job, crafted, reference, { work: workMs });
     // Both rounds: the crafted file and its reference, each past the budget.
     expect(kept).toBe(4);
+    // Any file given passes qpdf's check. (The crafted file gives none: written again, it is no smaller; record.md.)
+    for (const output of outputs) expect((await qpdfOn(output, ['--check'])).code).toBe(0);
     // The slow pictures come first and each is granted level 6 for its scaled size, while the allowance lasts.
     for (const each of rounds) {
       expect(each.deflateGrants.length).toBeGreaterThan(0);

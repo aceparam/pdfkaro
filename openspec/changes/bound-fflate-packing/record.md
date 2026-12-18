@@ -2,6 +2,8 @@
 
 Measured in Node (Vitest, one machine, 18 Dec 2026) unless said otherwise. Phone estimates are ×3.5. `main` is 3904f67, run from a separate worktree with the same `node_modules`.
 
+**Status.** Tasks 1 to 9 are built, except task 7.1, left open: one uniform-requests test (the packed 2 MB file's thumbnail on `/compress-pdf-to-2mb`, all-desktop) fails, and fails the same way on `main`. No stop rule triggered. Task 10 (review panel, archive) is not started.
+
 ### Costs that size the budgets (task 3.4)
 
 Our deflate (`zlibDeflate` through `ZlibWriter`), fflate 0.8.3, 16 MiB samples, ms per MiB of input. "Inflate" and "scale" are Compress PDF's own steps on the same data as a picture.
@@ -62,13 +64,15 @@ Every shape fails first against `main`. Compress PDF's crafted file sends the `'
 4. **The work term** in the two compress bounds is the measured cost of a unit of lossless work at level 1 on one slow picture × `losslessWorkBudget`; Compress to a target size uses Compress PDF's budget for it, as it has no budget of its own.
 5. **The TIFF and Extract images shapes repeat every 32,000 B**, not 16,000: rows repeating every 16,000 B pack quickly at level 6 (34.3 ms per MiB) and would not fail first.
 6. **The packing weight is 3**, not a figure from the design (which gave none).
-7. **The packing-grant capture test runs Compress to a target size's own step** (`shrinkToBytes`) with half each fixture's size as its target: every fixture is under its smallest page target (100 KB), so its `run` stops before any packing.
+7. **The spec deltas follow the tests as built:** WebP and TIFF to PDF's scenario names rows repeating every 32,000 bytes; Compress to a target size's slow scenario fits 20,000 bytes; Compress PDF's slow scenario says "any file given passes `qpdf --check`", as its crafted file gives none (findings below), and the timed test checks any file given.
+8. **The packing-grant capture test runs Compress to a target size's own step** (`shrinkToBytes`) with half each fixture's size as its target: every fixture is under its smallest page target (100 KB), so its `run` stops before any packing.
+9. **One end-to-end test's crafted TIFFs were resized** to keep their meaning under the packing charge (see below).
 
 ### Findings, not stops
 
 - **Grayscale PDF on two-letter text: smaller files are now refused with `output-limit` where `main` gave a file.** fflate's level 9 finds this text's repeats (2,000 or 32,000 B back); level 6 and level 1 do not, and pack it about 5 to 1 instead of 180 to 1. A file whose edited streams do not all fit the allowance packs the rest at level 1 and passes the size budget (`2 × plain + 16 MiB`): 5 pages of 40 MiB (1,122,472 B) gave a file of 1,124,944 B on `main` in 8.3 s, and stops with `output-limit` on the branch in 15.5 s. On this shape level 6 is also nine times slower than `main`'s level 9 (356 against 40 ms per MiB) when granted. Crafted text only; the fixtures and large files are below.
 - **The granted level-6 term grows with the file.** The allowance is 32 MiB + 8 × the file's size, and level 6 on the slowest shapes is 260–360 ms per MiB, so a file whose own data fills its allowance can take about 2.1–2.9 s per MB of file in granted packing: 4 pages of 60 MiB two-letter text in a 39,559,217 B file took 82.5 s on the branch (24 s reading, 58 s editing and packing at level 6). This is the bound's granted term (decision 7), inherited from `bound-qpdf-packing`.
-- **A Compress PDF file of 1 slow and 20 zero pictures (723,850 B) gives no file:** the pictures' deflate grants use the allowance, the final qpdf write packs ungranted at level 1, and the result (849,544 B) is larger than the input. `main` granted the final write. Crafted only; checked on the fixtures and large files below.
+- **Compress PDF's timed file (8 slow and 30 zero pictures) gives no file, and so does a file of 1 slow and 20 zero pictures (723,850 B):** the pictures' deflate grants use the allowance, the final qpdf write packs ungranted at level 1, and the result (849,544 B) is larger than the input. `main` granted the final write. Crafted only; checked on the fixtures and large files below.
 - **What the packing weight costs (held tools).** A job of Deflate TIFF pages now holds at most about 2 GiB / 5 (about 410 MiB) of decoded pages, uncompressed pages 2 GiB / 4 (512 MiB). The named ordinary files still fit: the largest 256 MiB page (1,280 MiB of work), a 16-bit 256 MiB page (1,792 MiB), 100 MB of 25 grey pages, and the 106 MB scans in Extract images (about 1,790 MiB).
 
 ### Unit suite (task 3.7)
@@ -125,8 +129,31 @@ Run once on `main` and once on the branch, side by side on a 4-core machine (two
 
 ### Built files (task 4.1)
 
-PENDING
+`npm run build`, `npm run build:all` and `npm run build:harness` pass. The same 71 files under `dist/_astro/` as `main` (names without hashes compared), so no built file is added. Pages before a pick are the same on every page (`npm run weigh`, every row identical to `main`'s). After a pick, the most fetched is 2,143.9 KB on `main` and 2,144.7 KB on the branch (57 files both).
+
+Changed built files, gzip -9 bytes, `main` → branch:
+
+| File | `main` | branch | Fetched by |
+| --- | --- | --- | --- |
+| the qpdf wrapper's file (holds `pack.ts`) | 1,951 | 2,168 | every PDF tool page |
+| `zlib-*.js` | 2,217 | 2,280 | Image to PDF, Sign PDF, the compress tools, Grayscale PDF, Repair PDF, Extract images, WebP and TIFF to PDF, Fill a form, Flatten PDF |
+| `shrink-*.js` | 3,506 | 3,677 | Compress PDF, Compress to a target size |
+| `compress-pdf-*.js` | 937 | 996 | Compress PDF |
+| `compress-to-target-*.js` | 3,460 | 3,600 | Compress to a target size (held) |
+| `grayscale-pdf-*.js` | 7,946 | 7,963 | Grayscale PDF (held) |
+| `webp-tiff-to-pdf-*.js` | 10,881 | 10,934 | WebP and TIFF to PDF (held) |
+| `extract-images-*.js` | 7,337 | 7,341 | Extract images (held) |
+| `tool.worker-*.js` | 8,739 | 8,747 | every tool page (chunk names only) |
+
+So after a pick a PDF page fetches about 0.2 KB more, Compress PDF about 0.5 KB, Image to PDF and Sign PDF about 0.1 KB.
+
+`npm run check:worker` passes on `dist/` and `dist-all/` with the new rule: `zlib-*.js` is one file of its own, holds the zlib steps' sentence alone, imports nothing, and the qpdf wrapper's file does not import it. Both directions were shown failing on a copy of `dist/`: an import of the wrapper's file added to `zlib-*.js`, and an import of `zlib-*.js` added to the wrapper's file, each named by the check.
 
 ### End-to-end, no-upload and checks (tasks 6.1, 7.1, 9.2)
 
-PENDING
+`npx playwright test --trace off` on the Compress PDF, Compress to a target size, Grayscale PDF, WebP and TIFF to PDF, Extract images, Image to PDF and Sign PDF specs, `no-upload.spec.ts` and `uniform-requests.spec.ts`, every project (published, `all-*`, Firefox where the spec runs there): 363 passed, 3 failed, in 16.9 min.
+
+- **WebP and TIFF to PDF's "two files over the shared budget" (all-phone, all-desktop)** failed: its crafted TIFFs (six pages of 16,384 × 16,000, each file meant to be about 1.5 GiB of work) are now each past the 2 GiB budget alone, as packing is charged. The test now builds three pages of 16,384 × 8,000 (each page 500 MiB of work, 1.5 GiB a file), and expects "3 pages". It passes in both projects. The assertion is unchanged; only the crafted size moved with the charge (departure 9).
+- **`uniform-requests.spec.ts` "/compress-pdf-to-2mb: the same files after every pick and every job" (all-desktop)** failed, waiting 30 s for the packed 2 MB file's thumbnail, again when run alone. It fails the same way on `main` (3904f67, its own full build), so it is not this change's; it is the packed-file thumbnail check already named in CLAUDE.md entry 37 as near its limit. Request lists did not change in any test that passed.
+
+`npm run lint`, `npm run check` (0 errors), `npm run check:csp`, `npm run check:seo`, `npm run check:base`, `npm run check:harness` (and the `dist-all` forms CI runs: weight, worker, policy, search, harness) and `npm run spec` (35 passed) all pass.

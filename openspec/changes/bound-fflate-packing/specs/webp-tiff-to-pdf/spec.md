@@ -6,7 +6,7 @@ WebP and TIFF to PDF SHALL pack every stream at level 1, and SHALL charge what i
 
 #### Scenario: Pages that pack slowly
 
-- **WHEN** a TIFF of many pages of two-valued rows repeating about every 16,000 bytes, at the full work budget, is converted
+- **WHEN** a TIFF of many pages of two-valued rows repeating every 32,000 bytes, at the full work budget, is converted
 - **THEN** the job ends, or is refused, within 30 s in Node, or within the bound recorded in the change's record
 
 #### Scenario: Ordinary pictures

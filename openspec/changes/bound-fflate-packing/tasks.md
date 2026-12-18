@@ -28,7 +28,7 @@
 
 ## 4. Worker wiring
 
-- [ ] 4.1 `npm run build`, `npm run build:all`, `npm run build:harness`, `npm run check:worker` (today's `pack.ts` rule plus decision 9's: `zlib-*.js` imports nothing new; the qpdf and zlib chunks do not import each other), `npm run weigh`; record per-page weight after a pick. No built file is added.
+- [x] 4.1 `npm run build`, `npm run build:all`, `npm run build:harness`, `npm run check:worker` (today's `pack.ts` rule plus decision 9's: `zlib-*.js` imports nothing new; the qpdf and zlib chunks do not import each other), `npm run weigh`; record per-page weight after a pick. No built file is added.
 
 ## 5. Page and page text
 
@@ -36,7 +36,7 @@
 
 ## 6. End-to-end tests
 
-- [ ] 6.1 The Compress PDF, Compress to a target size, Grayscale PDF, WebP and TIFF to PDF and Extract images e2e specs (published projects and `all-*`), `-- --trace off`.
+- [x] 6.1 The Compress PDF, Compress to a target size, Grayscale PDF, WebP and TIFF to PDF and Extract images e2e specs (published projects and `all-*`), `-- --trace off`.
 
 ## 7. No-upload test
 
@@ -49,7 +49,7 @@
 ## 9. Licences and checks
 
 - [x] 9.1 No new dependency, so no `LICENSES.md` line.
-- [ ] 9.2 `npm run lint`, `npm run check`, `npm run check:csp`, `npm run check:seo`, `npm run check:base`, `npm run spec`.
+- [x] 9.2 `npm run lint`, `npm run check`, `npm run check:csp`, `npm run check:seo`, `npm run check:base`, `npm run spec`.
 
 ## 10. Review
 

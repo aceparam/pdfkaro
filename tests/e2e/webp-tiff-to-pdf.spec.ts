@@ -268,8 +268,9 @@ test.describe('size limits', () => {
   });
 
   test('two files over the shared budget: the second is refused, and removing the first lists it again', async ({ page }) => {
-    // Each claims about 1.5 GiB of work in a few bytes; together they pass 2 GiB.
-    const big = () => Buffer.from(buildTiff(Array.from({ length: 6 }, () => ({ entries: plainEntries(16384, 16000, { compression: 32773 }), strips: [new Uint8Array(4)] }))));
+    // Each claims about 1.5 GiB of work in a few bytes (each page's unpacking, and its packing at packWeight: three pages of
+    // 500 MiB of work); together they pass 2 GiB.
+    const big = () => Buffer.from(buildTiff(Array.from({ length: 3 }, () => ({ entries: plainEntries(16384, 8000, { compression: 32773 }), strips: [new Uint8Array(4)] }))));
     await open(page);
     await pick(page, [named('first.tif', big()), named('second.tif', big())]);
     await expect(page.getByRole('heading', { name: 'second.tif would take this tool past what it can convert in one go.' })).toBeVisible();
@@ -277,7 +278,7 @@ test.describe('size limits', () => {
     await expect(items(page).nth(1)).toContainText('Too large to convert');
     await page.getByRole('button', { name: 'Remove first.tif' }).click();
     await expect(items(page)).toHaveCount(1);
-    await expect(items(page).first()).toContainText('6 pages');
+    await expect(items(page).first()).toContainText('3 pages');
     await expect(page.getByRole('heading', { name: /would take this tool past/ })).toHaveCount(0);
   });
 
