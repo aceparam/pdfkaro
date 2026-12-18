@@ -1,6 +1,6 @@
 ## 1. Registry
 
-- [ ] 1.1 No registry change. Confirm the registry tests pass unchanged.
+- [x] 1.1 No registry change. Confirm the registry tests pass unchanged.
 
 ## 2. Engine
 
@@ -20,30 +20,30 @@
 
 ## 4. Worker wiring
 
-- [ ] 4.1 No worker message changes. Run `npm run build`, `npm run check:worker` (with the new `pack.ts` rule) and `npm run weigh`. Record the changed chunks and the most fetched after a pick.
+- [x] 4.1 No worker message changes. Run `npm run build`, `npm run check:worker` (with the new `pack.ts` rule) and `npm run weigh`. Record the changed chunks and the most fetched after a pick.
 
 ## 5. Page and page text
 
-- [ ] 5.1 No page or page text change. Confirm with grep that no page text names a compression level.
+- [x] 5.1 No page or page text change. Confirm with grep that no page text names a compression level.
 
 ## 6. End-to-end tests
 
-- [ ] 6.1 Point `tests/e2e/target-files.ts:26` at `losslessOptions`, and move its cache to `pdfkaro-target-files-v2`. Run the Compress to a target size e2e specs (`npm run build:all`, the `all-*` projects).
-- [ ] 6.2 Give Compress PDF's Cancel test its new file (design decision 10), built once per worker, with an updated comment. Run it 5 times in Chromium and record the times.
-- [ ] 6.3 Run the full e2e suite once (`-- --trace off`) and record the result.
+- [x] 6.1 Point `tests/e2e/target-files.ts:26` at `losslessOptions`, and move its cache to `pdfkaro-target-files-v2`. Run the Compress to a target size e2e specs (`npm run build:all`, the `all-*` projects).
+- [x] 6.2 Give Compress PDF's Cancel test its new file (design decision 10), built once per worker, with an updated comment. Run it 5 times in Chromium and record the times.
+- [x] 6.3 Run the full e2e suite once (`-- --trace off`) and record the result.
 
 ## 7. No-upload test
 
-- [ ] 7.1 Run, unchanged, the no-upload tests and `uniform-requests.spec.ts` for every tool listed under Impact, published and held: Merge PDF, Split PDF, Extract pages, Delete pages, Reorder pages, Rotate PDF, Compress PDF, Add page numbers, Watermark, Sign PDF, Protect with a password, Remove a password, Crop PDF, Resize pages, Compress to a target size, Grayscale PDF, Repair PDF, Flatten PDF, Fill a form, Edit PDF. Record that they pass.
+- [x] 7.1 Run, unchanged, the no-upload tests and `uniform-requests.spec.ts` for every tool listed under Impact, published and held: Merge PDF, Split PDF, Extract pages, Delete pages, Reorder pages, Rotate PDF, Compress PDF, Add page numbers, Watermark, Sign PDF, Protect with a password, Remove a password, Crop PDF, Resize pages, Compress to a target size, Grayscale PDF, Repair PDF, Flatten PDF, Fill a form, Edit PDF. Record that they pass.
 
 ## 8. Screenshots
 
-- [ ] 8.1 No page changes, so no screenshots. Say so in the pull request.
+- [x] 8.1 No page changes, so no screenshots. Say so in the pull request.
 
 ## 9. Licences and checks
 
-- [ ] 9.1 No dependency is added; `LICENSES.md` is unchanged.
-- [ ] 9.2 Run `npm run lint`, `npm run check`, `npm test`, `npm run check:csp`, `npm run check:seo`, `npm run check:base` and `npm run spec`, and record that they pass.
+- [x] 9.1 No dependency is added; `LICENSES.md` is unchanged.
+- [x] 9.2 Run `npm run lint`, `npm run check`, `npm test`, `npm run check:csp`, `npm run check:seo`, `npm run check:base` and `npm run spec`, and record that they pass.
 
 ## 10. Review panel
 

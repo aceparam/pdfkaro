@@ -99,3 +99,69 @@ The lossless scans grow as decision 1 predicted for lossless pictures: level 6 u
 - **`repair-pdf.test.ts`, the import list.** It now names `../pack`.
 
 No exact size or chosen step moved because of the level. The timed tests passed under the suite's full parallel load.
+
+### Built files (task 4.1)
+
+`npm run build`, `npm run check:worker` and `npm run weigh` pass. So do the same checks on `dist-all`, `check:harness` and `build:harness`.
+
+`check:worker`'s new rule:
+
+- no `pack-*.js` exists;
+- the allowance as minified (`33554432+8*e`) is in exactly one file, the qpdf wrapper's `qpdf-*.js`, the same file that holds `--compression-level=1`;
+- `pack.ts` has no run-time import.
+
+Gzip sizes against `main`'s build (596d515), in bytes:
+
+| Chunk | main | branch |
+| --- | --- | --- |
+| qpdf wrapper `qpdf-*.js` | 1,742 | 1,950 (+208) |
+| `shrink-*.js` | 3,289 | 3,506 (+217) |
+| `pages-*.js` | 2,386 | 2,465 (+79) |
+| `plain-*.js` | 3,599 | 3,650 (+51) |
+| `repair-pdf` | 10,497 | 10,563 (+66) |
+| `fill-pdf-form` | 12,798 | 12,848 (+50) |
+| `compress-pdf` | 892 | 939 (+47) |
+| `compress-to-target` | 3,414 | 3,461 (+47) |
+| `flatten-pdf` | 6,644 | 6,684 (+40) |
+| `split-pdf` | 1,077 | 1,114 (+37) |
+
+The other engines change by between −4 and +34 B. `inspect-*.js` grows +14 B and the tool worker +2 B.
+
+- **Most fetched after a pick:** 2,142.8 → 2,143.9 KB (57 files). The design expected a few hundred bytes. The extra comes from `shrink`'s charge and the `pages` and `plain` charges, which tools other than the compress tools fetch too.
+- **Before a pick:** every page's weight is unchanged.
+- **No new built file.**
+
+### Page text (task 5.1)
+
+A search of `src/content`, `src/pages`, `src/components` and `src/tools` finds no compression level named in page text.
+
+### End-to-end (tasks 6.1 and 6.2)
+
+- **6.1.** `tests/e2e/target-files.ts` writes with the imported `losslessOptions`, and its cache moved to `pdfkaro-target-files-v2`. `compress-to-target.spec.ts` in `all-phone` and `all-desktop`: 56 passed (1.8 min).
+- **6.2.** Compress PDF's Cancel test uses a 24 MiB stored stream of two random letters, built once per worker.
+  - 5 runs in Chromium (`desktop`) all passed, each test taking 8.0 to 8.5 s.
+  - In Node, the same job's write lasts 6,595 to 6,762 ms at level 6 under its grant. That is well over 3 s, so the data stays at 24 MiB.
+
+### Full end-to-end run (tasks 6.3 and 7.1)
+
+`npm run e2e -- --trace off`, once, over all builds (41.9 min): 1,607 passed, 6 failed, 2 skipped, and 26 did not run (the performance projects, held back by the failures in their dependencies).
+
+**The failure this change caused: `uniform-requests.spec.ts`, `/compress-pdf-to-500kb`, `-1mb` and `-2mb`.**
+
+- After task 6.1, `target-files.ts` wrote its "packed" text-only file with `losslessOptions` through the wrapper, so it was packed at level 1. The tool's granted write packs at level 6, so it now made that file more than 1% smaller (632 → 615 KB), and the page said the file was still over the target instead of "This file could not be made smaller."
+- Fixed in the test file maker: the packed file is now written under a grant, as Compress PDF's own final write is, and the cache moved to `pdfkaro-target-files-v3`. This goes beyond task 6.1's wording, which only named `losslessOptions`.
+- Re-run: all 5 `compress-pdf-to` pages passed in `all-desktop`.
+
+**Failures that do not touch packing, each passing when re-run alone:**
+
+- `sign-pdf.spec.ts:1151` (desktop), a thumbnail address race: 5 of 5 passed.
+- `harness/placement-pictures.spec.ts:327` and `:357`: the test's temporary folder in `/tmp` had gone (ENOENT while writing its own pictures). The whole file passed in `harness-phone` and `harness-desktop`: 37 passed, 1 skipped.
+
+**The performance projects,** run afterwards with `--no-deps`: 25 passed and 1 failed. The failure was `performance.spec.ts:457`, Fill a form's all-emoji form at CPU ×4, with one task of 123 ms. That is the near-limit check named in entry 59, which measures the page's own main thread and none of qpdf's packing. It passed 3 of 3 alone.
+
+The no-upload and uniform-requests tests of every tool under Impact were part of this run. All of them passed, apart from the three `compress-pdf-to` pages above, which pass after the fix.
+
+### Checks (task 9.2)
+
+- `npm run lint`, `npm run check`, `npm run check:csp`, `npm run check:seo`, `npm run check:base` and `npm run spec` pass (35 items).
+- `npm test` passes after the two test fixes in task 3.4.
