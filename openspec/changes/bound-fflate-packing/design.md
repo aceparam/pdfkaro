@@ -138,3 +138,11 @@ No migration. Outputs change size as recorded.
 ## Open Questions
 
 None for the owner.
+
+## Build decisions
+
+Made by the agent under "The agent decides and ships" (owner, 11 Dec 2026), from the build's findings in `record.md`.
+
+1. **Compress PDF leaving lossless pictures past the work budget is accepted.** On the 21 MB, 100-page file of lossless scans (33 pictures, 1,438 MiB of work), 20 pictures are left as they were and the kept note shows. The file given is still smaller than `main`'s (8,464,020 against 8,721,151 B) and comes in half the time (13.9 s against 27.1 s). Any budget that keeps the crafted shape under 30 s holds about 12 lossless A4 scans, so a larger budget would undo the bound. The 106 MB scans set, named by the stop rule, keeps every grant and shrinks the same pictures. A later change may spend the budget picture by picture across separate jobs; nothing here blocks it.
+2. **Grayscale PDF stopping with `output-limit` on crafted two-letter text is accepted.** Level 9 packed that text about 180 to 1, levels 6 and 1 about 5 to 1, so some crafted files that `main` converted now pass the size budget. No fixture, real form or ordinary file is affected; the time bound is the point of the change.
+3. **The `/compress-pdf-to-2mb` packed-file thumbnail test** (`uniform-requests.spec.ts`) fails locally on this branch and on `main` (3904f67) alike; it is the near-limit check of CLAUDE.md entry 37, which CI has passed. Task 7.1 is judged by CI; it is not loosened here.
