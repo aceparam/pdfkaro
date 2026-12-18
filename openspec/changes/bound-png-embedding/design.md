@@ -268,7 +268,7 @@ Each fails first against `main`, or is recorded as a bound only.
 
 - **"Why is the PDF bigger than my PNG files?"** (stage 1, P3, U4) says "In the PDF each pixel is stored in full colour", which stops being true for plain PNGs. It becomes:
 
-  > "Most PNGs keep their own compressed data in the PDF, so their pages are about the size of the files. Some, such as PNGs with see-through parts, are stored in full colour instead, which can make a page several times larger. If the PDF is too big to send, compress it afterwards."
+  > "Many PNGs keep their own compressed data in the PDF, so their pages are about the size of the files. Some, such as PNGs with see-through parts, are stored in full colour instead, which can make a page several times larger. If the PDF is too big to send, compress it afterwards."
 
   A point for the text review: many phone and computer screenshots are saved with an alpha channel even when nothing is see-through, and go the decoded path, so "Most" may overstate.
 - **"Is there a limit on size?"** (stage 1, P2, U3) says "There is no fixed limit", which stops being true. Its first sentence becomes, keeping the notice sentence after it:
