@@ -1,0 +1,15 @@
+## ADDED Requirements
+
+### Requirement: Each lossless picture's packing level is settled in the plan
+
+The plan SHALL ask, per lossless candidate, one deflate grant covering every encode it may make (the measuring pass and up to three writes), so every encode of a picture packs at the same level, and its measured size equals its written size. (SPEC.md: Definition of done; CLAUDE.md entry 69)
+
+#### Scenario: Measured equals written
+
+- **WHEN** a lossless picture is measured and then written, once under a grant and once past the allowance
+- **THEN** each written size equals its measured size
+
+#### Scenario: Pictures that pack slowly
+
+- **WHEN** a file of a few MB holding many lossless pictures of two-valued pixels drawn at 300 ppi is made to fit 100 KB
+- **THEN** the job ends within its bound and under 30 s in Node

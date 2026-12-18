@@ -39,16 +39,26 @@ This keeps `SPEC.md` "Definition of done, Each tool" ("Progress is visible and C
 
 ## What Changes
 
-- **Level 1 by default in every fflate deflate an engine runs.** `ZlibWriter` takes a `PackGrant | undefined` in place of a level: level 6 with an unused grant, level 1 otherwise. Levels 9 and literal levels leave engine code.
-- **The same per-job allowance as qpdf.** Each engine passes the `PackAllowance` it already makes (32 MiB plus 8 times the input size, `src/engines/pack.ts`), or makes one where it has none (WebP and TIFF to PDF). Our writer charges the bytes it will push, before it starts. qpdf writes and fflate writes take from the one allowance, so a job never packs more than one allowance at level 6, by either packer.
-- **Callers:**
-  - `zlibDeflate(data, fflate, grant)`: the caller asks `allowance.grant(data.length)`.
-  - `deflateBands(fflate, limit, grant)`: WebP and TIFF to PDF asks for each page's decoded size, known from its header before decoding.
-  - The PNG writer keeps level 1 and takes no grant.
-  - `encodeLossless` takes a grant from its caller. Compress PDF asks per picture. Compress to a target size settles each picture's level once in its plan (granted or not, by its unpacked size times the encodes the plan can make), so its measuring pass and its writes pack the same picture at the same level and its sizes agree.
-- **Outputs change slightly:** pictures and streams our code packs at level 6 under a grant come out a little larger than at level 9 (two-valued data about 7%, photo-like the same); past the allowance, at level 1, larger still. Every changed fixture output is recorded with its size.
-- **A guard test:** no numeric level is given to `Deflate` or `ZlibWriter` outside `zlib.ts`, no `level:` option to fflate outside `zlib.ts` and `worker-core.ts`'s `zipSync` (level 0, stored), and a grant still is made only in `pack.ts`.
-- **Timed tests** on each crafted shape above, failing first against `main`, with a same-run reference and a 30 s ceiling.
+- **Level 1 by default in every fflate deflate an engine runs.** `ZlibWriter` takes an optional grant in place of a level: level 6 when the grant has a use left, level 1 otherwise. Levels 9 and literal levels leave engine code; the level types narrow to `1 | 6`.
+- **Grants are instances made in `pack.ts`,** with private remaining bytes and uses. qpdf takes only single-use grants (`spendGrant`, unchanged for `qpdf.ts`); `ZlibWriter` takes only deflate grants, which may have several uses and throw a fixed sentence when a push passes their bytes. `ZlibWriter` imports the grant as a type only, so `zlib.ts` gains no run-time import, `pack.ts` stays inside the qpdf wrapper's file, and no page fetches anything new.
+- **The same per-job allowance as qpdf,** made once before the first deflate and passed to the final qpdf write:
+  - **Compress PDF:** each lossless picture asks for its scaled unpacked size after it decodes.
+  - **Compress to a target size:** its plan settles each lossless picture's level once (one deflate grant covering every encode of it), so measured and written sizes agree.
+  - **Grayscale PDF:** each edited drawing stream asks for its length.
+  - **WebP and TIFF to PDF:** no allowance; it always packs at level 1.
+  - **Extract images:** the PNG writer stays at level 1.
+- **Volume budgets, because level 1 alone is about 29 ms per MiB and 2 GiB of it takes about 59 s:**
+  - **Compress PDF** gets a job-wide lossless work budget counted from dictionaries before any raw data, as Compress to a target size's plan does; pictures past it are left as they were.
+  - **WebP and TIFF to PDF and Extract images** charge what they pack against their existing 2 GiB work budget, refusing with the existing over-budget words where the size is known from headers.
+  - Each is sized so its worst shape stays under 30 s in Node.
+- **Outputs change slightly.** Level 6 against 9 is about 7% larger on two-valued data and the same on photos. WebP and TIFF to PDF at level 1 is about 20% larger on two-valued pages. Every changed fixture output is recorded with its size.
+- **Guard tests:**
+  - no fflate level outside `zlib.ts` except the worker's stored zip (level 0);
+  - no numeric level to `ZlibWriter`;
+  - grants spent only in `qpdf.ts` and `zlib.ts`;
+  - each grant kind refused by the other packer;
+  - `check:worker`: `zlib-*.js` imports nothing new, and the qpdf and zlib chunks do not import each other.
+- **Timed tests** on each crafted shape, failing first against `main`, with a same-run reference and a 30 s ceiling.
 - **No page words change.**
 
 ## Capabilities
@@ -60,23 +70,40 @@ None.
 ### Modified Capabilities
 
 - `tool-engines`: our own deflate packs at a bounded level.
-- `compress-pdf`: the lossless picture step packs within the job's allowance.
+- `compress-pdf`: lossless pictures pack within the allowance and a lossless work budget.
+- `compress-to-target`: each lossless picture's level is settled once in the plan.
+- `webp-tiff-to-pdf`: packing at level 1, counted against the work budget.
+- `extract-images`: packing counted against the work budget.
 
 ## Impact
 
-- **Code:** `src/engines/zlib.ts` (`ZlibWriter`, `zlibDeflate`), `src/engines/pack.ts` (`grant(bytes, uses = 1)`: a grant may buy several uses, for Compress to a target size's repeated encodes; `spendGrant` gains a second caller), `src/engines/shrink.ts` (`encodeLossless`, `shrinkLossless`), `src/engines/png.ts` (writer call), `src/engines/tools/compress-pdf.ts`, `compress-to-target.ts`, `grayscale-pdf.ts`, `webp-tiff-to-pdf.ts`; `scripts/check-worker.mjs` (the `pack.ts` rule, if it splits); tests that call `ZlibWriter` or `zlibDeflate` (19 lines in `tests/unit/`).
-- **Tools:** Compress PDF (published), Compress to a target size, Grayscale PDF, WebP and TIFF to PDF, Extract images (held). No other tool runs our deflate: Image to PDF and Sign PDF pack through pdf-lib (`bound-png-embedding`), and the worker's `zipSync` stores at level 0.
-- **Where files are processed:** in the browser, in the tool worker, as today. No network request is added.
-- **Page weight:** the zlib chunk changes by a few dozen bytes. `zlib.ts` now imports `spendGrant`; `pack.ts` has importers in two built files (the qpdf wrapper and `zlib-*.js`), so the bundler may split it into its own `pack-*.js` of about 0.3 KB, fetched after every pick on every PDF page. That is named here and judged at the build (design decision 6).
+- **Code:**
+  - `src/engines/pack.ts`: the grant class, `deflateGrant`, `use` and `take`.
+  - `src/engines/zlib.ts`: `ZlibWriter`, `zlibDeflate`, and narrower types.
+  - `src/engines/shrink.ts`: `shrinkLossless` asks after decoding; the lossless budget.
+  - `src/engines/png.ts`.
+  - `src/engines/tools/compress-pdf.ts`, `compress-to-target.ts`, `grayscale-pdf.ts`, `webp-tiff-to-pdf.ts` and `extract-images.ts`.
+  - `scripts/check-worker.mjs`.
+  - Tests: `zlib.test.ts`, `zlib-callers.test.ts`, `webp-tiff-to-pdf.test.ts`, `compress-pdf.test.ts` (its `shrinkLossless` calls) and `target-helpers.ts`.
+- **Tools:**
+  - Compress PDF (published).
+  - Compress to a target size, Grayscale PDF, WebP and TIFF to PDF, and Extract images (held).
+  - Image to PDF and Sign PDF pack only through pdf-lib (`embedPng` is `bound-png-embedding`; pdf-lib's other packing holds only our own objects, design decision 11). The worker's `zipSync` stores at level 0.
+- **Where files are processed:** in the browser, in the tool worker, as today. No network request is added and no request list changes.
+- **Page weight:** a few dozen bytes in the zlib, qpdf-wrapper and engine chunks. No built file is added.
 
 ## Out of scope
 
-- pdf-lib's own packing: `embedPng` (fflate level 6 inside pdf-lib) and pdf-lib's content streams. That is `bound-png-embedding`, which still blocks launch.
+- pdf-lib's `embedPng` (fflate level 6 inside pdf-lib): `bound-png-embedding`, which still blocks launch. pdf-lib's content and object streams need no bound (design decision 11).
 - qpdf unpacking object streams on opening: `bound-object-streams`, which still blocks launch.
 - The decoders' own costs (TIFF, CCITT, PNG reading): bounded by their existing budgets.
 
 ## Owner decisions and open questions
 
 - No Open decision in `SPEC.md` is touched.
-- The allowance's numbers are kept from `bound-qpdf-packing` (the agent's call, CLAUDE.md "The agent decides and ships"). Sharing one allowance between both packers is the agent's call too (design decision 2).
-- Larger outputs from dropping level 9, on Compress PDF (published) and the held tools, are the agent's call under the same rule, with the stop rule in design decision 8.
+- The following are the agent's calls (CLAUDE.md, "The agent decides and ships"), recorded in the design:
+  - the allowance's numbers, kept from `bound-qpdf-packing`;
+  - one allowance shared by both packers;
+  - no allowance for WebP and TIFF to PDF;
+  - the lossless work budget and the packing weight;
+  - the larger outputs, judged by the stop rule in design decision 8.

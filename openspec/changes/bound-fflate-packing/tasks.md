@@ -4,27 +4,30 @@
 
 ## 2. Engine
 
-- [ ] 2.1 `pack.ts`: `grant(bytes, uses = 1)`; `spendGrant` counts uses in a `WeakMap`. Existing callers unchanged.
-- [ ] 2.2 `zlib.ts`: `quickLevel = 1`, `grantedLevel = 6`; `ZlibWriter(fflate, grant, ondata, options)` spends the grant once in its constructor; `StoredWindow` uses the writer's level; `zlibDeflate(data, fflate, grant)`.
-- [ ] 2.3 `png.ts`: the writer passes `undefined` (level 1, as today).
-- [ ] 2.4 `shrink.ts` and `compress-pdf.ts`: `encodeLossless` and `shrinkLossless` take a grant; Compress PDF asks `allowance.grant(unpackedSize(...))` per lossless picture (design decisions 2 and 3).
-- [ ] 2.5 `compress-to-target.ts`: the plan sums each lossless candidate's deflated bytes over the measuring pass and three writes and asks one grant with that many uses, largest candidate first; every encode of that picture uses it (decision 4).
-- [ ] 2.6 `grayscale-pdf.ts`: each edited stream asks for its length before `zlibDeflate`.
-- [ ] 2.7 `webp-tiff-to-pdf.ts`: one `PackAllowance` from the input sizes; `zlibDeflate` callers ask for their data's length; `deflateBands` takes a grant asked from the page's decoded size before decoding.
+- [ ] 2.1 `pack.ts`: the grant class (module-private constructor; private bytes left and uses left; kind single-use or deflate); `grant(bytes)` single-use as today; `deflateGrant(bytes, uses = 1)` (uses a safe integer ≥ 1, else none and nothing taken); `use()` and `take(n)` with the fixed sentence; `spendGrant` accepts single-use grants only (design decisions 1 and 3).
+- [ ] 2.2 `zlib.ts`: `quickLevel = 1`, `grantedLevel = 6`; `DeflateClass` level and `levelFlags` narrowed to `1 | 6`; `ZlibWriter(fflate, grant | undefined, ondata, options)` imports `PackGrant` as a type only, calls `grant.use()` once and `grant.take()` on each level-6 push; `StoredWindow` uses the writer's level; `zlibDeflate(data, fflate, grant?)`.
+- [ ] 2.3 `png.ts`: the writer passes no grant (level 1).
+- [ ] 2.4 `shrink.ts` and `compress-pdf.ts`: one `PackAllowance` made before the first deflate; `shrinkLossless` asks a one-use deflate grant for `unpackedSize` after `decodeLossless` succeeds; the same allowance goes to the final qpdf write. The lossless work budget counted from dictionaries, largest candidate first, pictures past it left as they were (decisions 2 and 6).
+- [ ] 2.5 `compress-to-target.ts`: the plan asks one deflate grant per lossless candidate for every encode it may make, largest first; every encode of that picture uses it; the same allowance goes to the qpdf writes (decision 4). The lossless budget as in 2.4 where its plan does not already bound it.
+- [ ] 2.6 `grayscale-pdf.ts`: one `PackAllowance` made before the first deflate; each edited stream asks a one-use deflate grant for its length; the same allowance goes to the final qpdf write.
+- [ ] 2.7 `webp-tiff-to-pdf.ts`: no allowance and no `pack.ts` import; every deflate at level 1; what it packs charged against `workBudget` at the weight of decision 6, refused before decoding where headers give the size.
+- [ ] 2.8 `extract-images.ts`: what the PNG writer packs charged against its work budget at the same weight.
 
 ## 3. Engine unit tests
 
-- [ ] 3.1 The guard (decision 9) with positive controls, and the `Deflate` capture test over every engine on a fixture.
-- [ ] 3.2 `pack.test.ts`: a grant of n uses is spent n times, then refused; a grant past what is left is refused whole.
-- [ ] 3.3 The timed tests of decision 7, one file a shape, each shown failing first against `main` (or recorded as a bound only), and the record of their times.
-- [ ] 3.4 Compress to a target size: a test that a picture's measured size equals its written size at both levels (granted and past the allowance).
-- [ ] 3.5 Update the 19 `ZlibWriter`/`zlibDeflate` lines in `tests/unit/` and the output pins that move; run `npm test` in full.
-- [ ] 3.6 Run every engine against every file in `tests/fixtures/` and compare with `main`: list every differing output with its size before and after, published or held, and run `qpdf --check` on every PDF output. Apply the stop rule (decision 8).
-- [ ] 3.7 The large ordinary files of decision 8, with every grant counted. Apply the stop rule.
+- [ ] 3.1 The guards of decision 9, each with a positive control, and the `Deflate` capture test over every engine on a fixture.
+- [ ] 3.2 `pack.test.ts`: a deflate grant of n uses is used n times, then refused; `uses` of 0, −1, 1.5 or unsafe gives no grant; `take` past the bytes throws the fixed sentence; a deflate grant refused by `spendGrant` and a single-use grant refused by `use()`.
+- [ ] 3.3 The capture test that `ZlibWriter` constructions per picture never pass the grant's uses, on the lossless fixtures and the 106 MB lossless scans.
+- [ ] 3.4 Measure the costs that size the Compress PDF lossless budget and the packing weight (inflate, scale and level-1 pack per MiB; decoding per MiB for TIFF and Extract images), and record them with the chosen figures.
+- [ ] 3.5 The timed tests of decision 7, one file a shape, each shown failing first against `main` (or recorded as a bound only), with their times recorded.
+- [ ] 3.6 Compress to a target size: measured size equals written size, under a grant and past the allowance.
+- [ ] 3.7 Update `tests/unit/zlib.test.ts`, `zlib-callers.test.ts`, `webp-tiff-to-pdf.test.ts`, the `shrinkLossless` calls in `compress-pdf.test.ts` and `target-helpers.ts`, and the output pins that move; run `npm test` in full and record its time.
+- [ ] 3.8 Run every engine against every file in `tests/fixtures/` and compare with `main`: list every differing output with its size before and after, published or held, and run `qpdf --check` on every PDF output. Record held outputs growing more than 5% and any Compress to a target size target now missed. Apply the stop rule (decision 8).
+- [ ] 3.9 The large files of decision 8 (including a multi-page Group 4 TIFF), with every grant counted; measure again the entry 69 Compress to a target size slowdown on the 106 MB scans; record lost grants there. Apply the stop rule.
 
 ## 4. Worker wiring
 
-- [ ] 4.1 `npm run build`, `npm run build:all`, `npm run build:harness`, `npm run check:worker` (the `pack.ts` rule to match what the bundler did, decision 6), `npm run weigh`; record per-page weight after a pick. Stop if any page gains more than 1 KB after a pick.
+- [ ] 4.1 `npm run build`, `npm run build:all`, `npm run build:harness`, `npm run check:worker` (today's `pack.ts` rule plus decision 9's: `zlib-*.js` imports nothing new; the qpdf and zlib chunks do not import each other), `npm run weigh`; record per-page weight after a pick. No built file is added.
 
 ## 5. Page and page text
 
@@ -36,7 +39,7 @@
 
 ## 7. No-upload test
 
-- [ ] 7.1 The no-upload and uniform-requests tests for the five tools above pass; if `pack-*.js` splits out, the request lists name it.
+- [ ] 7.1 The no-upload and uniform-requests tests for those five tools and Image to PDF and Sign PDF pass with request lists unchanged.
 
 ## 8. Screenshots
 
