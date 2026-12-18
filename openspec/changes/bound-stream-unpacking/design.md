@@ -183,7 +183,7 @@ Each file is read with its own budget, so the write spends at most the sum over 
 
 - **What:** every Flate stream that is not a picture the plan replaces, with decision 3's weights and the dictionary bound first.
 - **Where:** on the qpdf instance `readDictionaries` already makes, after its listing, with decision 4's raw reader. No instance is added.
-- **Budget:** 256 MiB + 32 × the file's size, in units. Task 4.2 measures default and level-9 packing on data that is slow for deflate (long hash chains), and lowers the budget if a unit costs more than 6 ms.
+- **Budget:** 256 MiB + 32 × the file's size, in units. The plan was to measure default and level-9 packing on slow data at task 4.2 and lower the budget if a unit cost more than 6 ms. That rule was replaced at the build: slow data costs far more than 6 ms (up to 6,870 ms a unit-MiB at level 9), and a budget low enough to bound it (about 0.2 MiB + 0.03 × size) would leave `--recompress-flate` off nearly every real file and change fixture outputs. The cost depends on the data's shape, not on how much is unpacked, so it is not a counting question: the budget stays, and the packing cost goes to `bound-level9-packing`, which blocks launch ("As built", What a unit costs).
 
 The raw reads on that instance pass `{ growth: maxListingGrowth }`; a refused growth counts as past the budget, never as a failed job.
 
@@ -227,7 +227,7 @@ Stage 2 security found that the cross-reference table can place stream objects i
 
 Stage 2 code review found that both compress tools leave out of the `--recompress-flate` count every candidate picture whose raw data they read (a "held" picture), because the picture step unpacks it under its own budget. A held picture the job then keeps as it was is unpacked again by `--recompress-flate`, and was never charged. Compress to a target size also skipped pictures under 4 KB raw without counting them.
 
-**The rule.** `recompressProblem` remembers each held id with its listing entry. `countHeld` counts a held picture from its raw data, once (`charged`). After each pass, `chargeKept(count, replaced)` charges every held id neither replaced nor already counted at its dictionary bound (`boundOf`; `Infinity` with no known length, so a missing batch counts as past). Compress to a target size counts its under-4 KB pictures, charges after the measuring pass every picture no step makes smaller, and in each write counts a kept picture before the write, so a write never runs `--recompress-flate` over a picture left uncharged. Past the budget the job writes without the option and shows the kept note, once.
+**The rule.** `recompressProblem` remembers each held id with its listing entry. `countHeld` counts a held picture from its raw data, once (`charged`). After each pass, `chargeKept(count, replaced)` charges every held id neither replaced nor already counted at its dictionary bound (`boundOf`; `Infinity` with no known length, so a missing batch counts as past). Compress to a target size counts its under-4 KB pictures, charges after the measuring pass every picture no step makes smaller, and in each write counts a kept picture before the write, so a write never runs `--recompress-flate` over a picture left uncharged. This closes the gap stage 2 found in Compress to a target size: a write after a good measure, or a redo after a write over its budget, could keep a picture its measure had replaced, uncounted. Past the budget the job writes without the option and shows the kept note, once.
 
 **Where it counts (task 7.5).** `listedAndCounted` is gone. Each tool lists on its own `freshQpdf` with `readDictionaries`, plans in plain code, then calls `recompressProblem` on that same qpdf. qpdf instances and requests are unchanged; `repack-compress.test.ts` now checks each job's qpdf calls against the reference run's.
 
@@ -333,7 +333,7 @@ What the multiplier rests on:
 - Raising it would raise the cost of crafted high-ratio shapes without helping any of these files.
 - Scans whose predictor sits in the array form are refused at any value up to 256. The weight of 32 is set by the 1-bit TIFF predictor, but qpdf's actual time on these files was 0.25 to 0.48 s a write.
 - Producers that write predictors with the single name `/FlateDecode` are not counted.
-- No real producer file was found refused. The synthetic shapes refused, listed for the pull request and issue #7, are:
+- Every shape refused is synthetic: no genuine producer's file was tried that this change refuses. What reads as ready is what was tried: every fixture and the five real forms (IRS 1040, W-9, W-4, 8822, OPM SF 2809), on every reading engine, with the same outcomes as on `main`. The synthetic shapes refused, listed for the pull request and issue #7, are:
   - clean PNG-predicted scans in a Flate array;
   - XMP over 16 MiB plus the file's size (about a million Photoshop document ancestors).
 
@@ -352,7 +352,7 @@ What the multiplier rests on:
 - **Compress's `--recompress-flate` at level 9:** two-letter data costs about 30 s per MB of file, well inside the 256 MiB + 32 × size budget. The same holds on `main`.
 - **Uncompressed streams compressed at level 9** (`--compress-streams=y`) are never counted and cost up to 6.9 s per MB. Also on `main`.
 - **Not lowered, the agent's call:** lowering the recompress budget enough to bound this (about 0.2 MiB + 0.03 × size) would leave `--recompress-flate` off nearly every real file and show the kept note on most results. It would also change fixture outputs, against task 4.1. The cost depends on the data's shape, not on how much there is.
-- **Follow-up:** whether to keep level 9 for recompression, and how to bound the packing cost, go to a change of their own. It is named in the pull request as a launch question.
+- **Follow-up, `bound-level9-packing`, which blocks launch** (stage 2, program manager): about 6.9 s per MB of uncompressed two-letter streams at level 9 in every writing tool, and about 30 s per MB under `--recompress-flate` within the budget; Compress to a target size writes up to three times; all also on `main`. Its choices: drop to level 6, or weight uncompressed streams in the count. Compress PDF's Cancel test depends on this cost (it cancels during the level-9 write of an 8 MiB two-letter stream), so that change must give the test another write that takes long enough to cancel.
 
 **Readings against `main`** (Node, Rotate PDF's reading, median of 5; 3 for the 120,000-page file):
 

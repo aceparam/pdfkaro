@@ -28,6 +28,7 @@ Every tool that reads PDFs SHALL, after the filter check, count the weighted wor
 
 - **WHEN** every tool reads a mostly white 1-bit scan and a grey scan stored as `[/FlateDecode]`, a ReportLab-shaped file with `[/ASCII85Decode /FlateDecode]` streams, and the 110 MB file rewritten with `[/FlateDecode]` arrays
 - **THEN** each reads as ready, within the qpdf instance's growth budget
+- **AND** a clean scan whose PNG predictor sits inside a Flate array may still be turned away as too many parts, as the predictor's weight counts it
 
 #### Scenario: Ordinary files
 

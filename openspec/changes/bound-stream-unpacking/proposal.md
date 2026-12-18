@@ -69,6 +69,9 @@ None.
 - **Our own bounded pruning** for Split, Extract and Delete under `no`. It changes outputs, not bounds.
   - It moves to its own change, `bound-own-pruning`, and **does not block launch**.
   - It remains a departure from the owner's 13 Nov 2026 "keep what still applies", as in `bound-final-check` departure 9. The three pages and the Privacy draft say what is kept, and the owner's approval of the Privacy draft (issue #7) covers that sentence.
+- **The cost of level-9 packing** (stage 2, program manager). qpdf packs every stream it compresses at level 9, which on slow data (two letters) costs about 6.9 s per MB of uncompressed streams in every writing tool, and about 30 s per MB under Compress's `--recompress-flate`, still within its budget. Compress to a target size writes up to three times. Also on `main`.
+  - It moves to its own change, **`bound-level9-packing`, which blocks launch**: drop to level 6, or weight uncompressed streams in the count. It is to be recorded in CLAUDE.md at archive.
+- **A copy-free raw read** at reading (the 110 MB array file holds about +786 MB against `main`'s +359 MB): its own change, `bound-raw-read-copy`, which does not block launch.
 - Any change to the filter check's rules (`fix-filter-chains`).
 
 ## SPEC.md, phase and decisions
