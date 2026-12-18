@@ -7,6 +7,9 @@
 import { deflateSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
 import { readPdf } from '../../src/engines/inspect';
+import type { Qpdf } from '../../src/engines/qpdf';
+import { readDictionaries } from '../../src/engines/qpdf-dicts';
+import { recompressProblem } from '../../src/engines/shrink';
 import { makeRun, RepairFailed } from '../../src/engines/tools/repair-pdf';
 import { nodeInflate } from './listing-estimate-helpers';
 import { listingOf } from './page-tree-helpers';
@@ -123,5 +126,20 @@ describe('task 7.1: overlapping streams are turned away at reading', () => {
     // bytes, written fresh, overlap nothing: the repaired file is small.
     const [out] = await makeRun()([damagedCopy(file)], {}, () => undefined, { ...repairTools, inflateStream: async () => ({ start: nodeInflate }) });
     expect(out!.length).toBeLessThan(file.length);
+  }, 120_000);
+
+  test.each(shapes)("the compress tools' recompress count: $name is past the budget before any raw read", async ({ bytes }) => {
+    // The compress tools list the file themselves and count --recompress-flate's work on that listing's qpdf: the same
+    // overlap turns the count over at once, with no raw read (stage 2 code review, item 1).
+    const file = bytes();
+    const recorded = withInflate();
+    const qpdf = (await recorded.tools.qpdf!()) as Qpdf;
+    qpdf.write('/in.pdf', file);
+    const dicts = readDictionaries(qpdf, []);
+    expect(dicts?.clean).toBe(true);
+    const count = await recompressProblem(qpdf, [], dicts, new Set(), file.length, recorded.tools);
+    expect(count.over).toBe(true);
+    expect(count.work).toBe(Number.POSITIVE_INFINITY);
+    expect(rawReads(recorded.calls)).toEqual([]);
   }, 120_000);
 });

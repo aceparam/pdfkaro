@@ -344,7 +344,7 @@ export async function shrinkToBytes(
   }
   // Every held picture not yet counted is unpacked again by --recompress-flate in some write unless every planned step
   // replaces it: one no pass gave counts at its dictionary bound (stage 2, task 7.3).
-  chargeKept(count, new Set([...trace.sizes].filter(([id, sizes]) => steps.every((step) => sizes[step]! < rawLength.get(id)!)).map(([id]) => id)));
+  chargeKept(count, new Set([...trace.sizes].filter(([id, sizes]) => steps.every((step) => (sizes[step] ?? Number.POSITIVE_INFINITY) < (rawLength.get(id) ?? 0))).map(([id]) => id)));
 
   async function measure(picture: Kept, raw: Uint8Array): Promise<(number | undefined)[] | undefined> {
     const sizes: (number | undefined)[] = ladder.map(() => undefined);

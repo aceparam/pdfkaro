@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
 import { run as compressRun } from '../../src/engines/tools/compress-pdf';
-import { run as targetRun } from '../../src/engines/tools/compress-to-target';
+import { decodeLossless, encodeLossless } from '../../src/engines/shrink';
+import { run as targetRun, shrinkToBytes } from '../../src/engines/tools/compress-to-target';
 import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { nodeInflate } from './listing-estimate-helpers';
 import { latin1, once } from './repack-helpers';
@@ -72,7 +73,7 @@ function expectWithinReference(crafted: number, reference: number): void {
   expect(crafted).toBeLessThanOrEqual(1.5 * reference + 200);
 }
 
-const kept = (progress: EngineSignal[]) => progress.filter((step) => (step.stage as string) === 'kept');
+const kept = (progress: EngineSignal[]) => progress.filter((step) => step.stage === 'kept');
 
 describe('task 1.7: the compress tools on the predictor file', () => {
   test('Compress PDF writes without --recompress-flate, says so first, and the result passes qpdf --check', async () => {
@@ -87,7 +88,7 @@ describe('task 1.7: the compress tools on the predictor file', () => {
     expect(job.calls.length).toBe(referenceJob.calls.length);
     // The note is said before anything is written: the first progress the job sends.
     expect(kept(crafted.progress)).toHaveLength(1);
-    expect(crafted.progress.findIndex((step) => (step.stage as string) === 'kept')).toBeLessThan(crafted.progress.findIndex((step) => step.stage === 'writing'));
+    expect(crafted.progress.findIndex((step) => step.stage === 'kept')).toBeLessThan(crafted.progress.findIndex((step) => step.stage === 'writing'));
     expect(crafted.outputs).toHaveLength(1);
     expect((await qpdfOn(crafted.outputs[0]!, ['--check'])).code).toBe(0);
     // The ordinary file is still written with the option, and says nothing.
@@ -261,5 +262,29 @@ describe('task 7.3: every held picture kept as it was is counted', () => {
     expect(recompressing(job.calls)).toEqual([]);
     expect(kept(done.progress)).toHaveLength(1);
   }, 180_000);
-});
 
+  test("Compress to a target size: a picture a write keeps after a good measure counts its real work, before that write", async () => {
+    // One 1,000 × 1,000 noise picture on a 200-point page: every step scales it smaller, so the measure counts nothing
+    // and leaves it out of the measure's dictionary-bound charge. The write's redo then fails (its second decode
+    // throws), so the write keeps it as it was: counted from its raw data it is within the budget and the write still
+    // recompresses; charged at its bound, far past the budget, it would not.
+    const file = heldPictures(1, 1000, 200, true);
+    const job = recorded();
+    const progress: EngineSignal[] = [];
+    let decodes = 0;
+    const lossless = {
+      decode: (...args: Parameters<typeof decodeLossless>) => {
+        decodes += 1;
+        if (decodes > 1) throw new Error('A second decode that fails.');
+        return decodeLossless(...args);
+      },
+      encode: encodeLossless,
+    };
+    const trace = await shrinkToBytes(file, 100_000, [], job.tools, (step) => progress.push(step), { lossless });
+    // Measured once, then redone once in the first write, which failed.
+    expect(decodes).toBe(2);
+    expect([...trace.sizes.keys()]).toEqual([]);
+    expect(recompressing(job.calls).length).toBeGreaterThan(0);
+    expect(kept(progress)).toEqual([]);
+  }, 120_000);
+});
