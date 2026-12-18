@@ -28,7 +28,7 @@
 
 ## 6. End-to-end tests
 
-- [x] 6.1 Point `tests/e2e/target-files.ts:26` at `losslessOptions`, and move its cache to `pdfkaro-target-files-v2`. Run the Compress to a target size e2e specs (`npm run build:all`, the `all-*` projects).
+- [x] 6.1 Point `tests/e2e/target-files.ts:26` at `losslessOptions`, and move its cache to `pdfkaro-target-files-v2` (then `-v3`, with the packed file written under a grant: Build decision 6). Run the Compress to a target size e2e specs (`npm run build:all`, the `all-*` projects).
 - [x] 6.2 Give Compress PDF's Cancel test its new file (design decision 10), built once per worker, with an updated comment. Run it 5 times in Chromium and record the times.
 - [x] 6.3 Run the full e2e suite once (`-- --trace off`) and record the result.
 

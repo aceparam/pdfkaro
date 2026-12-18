@@ -78,7 +78,7 @@ None.
   Each changes only as described under What Changes. PDF to JPG and PNG, PDF to text, Extract images, Image to PDF, and WebP and TIFF to PDF write no PDF through qpdf.
 - **Tests:**
   - `tests/unit/compress-pdf.test.ts` (the options pin);
-  - `qpdf-json.test.ts:226,277` and `tests/e2e/target-files.ts:26` (they import `losslessOptions`; the cache folder moves to `-v2`);
+  - `qpdf-json.test.ts:226,277` and `tests/e2e/target-files.ts:26` (they import `losslessOptions`; the cache folder moves to `-v3`);
   - `compress-to-target.test.ts`;
   - `bounded-check-steps.test.ts` (its scanner moves into a shared helper);
   - the new guard, argument-capture and timed tests;
