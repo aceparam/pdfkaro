@@ -1,14 +1,49 @@
+## MODIFIED Requirements
+
+### Requirement: Very large pictures
+
+Sizes SHALL be read from headers before any decoding. A picture or TIFF page of more than 50 million pixels SHALL get no thumbnail and the large-picture notice, and the job SHALL still run unless the decoding work budget refuses the file or the job; a JPG or PNG is refused only by that budget. A WebP, or a JPEG-in-TIFF page that must be redrawn, of more than 100 million pixels SHALL be refused when read. (SPEC.md: States every tool handles, "Too large"; departs from Privacy, limits and security, "There is no fixed size limit", by CLAUDE.md: Owner decisions, 30 Nov 2026; owner question 2a)
+
+#### Scenario: A WebP of 50.3 million pixels
+
+- **WHEN** a WebP of 8,192 by 6,144 pixels is listed
+- **THEN** nothing is decoded on listing, its blank box stays, the notice "big.webp has 50 million pixels" says "Converting it may be slow, and a phone may run out of memory. You can still go ahead.", and the main button works
+
+#### Scenario: A small WebP that claims a huge size
+
+- **WHEN** a 10 KB WebP that claims 16,383 by 16,383 pixels is listed
+- **THEN** nothing is decoded, its row reads "Too large to convert", the page says "huge.webp has 268 million pixels. This tool can convert pictures of up to 100 million pixels." then "Open it in a photo app, save a smaller copy, and add the copy.", and "Leave this file out" (or "Choose another file" when it is alone) is offered
+
+#### Scenario: A WebP just over the limit
+
+- **WHEN** a WebP of 100,000,001 pixels is listed
+- **THEN** the page says "edge.webp has 100.1 million pixels. This tool can convert pictures of up to 100 million pixels.", never "100 million pixels" twice
+
+#### Scenario: An animated WebP whose canvas is too large
+
+- **WHEN** an animated WebP claims a canvas wider or taller than 16,383 pixels
+- **THEN** it is refused as damaged and never given to the decoder
+
+#### Scenario: A JPEG-in-TIFF whose frame does not match the page
+
+- **WHEN** a 64 by 64 TIFF holds a JPEG whose frame says 20,000 by 20,000 pixels
+- **THEN** it is refused as damaged when read, and its JPEG is never given to the browser's decoder, for a thumbnail or the job
+
+#### Scenario: A PNG that claims a huge picture
+
+- **WHEN** a small PNG whose zero-filled data sits under a header claiming 60,000 by 60,000 pixels is listed
+- **THEN** with nothing inflated, its row reads "Too large to convert" and the page gives the existing work-budget words
+
 ## ADDED Requirements
 
 ### Requirement: JPG and PNG inputs are charged and packed within bounds
 
-A PNG or JPG listed in WebP and TIFF to PDF SHALL go into the file through the same shared step as Image to PDF. When read, it SHALL be charged against the job's decoding work budget:
+A PNG or JPG listed in WebP and TIFF to PDF SHALL go into the file through the same shared step as Image to PDF. When read, before any of its data is inflated, it SHALL be charged against the job's decoding work budget from its header, as the change's design sets: a PNG its unpacked data, plus decoding and packing when it is decoded, and a colour profile its packing. A file past the budget SHALL be refused with the existing over-budget words. (CLAUDE.md entries 69 and 70)
 
-- a passed-through PNG its unpacked data;
-- a decoded PNG its unpacked data, 4 bytes a pixel for decoding, and `packWeight` times the colour and alpha bytes it may pack;
-- a JPG nothing.
+#### Scenario: Each input's cost
 
-A file past the budget SHALL be refused with the existing over-budget words. (CLAUDE.md entries 69 and 70)
+- **WHEN** a PNG or JPG is read
+- **THEN** a passed-through PNG costs its unpacked data; a decoded PNG its unpacked data, 4 bytes a pixel and `packWeight` times the colour and alpha bytes it may pack; a colour profile `packWeight` times its most inflated size; a JPG nothing else
 
 #### Scenario: A PNG that packs slowly
 

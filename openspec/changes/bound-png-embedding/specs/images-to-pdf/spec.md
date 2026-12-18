@@ -2,7 +2,7 @@
 
 ### Requirement: Only what draws a PNG reaches pdf-lib
 
-A PNG SHALL reach pdf-lib's decoder only on the decode path of the shared PNG step, and then rebuilt from its IHDR, PLTE, tRNS, IDAT and IEND chunks only, so pdf-lib never reads a text chunk, an animation chunk or a colour profile. A PNG with a second IHDR before its IEND SHALL be damaged. (SPEC.md: Privacy, limits and security; CLAUDE.md entry 60)
+A PNG SHALL reach pdf-lib's decoder only on the decode path of the shared PNG step, rebuilt from its IHDR, PLTE, tRNS, IDAT and IEND chunks only, so pdf-lib never reads a text chunk, an animation chunk or a colour profile. A PNG SHALL be damaged when, before IEND, it has a second IHDR, PLTE or tRNS, a PLTE or tRNS after the first IDAT, or IDAT chunks that are not consecutive. (SPEC.md: Privacy, limits and security; CLAUDE.md entry 60)
 
 #### Scenario: A bomb in a text chunk
 
@@ -14,34 +14,68 @@ A PNG SHALL reach pdf-lib's decoder only on the decode path of the shared PNG st
 - **WHEN** a PNG whose first IHDR says 1 by 1 pixel and whose second says 30,000 by 30,000 pixels at 1 bit is listed
 - **THEN** it is shown as damaged, and an engine sent it refuses it before any of its data is inflated or decoded
 
+#### Scenario: Chunks out of order
+
+- **WHEN** a PNG with a second PLTE, a second tRNS, a PLTE or tRNS after its first IDAT, or an IDAT after another chunk that follows an IDAT, is listed
+- **THEN** it is shown as damaged, and no thumbnail or job decodes it
+
+### Requirement: Very large pictures
+
+A PNG of more than 50 million pixels SHALL be listed with a notice that names it, gives its pixels, and says the job may be slow or run out of memory, and the job SHALL still run unless the picture work budget refuses the file or the job. A failure then SHALL get the out-of-memory sentence. Its thumbnail SHALL NOT be drawn. (SPEC.md: Privacy, limits and security, Browser tools; departs from "There is no fixed size limit" as a limit on work, not file size)
+
+#### Scenario: A PNG with very many pixels
+
+- **WHEN** a 1 MB PNG that claims 16,000 by 16,000 pixels is listed
+- **THEN** nothing is decoded on listing, its blank box stays, the notice "huge.png has 256 million pixels" says "Converting it may be slow, and a phone may run out of memory. You can still go ahead.", and the main button works
+
+#### Scenario: A plain very large PNG converts
+
+- **WHEN** `huge.png`, a grey PNG of 16,000 by 16,000 pixels, is converted
+- **THEN** its own data goes into the PDF without being decoded, and the job gives a PDF
+
+#### Scenario: It runs out of memory
+
+- **WHEN** a decoded PNG of 60 million RGBA pixels is converted and the worker runs out of memory
+- **THEN** the page says "Your browser ran out of memory. Try fewer pictures, or smaller ones." and the list is as it was
+
 ## ADDED Requirements
 
 ### Requirement: A plain PNG goes in as stored
 
-A PNG that is not interlaced, has no alpha channel and no `tRNS` chunk, and has 8 bits or fewer per sample SHALL keep its own packed image data, byte for byte, with no decoding or packing: grey stays grey and a palette stays a palette. Pixels SHALL be the same as before this change. (SPEC.md: Definition of done, "Produces a correct result"; CLAUDE.md entry 70)
+A PNG that is not interlaced, has no alpha channel and no `tRNS` chunk, and has 8 bits or fewer per sample SHALL keep its own packed image data, byte for byte, with no decoding or packing: grey stays grey and a palette stays a palette. Pixels SHALL be the same as before this change. Every PDF object made for it SHALL be built from the library's values, never joined text. (SPEC.md: Definition of done, "Produces a correct result"; CLAUDE.md entry 70)
 
 #### Scenario: A plain PNG
 
 - **WHEN** `palette.png`, `grey-profile.png`, `animated.png` and a 6,000 by 6,000 RGB PNG of identical two-valued rows (120 KB) are converted
 - **THEN** each image stream holds the PNG's own IDAT bytes with `/Predictor 15`, PDF.js draws every pixel as pdf-lib decodes it, and the job on the 120 KB file ends within its same-run reference bound and under 30 s in Node, where `main` took about 20 s
 
+#### Scenario: A palette holding string marks
+
+- **WHEN** a palette PNG whose palette bytes include `(`, `)`, `\`, CR and LF is converted
+- **THEN** the palette is written as a hex string, the PDF passes `qpdf --check`, and every pixel draws as pdf-lib decodes it
+
 ### Requirement: A PNG is passed through only when it reads strictly
 
-A plain PNG SHALL be passed through only when the browser's strict decompressor reads its data to exactly the size its header gives, every row has a filter type from 0 to 4, its Adler-32 matches and its zlib header is plain. Any other PNG SHALL be decoded as today. (SPEC.md: Definition of done, "Output passes `qpdf --check`")
+A plain PNG SHALL be passed through only when the browser's strict decompressor reads its data to exactly the size its header gives, every row has a filter type from 0 to 4, its Adler-32 matches, its zlib header is plain, and the site's own count finds the stream ending exactly at the data's end. The check SHALL keep no decoded output. Any other PNG SHALL be decoded as today. (SPEC.md: Definition of done, "Output passes `qpdf --check`")
 
 #### Scenario: A PNG the strict decompressor refuses
 
-- **WHEN** a plain PNG whose data fflate reads but strict zlib refuses (a wrong Adler-32, or junk after the end of its stream) is converted
+- **WHEN** a plain PNG whose data fflate reads but strict zlib refuses (a wrong Adler-32) is converted
+- **THEN** it is decoded and packed as a decoded PNG, and every Flate stream in the PDF reads under strict zlib
+
+#### Scenario: Bytes after the stream
+
+- **WHEN** a plain PNG whose zlib stream is followed by more bytes, even its Adler-32 written again, is converted in Chromium or Firefox
 - **THEN** it is decoded and packed as a decoded PNG, and every Flate stream in the PDF reads under strict zlib
 
 ### Requirement: Packing a PNG is bounded
 
-A decoded PNG SHALL be packed by pdf-lib's own packing only while the job's pdf-lib packing budget, 32 MiB of colour and alpha data, holds the whole picture. Otherwise it SHALL be packed at level 1 by the site's own writer, into the same image and soft-mask dictionaries. (CLAUDE.md entries 68 to 70)
+A decoded PNG SHALL be packed by pdf-lib's own packing only while the job's pdf-lib packing budget, 32 MiB of colour and alpha data, holds the whole picture. Otherwise it SHALL be packed at level 1 by the site's own writer, into the same image and soft-mask dictionaries. Every colour profile SHALL be packed at level 1 by the site's own writer. (CLAUDE.md entries 68 to 70)
 
 #### Scenario: Ordinary pictures
 
 - **WHEN** every picture in `tests/fixtures/pictures/` that converts today is converted alone
-- **THEN** each decoded PNG's output is byte for byte as before, each passed-through PNG's is listed in the change's record, and every PDF passes `qpdf --check`
+- **THEN** each decoded PNG's output is byte for byte as before apart from its profile stream, each passed-through PNG's and each profile's change is listed in the change's record, and every PDF passes `qpdf --check`
 
 #### Scenario: Pictures that pack slowly
 
@@ -50,17 +84,27 @@ A decoded PNG SHALL be packed by pdf-lib's own packing only while the job's pdf-
 
 ### Requirement: A job's picture work is bounded
 
-Before any picture is decoded, the job SHALL count every PNG's work from its header. Past the budget, the job SHALL stop with the over-budget sentence and keep the list as it was. A PNG first counted as passed through that is then decoded SHALL be counted again as decoded. (SPEC.md: Privacy, limits and security; States every tool handles, "Engine fails"; CLAUDE.md entry 70)
+A file's picture work SHALL be counted from its header before any of its data is inflated, at reading and in the job. A file past the limit for it alone SHALL be refused at reading. A job past its limit SHALL stop with the over-budget words before any picture is inflated or decoded, keeping the list. A PNG counted as passed through that is then decoded SHALL be counted again as decoded. (SPEC.md: Privacy, limits and security; States every tool handles; CLAUDE.md entry 70)
+
+#### Scenario: A header that claims a huge picture
+
+- **WHEN** a small PNG whose zero-filled data sits under a header claiming 60,000 by 60,000 pixels is listed
+- **THEN** within 100 ms, with nothing inflated, its row reads "Too large to convert" and the page says "bomb.png would take this tool past what it can convert in one go." then "Save a copy with fewer pixels, and add the copy."
 
 #### Scenario: Crafted pictures past the budget
 
 - **WHEN** enough crafted RGBA PNGs to pass the budget are listed and "Convert and download" is pressed
-- **THEN** within a second, before any picture is decoded, the page says "These files would take this tool past what it can convert in one go. Convert fewer files at a time." and the list is as it was
+- **THEN** within a second, before any picture is inflated or decoded, the page says "These files would take this tool past what it can convert in one go. Convert fewer files at a time.", the failure heading takes focus, the sentence is announced, and "Go back to your files" returns the same list in the same order with the main button working
+
+#### Scenario: One file past the budget in the job
+
+- **WHEN** one file is listed and the job finds it past the budget, as when a plain PNG fails the strict check and is counted again as decoded
+- **THEN** the page says "<name> would take this tool past what it can convert in one go. Save a copy with fewer pixels, and add the copy." and the list is as it was
 
 #### Scenario: Ordinary sets still convert
 
-- **WHEN** the ordinary sets named in the change's design are converted
-- **THEN** none is refused, and each gives a PDF
+- **WHEN** 60 phone screenshots of 1,170 by 2,532 RGBA pixels, 20 screenshots of 3,840 by 2,160 RGBA pixels, or the other ordinary sets named in the change's design are converted
+- **THEN** none is refused, each has at least 15% of its limit to spare, and each gives a PDF
 
 #### Scenario: Requests stay as they were
 
