@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
 import { chosenPages, pageList, plainCopy, writeTurned } from '../../src/engines/plain';
 import type { EngineTools } from '../../src/engines/types';
+import { PackAllowance } from '../../src/engines/pack';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
@@ -56,7 +57,7 @@ describe('the shared plain copy', () => {
 describe('writing turned pages', () => {
   it('turns each group by its own angle in one write, with no list repeated', async () => {
     const { plain } = await plainCopy(tools, fixture('pages-500.pdf'), undefined);
-    const output = await writeTurned(tools, plain, { 1: [1, 2], 2: [3], 3: [4, 500] });
+    const output = await writeTurned(tools, plain, { 1: [1, 2], 2: [3], 3: [4, 500] }, new PackAllowance(plain.length));
     expect(await pageCount(output)).toBe(500);
     const shown = JSON.parse((await qpdfOn(output, ['--json=2', '--json-key=pages', '--json-key=qpdf'])).out) as { pages: { object: string }[]; qpdf: [unknown, Record<string, { value: { '/Rotate'?: number } }>] };
     const turn = (index: number) => shown.qpdf[1][`obj:${shown.pages[index]!.object}`]!.value['/Rotate'] ?? 0;

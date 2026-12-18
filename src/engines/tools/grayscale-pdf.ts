@@ -31,6 +31,7 @@
 
 import { decodeContent, editContent, maxContentBytes, nameValue, numberValue, PageTooLarge, type Edit, type Editor, type OperandRun, type Place, type Spend } from '../content';
 import { inspectPdf } from '../inspect';
+import { PackAllowance } from '../pack';
 import { readPages, sizeLimit, writePageUpdate, type PlainSource } from '../pages';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { OutputLimit } from '../qpdf';
@@ -1291,7 +1292,7 @@ export function makeRun(given: Partial<Limits> = {}): Engine<Options> {
     }
     append('}]}');
     // The pages fill the bar to 0.8; qpdf's write is reported from 75% (0.8 of the bar) and held at 95% until the check is done.
-    const output = writePageUpdate(qpdf, changes.limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(75 + percent / 5, 95) }));
+    const output = writePageUpdate(qpdf, changes.limit, new PackAllowance(file.length), (percent) => onProgress({ stage: 'writing', percent: Math.min(75 + percent / 5, 95) }));
     onProgress({ stage: 'writing', percent: 100 });
     return [output];
   };

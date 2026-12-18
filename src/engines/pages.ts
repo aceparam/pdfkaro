@@ -12,6 +12,7 @@
 // only a broken or crafted file reaches; past it the job stops with
 // `OutputLimit` (qpdf.ts).
 
+import type { PackAllowance } from './pack';
 import { cappedWrite, checkWritten, finished, OutputLimit, type Qpdf } from './qpdf';
 import { pageTree, treeDepthLimit } from './page-tree';
 import { freshQpdf } from './plain';
@@ -350,7 +351,26 @@ export type PlainSource = { plain?: Uint8Array };
  * write: it skips the structural check. Left out: no options, `generate`, and the check. An engine that writes an
  * intermediate file always ends with a checked write (Flatten PDF's tests show its last write runs the check).
  */
-export type PageUpdateWrite = { flags?: readonly string[]; objectStreams?: 'generate' | 'disable'; intermediate?: true };
+export type PageUpdateWrite = {
+  flags?: readonly string[];
+  objectStreams?: 'generate' | 'disable';
+  intermediate?: true;
+  /**
+   * For a write with `objectStreams: 'disable'` whose flags make qpdf draw new appearance streams of unfiltered text
+   * (Flatten PDF's and Fill a form's first writes): the field-text work the job measured (`work`, at most its 32 MiB,
+   * counted as the characters were given) and the annotation entries qpdf draws or flattens (`entries`). qpdf writes
+   * text escaped (`\(`, `\)`, `\\`, `\ddd`), so the charge counts each byte of the work `escapedText` times, plus
+   * `entryCharge` an entry for what qpdf writes around it (`pageUpdateCharge`). Left out, such a write asks no grant and
+   * packs at level 1.
+   */
+  fieldText?: { work: number; entries: number };
+};
+
+/** The most bytes qpdf writes for one byte of field text: four, as `\ddd` (bound-qpdf-packing, Build decision 9). */
+export const escapedText = 4;
+
+/** What a field-text write charges for each annotation entry qpdf draws or flattens, besides its text (bound-qpdf-packing, Build decision 9). */
+export const entryCharge = 64;
 
 /**
  * Writes an --update-from-json file into qpdf's memory as /update.json, in pieces, each counted against `limit` before
@@ -381,17 +401,35 @@ export function pageUpdateWriter(qpdf: Pick<Qpdf, 'append'>, max: number, limit:
 }
 
 /**
+ * What a page update's write packs, for its grant from the job's packing allowance (bound-qpdf-packing, design
+ * decision 3): /in.pdf is a plain copy (or a write from one), whose every stream qpdf already packed, so a write packs
+ * only the object text, when it generates object streams, and its update. So: the input's and the update's sizes with
+ * `generate`; with `disable`, the update's size plus four times the measured field-text work (qpdf may escape each
+ * character to four bytes) plus `entryCharge` a flattened or redrawn entry, or no charge (`undefined`) when that work is
+ * not known (bound-qpdf-packing, Build decision 9).
+ */
+export function pageUpdateCharge(qpdf: Pick<Qpdf, 'size'>, write: PageUpdateWrite = {}): number | undefined {
+  const { objectStreams = 'generate', fieldText } = write;
+  const update = qpdf.size('/update.json');
+  if (objectStreams === 'generate') return qpdf.size('/in.pdf') + update;
+  return fieldText === undefined ? undefined : update + escapedText * fieldText.work + entryCharge * fieldText.entries;
+}
+
+/**
  * Writes the update held in /update.json into the file held as /in.pdf, as
  * /out.pdf, capped at `limit`; removes /in.pdf and /update.json; checks the
  * result with qpdf's structural check, `checkWritten` (unless the write is `intermediate`); and gives its bytes. A write refused at the cap,
- * or a file past it, throws `OutputLimit`; any other failure is the engine's.
+ * or a file past it, throws `OutputLimit`; any other failure is the engine's. It packs at level 6 when its charge
+ * (`pageUpdateCharge`) fits what is left of the job's packing `allowance`, and at level 1 otherwise.
  */
-export function writePageUpdate(qpdf: Qpdf, limit: number, onWriting?: (percent: number) => void, write: PageUpdateWrite = {}): Uint8Array {
+export function writePageUpdate(qpdf: Qpdf, limit: number, allowance: PackAllowance, onWriting?: (percent: number) => void, write: PageUpdateWrite = {}): Uint8Array {
   const { flags = [], objectStreams = 'generate', intermediate } = write;
+  const charge = pageUpdateCharge(qpdf, write);
+  const pack = charge === undefined ? undefined : allowance.grant(charge);
   const written = cappedWrite(
     qpdf,
     limit,
-    (q) => callWithArgumentFile(q, ['--progress', '/in.pdf', '--update-from-json=/update.json', ...flags, `--object-streams=${objectStreams}`, '/out.pdf']),
+    (q) => callWithArgumentFile(q, ['--progress', '/in.pdf', '--update-from-json=/update.json', ...flags, `--object-streams=${objectStreams}`, '/out.pdf'], { pack }),
     onWriting,
   );
   if (!finished(written.code)) throw new Error(`qpdf could not write the new file (exit ${written.code}).`);

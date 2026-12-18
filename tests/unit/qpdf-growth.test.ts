@@ -20,7 +20,9 @@ async function standIn(): Promise<{ qpdf: Qpdf; size: () => number }> {
     get HEAP8() {
       return new Int8Array(memory.buffer);
     },
-    callMain(args: string[]): number {
+    callMain(given: string[]): number {
+      // The wrapper puts its packing level first (bound-qpdf-packing); the stand-in reads what follows it.
+      const args = given.filter((arg) => !arg.startsWith('--compression-level='));
       // Growing by nothing never calls grow, as qpdf's allocator does not when its heap has room.
       if (Number(args[1]) === 0) return 0;
       try {

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { createQpdf, OutputLimit, type Qpdf } from '../../src/engines/qpdf';
+import { losslessOptions } from '../../src/engines/shrink';
 import {
   longestNumber,
   callWithArgumentFile,
@@ -223,7 +224,7 @@ describe('reading chosen streams raw', () => {
 });
 
 describe('writing replaced streams', () => {
-  const lossless = ['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--compression-level=9', '--remove-unreferenced-resources=yes'];
+  const lossless = losslessOptions;
 
   async function replaceFirstImage(name: string, password?: string) {
     const file = fixture(name);
@@ -274,7 +275,7 @@ describe('writing replaced streams', () => {
 });
 
 describe('a capped write of replaced streams (Compress to a target size)', () => {
-  const lossless = ['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--compression-level=9', '--remove-unreferenced-resources=yes'];
+  const lossless = losslessOptions;
 
   it('writes the same file as without the cap, and passes write progress on, never backwards', async () => {
     const file = fixture('pages-500.pdf');

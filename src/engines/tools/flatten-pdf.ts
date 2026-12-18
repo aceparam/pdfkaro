@@ -29,6 +29,7 @@
 import { copyUnitsOf, copyWeigher, daFont, daLimit, drFontCopies, flag, fontDraws, fontPlace, fullNameWork, measureDrawings, reachedFieldsOf, resolverFor, textOf, widgetSettingsReader } from '../fields';
 import { readPdf } from '../inspect';
 import { outOfMemory } from '../../widget/memory';
+import { PackAllowance } from '../pack';
 import { pageUpdateWriter, readPages, treeDepthLimit, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { oneFileLimit } from '../qpdf';
@@ -176,6 +177,8 @@ export type FlattenPlan =
       /** Widgets qpdf draws itself, and entries left for the flattening, counted per page; for the size budget. */
       drawnWidgets: number;
       flattened: number;
+      /** The field-text work counted (at most the text work bound), as the characters were given: the first write's packing grant charges it as qpdf escapes it (`pageUpdateCharge`). */
+      textWork: number;
     };
 
 const numbers = (value: unknown, count: number): number[] | undefined =>
@@ -711,7 +714,7 @@ export function plan(read: PagesRead, bounds: Limits = limits, measured?: Readon
 
   // A drawing with /DecodeParms not yet measured: the caller measures every unmeasured drawing before qpdf reads any.
   if (mustMeasure.size > 0) return { kind: 'measure', ids: [...unmeasured] };
-  return { kind: 'flatten', arrays, planted, setNeed, wrappers, drawnWidgets, flattened: total };
+  return { kind: 'flatten', arrays, planted, setNeed, wrappers, drawnWidgets, flattened: total, textWork: work };
 }
 
 /**
@@ -1010,11 +1013,13 @@ export function makeRun(bounds: Limits = limits, budget: typeof budgetFor = budg
     if (chosen.kind === 'doubt' || chosen.kind === 'measure') throw new Error(refusedSentence);
     if (chosen.kind === 'nothing') return [];
     const limit = budget(plainBytes, chosen);
+    // One packing allowance for the job, from the visitor's file (bound-qpdf-packing).
+    const allowance = new PackAllowance(file.length);
 
     // 2. The first update and the flattening, in one call, with no object streams and no check (the last write checks).
     // Each qpdf lives only inside its step, so its memory is let go before the next step makes another.
     const flattened: PlainSource = {
-      plain: await flattenStep(tools, source, held, chosen, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(percent * 0.45, 45) })),
+      plain: await flattenStep(tools, source, held, chosen, limit, allowance, (percent) => onProgress({ stage: 'writing', percent: Math.min(percent * 0.45, 45) })),
     };
 
     // 3. Read again, clean up, write and check. The read is part of writing on the bar (45 to 50), so the line never goes back to reading.
@@ -1023,6 +1028,7 @@ export function makeRun(bounds: Limits = limits, budget: typeof budgetFor = budg
       tools,
       flattened,
       limit,
+      allowance,
       () => onProgress({ stage: 'writing', percent: 50 }),
       (percent) => onProgress({ stage: 'writing', percent: Math.min(50 + percent * 0.4, 90) }),
     );
@@ -1038,6 +1044,7 @@ async function flattenStep(
   held: { read?: PagesRead },
   chosen: Extract<FlattenPlan, { kind: 'flatten' }>,
   limit: number,
+  allowance: PackAllowance,
   onWriting: (percent: number) => void,
 ): Promise<Uint8Array> {
   const flattener = await freshQpdf(tools, source.plain!);
@@ -1046,11 +1053,19 @@ async function flattenStep(
   firstUpdate(held.read!, chosen, first.entry);
   first.close();
   delete held.read;
-  return writePageUpdate(flattener, limit, onWriting, { flags: flattenFlags, objectStreams: 'disable', intermediate: true });
+  // qpdf draws new field drawings of unfiltered text here and packs them: charged at four times the field-text work the plan counted, plus 64 B a flattened entry (`pageUpdateCharge`).
+  return writePageUpdate(flattener, limit, allowance, onWriting, { flags: flattenFlags, objectStreams: 'disable', intermediate: true, fieldText: { work: chosen.textWork, entries: chosen.flattened } });
 }
 
 /** Step 3: the flattened file read again, cleaned up, written with object streams and checked, on qpdfs made and let go here. */
-async function cleanUpStep(tools: EngineTools, flattened: PlainSource, limit: number, onRead: () => void, onWriting: (percent: number) => void): Promise<Uint8Array> {
+async function cleanUpStep(
+  tools: EngineTools,
+  flattened: PlainSource,
+  limit: number,
+  allowance: PackAllowance,
+  onRead: () => void,
+  onWriting: (percent: number) => void,
+): Promise<Uint8Array> {
   const again = await readPages(tools, flattened.plain!, { objects: true });
   onRead();
   const writer = await freshQpdf(tools, flattened.plain!);
@@ -1058,7 +1073,7 @@ async function cleanUpStep(tools: EngineTools, flattened: PlainSource, limit: nu
   const second = pageUpdateWriter(writer, again.max, limit);
   cleanUp(again, second.entry);
   second.close();
-  return writePageUpdate(writer, limit, onWriting);
+  return writePageUpdate(writer, limit, allowance, onWriting);
 }
 
 export const run: Engine<Options> = makeRun();

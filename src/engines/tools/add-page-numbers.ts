@@ -16,6 +16,7 @@
 import type * as PdfLib from '@cantoo/pdf-lib';
 import { acceptedValue } from '../../widget/option-values';
 import { inspectPdf } from '../inspect';
+import { PackAllowance } from '../pack';
 import { passwordFrom, plainCopy } from '../plain';
 import { stampPages } from '../stamp';
 import type { Engine, EngineModule, Inspector } from '../types';
@@ -81,7 +82,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
   // The plain copy is handed over in an object, so the drawing step can let go of it once qpdf holds it.
   const copy: { plain?: Uint8Array; pages: number } = await plainCopy(tools, file, passwordFrom(options));
-  const output = await stampPages(tools, copy, {
+  const output = await stampPages(tools, copy, new PackAllowance(file.length), {
     // Each run of up to 2,000 layer pages embeds the standard Helvetica once; no font goes into the file.
     prepare: (doc, lib) => doc.embedFont(lib.StandardFonts.Helvetica),
     draw: (page, area, index, font, lib) => drawNumber(lib, page, area, String(index + 1), position, font),

@@ -36,6 +36,7 @@ import { inspectPdf } from '../inspect';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { OutputLimit } from '../qpdf';
 import { entryText, isDict, isRef, opening, type Dict, type ObjectEntry } from '../qpdf-json';
+import { PackAllowance } from '../pack';
 import { readPages, sizeLimit, UnsafePage, writePageUpdate, type PagePlace, type PlainSource } from '../pages';
 import type { Engine, EngineModule, Inspector } from '../types';
 
@@ -578,7 +579,7 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
     if (piece.length > 0) append(`,${piece.join(',')}`);
     append('}]}');
     // The pages fill the bar to 0.8; qpdf's write is reported from 75% (0.8 of the bar) and held at 95% until the check is done.
-    const output = writePageUpdate(qpdf, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(75 + percent / 5, 95) }));
+    const output = writePageUpdate(qpdf, limit, new PackAllowance(file.length), (percent) => onProgress({ stage: 'writing', percent: Math.min(75 + percent / 5, 95) }));
     onProgress({ stage: 'writing', percent: 100 });
     return [output];
   };

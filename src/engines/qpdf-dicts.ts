@@ -58,6 +58,8 @@ export type Dictionaries = {
    * cross-reference table makes qpdf print a warning.
    */
   clean?: boolean;
+  /** The listing's length in bytes as qpdf wrote it: the bound a compress tool's packing charge puts on object text (bound-qpdf-packing). */
+  bytes?: number;
 };
 
 /**
@@ -130,7 +132,9 @@ export function listDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], li
   }
   if (!finished(written.code)) return 'failed';
   try {
-    const text = new TextDecoder().decode(qpdf.read('/dicts.json'));
+    const listing = qpdf.read('/dicts.json');
+    const bytes = listing.length;
+    const text = new TextDecoder().decode(listing);
     qpdf.remove('/dicts.json');
     const longest = numbers ? longestNumber(text) : undefined;
     const parsed: unknown = JSON.parse(text);
@@ -152,7 +156,7 @@ export function listDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], li
       else if ('value' in entry) found.set(id, { value: entry.value });
     }
     const clean = written.code === 0 && written.printed.trim() === '';
-    return { max, objects: found, trailer, clean, ...(longest !== undefined ? { longestNumber: longest } : {}) };
+    return { max, objects: found, trailer, clean, bytes, ...(longest !== undefined ? { longestNumber: longest } : {}) };
   } catch (error) {
     if (outOfMemoryHere(error)) throw error;
     return 'failed';

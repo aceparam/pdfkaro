@@ -30,6 +30,7 @@
 // shares without drawing; this file holds only the drawing step.
 
 import type * as PdfLib from '@cantoo/pdf-lib';
+import type { PackAllowance } from './pack';
 import { OutputLimit } from './qpdf';
 import { freshQpdf } from './plain';
 import { entryText, isDict, opening, type Dict, type QpdfEntry } from './qpdf-json';
@@ -306,8 +307,9 @@ export function sharedText(bytes: number): number {
  * budget the job stops with `OutputLimit`. What every run shares
  * (`sharedBytes`) is counted once, at its encoded size, as the new file holds
  * it; the update, which carries it as base64, is allowed that much more.
+ * The write packs at level 6 within the job's packing `allowance` (`writePageUpdate`).
  */
-export async function stampPages<Run>(tools: EngineTools, source: PlainSource, steps: StampSteps<Run>): Promise<Uint8Array> {
+export async function stampPages<Run>(tools: EngineTools, source: PlainSource, allowance: PackAllowance, steps: StampSteps<Run>): Promise<Uint8Array> {
   if (!source.plain) throw new Error('No file was given to draw on.');
   // Both settings are checked before anything is read, so a key outside the list never reaches a page.
   const leave: readonly string[] = steps.leave ?? [];
@@ -406,7 +408,7 @@ export async function stampPages<Run>(tools: EngineTools, source: PlainSource, s
     layers.length = 0;
   }
   append('}]}');
-  return writePageUpdate(qpdf, limit, steps.onWriting);
+  return writePageUpdate(qpdf, limit, allowance, steps.onWriting);
 }
 
 async function missing(): Promise<never> {

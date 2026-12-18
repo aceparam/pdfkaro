@@ -26,9 +26,15 @@ const password = 'open-sesame';
 const noSmaller = 'This file could not be made smaller.';
 const noSmallerAdvice = 'It may already be compressed, or its pictures are of a kind this tool leaves alone. The questions below say more.';
 
-/** One page and an 8 MiB stream stored unpacked, each byte "a" or "b" from a fixed sequence: slow for qpdf to pack. */
+/** One page and a 24 MiB stream stored unpacked, each byte "a" or "b" from a fixed sequence: slow for qpdf to pack. */
+// Built once per test worker (bound-qpdf-packing, design decision 10).
+let slowFile: Buffer | undefined;
 function slowToPack(): Buffer {
-  const data = Buffer.alloc(8 * 1024 * 1024);
+  slowFile ??= makeSlowToPack();
+  return slowFile;
+}
+function makeSlowToPack(): Buffer {
+  const data = Buffer.alloc(24 * 1024 * 1024);
   let seed = 11;
   for (let at = 0; at < data.length; at++) {
     seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
@@ -237,8 +243,10 @@ test.describe('compressing', () => {
   });
 
   // compress-bomb-attachment.pdf's 1 GB is no longer packed again past the count's budget (bound-stream-unpacking), so
-  // its job ends in under a second. A long write here is an 8 MiB stream stored unpacked whose bytes are each one of two
-  // letters, which qpdf packs at level 9 slowly (about 7 s a MiB).
+  // its job ends in under a second. A long write here is a 24 MiB stream stored unpacked whose bytes are each one of two
+  // letters. Its length depends on qpdf's default level under a grant (bound-qpdf-packing): the final write's charge,
+  // about 24 MiB plus the object text, fits the allowance (32 MiB + 8 × the file), so it packs at level 6, about
+  // 0.25 s a MiB.
   test('Cancel during a long write stops the job and lists the file again', async ({ page }) => {
     await open(page);
     await pickReady(page, { name: 'slow-to-pack.pdf', mimeType: 'application/pdf', buffer: slowToPack() });

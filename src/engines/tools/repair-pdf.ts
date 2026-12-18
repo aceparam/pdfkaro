@@ -30,6 +30,7 @@ import type * as PdfLib from '@cantoo/pdf-lib';
 import { decodeContent, decodesContent, maxContentBytes, PageTooLarge } from '../content';
 import { certificateEncrypted, inflateFrom, readPdf } from '../inspect';
 import { pageTree, pageTreeCounts } from '../page-tree';
+import { PackAllowance } from '../pack';
 import { freshQpdf, passwordFrom } from '../plain';
 import { cappedWrite, checkWritten, finished, oneFileLimit, OutputLimit, rewrite, type Qpdf } from '../qpdf';
 import { callWithArgumentFile, entryText, isDict, isRef, listBounded, maxDictionaryJson, maxListingGrowth, opening, passwordArgsFor, rawBatches, readDictionaries, readRawHere, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
@@ -879,6 +880,7 @@ async function sweep(
   given: Limits,
   onWriting: (percent: number) => void,
   writeLimit: number,
+  allowance: PackAllowance,
 ): Promise<{ bytes: Uint8Array; changed: boolean }> {
   // Past the listing cap there is nothing to list: no stream is judged and no page changed, and the update is empty.
   const dicts = readDictionaries(await fresh(plain), [], given.listingCap);
@@ -1044,17 +1046,24 @@ async function sweep(
   const entries: string[] = [];
   for (const [id, entry] of update) entries.push(entryText(id, entry));
   let index = 0;
+  // The update's size, its data files included: all this write packs, as the plain copy's streams are packed already
+  // and it writes no object streams (bound-qpdf-packing).
+  let updateBytes = 0;
   for (const [id, { dict, data }] of replacements) {
     const datafile = `/upd/${index++}`;
     qpdf.write(datafile, data);
+    updateBytes += data.length;
     entries.push(entryText(id, { stream: { dict, datafile } }));
     replacements.delete(id);
   }
-  qpdf.write('/update.json', new TextEncoder().encode(`${opening(dicts?.max ?? 0)}${entries.join(',')}}]}`));
+  const updateText = new TextEncoder().encode(`${opening(dicts?.max ?? 0)}${entries.join(',')}}]}`);
+  updateBytes += updateText.length;
+  qpdf.write('/update.json', updateText);
+  const pack = allowance.grant(updateBytes);
   const written = cappedWrite(
     qpdf,
     writeLimit,
-    (capped) => callWithArgumentFile(capped, ['--progress', '/in.pdf', '--update-from-json=/update.json', '--object-streams=disable', '/out.pdf']),
+    (capped) => callWithArgumentFile(capped, ['--progress', '/in.pdf', '--update-from-json=/update.json', '--object-streams=disable', '/out.pdf'], { pack }),
     onWriting,
   );
   if (!finished(written.code)) throw new RepairFailed();
@@ -1212,6 +1221,7 @@ export function makeRun(given: Limits = limits, { route }: { route?: 'pdflib' } 
     if (readable) {
       try {
         meter.add(file.length);
+        // No grant for either first copy: each starts from bytes qpdf has not written, so it packs at level 1.
         held.plain = await rewrite(tools, file, passwordArgs, ['--decrypt', '--object-streams=disable'], writing(0, 25), {
           failed: () => new RouteFailed(),
           limit: plainLimit(file.length),
@@ -1234,14 +1244,18 @@ export function makeRun(given: Limits = limits, { route }: { route?: 'pdflib' } 
     const { Inflate } = await need<Fflate>(tools, 'fflate');
     // The update and the final write are both capped from the plain copy's size, so the caps do not compound.
     const writeLimit = oneFileLimit(held.plain.length);
-    const swept = await sweep(held.plain, fresh, meter, Inflate, given, writing(25, 35), writeLimit);
+    // One packing allowance for the job, from the visitor's file (bound-qpdf-packing).
+    const allowance = new PackAllowance(file.length);
+    const swept = await sweep(held.plain, fresh, meter, Inflate, given, writing(25, 35), writeLimit, allowance);
     held.swept = swept.bytes;
     delete held.plain;
     const nothingToRepair = reads === 'clean' && copiedCleanly && !swept.changed;
 
     // The final write, with object streams, and a fresh qpdf's check; the swept copy is let go before the check.
     meter.add(held.swept.length);
-    const out = await rewrite(tools, held.swept, [], ['--object-streams=generate'], writing(35, 50), { failed: () => new RepairFailed(), limit: writeLimit });
+    // The swept copy is qpdf's own plain write, so generating object streams packs only its object text: its size.
+    const pack = allowance.grant(held.swept.length);
+    const out = await rewrite(tools, held.swept, [], ['--object-streams=generate'], writing(35, 50), { failed: () => new RepairFailed(), limit: writeLimit, pack });
     delete held.swept;
     onProgress({ stage: 'writing', percent: 55 });
     const final = await fresh(out);

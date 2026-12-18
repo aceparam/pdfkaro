@@ -12,6 +12,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
 import { createQpdf } from '../../src/engines/qpdf';
+import { PackAllowance } from '../../src/engines/pack';
+import { losslessOptions } from '../../src/engines/shrink';
 import { sizeTargets, type SizeTargetKey } from '../../src/widget/option-values';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -20,10 +22,13 @@ const makeQpdf = () => createQpdf(async () => require('@neslinesli93/qpdf-wasm')
 // One folder for every test process, outside the repo. Each file is written under a name of this process and then
 // moved into place, so processes making the same file at once never read one half written; a file already there is
 // kept. The version in the name changes whenever what is made here changes.
-const folder = join(tmpdir(), 'pdfkaro-target-files-v1');
+const folder = join(tmpdir(), 'pdfkaro-target-files-v3');
 export const targetPassword = 'open-sesame';
-/** qpdf's options for writing a file again without loss, as Compress PDF writes it (shrink.ts). */
-const lossless = ['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--compression-level=9', '--remove-unreferenced-resources=yes'];
+/**
+ * qpdf's options for writing a file again without loss, as Compress PDF writes it: imported, so they never drift. Its
+ * final write packs at level 6 under its packing grant (bound-qpdf-packing), so the packed file is written under one too.
+ */
+const lossless = losslessOptions;
 
 /** A tiny random number maker, so every file comes out the same. */
 function seeded(seed: number) {
@@ -133,13 +138,14 @@ async function packedText(around: number, seed: number): Promise<Buffer> {
     stream('', Buffer.from(lines.join('\n'), 'latin1')),
     Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
   ]);
-  return Buffer.from(await qpdfWrite(file, lossless));
+  return Buffer.from(await qpdfWrite(file, lossless, true));
 }
 
-async function qpdfWrite(file: Buffer | Uint8Array, args: string[]): Promise<Uint8Array> {
+async function qpdfWrite(file: Buffer | Uint8Array, args: string[], granted = false): Promise<Uint8Array> {
   const qpdf = await makeQpdf();
   qpdf.write('/in.pdf', file);
-  const { code } = qpdf.call(['/in.pdf', ...args, '/out.pdf']);
+  const pack = granted ? new PackAllowance(file.length).grant(file.length) : undefined;
+  const { code } = qpdf.call(['/in.pdf', ...args, '/out.pdf'], { pack });
   if (code !== 0 && code !== 3) throw new Error(`qpdf exit ${code}`);
   return qpdf.read('/out.pdf');
 }
