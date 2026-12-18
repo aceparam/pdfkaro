@@ -100,8 +100,8 @@ The tests of section 1 are written first and seen failing against `main` before 
 ## 6. Checks, review and records
 
 - [x] 6.1 Run every command under "Commands" in CLAUDE.md and `openspec validate --all --strict`.
-- [ ] 6.2 Run the review panel stage 2 (review-panel skill) and resolve every finding.
-- [ ] 6.3 Write the design's "As built" and add the compress note to the page text review in issue #7. After merging, add the CLAUDE.md entry and update entry 67's lines:
+- [x] 6.2 Run the review panel stage 2 (review-panel skill) and resolve every finding.
+- [x] 6.3 Write the design's "As built" and add the compress note to the page text review in issue #7. After merging, add the CLAUDE.md entry and update entry 67's lines:
   - `bound-stream-unpacking` done;
   - `bound-object-streams` still blocks launch;
   - `bound-jpeg-scans` and `bound-own-pruning` are left for later and do not block launch;
