@@ -93,9 +93,9 @@ The tests of section 1 are written first and seen failing against `main` before 
 
 ## 5. End-to-end and no-upload
 
-- [ ] 5.1 On Rotate PDF, in phone and desktop (Firefox in CI): pick the one-step Flate array file built in the test, and see the too-many-parts notice; then pick an ordinary file, which reads as ready. This runs under the shared no-upload watch, with the worker's console empty.
-- [ ] 5.2 Compress PDF e2e on the predictor file: the result shows the note first. Screenshots at 360px and 1280px go in the pull request.
-- [ ] 5.3 `uniform-requests.spec.ts` stays green on every page, with the crafted file included on `/rotate-pdf`.
+- [x] 5.1 On Rotate PDF, in phone and desktop (Firefox in CI): pick the one-step Flate array file built in the test, and see the too-many-parts notice; then pick an ordinary file, which reads as ready. This runs under the shared no-upload watch, with the worker's console empty.
+- [x] 5.2 Compress PDF e2e on the predictor file: the result shows the note first. Screenshots at 360px and 1280px go in the pull request.
+- [x] 5.3 `uniform-requests.spec.ts` stays green on every page, with the crafted file included on `/rotate-pdf`.
 
 ## 6. Checks, review and records
 

@@ -26,6 +26,7 @@ import { hostile } from '../unit/repair-helpers';
 import * as bombs from '../unit/pdfjs-bombs';
 import { drawingBombForm, edgeDrawingsForm } from '../unit/flatten-files';
 import { repeatedDrawing } from '../unit/bounded-check-helpers';
+import { flateArrayFile } from './repack-files';
 import { sizeTargets, type SizeTargetKey } from '../../src/widget/option-values';
 import { overHeading, pageTarget, underHeading } from '../../src/widget/target';
 
@@ -133,6 +134,13 @@ const capCrop = await madeFile('pdfkaro-cap-crop-300m-v1.pdf', () => bombs.three
 const repeatedShared = await madeFile('pdfkaro-repeated-shared-v1.pdf', async () => repeatedDrawing({ pages: 2, refs: 7, resources: 'shared' }));
 
 /**
+ * A drawing stored as a Flate array over 256 MiB of zeros (bound-stream-unpacking, task 5.3), made once outside the
+ * repo: turned away at reading as too many parts, after a count that reads raw data on the reading's own qpdf, so the
+ * pick fetches what every pick fetches.
+ */
+const repackArray = await madeFile('pdfkaro-repack-flate-array-v1.pdf', async () => flateArrayFile());
+
+/**
  * Each target page's inputs, over that page's target (target-files.ts): a file that fits once compressed, one still
  * over at the floor, a packed text-only file (no new file), a protected file with its password, the shared
  * failing-job file padded over the target (on these pages it ends with no new file, as on Compress PDF), and held
@@ -174,7 +182,7 @@ const inputs: Record<string, Input[]> = {
   '/extract-pdf-pages': [...pdfPicks, ...pdfJobs],
   '/delete-pdf-pages': [...pdfPicks, lyingTree, ...pdfJobs],
   '/rearrange-pdf-pages': [...pdfPicks, ...pdfJobs],
-  '/rotate-pdf': [...pdfPicks, ...pdfJobs],
+  '/rotate-pdf': [...pdfPicks, { label: 'a Flate array over 256 MiB of zeros (too many parts to check)', files: [repackArray], job: false }, ...pdfJobs],
   // Crop draws every page in its job: a form with values, every script, a character map asked for and refused (the
   // job finishes with no page cropped), and a file whose job fails at the page-reading cap, as on the stamp pages.
   '/crop-pdf': [
