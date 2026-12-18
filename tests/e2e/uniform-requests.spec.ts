@@ -163,7 +163,7 @@ async function targetInputs(key: SizeTargetKey): Promise<Input[]> {
     { label: `a packed text-only file over ${key} (no new file)`, files: [files.packed], job: true, expect: 'no-file' },
     { label: `a protected photo over ${key}, with its password`, files: [files.protectedFits], password: targetPassword, job: true, expect: 'done' },
     // The kept path (bound-stream-unpacking, stage 2), on one target page: 201 KB, still over 100 KB at 136 KB.
-    ...(key === '100kb' ? [{ label: 'a costly predictor stream kept as it is (the kept note, still over 100kb)', files: [repackPredictor], job: true, expect: 'over' } as const] : []),
+    ...(key === '100kb' ? [{ label: 'a costly predictor stream kept as it is (the kept note, still over 100kb)', files: [repackPredictor], job: true, expect: 'over' } satisfies Input] : []),
     // Padded over the target, its listing still passes the cap: turned away at reading (fix-page-tree-counts).
     { label: `compress-json-bomb.pdf, padded over ${key} (too many parts to check)`, files: [files.failing], job: false },
   ];
