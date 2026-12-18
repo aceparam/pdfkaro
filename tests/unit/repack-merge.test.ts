@@ -1,6 +1,8 @@
 // Merge PDF's total across files (bound-stream-unpacking, task 1.6, design decision 6): each file is read with its own
 // budget, so a merge of 20 files each just within it costs at most 20 times one file's share, plus a same-run margin;
 // and the same file one step larger is turned away at reading. Imports nothing from repack.ts, so it runs against main.
+// On main the timing half would pass too (each file is unpacked once, so the total is linear there as well); what fails
+// first on main is the `past` file, which reads as ready there instead of too many parts.
 
 import { describe, expect, test } from 'vitest';
 import { readPdf } from '../../src/engines/inspect';

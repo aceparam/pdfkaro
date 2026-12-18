@@ -119,10 +119,10 @@ export function filterProblemIn(source: FilterSource): 'packed' | undefined {
   return undefined;
 }
 
-export type Steps = { unpacking: number; predicted: boolean };
+type Steps = { unpacking: number; predicted: boolean };
 
 /** The unpacking steps of a resolved /Filter value (a name or an array of names; anything else is not unpacked), stopping at two. */
-export function stepsOf(filter: unknown, resolve: (value: unknown) => unknown): Steps {
+function stepsOf(filter: unknown, resolve: (value: unknown) => unknown): Steps {
   const steps: Steps = { unpacking: 0, predicted: false };
   const count = (name: unknown) => {
     if (typeof name !== 'string') return;
