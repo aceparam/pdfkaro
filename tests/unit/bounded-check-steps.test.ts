@@ -2,14 +2,13 @@
 // each shape (and that a page selection it lets qpdf prune stays quick), Repair PDF's "nothing to repair", and a guard
 // that no engine runs `--check` again.
 
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { freshQpdf } from '../../src/engines/plain';
 import { pruneBudget, pruneMode, type Removal } from '../../src/engines/page-resources';
 import { checkWritten, finished, type Qpdf } from '../../src/engines/qpdf';
 import type { EngineModule, EngineTools } from '../../src/engines/types';
 import { flateStream, repeatedDrawing, timed } from './bounded-check-helpers';
+import { engineCode } from './engine-code';
 import { allTools, pdfFixtures } from './engine-loads-helpers';
 import { writePdf, type Objects } from './page-tree-helpers';
 import { fixture, jsonOf, makeQpdf, password, qpdfOn, recordingTools } from './stamp-helpers';
@@ -447,11 +446,10 @@ describe('Repair PDF, nothing to repair (task 2.5)', () => {
 
 describe('no engine runs qpdf --check (task 2.6)', () => {
   it("names '--check' in no file under src/engines", () => {
-    const root = join(__dirname, '../../src/engines');
-    const files = (readdirSync(root, { recursive: true }) as string[]).filter((name) => name.endsWith('.ts'));
+    const files = engineCode();
+    expect(files.size).toBeGreaterThan(50);
     // Comments may name it; code may not.
-    const code = (name: string) => readFileSync(join(root, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-    const naming = files.filter((name) => /['"`]--check['"`]/.test(code(name)));
+    const naming = [...files].filter(([, code]) => /['"`]--check['"`]/.test(code)).map(([name]) => name);
     expect(naming).toEqual([]);
   });
 });

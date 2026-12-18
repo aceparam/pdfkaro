@@ -11,7 +11,20 @@
 //   a bounded call (`tests/unit/qpdf-growth.test.ts` holds a stand-in to the rule; `page-tree-reading.test.ts` the real
 //   glue). A glue that grew memory any other way would leave the bound silently off.
 
+import { useGrant, type PackGrant } from './pack';
 import type { EngineTools } from './types';
+
+/**
+ * The packing level every qpdf call starts with (bound-qpdf-packing, design decision 1): level 1, at most about 32 ms
+ * per MiB packed on any data measured. Put first by the wrapper's `call`, so no write can leave it out. A call that
+ * writes no file is unaffected (measured on `--show-npages`, `--json`, `--check` and the `/dev/null` check).
+ */
+export const quickPack = ['--compression-level=1'] as const;
+/**
+ * The level a call that holds a grant from its job's packing allowance (pack.ts) starts with: qpdf's own default, 6,
+ * always passed, as qpdf keeps the level of an earlier write for the whole instance (measured).
+ */
+export const grantedPack = ['--compression-level=6'] as const;
 
 /** The parts of the Emscripten module that are used here. */
 type QpdfModule = {
@@ -73,11 +86,17 @@ export type Qpdf = {
    * allocation fails) and `refusedGrowth` is true. For every step that reads a file's own bytes, which a crafted file
    * could otherwise make take far more memory than any genuine file needs (qpdf unpacks a whole object stream to read
    * any object in it, with no limit of its own): counting its pages and listing its dictionaries.
+   *
+   * Every call starts with `quickPack`, or with `grantedPack` when `pack` holds an unused grant from the job's packing
+   * allowance (each grant buys one call), so qpdf packs what it writes at level 1 unless a write could count it.
    */
-  call(args: string[], options?: { growth?: number }): { code: number; out: string; printed: string; refusedGrowth?: boolean };
+  call(args: string[], options?: CallOptions): { code: number; out: string; printed: string; refusedGrowth?: boolean };
   /** Called with each line qpdf prints while it runs, such as write progress. */
   onLine: ((line: string) => void) | null;
 };
+
+/** What a qpdf call may carry besides its arguments: a memory bound, and a grant to pack at level 6. */
+export type CallOptions = { growth?: number; pack?: PackGrant | undefined };
 
 /** Exit codes that mean qpdf finished: 0, or 3 when it finished with warnings. */
 export const finished = (code: number) => code === 0 || code === 3;
@@ -189,11 +208,22 @@ export async function rewrite(
     failed,
     limit = oneFileLimit(bytes.length),
     onCode,
-  }: { failed: string | (() => Error); limit?: number; /** Told qpdf's exit code once the write finished (0 or 3). */ onCode?: (code: number) => void },
+    pack,
+  }: {
+    failed: string | (() => Error);
+    limit?: number;
+    /** Told qpdf's exit code once the write finished (0 or 3). */
+    onCode?: (code: number) => void;
+    /**
+     * A grant to pack at level 6, for a write whose input is a copy qpdf already wrote plain (Repair PDF's final
+     * write). A rewrite of a visitor's own bytes never has one: what it packs is not known before it runs.
+     */
+    pack?: PackGrant | undefined;
+  },
 ): Promise<Uint8Array> {
   const writer = await qpdfFrom(tools);
   writer.write('/in.pdf', bytes);
-  const written = cappedWrite(writer, limit, (qpdf) => qpdf.call(rewriteArgs(passwordArgs, extraArgs)), onWriting);
+  const written = cappedWrite(writer, limit, (qpdf) => qpdf.call(rewriteArgs(passwordArgs, extraArgs), { pack }), onWriting);
   if (!finished(written.code)) {
     if (saidInvalidPassword(written.printed)) throw new Error('A password did not open the file.');
     // A function makes the tool's own error (Repair PDF's `RepairFailed`); a string is the tool's fixed sentence.
@@ -280,7 +310,9 @@ export async function createQpdf(load: () => Promise<unknown>, wasm: string): Pr
       };
       return true;
     },
-    call(args, { growth } = {}) {
+    call(args, { growth, pack } = {}) {
+      // The packing level first, always: qpdf keeps a level for the whole instance once a write has used it.
+      const level = useGrant(pack) ? grantedPack : quickPack;
       out = '';
       printed = '';
       lines.out = [];
@@ -290,7 +322,7 @@ export async function createQpdf(load: () => Promise<unknown>, wasm: string): Pr
       if (growth !== undefined) bound.start ??= module.HEAP8?.buffer.byteLength;
       const held = growth === undefined ? undefined : holdGrowth(growth);
       try {
-        code = module.callMain(args);
+        code = module.callMain([...level, ...args]);
       } catch (error) {
         // qpdf leaves through exit(), which Emscripten may throw as an exit status. Out of memory it may abort
         // instead: with its growth refused, that is the refusal's answer, not an error of this code.

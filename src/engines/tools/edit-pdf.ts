@@ -25,6 +25,7 @@ import type * as PdfLib from '@cantoo/pdf-lib';
 import { inspectPdf } from '../inspect';
 import { acceptedContents, acceptedPlacements, fitPlace, PlacementRefused, placeToLayer } from '../places';
 import type { Place } from '../../widget/option-values';
+import { PackAllowance } from '../pack';
 import { passwordFrom, plainCopy } from '../plain';
 import { stampPages } from '../stamp';
 import type { Engine, EngineModule, Inspector } from '../types';
@@ -141,7 +142,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   }
   for (const list of byPage.values()) list.sort((a, b) => a.rank - b.rank || a.added - b.added);
 
-  const output = await stampPages(tools, copy, {
+  const output = await stampPages(tools, copy, new PackAllowance(file.length), {
     only: (index) => byPage.has(index),
     budget: 'chosen',
     leave: ['/Thumb'],

@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import * as fflate from 'fflate';
 import { pictureWork } from '../../src/engines/picture-work';
 import { fflateTool, fixture, tools as baseTools } from './stamp-helpers';
+import { PackAllowance } from '../../src/engines/pack';
 
 const tools = { ...baseTools, fflate: fflateTool };
 
@@ -106,7 +107,7 @@ describe('the same box on every kind of page', { timeout: 120_000 }, () => {
     const plain = (await plainCopy(tools, file, undefined)).plain;
     const { pages } = await readPages(tools, plain);
     const place = { page: 1, left: hundredthsOf(10), top: hundredthsOf(10), width: hundredthsOf(30), height: hundredthsOf(20) };
-    const drawn = await stampPages(tools, { plain }, {
+    const drawn = await stampPages(tools, { plain }, new PackAllowance(file.length), {
       prepare: async () => undefined,
       draw(layer, area, index, _run, lib) {
         const box = placeToLayer(place, pages[index]!.place);

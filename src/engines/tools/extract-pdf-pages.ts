@@ -10,6 +10,7 @@
 // which Delete pages uses too.
 
 import { pruneMode } from '../page-resources';
+import { PackAllowance } from '../pack';
 import { chosenPages, freshQpdf, keepPages, passwordFrom, plainCopy } from '../plain';
 import type { Engine, EngineModule, Inspector } from '../types';
 import { inspectPdf } from '../inspect';
@@ -25,7 +26,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   const { plain, pages } = await plainCopy(tools, file, passwordFrom(options));
   const chosen = chosenPages(pages, options.pages);
   onProgress({ stage: 'writing', percent: 0 });
-  const output = await keepPages(tools, plain, chosen, await pruneMode(tools, () => freshQpdf(tools, plain)));
+  const output = await keepPages(tools, plain, chosen, await pruneMode(tools, () => freshQpdf(tools, plain)), new PackAllowance(file.length));
   onProgress({ stage: 'writing', percent: 100 });
   return [output];
 };

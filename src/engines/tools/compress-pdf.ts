@@ -12,8 +12,10 @@
 // `../shrink.ts`, shared with other tools that make pictures smaller.
 //
 // Then qpdf writes the whole file again without loss: object streams, every
-// compressed stream compressed again at the highest level, uncompressed streams
-// compressed, and resources nothing uses removed. A file opened with its
+// compressed stream compressed again, uncompressed streams compressed, and
+// resources nothing uses removed. It packs at level 6 when what it packs,
+// counted on the listing, fits the job's packing allowance, and at level 1 past
+// it (bound-qpdf-packing). A file opened with its
 // password is written with the same password and restrictions. The file is
 // written afresh, so earlier saved versions inside it are not kept and a
 // digital signature stops being valid, as the page says.
@@ -22,10 +24,12 @@
 // the page says the file could not be made smaller.
 
 import { inspectPdf } from '../inspect';
+import { PackAllowance } from '../pack';
 import { freshQpdf, passwordFrom } from '../plain';
 import { passwordArgsFor, rawBatches, readDictionaries, readRawStreams, writeUpdate, type Dictionaries, type StreamReplacement } from '../qpdf-json';
 import {
   chargeKept,
+  compressPackCharge,
   countHeld,
   keepBelow,
   listCandidates,
@@ -118,8 +122,10 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   // Past the count's budget, or with no listing, the file is written without --recompress-flate, and the result says so.
   if (count.over) onProgress({ stage: 'kept' });
   onProgress({ stage: 'writing', percent: 75 });
+  // The write's packing grant, counted on the listing before the replacements are handed to qpdf (bound-qpdf-packing).
+  const pack = new PackAllowance(file.length).grant(compressPackCharge(count, dicts, replacements));
   // A fresh qpdf, once the reading ones are let go.
-  const output = writeUpdate(await freshQpdf(tools, file), passwordArgs, max, replacements, losslessOptionsFor(count.over));
+  const output = writeUpdate(await freshQpdf(tools, file), passwordArgs, max, replacements, losslessOptionsFor(count.over), undefined, pack);
   replacements.clear();
   // No 100% here: the result follows at once, and a full bar beside "Writing" would say the work is done before it is.
   return output.length <= file.length * keepBelow ? [output] : [];

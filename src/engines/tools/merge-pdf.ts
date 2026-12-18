@@ -44,6 +44,8 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
     last = percent;
     onProgress({ stage: 'writing', percent });
   };
+  // No grant: this write starts from the visitors' own bytes, whose object streams and re-packed streams it packs with
+  // no size known before it runs, so it packs at level 1 (bound-qpdf-packing, design decision 3).
   const { code, printed } = qpdf.call(mergeArgs(files.length, options.passwords ?? []));
   qpdf.onLine = null;
   if (!finished(code)) {

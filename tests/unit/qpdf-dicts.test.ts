@@ -118,7 +118,7 @@ describe('listDictionaries', () => {
   it('reads a stand-in listing that fits', () => {
     const listed = listDictionaries(standIn({ json: goodJson, code: 0 }), [], 1 << 20);
     // Clean (bound-stream-unpacking decision 4): qpdf finished with no warning, so the dictionary bound may be trusted.
-    expect(listed).toEqual({ max: 3, objects: new Map([['1 0 R', { value: { '/Type': '/Catalog' } }]]), trailer: { '/Root': '1 0 R' }, clean: true });
+    expect(listed).toEqual({ max: 3, objects: new Map([['1 0 R', { value: { '/Type': '/Catalog' } }]]), trailer: { '/Root': '1 0 R' }, clean: true, bytes: new TextEncoder().encode(goodJson).length });
   });
 
   it('marks a listing with a warning, or one qpdf finished with warnings, as not clean', () => {

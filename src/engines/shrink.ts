@@ -30,8 +30,12 @@ export const keepBelow = 0.99;
 /** The most pixels a candidate picture may have. */
 export const maxPixels = 50_000_000;
 
-/** qpdf's options for writing the file again without loss. No --decrypt: a protected file keeps its password. */
-export const losslessOptions = ['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--compression-level=9', '--remove-unreferenced-resources=yes'];
+/**
+ * qpdf's options for writing the file again without loss. No --decrypt: a protected file keeps its password. No
+ * packing level: the qpdf wrapper sets it, level 6 under a grant from the job's packing allowance and level 1 past it
+ * (`compressPackCharge`, bound-qpdf-packing; level 9 took up to 8.3 s per MiB packed).
+ */
+export const losslessOptions = ['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--remove-unreferenced-resources=yes'];
 
 /**
  * qpdf's options for writing the file again without loss, with `--recompress-flate` left out when the count passed its
@@ -416,7 +420,47 @@ export function shrinkLossless(raw: Uint8Array, dict: Dict, candidate: Candidate
   const size = fittedSize(width, height, limit);
   const data = encodeLossless(decoded, size, fflate);
   if (data.length >= raw.length) return undefined;
-  return { dict: newDictionary(dict, size, '/FlateDecode'), data };
+  return { dict: newDictionary(dict, size, '/FlateDecode'), data, unpacked: unpackedSize(size, candidate) };
+}
+
+/** The bytes `encodeLossless` packs for a picture of `size`: what `--recompress-flate` unpacks and packs again. */
+export const unpackedSize = (size: { width: number; height: number }, candidate: Pick<Candidate, 'components'>) => size.width * size.height * candidate.components;
+
+/**
+ * What a compress tool's final write packs, in bytes, for its grant from the job's packing allowance (bound-qpdf-packing,
+ * design decision 3), counted on the listing it already made, with no qpdf instance added:
+ * - every stream `--recompress-flate` unpacks, when the write keeps it (`count.work`: the re-packed streams with it);
+ *   otherwise the streams qpdf's default write unpacks and packs again, at their dictionary bound;
+ * - every uncompressed stream's stated length (qpdf compresses them);
+ * - twice the listing's length, the bound on the object text put into object streams (qpdf's JSON writes a string's
+ *   `(` and `)` as one byte each, where the object text escapes them);
+ * - each replacement's unpacked size: a lossless picture's (`unpacked`), which `--recompress-flate` packs again; a JPG
+ *   (`/DCTDecode`) is copied as it is, so nothing.
+ * Infinity, so no grant, with no listing or for any part not known.
+ */
+export function compressPackCharge(count: Pick<RecompressCount, 'over' | 'work'>, dicts: Dictionaries | null, replacements: ReadonlyMap<string, StreamReplacement>): number {
+  if (!dicts || dicts.bytes === undefined) return Number.POSITIVE_INFINITY;
+  let charge = 2 * dicts.bytes;
+  if (!count.over) charge += count.work;
+  else {
+    const plan = countedStreams(listingSource(dicts), 'repack');
+    if (plan === 'packed') return Number.POSITIVE_INFINITY;
+    for (const stream of plan) charge += boundOf(stream).work;
+  }
+  for (const [id, entry] of dicts.objects) {
+    if (!('stream' in entry) || replacements.has(id)) continue;
+    // A filter given by reference is read through it (one step: a reference to a reference names no filter).
+    const given = entry.stream.dict['/Filter'];
+    const held = isRef(given) ? dicts.objects.get(given) : undefined;
+    const filter = isRef(given) ? (held && 'value' in held ? held.value : undefined) : given;
+    if (typeof filter === 'string' || (Array.isArray(filter) && filter.length > 0)) continue;
+    charge += statedLength(entry.stream.dict, dicts.objects) ?? Number.POSITIVE_INFINITY;
+  }
+  for (const { dict, unpacked } of replacements.values()) {
+    if (dict['/Filter'] === '/DCTDecode') continue;
+    charge += unpacked ?? Number.POSITIVE_INFINITY;
+  }
+  return charge;
 }
 
 /** A stream's stated length: a number, or a reference to one. */

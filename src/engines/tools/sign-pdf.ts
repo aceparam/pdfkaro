@@ -51,6 +51,7 @@ import {
 import { inspectPdf } from '../inspect';
 import { acceptedPicture, jpegForPdf, orientedMatrix, pictureOutcome, pngForPdf, readPicture, shownSize, type Orientation } from '../picture';
 import { pdfLibWork, workProblem } from '../picture-work';
+import { PackAllowance } from '../pack';
 import { passwordFrom, plainCopy } from '../plain';
 import { pdfNumber } from '../pages';
 import { OutputLimit, stampPages } from '../stamp';
@@ -407,7 +408,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   // The plain copy is handed over in an object, so the drawing step can let go of it once qpdf holds it.
   const copy: { plain?: Uint8Array; pages: number } = await plainCopy(tools, file, passwordFrom(options));
   try {
-    const output = await stampPages(tools, copy, {
+    const output = await stampPages(tools, copy, new PackAllowance(file.length), {
       only: (index, total) => page === 'every' || index === (page === 'first' ? 0 : total - 1),
       sharedBytes: sharedSize(plan),
       prepare: (doc, lib) => signatureForm(doc, lib, plan),

@@ -13,12 +13,14 @@
 // by qpdf without loss; a password and restrictions are kept, as Compress PDF keeps them.
 
 import { inspectPdf } from '../inspect';
+import { PackAllowance } from '../pack';
 import { freshQpdf, passwordFrom } from '../plain';
 import { oneFileLimit, OutputLimit } from '../qpdf';
 import { passwordArgsFor, rawBatches, readDictionaries, readRawStreams, writeUpdate, type Dict, type StreamReplacement } from '../qpdf-json';
 import { fittedSize } from '../resample';
 import {
   chargeKept,
+  compressPackCharge,
   countHeld,
   decodeJpeg,
   decodeLossless as realDecodeLossless,
@@ -35,6 +37,7 @@ import {
   pixelsPerInch,
   recompressProblem,
   statedLength,
+  unpackedSize,
   type Candidate,
   type DecodedJpeg,
   type PictureDecoder,
@@ -265,6 +268,8 @@ export async function shrinkToBytes(
     count = await recompressProblem(listing, passwordArgs, dicts, new Set(kept.map(({ id }) => id)), file.length, tools);
   }
   const max = dicts?.max ?? 0;
+  // One packing allowance for the job: each of its at most three writes asks a grant from it.
+  const allowance = new PackAllowance(file.length);
   const steps = trace.plan?.steps ?? [];
   const byId = new Map(kept.map((each) => [each.id, each]));
   const needsJpeg = kept.some((each) => each.kind === 'jpeg');
@@ -448,10 +453,20 @@ export async function shrinkToBytes(
     sayKept();
     progress.writing(band.qpdf[0]);
     // A fresh qpdf, once the reading ones are let go.
-    const bytes = writeUpdate(await freshQpdf(tools, file), passwordArgs, max, replacements, losslessOptionsFor(count.over), {
-      bytes: cap,
-      onWriting: (percent) => progress.writing(scale(band.qpdf, percent / 100)),
-    });
+    // Each write's packing grant, from the job's one allowance, counted on the listing (bound-qpdf-packing).
+    const pack = allowance.grant(compressPackCharge(count, dicts, replacements));
+    const bytes = writeUpdate(
+      await freshQpdf(tools, file),
+      passwordArgs,
+      max,
+      replacements,
+      losslessOptionsFor(count.over),
+      {
+        bytes: cap,
+        onWriting: (percent) => progress.writing(scale(band.qpdf, percent / 100)),
+      },
+      pack,
+    );
     replacements.clear();
     return { bytes, handed };
   }
@@ -478,7 +493,7 @@ export async function shrinkToBytes(
     const size = sizeAt(picture, step);
     const data = lossless.encode(decoded, size, fflate!);
     if (data.length >= raw.length) return undefined;
-    return { dict: newDictionary(picture.dict, size, '/FlateDecode'), data };
+    return { dict: newDictionary(picture.dict, size, '/FlateDecode'), data, unpacked: unpackedSize(size, picture.candidate) };
   }
 
   const record = (step: number | null, bytes: Uint8Array, handed: Map<string, number>): number => {
