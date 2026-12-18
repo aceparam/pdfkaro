@@ -564,7 +564,8 @@ describe('what the file keeps', () => {
   });
 
   it('is written with the lossless options and never decrypted', () => {
-    expect(losslessOptions).toEqual(['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--compression-level=9', '--remove-unreferenced-resources=yes']);
+    expect(losslessOptions).toEqual(['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--remove-unreferenced-resources=yes']);
+    expect(losslessOptions.join(' ')).not.toContain('--compression-level');
     expect(losslessOptions.join(' ')).not.toContain('decrypt');
   });
 });
