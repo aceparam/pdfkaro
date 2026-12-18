@@ -31,8 +31,40 @@ const predicted = new Set(['/FlateDecode', '/Fl', '/LZWDecode', '/LZW']);
  */
 export type FilterSource = { streams: Iterable<Dict>; value: (ref: string) => unknown };
 
-/** Thrown inside the check when a reference chain passes `referenceDepth`. */
-class TooDeep extends Error {}
+/** Thrown by a resolver from `resolverFor` when a reference chain passes `referenceDepth`. */
+export class TooDeep extends Error {}
+
+/**
+ * A value with its references followed through `lookup`, at most `referenceDepth` deep (shared with the re-pack count,
+ * bound-stream-unpacking). A loop or a missing object counts as null, as qpdf reads it; a longer chain throws
+ * `TooDeep`. Each reference is followed once for the resolver's life: its answer is remembered.
+ */
+export function resolverFor(lookup: (ref: string) => unknown): (value: unknown) => unknown {
+  const followed = new Map<string, unknown>();
+  return (value: unknown): unknown => {
+    if (!isRef(value)) return value;
+    const seen: string[] = [];
+    const visited = new Set<string>();
+    let current: unknown = value;
+    let answer: unknown = null;
+    while (isRef(current)) {
+      if (followed.has(current)) {
+        answer = followed.get(current);
+        break;
+      }
+      if (visited.has(current)) break;
+      if (seen.length === referenceDepth) throw new TooDeep();
+      seen.push(current);
+      visited.add(current);
+      const next = lookup(current);
+      if (next === undefined) break;
+      current = next;
+      if (!isRef(current)) answer = current;
+    }
+    for (const id of seen) followed.set(id, answer);
+    return answer;
+  };
+}
 
 /** `filterProblemIn` on the reading's listing. */
 export function filterProblem(listing: Dictionaries): 'packed' | undefined {
@@ -57,32 +89,7 @@ export function filterProblem(listing: Dictionaries): 'packed' | undefined {
  * Every parameters dictionary counts, wherever it sits, as qpdf applies them loosely.
  */
 export function filterProblemIn(source: FilterSource): 'packed' | undefined {
-  const followed = new Map<string, unknown>();
-  // A value with its references followed, at most `referenceDepth` deep. A loop or a missing object counts as null,
-  // as qpdf reads it; a longer chain throws `TooDeep`. Each reference is followed once.
-  const resolve = (value: unknown): unknown => {
-    if (!isRef(value)) return value;
-    const seen: string[] = [];
-    const visited = new Set<string>();
-    let current: unknown = value;
-    let answer: unknown = null;
-    while (isRef(current)) {
-      if (followed.has(current)) {
-        answer = followed.get(current);
-        break;
-      }
-      if (visited.has(current)) break;
-      if (seen.length === referenceDepth) throw new TooDeep();
-      seen.push(current);
-      visited.add(current);
-      const next = source.value(current);
-      if (next === undefined) break;
-      current = next;
-      if (!isRef(current)) answer = current;
-    }
-    for (const id of seen) followed.set(id, answer);
-    return answer;
-  };
+  const resolve = resolverFor(source.value);
   // Remembered by the resolved value itself, so any number of references to one array cost one walk.
   const stepsJudged = new WeakMap<object, Steps>();
   const parmsJudged = new WeakMap<object, boolean>();

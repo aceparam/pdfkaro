@@ -598,11 +598,16 @@ export function createHandler(deps: WorkerDeps) {
         pictureBytes[data.itemPictures.key] = data.itemPictures.files.map((entry) => (entry === null ? null : read.get(entry)!));
       }
       let outputs: Uint8Array[];
+      // The kept note is remembered for this job's `done`, never posted as progress (bound-stream-unpacking).
+      let kept = false;
       try {
         outputs = await engine.run(
           files,
           { ...data.options, ...pictureBytes, passwords: data.passwords },
-          (progress) => deps.post({ type: 'progress', requestId, progress }),
+          (signal) => {
+            if (signal.stage === 'kept') kept = true;
+            else deps.post({ type: 'progress', requestId, progress: signal });
+          },
           tools,
         );
       } catch (error) {
@@ -634,11 +639,11 @@ export function createHandler(deps: WorkerDeps) {
         outputs.length = 0;
         for (const name of Object.keys(entries)) delete entries[name];
         const moved = ownBuffers([zipped]);
-        deps.post({ type: 'done', requestId, outputs: moved.outputs, parts: total }, moved.transfer);
+        deps.post({ type: 'done', requestId, outputs: moved.outputs, parts: total, ...(kept ? { kept: true as const } : {}) }, moved.transfer);
         return;
       }
       const moved = ownBuffers(outputs);
-      deps.post({ type: 'done', requestId, outputs: moved.outputs }, moved.transfer);
+      deps.post({ type: 'done', requestId, outputs: moved.outputs, ...(kept ? { kept: true as const } : {}) }, moved.transfer);
     } catch (error) {
       // A reading failure is posted only once the pick set has settled (held to a limit), so the page never ends a
       // worker for it while the set's files are still arriving.

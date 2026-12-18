@@ -152,6 +152,46 @@ function serverProblem(text: string, tools: readonly Pick<Tool, 'id' | 'runsIn'>
   return null;
 }
 
+/** The pages whose tools can keep shared resources only left-out pages showed (bound-final-check, departure 9), by tool. */
+const keptResourcesPages = ['split-pdf', 'extract-pdf-pages', 'delete-pdf-pages'];
+/** The three pages' tools are named by their pages' slugs. */
+const keptResourcesTool: Record<string, string> = Object.fromEntries(keptResourcesPages.map((slug) => [slug, slug]));
+/** A page's name, as the registry gives it (the Privacy draft names each shown tool this way). */
+const pageName = (published: readonly Tool[], slug: string) => published.flatMap((tool) => tool.pages).find((page) => page.slug === slug)?.name ?? slug;
+/** Each page's sentence, and the draft's. */
+const keptResourcesSentences: Record<string, string> = {
+  'split-pdf': 'When pages share pictures, fonts and drawings, a new file can keep some that only other files’ pages show, mostly in large files.',
+  'extract-pdf-pages': 'When pages share pictures, fonts and drawings, the new file can bring along some that only the other pages showed, mostly in large files.',
+  'delete-pdf-pages': 'When pages share pictures, fonts and drawings, the new file can keep some that only the deleted pages showed, mostly in large files.',
+};
+const keptResourcesDraft = 'a new file can keep some that only pages you left out showed, mostly in large files.';
+
+/**
+ * The kept-resources guard (bound-stream-unpacking, design decision 8): while Split PDF, Extract pages or Delete pages
+ * is published, its page and the Privacy draft say that a new file can keep shared pictures, fonts and drawings that only
+ * left-out pages showed. Gives one sentence naming each page that no longer says so.
+ */
+function keptResourcesProblems(pages: Record<string, string>, draftText: string, published: readonly Tool[]): string[] {
+  const problems: string[] = [];
+  const shown = keptResourcesPages.filter((slug) => showsTool(published, keptResourcesTool[slug]!));
+  for (const slug of shown) {
+    // Markdown smart quotes: the page source may hold a straight apostrophe where the sentence has a curly one.
+    const source = pages[slug]!.replaceAll("'", '’');
+    if (!source.includes(keptResourcesSentences[slug]!)) problems.push(`The ${slug} page no longer says that a new file can keep shared pictures, fonts and drawings.`);
+  }
+  if (shown.length > 0 && !draftText.includes(keptResourcesDraft)) problems.push('The Privacy page no longer says that a new file can keep shared pictures, fonts and drawings.');
+  // The draft's sentence names each shown tool by its page name (stage 2, privacy).
+  const at = draftText.indexOf(keptResourcesDraft);
+  if (at >= 0) {
+    const sentence = draftText.slice(draftText.lastIndexOf('. ', at) + 1, at + keptResourcesDraft.length);
+    for (const slug of shown) {
+      const name = pageName(published, slug);
+      if (!sentence.includes(name)) problems.push(`The Privacy page's kept-resources sentence no longer names ${name}.`);
+    }
+  }
+  return problems;
+}
+
 /**
  * The tools a section must name: those with an option of one of `kinds`, plus `alsoIds`. A tool is named when the
  * section holds one of its page names. Gives the tools to add to the section and those to take out of it.
@@ -242,6 +282,31 @@ describe(`the Privacy page, ${draft.label}`, () => {
     it('Reorder pages: the new file keeps its title, author and other details, on both pages', () => {
       expect(text()).toContain('A new PDF can carry the old file’s title, author and other details');
       expect(tool('rearrange-pdf-pages')).toContain('The file keeps its title, author and other details');
+    });
+
+    it('Split PDF, Extract pages and Delete pages: kept shared resources are named on each page and in the draft (bound-stream-unpacking, decision 8)', () => {
+      const pages = Object.fromEntries(keptResourcesPages.map((slug) => [slug, tool(slug).replaceAll("'", '’')]));
+      expect(keptResourcesProblems(pages, text(), published)).toEqual([]);
+      // Taking the sentence out of any one of them fails, naming that page.
+      for (const slug of keptResourcesPages) {
+        if (!showsTool(published, keptResourcesTool[slug]!)) continue;
+        const without = { ...pages, [slug]: pages[slug]!.replace(keptResourcesSentences[slug]!, '') };
+        expect(keptResourcesProblems(without, text(), published), slug).toEqual([`The ${slug} page no longer says that a new file can keep shared pictures, fonts and drawings.`]);
+      }
+      if (keptResourcesPages.some((slug) => showsTool(published, keptResourcesTool[slug]!))) {
+        expect(keptResourcesProblems(pages, text().replace(keptResourcesDraft, ''), published)).toEqual(['The Privacy page no longer says that a new file can keep shared pictures, fonts and drawings.']);
+      }
+      // Taking one page's name out of the draft's sentence fails, naming that page.
+      for (const slug of keptResourcesPages) {
+        if (!showsTool(published, keptResourcesTool[slug]!)) continue;
+        const name = pageName(published, slug);
+        expect(text(), slug).toContain(name);
+        const whole = text();
+        const at = whole.indexOf(keptResourcesDraft);
+        const from = whole.lastIndexOf('. ', at) + 1;
+        const without = whole.slice(0, from) + whole.slice(from, at).replace(name, 'another tool') + whole.slice(at);
+        expect(keptResourcesProblems(pages, without, published), slug).toContain(`The Privacy page's kept-resources sentence no longer names ${name}.`);
+      }
     });
 
     it('PDF to JPG and PDF to PNG: the pictures hold no title, author or date, on all three pages', () => {

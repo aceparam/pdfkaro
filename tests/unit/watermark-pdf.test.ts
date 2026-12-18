@@ -10,14 +10,15 @@ import { PDFDocument, PDFName, PDFOperator, StandardFonts } from '@cantoo/pdf-li
 import { plainCopy } from '../../src/engines/plain';
 import { describe, expect, it } from 'vitest';
 import { descent, fullHeight, inspect, run, watermarkPlace } from '../../src/engines/tools/watermark-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
+import { shownProgress } from './signals';
 import { failureKind } from '../../src/workers/worker-core';
 import { changed, fixture, jsonOf, makeQpdf, open, password, pictures, pageStreams, qpdfOn, storedPlaces, streamText, texts, tools } from './stamp-helpers';
 
 const fifty = 'Confidential draft for review only - do not share.';
 
 async function watermark(file: Uint8Array, text: unknown = 'Draft', passwords: (string | undefined)[] = []) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await run([file], { text, passwords }, (step) => progress.push(step), tools);
   return { output: outputs[0]!, outputs, progress };
 }
@@ -199,7 +200,7 @@ describe('watermarking the shared test set', { timeout: 60_000 }, () => {
     expect(writing.slice(0, -1).every((percent) => percent >= 75 && percent <= 95)).toBe(true);
     // The bar never goes back and is full only once the file is written.
     const { progressFraction } = await import('../../src/widget/format');
-    const fractions = progress.map(progressFraction);
+    const fractions = shownProgress(progress).map(progressFraction);
     expect(fractions.slice(0, -1).every((fraction) => fraction < 1)).toBe(true);
     let highest = 0;
     for (const fraction of fractions) {

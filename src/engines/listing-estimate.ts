@@ -408,9 +408,12 @@ type Budget = { work: number };
  * is ready for it, while its output is read and handed to `take` alongside (never "write, then read", which can stall).
  * Gives true when the data ended cleanly, false when `take` said to stop; on a stop the reader is cancelled and the
  * writer aborted, with every promise handled. A failure of the decompressor is thrown, after both ends are let go.
- * Also used by page-resources.ts (bound-final-check), so every engine counts the browser's unpacking the same way.
+ * Also used by page-resources.ts (bound-final-check) and repack.ts (bound-stream-unpacking), so every engine counts the
+ * browser's unpacking the same way. `data` may be pieces given one at a time (each written 4 KiB at a time), so a step
+ * before it need not hold its whole output; `accepted`, when given, is told the length of each write once the
+ * decompressor has taken it, so a caller knows how much input was taken before a failure.
  */
-export async function unpack(start: InflateStart, data: Uint8Array, take: (chunk: Uint8Array) => boolean): Promise<boolean> {
+export async function unpack(start: InflateStart, data: Uint8Array | Iterable<Uint8Array>, take: (chunk: Uint8Array) => boolean, accepted?: (bytes: number) => void): Promise<boolean> {
   const { readable, writable } = start();
   const writer = writable.getWriter();
   const reader = readable.getReader();
@@ -425,11 +428,17 @@ export async function unpack(start: InflateStart, data: Uint8Array, take: (chunk
     stopped = true;
     ends.push(reader.cancel().catch(ignore), writer.abort().catch(ignore));
   };
+  const pieces: Iterable<Uint8Array> = data instanceof Uint8Array ? [data] : data;
   const writing = (async () => {
-    for (let at = 0; at < data.length; at += piece) {
-      await writer.ready;
-      if (stopped) return;
-      writer.write(data.subarray(at, Math.min(at + piece, data.length))).catch(ignore);
+    for (const given of pieces) {
+      for (let at = 0; at < given.length; at += piece) {
+        await writer.ready;
+        if (stopped) return;
+        const part = given.subarray(at, Math.min(at + piece, given.length));
+        const written = writer.write(part);
+        if (accepted) written.then(() => accepted(part.length), ignore);
+        else written.catch(ignore);
+      }
     }
     await writer.ready;
     if (!stopped) await writer.close();

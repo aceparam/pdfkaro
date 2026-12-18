@@ -32,8 +32,9 @@ import { certificateEncrypted, inflateFrom, readPdf } from '../inspect';
 import { pageTree, pageTreeCounts } from '../page-tree';
 import { freshQpdf, passwordFrom } from '../plain';
 import { cappedWrite, checkWritten, finished, oneFileLimit, OutputLimit, rewrite, type Qpdf } from '../qpdf';
-import { callWithArgumentFile, entryText, isDict, isRef, listBounded, maxDictionaryJson, maxListingGrowth, opening, passwordArgsFor, rawBatches, readDictionaries, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
+import { callWithArgumentFile, entryText, isDict, isRef, listBounded, maxDictionaryJson, maxListingGrowth, opening, passwordArgsFor, rawBatches, readDictionaries, readRawHere, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
 import { rebuild } from '../rebuild';
+import { countedStreams, listingSource, overlapProblem, repackProblem, type RawReader, type RepackSource } from '../repack';
 import { filterProblem, filterProblemIn, type FilterSource } from '../stream-filters';
 import type { Engine, EngineModule, EngineTools, InflateStart, InspectOutcome, Inspector } from '../types';
 import { inflateReadable, isZlib, type Fflate } from '../zlib';
@@ -571,6 +572,57 @@ const maxPagesJson = 64 * 1024 * 1024;
  * check looks at. Each indirect object is converted once, so the check is given the same value for the same reference.
  */
 export function pdflibFilterSource(lib: typeof PdfLib, doc: PdfLib.PDFDocument): FilterSource {
+  const { convert, value } = pdflibConverter(lib, doc);
+  const { PDFStream } = lib;
+  const indirect = doc.context.enumerateIndirectObjects();
+  function* streams(): Generator<Dict> {
+    for (const [, object] of indirect) {
+      if (!(object instanceof PDFStream)) continue;
+      const dict = convert(object.dict, 0);
+      if (isDict(dict)) yield dict;
+    }
+  }
+  return { streams: streams(), value };
+}
+
+/**
+ * What pdf-lib read, for the re-pack count (bound-stream-unpacking, design decision 5): every raw stream with its id,
+ * converted dictionary and the length of the raw data pdf-lib holds (what qpdf is given after `save()`, so the lengths
+ * are trusted), the catalog's `/Metadata` id, and a reader that hands over pdf-lib's raw data, with no qpdf call.
+ */
+export function pdflibRepackSource(lib: typeof PdfLib, doc: PdfLib.PDFDocument): { source: RepackSource; read: RawReader } {
+  const { convert, value } = pdflibConverter(lib, doc);
+  const { PDFName, PDFRawStream, PDFRef } = lib;
+  const idOf = (ref: PdfLib.PDFRef) => `${ref.objectNumber} ${ref.generationNumber} R`;
+  function* streams(): Generator<{ id: string; dict: Dict; length: number }> {
+    for (const [ref, object] of doc.context.enumerateIndirectObjects()) {
+      if (!(object instanceof PDFRawStream)) continue;
+      const dict = convert(object.dict, 0);
+      if (isDict(dict)) yield { id: idOf(ref), dict, length: object.contents.length };
+    }
+  }
+  // A document read with no catalog has none (`doc.catalog` is then not a dictionary).
+  const catalog = doc.context.lookup(doc.context.trailerInfo.Root);
+  const metadata = catalog instanceof lib.PDFDict ? catalog.get(PDFName.of('Metadata')) : undefined;
+  const source: RepackSource = { streams: streams(), value, ...(metadata instanceof PDFRef ? { metadata: idOf(metadata) } : {}) };
+  const read: RawReader = (ids) => {
+    const found = new Map<string, Uint8Array>();
+    for (const id of ids) {
+      const parts = /^(\d+) (\d+) R$/.exec(id);
+      const object = parts ? doc.context.lookup(PDFRef.of(Number(parts[1]), Number(parts[2]))) : undefined;
+      if (object instanceof PDFRawStream) found.set(id, object.contents);
+    }
+    return found;
+  };
+  return { source, read };
+}
+
+/**
+ * pdf-lib's objects in the listing's shape, for the filter check and the re-pack count: only what they read is
+ * converted (names, numbers and references, and inside containers no more than three levels down, only the keys they
+ * look at). Each indirect object is converted once, so the same value is given for the same reference.
+ */
+function pdflibConverter(lib: typeof PdfLib, doc: PdfLib.PDFDocument): { convert: (object: unknown, depth: number) => unknown; value: (ref: string) => unknown } {
   const { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFStream } = lib;
   const keys = ['/Filter', '/DecodeParms', '/Predictor', '/Columns', '/Colors', '/BitsPerComponent'];
   const convert = (object: unknown, depth: number): unknown => {
@@ -594,25 +646,24 @@ export function pdflibFilterSource(lib: typeof PdfLib, doc: PdfLib.PDFDocument):
     return null;
   };
   const converted = new Map<string, unknown>();
-  const indirect = doc.context.enumerateIndirectObjects();
-  function* streams(): Generator<Dict> {
-    for (const [, object] of indirect) {
-      if (!(object instanceof PDFStream)) continue;
-      const dict = convert(object.dict, 0);
-      if (isDict(dict)) yield dict;
-    }
-  }
-  return {
-    streams: streams(),
-    value: (ref) => {
-      if (converted.has(ref)) return converted.get(ref);
-      const parts = /^(\d+) (\d+) R$/.exec(ref);
-      const object = parts ? doc.context.lookup(PDFRef.of(Number(parts[1]), Number(parts[2]))) : undefined;
-      const value = object === undefined || object instanceof PDFStream ? undefined : convert(object, 0);
-      converted.set(ref, value);
-      return value;
-    },
+  const value = (ref: string): unknown => {
+    if (converted.has(ref)) return converted.get(ref);
+    const parts = /^(\d+) (\d+) R$/.exec(ref);
+    const object = parts ? doc.context.lookup(PDFRef.of(Number(parts[1]), Number(parts[2]))) : undefined;
+    const found = object === undefined || object instanceof PDFStream ? undefined : convert(object, 0);
+    converted.set(ref, found);
+    return found;
   };
+  return { convert, value };
+}
+
+/**
+ * The re-pack count on pdf-lib's view (bound-stream-unpacking, design decision 5): `'packed'` when qpdf's write of
+ * pdf-lib's bytes would unpack past the file's budgets. A damaged Flate stream counts what it gave (decision 4).
+ */
+async function pdflibRepacked(lib: typeof PdfLib, doc: PdfLib.PDFDocument, size: number, tools: EngineTools): Promise<'packed' | undefined> {
+  const { source, read } = pdflibRepackSource(lib, doc);
+  return repackProblem(countedStreams(source), size, true, read, () => inflateFrom(tools));
 }
 
 /**
@@ -676,6 +727,8 @@ export function makeInspect(given: Limits = limits): Inspector {
     if (read.kind === 'stopped') throw new OutputLimit();
     // A stream qpdf would unpack without bound once pdf-lib's bytes reach it: turned away as at every reading.
     if (read.kind === 'read' && filterProblemIn(pdflibFilterSource(lib, read.doc)) === 'packed') return { kind: 'unsupported', reason: 'too-many-parts' };
+    // A stream qpdf's write of pdf-lib's bytes would unpack past the file's budgets (bound-stream-unpacking).
+    if (read.kind === 'read' && (await pdflibRepacked(lib, read.doc, file.length, tools)) === 'packed') return { kind: 'unsupported', reason: 'too-many-parts' };
     if (read.kind === 'read') return read.pages > 0 ? { kind: 'ready', pages: read.pages } : { kind: 'damaged' };
     return { kind: read.kind };
   };
@@ -1057,6 +1110,18 @@ async function judgedTree(
   // The early estimate runs before the check now, so on a damaged file it reads the file's own sections, which a
   // rebuilt cross-reference may not follow; its 'over' still stops the job, a refusal either way, crafted files only
   // (stage 2, code review; design decision 6).
+  const judged = await judgedListing(checker, file, passwordArgs, start);
+  if (judged === 'no') return 'no';
+  const { walked, linearizations, plan, trusted } = judged;
+  // The re-pack count (bound-stream-unpacking, design decision 5), on this same qpdf once its listing is let go: a
+  // stream the plain copy would unpack past the file's budgets stops the job before any check or rewrite.
+  let call = 0;
+  if ((await repackProblem(plan, file.length, trusted, (ids) => readRawHere(checker, passwordArgs, ids, call++), async () => start)) === 'packed') throw new RepairFailed();
+  return { walked, linearizations };
+}
+
+/** The listing of `judgedTree`, judged and let go: only what the walk and the re-pack count need leaves this function. */
+async function judgedListing(checker: Qpdf, file: Uint8Array, passwordArgs: readonly string[], start: InflateStart | undefined) {
   const listed = await listBounded(checker, passwordArgs, undefined, start ? { file, start } : undefined);
   if (listed === 'over') throw new RepairFailed();
   if (typeof listed === 'string') return 'no';
@@ -1067,7 +1132,9 @@ async function judgedTree(
   for (const entry of listed.objects.values()) {
     if ('value' in entry && isDict(entry.value) && '/Linearized' in entry.value && entry.value['/L'] === file.length) linearizations.push(entry.value);
   }
-  return { walked: pageTree(listed), linearizations };
+  // Streams whose stated lengths add up past the file (stage 2, task 7.1) count as past the budget, as at reading.
+  const plan = overlapProblem(listed, file.length) === 'packed' ? 'packed' : countedStreams(listingSource(listed));
+  return { walked: pageTree(listed), linearizations, plan, trusted: listed.clean === true };
 }
 
 /**
@@ -1100,12 +1167,21 @@ async function savedByPdflib(tools: EngineTools, file: Uint8Array, password: str
   const doc = read.doc;
   // The reading turned such a file away; a job sent one anyway stops before qpdf unpacks it (fix-filter-chains).
   if (filterProblemIn(pdflibFilterSource(lib, doc)) === 'packed') throw new RepairFailed();
-  const saved = await withGuards(tokenFor(file.length, given), () =>
-    doc.save({ useObjectStreams: false, addDefaultPage: false, updateFieldAppearances: false, objectsPerTick: Number.POSITIVE_INFINITY }),
-  );
+  if ((await pdflibRepacked(lib, doc, file.length, tools)) === 'packed') throw new RepairFailed();
+  const saved = await savedUnderGuards(doc, file.length, given);
   if (saved.record.stopped) throw new OutputLimit();
   if (saved.error !== undefined || !saved.value) throw new RepairFailed();
   return saved.value;
+}
+
+/**
+ * pdf-lib's `save()` under the guards, with a token for `input` bytes: the saved bytes, or the error, and the token's
+ * record, whose stop is there even when pdf-lib swallowed it. Exported for the tests of the save-time guard.
+ */
+export function savedUnderGuards(doc: PdfLib.PDFDocument, input: number, given: Limits = limits) {
+  return withGuards(tokenFor(input, given), () =>
+    doc.save({ useObjectStreams: false, addDefaultPage: false, updateFieldAppearances: false, objectsPerTick: Number.POSITIVE_INFINITY }),
+  );
 }
 
 /**

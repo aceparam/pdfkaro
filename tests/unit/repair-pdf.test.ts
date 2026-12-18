@@ -19,7 +19,7 @@ import {
   run,
   type Limits,
 } from '../../src/engines/tools/repair-pdf';
-import type { Progress } from '../../src/engines/types';
+import type { EngineSignal } from '../../src/engines/types';
 import * as lib from '../../src/workers/pdflib';
 import { certificatePdf } from './unlock-helpers';
 import {
@@ -75,8 +75,9 @@ describe('what the engine declares', () => {
     const source = readFileSync(join(__dirname, '../../src/engines/tools/repair-pdf.ts'), 'utf8');
     const imports = [...source.matchAll(/^import (?:type )?.* from '([^']+)';$/gm)].map((match) => match[1]);
     // The page-tree check (fix-page-tree-counts) reads and repairs a tree that fails; the filter check (fix-filter-chains)
-    // judges qpdf's and pdf-lib's views before either's bytes are rewritten by qpdf.
-    expect(imports.sort()).toEqual(['../content', '../inspect', '../page-tree', '../plain', '../qpdf', '../qpdf-json', '../rebuild', '../stream-filters', '../types', '../zlib', '@cantoo/pdf-lib'].sort());
+    // judges qpdf's and pdf-lib's views before either's bytes are rewritten by qpdf; so does the re-pack count
+    // (bound-stream-unpacking).
+    expect(imports.sort()).toEqual(['../content', '../inspect', '../page-tree', '../plain', '../qpdf', '../qpdf-json', '../rebuild', '../repack', '../stream-filters', '../types', '../zlib', '@cantoo/pdf-lib'].sort());
     expect(source).toMatch(/import type \* as PdfLib from '@cantoo\/pdf-lib';/);
     // Never pdf-lib's recursive page walks, and never qpdf's decoded data on standard output.
     expect(source).not.toMatch(/\.getPageCount\(|\.getPages\(|\.getForm\(/);
@@ -273,7 +274,7 @@ describe('the sweep', () => {
 
 describe('progress', () => {
   it('says it is reading the file, then fills the bar with the writes to half, and shows 55 then 95 during the check', async () => {
-    const seen: Progress[] = [];
+    const seen: EngineSignal[] = [];
     await run([fixture('damaged-xref.pdf')], { passwords: [undefined] }, (progress) => seen.push(progress), tools);
     expect(seen[0]).toEqual({ stage: 'reading', unit: 'file', done: 0, total: 1 });
     const percents = seen.filter((each): each is { stage: 'writing'; percent: number } => each.stage === 'writing').map((each) => each.percent);

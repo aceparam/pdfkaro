@@ -212,3 +212,11 @@ export function finerSize(bytes: number, unitOf: number): string {
   if (unitOf < 1024 * 1024 * 1024) return `${number(Math.round(bytes / 1024))} KB`;
   return `${number(Math.round(bytes / (1024 * 1024)))} MB`;
 }
+
+/**
+ * A result's notes: the tool's own, with its kept note first when the engine left some parts of the file as they were
+ * (bound-stream-unpacking, design decision 7).
+ */
+export function resultNotesFor(words: { resultNotes: string[]; keptNote?: string }, kept: true | undefined): string[] {
+  return kept && words.keptNote ? [words.keptNote, ...words.resultNotes] : words.resultNotes;
+}

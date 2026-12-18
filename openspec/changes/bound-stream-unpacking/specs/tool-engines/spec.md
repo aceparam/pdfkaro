@@ -28,6 +28,7 @@ Every tool that reads PDFs SHALL, after the filter check, count the weighted wor
 
 - **WHEN** every tool reads a mostly white 1-bit scan and a grey scan stored as `[/FlateDecode]`, a ReportLab-shaped file with `[/ASCII85Decode /FlateDecode]` streams, and the 110 MB file rewritten with `[/FlateDecode]` arrays
 - **THEN** each reads as ready, within the qpdf instance's growth budget
+- **AND** a clean scan whose PNG predictor sits inside a Flate array may still be turned away as too many parts, as the predictor's weight counts it
 
 #### Scenario: Ordinary files
 
@@ -43,6 +44,20 @@ Every tool that reads PDFs SHALL, after the filter check, count the weighted wor
 
 - **WHEN** a visitor picks the one-step Flate array file on Rotate PDF in Chromium and in Firefox, then an ordinary file in its place
 - **THEN** the crafted file shows the shared too-many-parts notice with no Repair link; the ordinary file reads as ready; and no request carries either file, its name or a password
+
+### Requirement: Streams that overlap are turned away at reading
+
+Every tool that reads PDFs SHALL, before any stream data is read, add up the stated `/Length` of every stream in the listing, counted or not, and SHALL turn the file away as too large inside to check, with no Repair link, when the total passes the file's size plus 4 KiB, or when a length is not a whole number. Repair PDF SHALL do the same on qpdf's view in its job. (SPEC.md: Privacy, limits and security; stage 2 security review)
+
+#### Scenario: Objects placed inside one another
+
+- **WHEN** a tool reads a file whose cross-reference table places hundreds of stream objects each inside the previous one's data, every `/Length` right, plain Flate, unfiltered or ASCIIHex
+- **THEN** the reading outcome is unsupported, too large inside to check, before any raw read and within a same-run reference bound, and Repair PDF's job stops before any check or rewrite
+
+#### Scenario: The edge
+
+- **WHEN** a file's stated lengths pass its size by exactly 4 KiB, and another's by one byte more
+- **THEN** the first reads as ready and the second is turned away
 
 ### Requirement: Which streams count, and the budgets
 

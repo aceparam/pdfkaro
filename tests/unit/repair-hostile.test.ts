@@ -18,6 +18,7 @@ import {
   Meter,
   readWithPdflib,
   run,
+  savedUnderGuards,
 } from '../../src/engines/tools/repair-pdf';
 import * as lib from '../../src/workers/pdflib';
 import {
@@ -156,13 +157,23 @@ describe('hostile files in fixed time and bounded memory', () => {
     expect(grew).toBeLessThan(growthBound);
   });
 
-  it('stops a 1 GB /Metadata bomb during save with output-limit, although pdf-lib swallows the error', { timeout: 120_000 }, async () => {
+  it('turns away a 1 GB /Metadata bomb at reading and in the job; its save stops with output-limit, although pdf-lib swallows the error', { timeout: 120_000 }, async () => {
     const file = hostile.metadataBomb(1024 * M);
-    expect(await inspect(file, undefined, tools)).toEqual({ kind: 'ready', pages: 1 });
+    // The re-pack count on pdf-lib's view (bound-stream-unpacking): past the metadata's own budget, turned away at
+    // reading as too many parts and too damaged in the job, before pdf-lib saves it.
+    expect(await inspect(file, undefined, tools)).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
     const { outcome, ms, grew } = await timed(() => one(file));
-    expect(outcome).toBe('OutputLimit');
+    expect(outcome).toBe('RepairFailed');
     expect(ms).toBeLessThan(10_000);
     expect(grew).toBeLessThan(growthBound);
+    // The save-time guard still stops it, reached here directly: pdf-lib's save unpacks the metadata.
+    const rebuilt = rebuild(file, () => {});
+    const read = await readWithPdflib(pdflib, rebuilt.bytes, file.length, undefined, rebuilt.encrypt, limits, rebuilt.ends);
+    expect(read.kind).toBe('read');
+    if (read.kind !== 'read') return;
+    const saved = await measured(() => savedUnderGuards(read.doc, file.length));
+    expect((saved.outcome as unknown as { record: { stopped: unknown } }).record.stopped).not.toBeNull();
+    expect(saved.grew).toBeLessThan(growthBound);
   });
 
   it('ends 2 GB Flate bombs in a drawing and in a picture, on both routes, with a file or a named failure', { timeout: 600_000 }, async () => {

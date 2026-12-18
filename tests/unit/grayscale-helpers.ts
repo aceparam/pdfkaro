@@ -5,7 +5,7 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { deflateSync } from 'node:zlib';
 import { makeRun, run } from '../../src/engines/tools/grayscale-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { latin1, pdfOf, type PdfObject } from './content-helpers';
 import { jsonOf, makeQpdf } from './stamp-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
@@ -14,7 +14,7 @@ export const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf };
 
 /** Runs the engine (or one made with small limits) and keeps its progress. */
 export async function grey(file: Uint8Array, options: { password?: string; engine?: ReturnType<typeof makeRun>; given?: EngineTools } = {}) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await (options.engine ?? run)([file], { passwords: options.password ? [options.password] : [] }, (step) => progress.push(step), options.given ?? tools);
   return { outputs, output: outputs[0], progress };
 }

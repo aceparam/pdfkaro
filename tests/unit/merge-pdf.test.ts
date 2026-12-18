@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest';
 import { inspectPdf } from '../../src/engines/inspect';
 import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
 import { mergeArgs, run } from '../../src/engines/tools/merge-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
+import { shownProgress } from './signals';
 import { progressLine } from '../../src/widget/format';
 import { splitWalked } from '../../src/workers/worker-core';
 
@@ -27,7 +28,7 @@ async function qpdfOn(bytes: Uint8Array, args: string[]): Promise<{ code: number
 }
 
 async function merge(names: string[], passwords: (string | undefined)[] = []) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const [out] = await run(names.map(fixture), { passwords }, (step) => progress.push(step), tools);
   return { out: out!, progress };
 }
@@ -161,7 +162,7 @@ describe('merging', () => {
 
   it('its reading lines stay "Reading file n of m", even for the first of two, never "Reading the file"', async () => {
     const { progress } = await merge(['text.pdf', 'mixed.pdf']);
-    const lines = progress.map((step) => progressLine(step, 'Writing the merged file'));
+    const lines = shownProgress(progress).map((step) => progressLine(step, 'Writing the merged file'));
     expect(lines.slice(0, 2)).toEqual(['Reading file 1 of 2', 'Reading file 2 of 2']);
     expect(lines).not.toContain('Reading the file');
   });

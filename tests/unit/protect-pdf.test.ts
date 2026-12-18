@@ -9,7 +9,7 @@ import { PDFDict, PDFDocument, PDFName, PDFString, StandardFonts } from '@cantoo
 import { describe, expect, it } from 'vitest';
 import { createQpdf, finished, oneFileLimit as protectLimit, OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import { inspect, protectArgs, protectedBytes, run, strongEncryption } from '../../src/engines/tools/protect-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { PasswordRefused } from '../../src/widget/option-values';
 import { sharedStepCode, withSilentConsole } from './rewrite-helpers';
 import { pageStreams } from './stamp-helpers';
@@ -27,7 +27,7 @@ const oldPassword = 'open-sesame';
 const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
 
 async function protect(file: Uint8Array, passwords: (string | undefined)[] = [], newPassword: unknown = P) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await run([file], { passwords, newPassword }, (step) => progress.push(step), tools);
   return { output: outputs[0]!, outputs, progress };
 }

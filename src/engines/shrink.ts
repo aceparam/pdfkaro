@@ -8,12 +8,15 @@
 // the file again without loss. Pure functions: no page, no network; the
 // decoder, the canvas and fflate come from `tools`.
 
+import { inflateFrom } from './inspect';
 import { outlineDepthLimit } from './outline';
 import { cannotRedo, encodeJpeg, jpegForPdf, walkJpeg, type Decoded, type DecodedJpeg } from './picture';
-import { isDict, isRef, type Dict, type ObjectEntry, type StreamReplacement } from './qpdf-json';
+import type { Qpdf } from './qpdf';
+import { isDict, isRef, readRawHere, type Dict, type Dictionaries, type ObjectEntry, type StreamReplacement } from './qpdf-json';
+import { boundOf, countedStreams, countStream, countWork, listingSource, overlapProblem, recompressBudget, type Counted } from './repack';
 import { fittedSize, scaleDown, unpredict } from './resample';
 import type { JpegCanvasMaker } from './thumbnail';
-import type { EngineTools } from './types';
+import type { EngineTools, InflateStart } from './types';
 import { inflateLimited, isZlib, zlibDeflate, type Fflate, type InflateClass } from './zlib';
 
 /** How sharp a picture may be, in pixels to the inch across the file's largest page. */
@@ -29,6 +32,101 @@ export const maxPixels = 50_000_000;
 
 /** qpdf's options for writing the file again without loss. No --decrypt: a protected file keeps its password. */
 export const losslessOptions = ['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--compression-level=9', '--remove-unreferenced-resources=yes'];
+
+/**
+ * qpdf's options for writing the file again without loss, with `--recompress-flate` left out when the count passed its
+ * budget (bound-stream-unpacking, design decision 7): pictures are still made smaller, uncompressed streams compressed,
+ * and Flate streams kept as packed.
+ */
+export const losslessOptionsFor = (over: boolean): string[] => (over ? losslessOptions.filter((option) => option !== '--recompress-flate') : losslessOptions);
+
+/**
+ * The work `--recompress-flate` would do on a file (design decision 7), counted with the re-pack counters against
+ * `recompressBudget` of its size: `over` once it passed the budget, or on any doubt. `held` gives the streams whose raw
+ * data the tool reads itself (its picture candidates), which the listing's count leaves out: the tool adds each one it
+ * keeps as it was with `countHeld`, from the raw data in hand, and every other one it did not replace with
+ * `chargeKept`, at its dictionary bound (stage 2, task 7.3). `charged` names the held streams already added.
+ */
+export type RecompressCount = {
+  over: boolean;
+  work: number;
+  readonly budget: number;
+  readonly held: ReadonlyMap<string, Counted>;
+  readonly charged: Set<string>;
+  start?: InflateStart | null;
+};
+
+/**
+ * Counts, on the qpdf that listed the file (the tool's own listing instance, so no instance is added), every Flate
+ * stream `--recompress-flate` unpacks except those in `own`, whose raw data the tool reads itself. Raw reads pass the
+ * listing's growth bound; a refused growth, a failed read, no listing (`dicts` null) or stated lengths that overlap
+ * count as past the budget.
+ */
+export async function recompressProblem(
+  qpdf: Qpdf,
+  passwordArgs: readonly string[],
+  dicts: Dictionaries | null,
+  own: ReadonlySet<string>,
+  size: number,
+  tools: EngineTools,
+): Promise<RecompressCount> {
+  const budget = recompressBudget(size);
+  const held = new Map<string, Counted>();
+  const charged = new Set<string>();
+  // Streams whose stated lengths add up past the file (stage 2, task 7.1) are one more doubt.
+  if (!dicts || overlapProblem(dicts, size) === 'packed') return { over: true, work: Number.POSITIVE_INFINITY, budget, held, charged };
+  const plan = countedStreams(listingSource(dicts), 'recompress');
+  if (plan === 'packed') return { over: true, work: Number.POSITIVE_INFINITY, budget, held, charged };
+  const listed = plan.filter((stream) => {
+    if (!own.has(stream.id)) return true;
+    held.set(stream.id, stream);
+    return false;
+  });
+  let call = 0;
+  let start: InflateStart | undefined | null = null;
+  const starter = async () => {
+    if (start === null) start = await inflateFrom(tools);
+    return start;
+  };
+  // The metadata's own budget is the reading's; here every stream is counted against the one budget.
+  const found = await countWork(listed, {
+    budget,
+    metadataBudget: Number.POSITIVE_INFINITY,
+    trusted: dicts.clean === true,
+    read: (ids) => readRawHere(qpdf, passwordArgs, ids, call++),
+    start: starter,
+  });
+  return { ...found, budget, held, charged, start };
+}
+
+/**
+ * Adds one held stream the tool keeps as it was, from the raw data it read: its work counted as at reading. Each held
+ * stream is added once; once over, nothing more is counted.
+ */
+export async function countHeld(count: RecompressCount, id: string, raw: Uint8Array, tools: EngineTools): Promise<void> {
+  const stream = count.held.get(id);
+  if (count.over || !stream || count.charged.has(id)) return;
+  count.charged.add(id);
+  if (count.start === undefined || count.start === null) count.start = (await inflateFrom(tools)) ?? undefined;
+  const found = await countStream(raw, stream.steps, count.budget - count.work, count.start ?? undefined);
+  count.work += found.work;
+  if (count.work > count.budget) count.over = true;
+}
+
+/**
+ * Adds, at its dictionary bound (`Infinity` with no known length), every held stream not yet added and not in
+ * `replaced` (stage 2, task 7.3): a picture no raw-data pass gave, or one a pass left as it was uncounted, is still
+ * unpacked again by `--recompress-flate`, so the count fails closed.
+ */
+export function chargeKept(count: RecompressCount, replaced: ReadonlySet<string>): void {
+  for (const [id, stream] of count.held) {
+    if (count.over) return;
+    if (count.charged.has(id) || replaced.has(id)) continue;
+    count.charged.add(id);
+    count.work += boundOf(stream).work;
+    if (!(count.work <= count.budget)) count.over = true;
+  }
+}
 
 /** The only keys a candidate picture's dictionary may have. Anything else means it is left alone. */
 const allowedKeys = new Set([

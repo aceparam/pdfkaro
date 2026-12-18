@@ -26,6 +26,7 @@ import { hostile } from '../unit/repair-helpers';
 import * as bombs from '../unit/pdfjs-bombs';
 import { drawingBombForm, edgeDrawingsForm } from '../unit/flatten-files';
 import { repeatedDrawing } from '../unit/bounded-check-helpers';
+import { flateArrayFile, predictorFile } from './repack-files';
 import { sizeTargets, type SizeTargetKey } from '../../src/widget/option-values';
 import { overHeading, pageTarget, underHeading } from '../../src/widget/target';
 
@@ -133,6 +134,18 @@ const capCrop = await madeFile('pdfkaro-cap-crop-300m-v1.pdf', () => bombs.three
 const repeatedShared = await madeFile('pdfkaro-repeated-shared-v1.pdf', async () => repeatedDrawing({ pages: 2, refs: 7, resources: 'shared' }));
 
 /**
+ * A drawing stored as a Flate array over 256 MiB of zeros (bound-stream-unpacking, task 5.3), made once outside the
+ * repo: turned away at reading as too many parts, after a count that reads raw data on the reading's own qpdf, so the
+ * pick fetches what every pick fetches.
+ */
+const repackArray = await madeFile('pdfkaro-repack-flate-array-v1.pdf', async () => flateArrayFile());
+/**
+ * A costly predictor stream that the compress tools keep as it is, writing without `--recompress-flate` and showing the
+ * kept note (bound-stream-unpacking, stage 2): a job input, so the kept path is shown to fetch the same files.
+ */
+const repackPredictor = await madeFile('pdfkaro-repack-predictor-v1.pdf', async () => predictorFile());
+
+/**
  * Each target page's inputs, over that page's target (target-files.ts): a file that fits once compressed, one still
  * over at the floor, a packed text-only file (no new file), a protected file with its password, the shared
  * failing-job file padded over the target (on these pages it ends with no new file, as on Compress PDF), and held
@@ -149,6 +162,8 @@ async function targetInputs(key: SizeTargetKey): Promise<Input[]> {
     { label: `a photo and an attachment, still over ${key} at the floor`, files: [files.over], job: true, expect: 'over' },
     { label: `a packed text-only file over ${key} (no new file)`, files: [files.packed], job: true, expect: 'no-file' },
     { label: `a protected photo over ${key}, with its password`, files: [files.protectedFits], password: targetPassword, job: true, expect: 'done' },
+    // The kept path (bound-stream-unpacking, stage 2), on one target page: 201 KB, still over 100 KB at 136 KB.
+    ...(key === '100kb' ? [{ label: 'a costly predictor stream kept as it is (the kept note, still over 100kb)', files: [repackPredictor], job: true, expect: 'over' } satisfies Input] : []),
     // Padded over the target, its listing still passes the cap: turned away at reading (fix-page-tree-counts).
     { label: `compress-json-bomb.pdf, padded over ${key} (too many parts to check)`, files: [files.failing], job: false },
   ];
@@ -174,7 +189,7 @@ const inputs: Record<string, Input[]> = {
   '/extract-pdf-pages': [...pdfPicks, ...pdfJobs],
   '/delete-pdf-pages': [...pdfPicks, lyingTree, ...pdfJobs],
   '/rearrange-pdf-pages': [...pdfPicks, ...pdfJobs],
-  '/rotate-pdf': [...pdfPicks, ...pdfJobs],
+  '/rotate-pdf': [...pdfPicks, { label: 'a Flate array over 256 MiB of zeros (too many parts to check)', files: [repackArray], job: false }, ...pdfJobs],
   // Crop draws every page in its job: a form with values, every script, a character map asked for and refused (the
   // job finishes with no page cropped), and a file whose job fails at the page-reading cap, as on the stamp pages.
   '/crop-pdf': [
@@ -212,7 +227,7 @@ const inputs: Record<string, Input[]> = {
     { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
   ],
   // Repair reads every pick the repair way when qpdf cannot: a damaged file is ready here. Jobs on both routes (a broken
-  // table, a cut-off file), a sound file with nothing to repair, and a damaged file whose job fails under the guards.
+  // table, a cut-off file), a sound file with nothing to repair, and a damaged file turned away at reading.
   '/repair-pdf': [
     ...pdfPicks,
     { label: 'damaged-xref.pdf', files: ['damaged-xref.pdf'], job: true, expect: 'done' },
@@ -222,7 +237,8 @@ const inputs: Record<string, Input[]> = {
     { label: 'text.pdf (no damage found; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
     { label: 'rich.pdf (no damage found; no new file)', files: ['rich.pdf'], job: true, expect: 'no-file' },
     { label: 'password.pdf with its password (no damage found; no new file)', files: ['password.pdf'], password, job: true, expect: 'no-file' },
-    { label: 'a damaged file whose /Metadata unpacks to 1 GB (the job fails; no thumbnail)', files: [repairFailing], job: true, noThumbnail: true },
+    // Turned away at reading by the re-pack count on pdf-lib's view (bound-stream-unpacking), before any job.
+    { label: 'a damaged file whose /Metadata unpacks to 1 GB (too many parts to check)', files: [repairFailing], job: false },
   ],
   // Flatten judges every pick with its job's plan: a damaged pick and one waiting for its password make one qpdf read,
   // a file that can be judged about four (named, owner question 10 of add-flatten-pdf); a form turned away; jobs that
@@ -260,6 +276,7 @@ const inputs: Record<string, Input[]> = {
     { label: 'compress-lossless.pdf (smaller, lossless picture)', files: ['compress-lossless.pdf'], job: true },
     { label: 'compress-text.pdf (no new file)', files: ['compress-text.pdf'], job: true },
     { label: 'compress-scans.pdf (JPGs)', files: ['compress-scans.pdf'], job: true },
+    { label: 'a costly predictor stream kept as it is (smaller, with the kept note)', files: [repackPredictor], job: true, expect: 'done' },
   ],
   // A one-page file gives one picture, a longer one a zip: both fetch the same files, fflate among them.
   '/pdf-to-jpg': [

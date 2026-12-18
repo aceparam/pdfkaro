@@ -4,7 +4,7 @@
 import { fflateTool, makeQpdf, fixture } from './stamp-helpers';
 import { openPdf, pdf, stream } from './resize-helpers';
 import { inspect, makeInspect, makeRun, run, type Limits } from '../../src/engines/tools/fill-pdf-form';
-import type { EngineTools, FormField, InspectOutcome, Progress } from '../../src/engines/types';
+import type { EngineTools, FormField, InspectOutcome, EngineSignal } from '../../src/engines/types';
 
 export { fixture, pdf, stream };
 export { drawingBombForm, edgeContent, edgeDrawingsForm, edgeShapes, predictorForm, sharedFontForm, type EdgeShape, type PredictorShape } from './flatten-files';
@@ -77,7 +77,7 @@ export async function fieldsOf(bytes: Uint8Array, given?: string, bounds?: Limit
 /** Runs Fill a form on one file with the answers given, read first as the page reads it. */
 export async function fill(bytes: Uint8Array, answers: [number, string | boolean | number][], given?: string, options: { bounds?: Limits; using?: EngineTools } = {}) {
   const { fields, formKey } = await fieldsOf(bytes, given, options.bounds);
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const engine = options.bounds ? makeRun(options.bounds) : run;
   const outputs = await engine([bytes], { answers, fieldCount: fields.length, formKey, passwords: given === undefined ? [] : [given] }, (step) => progress.push(step), options.using ?? tools);
   return { output: outputs[0]!, fields, progress };

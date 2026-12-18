@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { downloadExtension, fileCount, finerSize, formatSize, outputExtensions, outputName, outputType, pageCount, partName, pictureExtension, progressFraction, progressLine, resultDetail, stem } from '../../src/widget/format';
+import { downloadExtension, fileCount, finerSize, formatSize, outputExtensions, outputName, outputType, pageCount, partName, pictureExtension, progressFraction, progressLine, resultDetail, resultNotesFor, stem } from '../../src/widget/format';
 
 describe('counts and sizes', () => {
   it('says one page and many pages', () => {
@@ -203,5 +203,15 @@ describe('number (Fill a form, task 6.3)', () => {
   it('writes the same text as toLocaleString in en-GB', async () => {
     const { number } = await import('../../src/widget/format');
     for (const value of [0, 1, 12, 123, 999, 1000, 9999, 12345, 123456, 1234567, 12345.5, 1_000_000, -1, -999, -2500, -1234567, -0, 0.25, 2 ** 53 - 1, 2 ** 53, 1e21, Number.NaN, Infinity]) expect(number(value)).toBe(value.toLocaleString('en-GB'));
+  });
+});
+
+describe('the kept note (bound-stream-unpacking)', () => {
+  it('comes first among the notes when the job kept some parts, and only then', () => {
+    const words = { resultNotes: ['One.', 'Two.'], keptNote: 'Kept.' };
+    expect(resultNotesFor(words, true)).toEqual(['Kept.', 'One.', 'Two.']);
+    expect(resultNotesFor(words, undefined)).toEqual(['One.', 'Two.']);
+    // A tool with no kept note shows its own notes alone.
+    expect(resultNotesFor({ resultNotes: ['One.'] }, true)).toEqual(['One.']);
   });
 });

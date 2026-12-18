@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { plainCopy } from '../../src/engines/plain';
 import { PlacementRefused } from '../../src/engines/places';
 import { descent, fullHeight, inspect, kindOrder, loads, run, textPlace } from '../../src/engines/tools/edit-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { failureKind } from '../../src/workers/worker-core';
 import { fixture, jsonOf, open, pageStreams, password, qpdfOn, streamText, texts, tools } from './stamp-helpers';
 
@@ -21,7 +21,7 @@ type Item = { kind: string; text?: string; page: number; left: number; top: numb
 const mm = (value: number) => Math.round((value * 72 * 100) / 25.4);
 
 async function edit(file: Uint8Array, items: Item[], passwords: (string | undefined)[] = [], given: EngineTools = tools) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const places = items.map(({ page, left, top, width, height }) => ({ page, left, top, width, height }));
   const contents = items.map(({ kind, text }) => (text === undefined ? { kind } : { kind, text }));
   const outputs = await run([file], { places, items: contents, passwords }, (step) => progress.push(step), given);
@@ -248,7 +248,7 @@ describe('places and words checked before the file is read', { timeout: 60_000 }
 
   it('the typed words go into no error or progress message', async () => {
     const secret = 'Jq5word Vx2edit';
-    const progress: Progress[] = [];
+    const progress: EngineSignal[] = [];
     const error = await failure(run([fixture('text.pdf')], { places: [{ ...ok, page: 9 }], items: [{ kind: 'text', text: secret }], passwords: [] }, (step) => progress.push(step), tools));
     expect(String(error)).not.toContain('Jq5word');
     expect(JSON.stringify(progress)).not.toContain('Jq5word');
@@ -288,7 +288,7 @@ describe('what each kind draws', { timeout: 120_000 }, () => {
     expect(box[3]).toBeLessThanOrEqual(Math.ceil(((item.top + item.height) / 100) * scale) + 1);
     // Left-aligned: the ink starts within 2 pt of the box's left edge.
     expect(box[0] / scale - item.left / 100).toBeLessThan(2);
-    // Progress: reading, the page, writing up to 100.
+    // EngineSignal: reading, the page, writing up to 100.
     expect(progress[0]).toEqual({ stage: 'reading', unit: 'file', done: 0, total: 1 });
     expect(progress).toContainEqual({ stage: 'working', unit: 'page', done: 1, total: 1, writesAfter: true });
     expect(progress.at(-1)).toEqual({ stage: 'writing', percent: 100 });

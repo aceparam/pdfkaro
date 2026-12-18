@@ -19,11 +19,13 @@ import type { ObjectEntry } from '../../src/engines/qpdf-json';
 import { canShrink, keepBelow, losslessOptions, newDictionary, pictureContext, pixelLimit, shrinkJpeg, shrinkLossless, type Candidate } from '../../src/engines/shrink';
 import { openDocument } from '../../src/engines/thumbnail';
 import { inspect, run } from '../../src/engines/tools/compress-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
+import { shownProgress } from './signals';
 import { progressFraction, progressLine } from '../../src/widget/format';
 import { strictPdf } from './strict-flate';
 import { jpegCanvasMaker, pictureDecoder, tools as drawingTools } from './thumbnail-helpers';
 import { splitWalked } from '../../src/workers/worker-core';
+import { inflateStreamKey as inflateStream } from './listing-estimate-helpers';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
@@ -46,10 +48,11 @@ class CountingInflate {
     this.inner.push(chunk, final);
   }
 }
-const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf, fflate: async () => ({ Inflate: CountingInflate, Deflate }) };
+// The browser's decompressor, which the worker always gives (the --recompress-flate count needs it, bound-stream-unpacking).
+const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf, fflate: async () => ({ Inflate: CountingInflate, Deflate }), inflateStream };
 
 async function compress(file: Uint8Array, passwords: (string | undefined)[] = []) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await run([file], { passwords }, (step) => progress.push(step), tools);
   return { output: outputs[0], outputs, progress };
 }
@@ -398,14 +401,14 @@ describe('the scans', () => {
     const { output, progress } = await compress(file);
     expect(pictureDecoder.calls - before).toBe(2);
     expect(progress[0]).toEqual({ stage: 'reading', unit: 'file', done: 0, total: 1 });
-    expect(progress.map((step) => progressLine(step, 'Writing the compressed file'))).toEqual([
+    expect(shownProgress(progress).map((step) => progressLine(step, 'Writing the compressed file'))).toEqual([
       'Reading the file',
       'Picture 1 of 3',
       'Picture 2 of 3',
       'Picture 3 of 3',
       'Writing the compressed file',
     ]);
-    const fractions = progress.map(progressFraction);
+    const fractions = shownProgress(progress).map(progressFraction);
     expect(fractions).toEqual([...fractions].sort((a, b) => a - b));
     // Writing sits at 0.8 and never reports full; the result follows at once.
     expect(fractions.at(-1)).toBeCloseTo(0.8);

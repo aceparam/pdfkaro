@@ -4,7 +4,7 @@
 
 import { PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
 import { run } from '../../src/engines/tools/pdf-to-text';
-import type { Progress } from '../../src/engines/types';
+import type { EngineSignal } from '../../src/engines/types';
 import { tools } from './thumbnail-helpers';
 
 /** One page: its drawing instructions, with /F1 (Helvetica) and /F9 (Chinese needing UniGB-UCS2-H) at hand. */
@@ -41,7 +41,7 @@ export const chinese = 'BT /F9 24 Tf 50 700 Td <4E2D6587> Tj ET';
 
 /** Runs the engine on `bytes` and gives the text file decoded (null when it gives none) and the progress it reported. */
 export async function convert(bytes: Uint8Array, password?: string, engine = run) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await engine([bytes], { passwords: password === undefined ? [] : [password] }, (step) => progress.push(step), tools);
   return { outputs, text: outputs[0] ? decode(outputs[0]) : null, progress };
 }

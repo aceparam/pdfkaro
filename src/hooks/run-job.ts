@@ -11,8 +11,8 @@ import type { ItemPictures, ZipNaming } from '../workers/messages';
 
 /** What a job ended with: one output (a file or a zip of `parts` files), no new file, a failure, or Cancel. */
 export type JobOutcome =
-  | { kind: 'file'; output: Uint8Array; parts?: number }
-  | { kind: 'no-new-file' }
+  | { kind: 'file'; output: Uint8Array; parts?: number; kept?: true }
+  | { kind: 'no-new-file'; kept?: true }
   | { kind: 'failed'; failure: FailureKind; page?: number; file?: number; limit?: number }
   | { kind: 'cancelled' };
 
@@ -50,7 +50,7 @@ export type Job = {
  */
 export async function runJob(job: Job): Promise<JobOutcome> {
   try {
-    const { outputs, parts } = await job.client.run(job.inputs, job.passwords, job.options, job.onProgress, job.zip, job.pictures, job.itemPictures);
+    const { outputs, parts, kept } = await job.client.run(job.inputs, job.passwords, job.options, job.onProgress, job.zip, job.pictures, job.itemPictures);
     const output = outputs[0];
     // No file is "no smaller", for a tool with words for it; for any other tool, the engine's failure.
     const shown = finishedAs(output !== undefined, job.hasNoSmallerWords);
@@ -59,9 +59,9 @@ export async function runJob(job: Job): Promise<JobOutcome> {
       job.forgetNewPasswords();
       job.forgetInputPasswords();
     }
-    if (shown === 'no-new-file') return { kind: 'no-new-file' };
+    if (shown === 'no-new-file') return { kind: 'no-new-file', ...(kept ? { kept } : {}) };
     if (shown === 'engine-failure' || !output) return { kind: 'failed', failure: 'engine' };
-    return { kind: 'file', output, parts };
+    return { kind: 'file', output, parts, ...(kept ? { kept } : {}) };
   } catch (error) {
     if (error instanceof ToolError && error.kind === 'cancelled') return { kind: 'cancelled' };
     if (error instanceof ToolError && error.kind !== 'cancelled') {

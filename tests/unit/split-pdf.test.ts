@@ -16,7 +16,7 @@ import {
   type Structure,
 } from '../../src/engines/outline';
 import { makeRun, partCount, parts, run } from '../../src/engines/tools/split-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { TooBigForZip, zipMaxBytes, zipMaxFiles } from '../../src/widget/zip-limits';
 import { failureKind } from '../../src/workers/worker-core';
 import { deepOutline, indirectNamesWithAF, manyBookmarks, nestedOutline, outlineAliasingCatalog } from './outline-fixtures';
@@ -28,7 +28,7 @@ const tools: EngineTools = { qpdf: makeQpdf };
 const fixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, '../fixtures', name)));
 
 async function split(file: Uint8Array, options: { cuts?: number[]; passwords?: (string | undefined)[] } = {}) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await run([file], options, (step) => progress.push(step), tools);
   return { outputs, progress };
 }

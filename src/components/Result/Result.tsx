@@ -16,7 +16,13 @@ type Props = {
   advice?: string;
   /** With a file still over the page's target: the sentence naming its size and the target, said with the heading. */
   sentence?: string;
+  /** Shown with a file only: a new file's notes are about that file. */
   notes: string[];
+  /**
+   * With no file: one more sentence after the advice (a compress tool's kept note, bound-stream-unpacking). Left out,
+   * none.
+   */
+  afterAdvice?: string;
   /**
    * Tool pages that take the new file (add-next-steps), as plain links: shown after the notes under a small heading and
    * a sentence saying to download the file first. Left out or empty, nothing is shown; never with no file.
@@ -32,11 +38,14 @@ type Props = {
  * The finished file, or the words for a job that gave none. Nothing downloads
  * until the visitor presses Download, and with no file there is no Download.
  */
-export function Result({ heading, file, advice, sentence, notes, nextSteps = [], onBack, onStartAgain, headingRef }: Props) {
+export function Result({ heading, file, advice, sentence, notes, afterAdvice, nextSteps = [], onBack, onStartAgain, headingRef }: Props) {
   const adviceId = useId();
   const sentenceId = useId();
-  // With no file, the advice is tied to the heading, so focus on the heading says both; over the target, the sentence.
-  const describedBy = file ? (sentence ? sentenceId : undefined) : advice ? adviceId : undefined;
+  const afterId = useId();
+  // With no file, the advice, then the sentence after it, are tied to the heading, so focus on the heading says them
+  // all; over the target, the sentence.
+  const noFile = [advice ? adviceId : undefined, afterAdvice ? afterId : undefined].filter((id) => id !== undefined).join(' ');
+  const describedBy = file ? (sentence ? sentenceId : undefined) : noFile || undefined;
   return (
     <section className={styles.result}>
       <h2 ref={headingRef} tabIndex={-1} className={styles.heading} aria-describedby={describedBy}>
@@ -80,11 +89,20 @@ export function Result({ heading, file, advice, sentence, notes, nextSteps = [],
             </div>
           ) : null}
         </>
-      ) : advice ? (
-        <p id={adviceId} className={styles.note}>
-          {advice}
-        </p>
-      ) : null}
+      ) : (
+        <>
+          {advice ? (
+            <p id={adviceId} className={styles.note}>
+              {advice}
+            </p>
+          ) : null}
+          {afterAdvice ? (
+            <p id={afterId} className={styles.note}>
+              {afterAdvice}
+            </p>
+          ) : null}
+        </>
+      )}
       {onBack ? (
         <div>
           <button type="button" className="button-secondary" onClick={onBack}>
