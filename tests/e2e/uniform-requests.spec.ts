@@ -26,7 +26,7 @@ import { hostile } from '../unit/repair-helpers';
 import * as bombs from '../unit/pdfjs-bombs';
 import { drawingBombForm, edgeDrawingsForm } from '../unit/flatten-files';
 import { repeatedDrawing } from '../unit/bounded-check-helpers';
-import { flateArrayFile } from './repack-files';
+import { flateArrayFile, predictorFile } from './repack-files';
 import { sizeTargets, type SizeTargetKey } from '../../src/widget/option-values';
 import { overHeading, pageTarget, underHeading } from '../../src/widget/target';
 
@@ -139,6 +139,11 @@ const repeatedShared = await madeFile('pdfkaro-repeated-shared-v1.pdf', async ()
  * pick fetches what every pick fetches.
  */
 const repackArray = await madeFile('pdfkaro-repack-flate-array-v1.pdf', async () => flateArrayFile());
+/**
+ * A costly predictor stream that the compress tools keep as it is, writing without `--recompress-flate` and showing the
+ * kept note (bound-stream-unpacking, stage 2): a job input, so the kept path is shown to fetch the same files.
+ */
+const repackPredictor = await madeFile('pdfkaro-repack-predictor-v1.pdf', async () => predictorFile());
 
 /**
  * Each target page's inputs, over that page's target (target-files.ts): a file that fits once compressed, one still
@@ -157,6 +162,8 @@ async function targetInputs(key: SizeTargetKey): Promise<Input[]> {
     { label: `a photo and an attachment, still over ${key} at the floor`, files: [files.over], job: true, expect: 'over' },
     { label: `a packed text-only file over ${key} (no new file)`, files: [files.packed], job: true, expect: 'no-file' },
     { label: `a protected photo over ${key}, with its password`, files: [files.protectedFits], password: targetPassword, job: true, expect: 'done' },
+    // The kept path (bound-stream-unpacking, stage 2), on one target page: 201 KB, still over 100 KB at 136 KB.
+    ...(key === '100kb' ? [{ label: 'a costly predictor stream kept as it is (the kept note, still over 100kb)', files: [repackPredictor], job: true, expect: 'over' } as const] : []),
     // Padded over the target, its listing still passes the cap: turned away at reading (fix-page-tree-counts).
     { label: `compress-json-bomb.pdf, padded over ${key} (too many parts to check)`, files: [files.failing], job: false },
   ];
@@ -268,6 +275,7 @@ const inputs: Record<string, Input[]> = {
     { label: 'compress-lossless.pdf (smaller, lossless picture)', files: ['compress-lossless.pdf'], job: true },
     { label: 'compress-text.pdf (no new file)', files: ['compress-text.pdf'], job: true },
     { label: 'compress-scans.pdf (JPGs)', files: ['compress-scans.pdf'], job: true },
+    { label: 'a costly predictor stream kept as it is (smaller, with the kept note)', files: [repackPredictor], job: true, expect: 'done' },
   ],
   // A one-page file gives one picture, a longer one a zip: both fetch the same files, fflate among them.
   '/pdf-to-jpg': [

@@ -153,8 +153,11 @@ function serverProblem(text: string, tools: readonly Pick<Tool, 'id' | 'runsIn'>
 }
 
 /** The pages whose tools can keep shared resources only left-out pages showed (bound-final-check, departure 9), by tool. */
-const keptResourcesTool: Record<string, string> = { 'split-pdf': 'split-pdf', 'extract-pdf-pages': 'extract-pdf-pages', 'delete-pdf-pages': 'delete-pdf-pages' };
-const keptResourcesPages = Object.keys(keptResourcesTool);
+const keptResourcesPages = ['split-pdf', 'extract-pdf-pages', 'delete-pdf-pages'];
+/** The three pages' tools are named by their pages' slugs. */
+const keptResourcesTool: Record<string, string> = Object.fromEntries(keptResourcesPages.map((slug) => [slug, slug]));
+/** A page's name, as the registry gives it (the Privacy draft names each shown tool this way). */
+const pageName = (published: readonly Tool[], slug: string) => published.flatMap((tool) => tool.pages).find((page) => page.slug === slug)?.name ?? slug;
 /** Each page's sentence, and the draft's. */
 const keptResourcesSentences: Record<string, string> = {
   'split-pdf': 'When pages share pictures, fonts and drawings, a new file can keep some that only other files’ pages show, mostly in large files.',
@@ -177,6 +180,15 @@ function keptResourcesProblems(pages: Record<string, string>, draftText: string,
     if (!source.includes(keptResourcesSentences[slug]!)) problems.push(`The ${slug} page no longer says that a new file can keep shared pictures, fonts and drawings.`);
   }
   if (shown.length > 0 && !draftText.includes(keptResourcesDraft)) problems.push('The Privacy page no longer says that a new file can keep shared pictures, fonts and drawings.');
+  // The draft's sentence names each shown tool by its page name (stage 2, privacy).
+  const at = draftText.indexOf(keptResourcesDraft);
+  if (at >= 0) {
+    const sentence = draftText.slice(draftText.lastIndexOf('. ', at) + 1, at + keptResourcesDraft.length);
+    for (const slug of shown) {
+      const name = pageName(published, slug);
+      if (!sentence.includes(name)) problems.push(`The Privacy page's kept-resources sentence no longer names ${name}.`);
+    }
+  }
   return problems;
 }
 
@@ -283,6 +295,17 @@ describe(`the Privacy page, ${draft.label}`, () => {
       }
       if (keptResourcesPages.some((slug) => showsTool(published, keptResourcesTool[slug]!))) {
         expect(keptResourcesProblems(pages, text().replace(keptResourcesDraft, ''), published)).toEqual(['The Privacy page no longer says that a new file can keep shared pictures, fonts and drawings.']);
+      }
+      // Taking one page's name out of the draft's sentence fails, naming that page.
+      for (const slug of keptResourcesPages) {
+        if (!showsTool(published, keptResourcesTool[slug]!)) continue;
+        const name = pageName(published, slug);
+        expect(text(), slug).toContain(name);
+        const whole = text();
+        const at = whole.indexOf(keptResourcesDraft);
+        const from = whole.lastIndexOf('. ', at) + 1;
+        const without = whole.slice(0, from) + whole.slice(from, at).replace(name, 'another tool') + whole.slice(at);
+        expect(keptResourcesProblems(pages, without, published), slug).toContain(`The Privacy page's kept-resources sentence no longer names ${name}.`);
       }
     });
 
