@@ -40,7 +40,7 @@
 
 ## 7. No-upload test
 
-- [x] 7.1 The no-upload and uniform-requests tests for those five tools and Image to PDF and Sign PDF pass with request lists unchanged. (The `/compress-pdf-to-2mb` thumbnail test fails locally on `main` too, Build decision 3; judged by CI.)
+- [ ] 7.1 The no-upload and uniform-requests tests for those five tools and Image to PDF and Sign PDF pass with request lists unchanged. Every other one passes; the `/compress-pdf-to-2mb` thumbnail test fails locally on `main` too (Build decisions 3 and 10), so this is ticked once CI passes it.
 
 ## 8. Screenshots
 

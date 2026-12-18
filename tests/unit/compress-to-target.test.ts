@@ -176,7 +176,7 @@ describe('the ladder', () => {
       { ppi: 72, quality: 0.4 },
     ]);
     expect(cutSteps).toEqual([0, 3, 6]);
-    expect([pixelWorkBudget, losslessPixelCost, minPictureBytes, maxCandidates]).toEqual([pixelWorkBudget, 10, 4096, 10_000]);
+    expect([pixelWorkBudget, losslessPixelCost, minPictureBytes, maxCandidates]).toEqual([pixelWorkBudget, 25, 4096, 10_000]);
   });
 
   it('never asks for a size larger than the picture', () => {
@@ -190,8 +190,8 @@ describe('the plan of pixel work', () => {
   // Limits for a page whose every step leaves a 1000-pixel picture alone, and for one whose steps all scale it.
   const roomy = [9000, 9000, 9000, 9000, 9000, 9000, 9000];
   const tight = [600, 600, 480, 400, 400, 340, 288];
-  const jpeg = (id: string, stated: number, side = 1000): Planned => ({ id, kind: 'jpeg', width: side, height: side, stated });
-  const lossless = (id: string, stated: number, side = 1000): Planned => ({ id, kind: 'lossless', width: side, height: side, stated });
+  const jpeg = (id: string, stated: number, side = 1000): Planned => ({ id, kind: 'jpeg', width: side, height: side, components: 3, stated });
+  const lossless = (id: string, stated: number, side = 1000, components = 1): Planned => ({ id, kind: 'lossless', width: side, height: side, components, stated });
 
   it('counts a JPG’s decodes and encodes over the measuring pass and three writes', () => {
     // Measuring: decoded once, encoded at seven steps; each write: decoded and encoded at the step-1 size.
@@ -205,6 +205,14 @@ describe('the plan of pixel work', () => {
     // Five distinct sizes: 600, 480, 400, 340 and 288 pixels across.
     const encoded = 600 ** 2 + 480 ** 2 + 400 ** 2 + 340 ** 2 + 288 ** 2;
     expect(workOf(lossless('1 0 R', 5000), tight, [0, 1, 2, 3, 4, 5, 6])).toBe(losslessPixelCost * (1e6 + encoded + 3 * (1e6 + 600 ** 2)));
+  });
+
+  it('weights lossless work by components, as our code works on every byte: RGB three times grey, a JPG by pixels (stage 2)', () => {
+    const grey = workOf(lossless('1 0 R', 5000), tight, [0, 1, 2, 3, 4, 5, 6]);
+    expect(workOf(lossless('1 0 R', 5000, 1000, 3), tight, [0, 1, 2, 3, 4, 5, 6])).toBe(3 * grey);
+    expect(workOf(lossless('1 0 R', 5000, 1000, 4), tight, cutSteps)).toBe(4 * workOf(lossless('1 0 R', 5000), tight, cutSteps));
+    // A JPG is counted in pixels whatever its components: the browser decodes and encodes it.
+    expect(workOf({ ...jpeg('1 0 R', 5000), components: 1 }, tight, cutSteps)).toBe(workOf(jpeg('1 0 R', 5000), tight, cutSteps));
   });
 
   it('cuts nothing under the budget', () => {

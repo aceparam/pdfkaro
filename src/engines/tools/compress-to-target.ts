@@ -75,8 +75,12 @@ export const cutSteps: readonly number[] = [0, 3, 6];
  */
 export const pixelWorkBudget = 12_000_000_000;
 
-/** How many JPG pixels one lossless pixel counts as: inflating, area averaging and deflating run in our own JavaScript. */
-export const losslessPixelCost = 10;
+/**
+ * How many JPG pixels one lossless pixel counts as, for each of its components: inflating, area averaging and deflating
+ * run in our own JavaScript. 25 since bound-fflate-packing (stage 2; was 10, counted by pixels): a plan filling the budget
+ * with lossless pictures of the slowest shape ends in about 20 s in Node, under the 30 s ceiling.
+ */
+export const losslessPixelCost = 25;
 
 /** A step is chosen when its estimate is at most this share of the target. */
 export const fitShare = 0.99;
@@ -97,8 +101,8 @@ const tooLargeSize = 'A picture step was asked for a size larger than the pictur
 
 type Size = { width: number; height: number };
 
-/** A candidate as the plan sees it: its kind and pixels from its dictionary, and its stated raw length. */
-export type Planned = { id: string; kind: Candidate['kind']; width: number; height: number; stated: number };
+/** A candidate as the plan sees it: its kind, pixels and components from its dictionary, and its stated raw length. */
+export type Planned = { id: string; kind: Candidate['kind']; width: number; height: number; components: number; stated: number };
 
 /** What the plan keeps: the steps to measure (counted from 0), the candidates kept, and the planned work. */
 export type Plan = { steps: number[]; kept: Planned[]; work: number };
@@ -115,7 +119,8 @@ const pixels = (size: Size) => size.width * size.height;
  * One candidate's planned work over the measuring pass and three writes, in JPG pixels. A JPG is decoded once per
  * pass (its frame's pixels) and encoded at each measured step, and at the step-1 size in each write. A lossless
  * picture is worked on only when some measured step scales it: inflated once per pass and scaled and deflated at
- * each distinct size, weighted by `losslessPixelCost`.
+ * each distinct size, weighted by `losslessPixelCost` for each component, as our own code works on every byte (an RGB
+ * picture three times a grey one's, as Compress PDF's `losslessWork` counts bytes; bound-fflate-packing, stage 2).
  */
 export function workOf(candidate: Planned, limits: readonly number[], steps: readonly number[]): number {
   const own = pixels(candidate);
@@ -133,7 +138,7 @@ export function workOf(candidate: Planned, limits: readonly number[], steps: rea
   if (scaled.size === 0) return 0;
   const largest = Math.max(...scaled.values());
   const encoded = [...scaled.values()].reduce((sum, each) => sum + each, 0);
-  return losslessPixelCost * (own + encoded + maxWrites * (own + largest));
+  return losslessPixelCost * candidate.components * (own + encoded + maxWrites * (own + largest));
 }
 
 /** The object number of an id `N G R`, for ties. */
@@ -250,7 +255,7 @@ export async function shrinkToBytes(
       const found = listCandidates(listed.objects, pictureContext(listed.objects)).flatMap(({ id, dict, candidate }) => {
         const stated = statedLength(dict, listed.objects);
         if (stated === undefined || !Number.isFinite(stated) || stated < minPictureBytes) return [];
-        return [{ id, dict, candidate, kind: candidate.kind, width: candidate.width, height: candidate.height, stated }];
+        return [{ id, dict, candidate, kind: candidate.kind, width: candidate.width, height: candidate.height, components: candidate.components, stated }];
       });
       const largest = new Set(
         [...found]

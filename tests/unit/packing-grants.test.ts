@@ -96,10 +96,13 @@ describe('a deflate grant covers every encode of its picture (task 3.3)', { time
     expect(found.levels.filter((level) => level === 6).length).toBeGreaterThan(0);
   });
 
-  it('Compress PDF uses each grant once', async () => {
+  // Stage 2: when the final write packs every stream again (`--recompress-flate`), Compress PDF asks no deflate grant for its
+  // pictures, so the allowance stays for that write; each picture packs at level 1 (before, 5 grants were used here).
+  it('Compress PDF asks no deflate grant when its final write packs again', async () => {
     const { run } = await import('../../src/engines/tools/compress-pdf');
     const found = await captured(() => run([losslessPictures(2, 3)], { passwords: [] } as never, () => {}, allTools));
-    expect(found.uses).toHaveLength(5);
-    expect(found.uses.every(Boolean)).toBe(true);
+    expect(found.uses).toEqual([]);
+    expect(found.levels.length).toBeGreaterThanOrEqual(5);
+    expect(found.levels.every((level) => level === 1)).toBe(true);
   });
 });

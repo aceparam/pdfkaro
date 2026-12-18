@@ -8,6 +8,17 @@
 import { describe, expect, it } from 'vitest';
 import { engineCode } from './engine-code';
 
+/** What a module can import or re-export at run time: `{ … }` over any lines, `* as x`, a default name, or both. */
+const bindings = String.raw`(?:type\s+)?(?:\{[^}]*\}|\*(?:\s+as\s+[\w$]+)?|[\w$]+(?:\s*,\s*(?:\{[^}]*\}|\*\s+as\s+[\w$]+))?)`;
+const fromStatement = new RegExp(String.raw`\b(?:import|export)\s+${bindings}\s*from\s*['"][^'"]*['"]`, 'g');
+
+/** Every import or re-export statement in `code`, each as one string with its spaces and line breaks made single spaces. */
+export function importStatements(code: string): string[] {
+  const found = [...code.matchAll(fromStatement)].map((match) => match[0].replace(/\s+/g, ' '));
+  for (const match of code.matchAll(/\bimport\s*['"][^'"]*['"]|\bimport\s*\(|\brequire\s*\(/g)) found.push(match[0]);
+  return found;
+}
+
 /** What one file's code does wrong, by the deflate rules. `name` is its path from the repository's root. */
 export function deflateProblems(name: string, code: string): string[] {
   const problems: string[] = [];
@@ -25,9 +36,9 @@ export function deflateProblems(name: string, code: string): string[] {
   if (/\bnew\s+ZlibWriter\s*\(\s*[^,]+,\s*[-+(]*\s*\d/.test(code)) problems.push(`${name}: a numeric level given to ZlibWriter`);
   if (!inQpdf && !inPack && /\bspendGrant\s*\(/.test(code)) problems.push(`${name}: a qpdf grant spent`);
   if (inZlib) {
-    for (const line of code.split('\n').filter((text) => /^\s*(import|export)\b[^;]*\bfrom\s/.test(text) || /^\s*import\s+['"]/.test(text))) {
-      if (!/^\s*(import|export)\s+type\b/.test(line)) problems.push(`${name}: a run-time import`);
-    }
+    // Whole statements, however many lines their braces run over (stage 2, architect): a type-only import or export
+    // passes; any other `import … from`, `export … from`, bare `import '…'`, `import(…)` or `require(…)` is refused.
+    for (const statement of importStatements(code)) if (!/^(import|export)\s+type\b/.test(statement)) problems.push(`${name}: a run-time import`);
   }
   return [...new Set(problems)];
 }
@@ -77,11 +88,20 @@ describe('the deflate guard', () => {
       ['src/engines/tools/x.ts', 'if (spendGrant(pack)) level = 6;', 'a qpdf grant spent'],
       ['src/engines/zlib.ts', "import { PackAllowance } from './pack';", 'a run-time import'],
       ['src/engines/zlib.ts', "import './pack';", 'a run-time import'],
+      // A value import whose braces run over several lines (stage 2, architect): line by line, no line held `from` with
+      // `import`, so the old check let it through.
+      ['src/engines/zlib.ts', "import {\n  PackAllowance,\n  type PackGrant,\n} from './pack';", 'a run-time import'],
+      ['src/engines/zlib.ts', "export {\n  grant,\n} from './pack';", 'a run-time import'],
+      ['src/engines/zlib.ts', "import * as pack from './pack';", 'a run-time import'],
+      ['src/engines/zlib.ts', "const pack = await import('./pack');", 'a run-time import'],
     ];
     for (const [name, code, problem] of refused) expect(deflateProblems(name, code), code).toContain(`${name}: ${problem}`);
     // What engines do: no grant, or a grant asked of the allowance.
     expect(deflateProblems('src/engines/png.ts', 'new ZlibWriter(fflate, undefined, ondata);')).toEqual([]);
     expect(deflateProblems('src/engines/tools/x.ts', 'zlibDeflate(data, fflate, allowance.deflateGrant(data.length));')).toEqual([]);
     expect(deflateProblems('src/engines/tools/x.ts', 'budget.take(key, pixels);')).toEqual([]);
+    // A type-only import over several lines is still a type.
+    expect(deflateProblems('src/engines/zlib.ts', "import type {\n  PackGrant,\n  PackAllowance,\n} from './pack';")).toEqual([]);
+    expect(importStatements("import type {\n  PackGrant,\n} from './pack';")).toEqual(["import type { PackGrant, } from './pack'"]);
   });
 });

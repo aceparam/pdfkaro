@@ -33,6 +33,7 @@ import {
   countHeld,
   keepBelow,
   listCandidates,
+  losslessBudgetFor,
   losslessOptionsFor,
   need,
   pastLosslessBudget,
@@ -61,8 +62,10 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
 
   const replacements = new Map<string, StreamReplacement>();
-  // One packing allowance for the job, made before the first deflate: each lossless picture asks it for a deflate grant
-  // once it decodes, and the final write asks what is left (bound-fflate-packing, design decision 2).
+  // One packing allowance for the job, made before the first deflate. A lossless picture asks it for a deflate grant once
+  // it decodes only when the final write will not pack it again (`count.over`: no --recompress-flate); otherwise our
+  // deflate packs it at level 1 and the final write, which repacks it under --recompress-flate, keeps the allowance
+  // (bound-fflate-packing, design decision 2 and stage 2).
   const allowance = new PackAllowance(file.length);
   let max = 0;
   let dicts: Dictionaries | null;
@@ -79,7 +82,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
     limit = dicts ? pixelLimit(dicts.objects) : undefined;
     if (dicts && limit !== undefined) {
       candidates = candidatesOf(dicts);
-      pastBudget = pastLosslessBudget(candidates, limit);
+      pastBudget = pastLosslessBudget(candidates, limit, losslessBudgetFor(file.length));
       candidates = candidates.filter(({ id }) => !pastBudget.has(id));
     }
     // The --recompress-flate count (bound-stream-unpacking, design decision 7), on the listing's qpdf: every Flate
@@ -110,7 +113,9 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
           let replacement: StreamReplacement | undefined;
           try {
             replacement =
-              candidate.kind === 'jpeg' ? await shrinkJpeg(raw, dict, candidate, limit, decoder!, canvases!) : shrinkLossless(raw, dict, candidate, limit, fflate!, allowance);
+              candidate.kind === 'jpeg'
+                ? await shrinkJpeg(raw, dict, candidate, limit, decoder!, canvases!)
+                : shrinkLossless(raw, dict, candidate, limit, fflate!, count.over ? allowance : undefined, !count.over);
           } catch {
             // A picture the browser or our code cannot redo is left as it was.
             replacement = undefined;

@@ -66,12 +66,16 @@ type Drawing2d = {
 
 /**
  * A WebP's own cost against the shared budget: one browser decode, charged at 4 bytes a pixel, at least 64 KiB; and what
- * our deflate may pack for it, at `packWeight` a byte (bound-fflate-packing): at most 4 bytes a pixel (its colour without
- * loss and its alpha) and its colour profile.
+ * our deflate packs for it, at `packWeight` a byte (bound-fflate-packing): exactly what `addWebp` deflates, at the size it
+ * draws on the canvas (`canvasSize`): a lossless picture's colour (3 bytes a pixel, never a lossy one's, saved as JPG),
+ * a see-through picture's alpha as a soft mask (1 byte a pixel, lossy or lossless), and its colour profile.
  */
-function webpCost(picture: Pick<WebpPicture, 'width' | 'height' | 'profile'>): FileCost {
+export function webpCost(picture: Pick<WebpPicture, 'width' | 'height' | 'profile' | 'lossless' | 'alpha'>): FileCost {
   const pixels = picture.width * picture.height;
-  return { work: Math.max(pixels * 4, tiffBounds.decodeCharge) + packWeight * (pixels * 4 + (picture.profile?.length ?? 0)), decodes: 1 };
+  const drawn = canvasSize(picture.width, picture.height);
+  const deflated = drawn.width * drawn.height;
+  const packed = (picture.lossless ? 3 * deflated : 0) + (picture.alpha ? deflated : 0) + (picture.profile?.length ?? 0);
+  return { work: Math.max(pixels * 4, tiffBounds.decodeCharge) + packWeight * packed, decodes: 1 };
 }
 
 /**

@@ -2,7 +2,7 @@
 
 Measured in Node (Vitest, one machine, 18 Dec 2026) unless said otherwise. Phone estimates are ×3.5. `main` is 3904f67, run from a separate worktree with the same `node_modules`.
 
-**Status.** Tasks 1 to 9 are built, except task 7.1, left open: one uniform-requests test (the packed 2 MB file's thumbnail on `/compress-pdf-to-2mb`, all-desktop) fails, and fails the same way on `main`. No stop rule triggered. Task 10 (review panel, archive) is not started.
+**Status.** Tasks 1 to 9 are built and the stage 2 findings are fixed ("Stage 2 fixes" below), except task 7.1, which is left open in `tasks.md` and ticked once CI passes `/compress-pdf-to-2mb`: that one uniform-requests test (the packed 2 MB file's thumbnail, all-desktop) fails locally, and fails the same way on `main` (Build decision 3). No stop rule triggered. Task 10.1 (review panel) ran stage 2 once; its findings are settled here; task 10.2 (archive) is not started.
 
 ### Costs that size the budgets (task 3.4)
 
@@ -38,9 +38,9 @@ TIFF decoding, 4 pages of 8,000 × 8,192 grey (the reader and the band writer at
 
 **Chosen figures.**
 
-- **Compress PDF's lossless work budget: 576 MiB of work** (`losslessWorkBudget` in `shrink.ts`), counted from dictionaries as each lossless candidate's source bytes (weight 1: inflate and scale) plus `scaledWeight` 3 × its scaled bytes (our deflate, then qpdf's final write). About 22 ms of work a unit was measured on the slowest shape (2 × 2 blocks scaling to 0 and 255 at random), so the budget alone is about 12.4 s. The 106 MB lossless scans (12 A4 pages at 300 ppi, RGB with predictor) count 523 MiB and fit whole. The design's starting figure was "256 MiB of scaled output"; counted in this unit 256 MiB of scaled output alone would be 768 MiB, so 576 MiB is the tighter figure that keeps the scans whole.
+- **Compress PDF's lossless work budget: 576 MiB of work** (as first built, `losslessWorkBudget` in `shrink.ts`; since stage 2, 576 MiB plus 16 × the file's size, `losslessBudgetFor`, Build decision 6), counted from dictionaries as each lossless candidate's source bytes (weight 1: inflate and scale) plus `scaledWeight` 3 × its scaled bytes (our deflate, then qpdf's final write). About 22 ms of work a unit was measured on the slowest shape (2 × 2 blocks scaling to 0 and 255 at random), so the budget alone is about 12.4 s. The 106 MB lossless scans (12 A4 pages at 300 ppi, RGB with predictor) count 523 MiB and fit whole. The design's starting figure was "256 MiB of scaled output"; counted in this unit 256 MiB of scaled output alone would be 768 MiB, so 576 MiB is the tighter figure that keeps the scans whole.
 - **The packing weight: 3** (`packWeight` in `src/widget/budget.ts`). At 2 the worst TIFF and Extract images shapes at the full 2 GiB budget took 22.3 s (24.3 s slowest) and 21.8 s (22.8 s) in Node, over the design's aim with ×3.5 for a phone; at 3 they take 16.9 s (18.2 s) and 16.8 s (17.1 s).
-- **Compress to a target size** asks no new lossless budget: its plan already holds lossless work to `pixelWorkBudget` with `losslessPixelCost` (design 2.5, "where its plan does not already bound it"). Each lossless candidate gets one deflate grant sized for every encode it may make (each distinct measured size once, plus three times the largest), largest first.
+- **Compress to a target size** asks no new lossless budget: its plan already holds lossless work to `pixelWorkBudget` with `losslessPixelCost` (design 2.5, "where its plan does not already bound it"); since stage 2 the plan weights lossless work by colour components and `losslessPixelCost` is 25 (Build decision 7). Each lossless candidate gets one deflate grant sized for every encode it may make (each distinct measured size once, plus three times the largest), largest first.
 
 ### Timed tests (tasks 3.5 and 3.5a)
 
@@ -54,14 +54,14 @@ Bound: `1.5 × reference + granted qpdf level-6 time + granted deflate level-6 t
 | 6 Deflate TIFF pages, 8,000 × 8,192, rows repeating every 32,000 B, 2,893,100 B, WebP and TIFF to PDF | 127,647 | 16,867 (18,236) | | | | under 30,000 |
 | 6 pictures of the same rows, 2,894,164 B, Extract images | 34,539 (12 pictures, 5,787,861 B: `main` takes twice as many) | 16,831 (17,109) | | | | under 30,000 |
 
-Every shape fails first against `main`. Compress PDF's crafted file sends the `'kept'` signal: 4 of the 30 pictures of zeros are past the budget.
+These are the figures as first built; the stage 2 figures are under "Stage 2 fixes". Every shape fails first against `main`. Compress PDF's crafted file sends the `'kept'` signal: 4 of the 30 pictures of zeros are past the budget.
 
 ### Departures
 
 1. **Level-9 trials removed** from `zlib.test.ts`: level 9 can no longer be written (`DeflateLevel` is `1 | 6`); the trials now run levels 1 and 6.
 2. **`packing-guard.test.ts`'s positive control** now builds `new PackGrant(grantBrand, …)`, as grants are made only by that constructor.
 3. **Compress to a target size's timed test has no pictures of zeros**: with them the job alone took 25–26 s, close to the ceiling; it times the 8 slow pictures with target 20,000 B, and checks that its reference is over 20,000 B (a reference already under the target returns at once).
-4. **The work term** in the two compress bounds is the measured cost of a unit of lossless work at level 1 on one slow picture × `losslessWorkBudget`; Compress to a target size uses Compress PDF's budget for it, as it has no budget of its own.
+4. **The work term** in the two compress bounds is the measured cost of a unit of lossless work at level 1 on one slow picture × the lossless work budget (`losslessBudgetFor` of the crafted file's size since stage 2); Compress to a target size uses Compress PDF's budget for it, as it has no budget of its own.
 5. **The TIFF and Extract images shapes repeat every 32,000 B**, not 16,000: rows repeating every 16,000 B pack quickly at level 6 (34.3 ms per MiB) and would not fail first.
 6. **The packing weight is 3**, not a figure from the design (which gave none).
 7. **The spec deltas follow the tests as built:** WebP and TIFF to PDF's scenario names rows repeating every 32,000 bytes; Compress to a target size's slow scenario fits 20,000 bytes; Compress PDF's slow scenario says "any file given passes `qpdf --check`", as its crafted file gives none (findings below), and the timed test checks any file given.
@@ -83,7 +83,7 @@ Every shape fails first against `main`. Compress PDF's crafted file sends the `'
 
 Every engine on every PDF in `tests/fixtures/` (34 files, 23 engines), and Image to PDF and WebP and TIFF to PDF on every picture in `tests/fixtures/pictures/` and `tests/fixtures/webp-tiff/`: 970 rows, the same scratch harness on `main` and on the branch, `Date.now` fixed, the trailer `/ID` set aside. Read outcomes are the same on all 970. Every PDF output passes `qpdf --check` (0 or 3), except `pictures/huge.jpg` through Image to PDF and WebP and TIFF to PDF, which exits 2 on `main` too, with the same output byte for byte.
 
-Sizes summed over each tool's outputs, `main` → branch:
+Sizes summed over each tool's outputs, `main` → branch as first built (after the stage 2 fixes, see the appendix):
 
 | Tool | Published or held | Changed rows | All outputs |
 | --- | --- | --- | --- |
@@ -157,3 +157,139 @@ So after a pick a PDF page fetches about 0.2 KB more, Compress PDF about 0.5 KB,
 - **`uniform-requests.spec.ts` "/compress-pdf-to-2mb: the same files after every pick and every job" (all-desktop)** failed, waiting 30 s for the packed 2 MB file's thumbnail, again when run alone. It fails the same way on `main` (3904f67, its own full build), so it is not this change's; it is the packed-file thumbnail check already named in CLAUDE.md entry 37 as near its limit. Request lists did not change in any test that passed.
 
 `npm run lint`, `npm run check` (0 errors), `npm run check:csp`, `npm run check:seo`, `npm run check:base`, `npm run check:harness` (and the `dist-all` forms CI runs: weight, worker, policy, search, harness) and `npm run spec` (35 passed) all pass.
+
+### Stage 2 fixes
+
+Measured in Node on 18 Dec 2026. "Before" is the branch as first built (286a0f9), run from its own worktree; `main` is 87c968f (its `src/` is the same as 3904f67). Where three trees ran side by side on the 4-core machine, times carry contention. ms.
+
+**1. WebP packing charge (Build decision 4).** `webpCost` charged `packWeight × 4 × pixels` for every WebP. It now charges exactly what `addWebp` packs, at the drawn (canvas) size: 3 bytes a pixel for a lossless picture (a lossy one is saved as a JPG, not packed), 1 for an alpha channel (the soft mask), plus the colour profile (at most its length). A spy on `ZlibWriter.prototype.push` over the fixtures `lossy`, `alpha-lossy`, `lossless`, `alpha-lossless`, `turn-6`, `p3` and `big-lossless` matches the charge exactly (`p3`: within its profile). The five new tests failed against the old charge (5 of 5).
+
+**2. Compress PDF's deflate grants (Build decision 5).**
+
+| File | `main` | before | after |
+| --- | --- | --- | --- |
+| `compress-scans.pdf` | 1,198 → 240,085 B | 1,085 → 240,085 B (deflate 1/1) | 815–1,309 → 240,085 B (qpdf 1/1, deflate 0) |
+| crafted, 1 slow and 20 zero pictures, 723,850 B | 18,205, no file (qpdf 0/1) | 4,664, no file (deflate 14/21) | 3,083–4,120, no file (qpdf 0/1: its charge passes the allowance alone) |
+| 21 MB, 100 pages (33 lossless) | 18,741 → 8,721,151 B, 100 pictures replaced, qpdf 0/1 | 10,305 → 8,464,020 B, 80 replaced, deflate 13, `kept` | 12,488–13,334 → 8,304,846 B, 87 replaced, qpdf 1/1, `kept` |
+| 106 MB lossless scans | 30,517 → 24,081,584 B, 12/12 replaced | 31,305 → same | 24,648–27,801 → same, qpdf 1/1, deflate 0 |
+| 12, 20, 30 near-white grey A4 scans with 3% grain (6,139,353; 10,240,290; 15,362,177 B) | 22,655; 32,997; 49,269 | 7,430; 11,035; 16,566 | 4,521; 7,854; 11,790, outputs the same as `main` |
+| 12 and 20 scans with 0.5% and 1% grain, and glyphs-only scans | no file | no file | no file |
+
+The crafted 723,850 B file gives no file on `main` either (corrected: the first record said `main` granted the final write; in this run `main`'s final write was refused its grant and the result was larger than the input).
+
+**The literal fix dropped pictures.** Asking no grant and packing each picture at level 1, then replacing it only when smaller, gave **no file** on the 12, 20 and 30 grain scans, where `main` and before gave 5,552,061, 9,258,273 and 13,890,578 B: a near-white picture scaled to 150 ppi and packed at level 1 is larger than its 300 ppi source packed at level 6, so every picture was kept as it was. The fix: when the final write packs every stream again (`--recompress-flate`), each scaled picture replaces its source whatever its level-1 size (`shrinkLossless`' `repacked`), and the whole file's 99% check judges the result. With it the outputs equal `main`'s, faster. No ordinary file was found whose pictures the first build starved of grants; the unit test "gives a smaller file from 12 near-white grey A4 scans" gives no file with the literal fix and uses deflate grants before.
+
+**3. Lossless work budget, 576 MiB + 16 × size (Build decision 6).** The 21 MB, 100-page file: 13 of 33 lossless pictures left (20 before), 8,304,846 B, 12.5–13.3 s. The 106 MB scans: unchanged (budget 2,200 MiB, work 523 MiB). The crafted timed file passes:
+
+| Shape, tool | `main` | job (slowest) | reference | grants | work term | limit |
+| --- | --- | --- | --- | --- | --- | --- |
+| 8 slow lossless pictures and 34 of zeros, 4,658,252 B, Compress PDF | (the 8 slow pictures alone: 129,313) | 7,203 (8,590) | 5,094 | no qpdf grant, no deflate grant | 8,878 | 18,518 |
+
+The shape has 34 pictures of zeros (30 before) so that, with the larger budget, the 8 slow ones still fit and the zeros pass it: the result still carries `'kept'` (4 pictures left).
+
+**4. Compress to a target size weights lossless work by components (Build decision 7).** `losslessPixelCost` 25 per pixel and component (10 per pixel before). Measured per plan unit at 25, single process: RGB 2 × 2 blocks 1.689 ns, RGB pixels 1.753, RGB rows repeating every 32,000 B 1.070, every 9,900 B 0.573, RGB 1 × 1 blocks 0.723; grey 2 × 2 blocks about 1.56 (3.9 at 10). So the full 12,000,000,000 budget is about 21 s on the slowest RGB shape and about 19 s on the slowest grey one. At 10 per pixel and component the grey shape alone was about 47 s, over the ceiling, so the cost rose rather than the budget fell (the same thing: about 40% of the old budget).
+
+| Shape, tool | `main` | before | job (slowest) | reference | grants | work term | limit |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| RGB pictures of two-valued bytes, sides 3,300, 3,300, 2,400, 1,700, 20,663,662 B, target 20,000 B | 40,586 | 20,042 | 16,377 (18,214) | 2,854 | qpdf 31,608,914 B = 6,879; deflate 3 of 114,545,376 B = 30,894 | 21,778 | 65,833 |
+| 8 slow grey lossless pictures, 4,353,546 B, target 20,000 B | killed at 240,000 | 18,520 | 14,195 (15,138) | 5,619 | deflate 4 of 61,375,556 B = 15,340 | 8,435 | 34,203 |
+
+The RGB plan fills more than 90% of the budget at steps 1, 4 and 7 with 3 pictures kept. It fails first against `main` (40.6 s); it does not fail first against the first build (20.0 s), whose packing the grants already bounded: the test pins the plan's weighting by its plan-only check (work over 90% of the budget and within it), which the first build's weighting fails.
+
+Fixtures: the only Compress to a target size change is `compress-scans.pdf`, unchanged by the weighting (86,523 B, as first built). Large files:
+
+| File | `main` | before | after |
+| --- | --- | --- | --- |
+| 106 MB lossless scans, each target 100 KB to 2 MB | 66,443–75,014 → 5,224,864 B (step 7, 12 pictures) | 59,711–67,819 → same, deflate 12/12 | 11,595–14,124 → **80,260,428 B** (step 7, 3 pictures shrunk, 9 left, `kept`), qpdf 1/1, deflate 3/3 (91,623,600 B) |
+| 21 MB, 100 pages, each target 100 KB to 2 MB | 36,958–42,810 → 3,088,465 B | 37,995–40,328 → 3,103,848 B | 12,681–14,735 → 3,609,438 B (+16.9% on `main`), qpdf 1/1, deflate 2/2 (61,010,520 B), `kept` |
+
+Every target there is missed on `main` as on the branch; the 106 MB scans' file given is now 15 times `main`'s. Recorded under Build decision 7; a planning model that spends measured time rather than the worst shape's is left for later.
+
+**5. Deflate guard.** The zlib rule now reads whole import and export statements, across lines (`importStatements`), so a value import split over several lines, an `export … from`, `import * as`, `import(` and `require(` are refused; a multi-line `import type` passes (positive control).
+
+**6. `unpackedSize`.** A test pins `unpackedSize(size, { components }) === scaleDown(…).length` for 1, 3 and 4 components on four sizes (400² → 200², 401 × 333 → 157 × 131, 3,300 × 2,550 → 1,650 × 1,275, 7 × 5 → 1 × 1). `unpackedSize` now takes `{ components: number }`, so a four-component count type-checks (no behaviour change).
+
+**7. Grayscale PDF's timed test: 6 pages (was 10).**
+
+| Shape | `main` | job (slowest) | reference | grants | work term | limit |
+| --- | --- | --- | --- | --- | --- | --- |
+| 6 pages of 60 MiB two-letter text repeating every 32,000 B, 2,780,560 B | 112,623 (gave a file) | 4,583 (4,951) | 4,678 | none | 30,064 | 39,081 |
+
+Its streams fill about two thirds of the content budget, which grows with the file.
+
+**8. Tests changed with behaviour.** `packing-grants.test.ts`' "Compress PDF uses each grant once" (5 grants) is now "Compress PDF asks no deflate grant when its final write packs again" (no grant, every Deflate at level 1).
+
+**Other figures after the fixes.** Compress PDF on the 110 MB file and `pages-500.pdf`, Grayscale PDF, Extract images and WebP and TIFF to PDF on the large files: as in "Large files" above (the TIFF runs again: 256 MiB page 28,506 ms → 198,106,480 B; 25 pages 4,448 ms → 78,471,822 B; 200 Group 4 pages 529 ms → 180,617 B). The fixture comparison was run again after the fixes: 64 differing rows, listed below; `claim-268mp.webp`'s job words are now the same as `main`'s ("A picture is too large."), as the exact charge no longer passes the budget before the 100 MP check.
+
+**Checks after the fixes.** `npm test`: 161 files, 4,762 tests, all passed, in 1,790.0 s (1,714.7 s as first built; the new RGB timed file and the near-white scans test add about a minute). `npm run lint`, `npm run check` (0 errors), `npm run spec` (35 passed), `npm run build`, `weigh` (after a pick at most 2,144.7 KB, 57 files, as first built), `check:worker`, `check:csp`, `check:seo`, `check:base`, `check:harness`, `build:harness`, `build:all` and the `dist-all` forms of weight, worker, policy, search and harness all pass. `npx playwright test --trace off` on the Compress PDF, Compress to a target size, Extract images, Grayscale PDF and WebP and TIFF to PDF specs, `no-upload.spec.ts` and `uniform-requests.spec.ts`, every project: 244 passed in 14.2 min. The `/compress-pdf-to-2mb` uniform-requests test passed in this run; task 7.1 is still ticked only once CI passes it (Build decision 10).
+
+### Appendix: every fixture output that differs from `main`
+
+After the stage 2 fixes, every engine on every fixture (970 rows), `Date.now` fixed, the trailer `/ID` set aside. Every other row is byte for byte the same. Summary: Compress PDF 3 of 34 (encrypted, same sizes); Compress to a target size 1 of 34 (+7.1%); Grayscale PDF 16 of 34 (each within 1 B); WebP and TIFF to PDF 44 of 94 (1,526,608 → 1,539,709 B in all, +0.86%); every other tool none. `qpdf --check` exit codes: 0 everywhere listed; `pictures/huge.jpg` (not listed, the same bytes) exits 2 on `main` too.
+
+| Tool | Published or held | Fixture | `main` (B) | Branch (B) | Change | `qpdf --check` |
+| --- | --- | --- | --- | --- | --- | --- |
+| compress-pdf | published | `compress-password.pdf` | 12,707 | 12,707 | same size; encrypted, a fresh key each run | 0 |
+| compress-pdf | published | `password.pdf` | 4,208 | 4,208 | same size; encrypted, a fresh key each run | 0 |
+| compress-pdf | published | `restricted.pdf` | 4,211 | 4,211 | same size; encrypted, a fresh key each run | 0 |
+| compress-to-target | held | `compress-scans.pdf` | 80,769 | 86,523 | +7.1% | 0 |
+| grayscale-pdf | held | `compress-bomb-attachment.pdf` | 1,045,092 | 1,045,092 | same size, other bytes | 0 |
+| grayscale-pdf | held | `compress-packed.pdf` | 3,826 | 3,827 | +0.0% | 0 |
+| grayscale-pdf | held | `fill-kinds.pdf` | 16,629 | 16,629 | same size, other bytes | 0 |
+| grayscale-pdf | held | `fill-xfa.pdf` | 1,577 | 1,577 | same size, other bytes | 0 |
+| grayscale-pdf | held | `flatten-kinds.pdf` | 8,690 | 8,690 | same size, other bytes | 0 |
+| grayscale-pdf | held | `form.pdf` | 2,908 | 2,908 | same size, other bytes | 0 |
+| grayscale-pdf | held | `images.pdf` | 1,862 | 1,862 | same size, other bytes | 0 |
+| grayscale-pdf | held | `mixed.pdf` | 1,867 | 1,867 | same size, other bytes | 0 |
+| grayscale-pdf | held | `multilingual.pdf` | 37,904 | 37,904 | same size, other bytes | 0 |
+| grayscale-pdf | held | `pages-500.pdf` | 107,777 | 107,777 | same size, other bytes | 0 |
+| grayscale-pdf | held | `password.pdf` | 3,865 | 3,866 | +0.0% | 0 |
+| grayscale-pdf | held | `restricted.pdf` | 3,865 | 3,866 | +0.0% | 0 |
+| grayscale-pdf | held | `rich.pdf` | 1,926 | 1,926 | same size, other bytes | 0 |
+| grayscale-pdf | held | `tagged.pdf` | 2,811 | 2,811 | same size, other bytes | 0 |
+| grayscale-pdf | held | `text.pdf` | 3,826 | 3,827 | +0.0% | 0 |
+| grayscale-pdf | held | `warning.pdf` | 3,826 | 3,827 | +0.0% | 0 |
+| webp-tiff-to-pdf | held | `pictures/scan-g4.tif` | 1,051 | 1,190 | +13.2% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/alpha-lossless.webp` | 1,661 | 1,823 | +9.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/alpha-lossy.webp` | 4,259 | 4,259 | same size, other bytes | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/big-lossless.webp` | 67,009 | 68,859 | +2.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/bilevel-none.tif` | 1,270 | 1,275 | +0.4% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/bilevel-white-is-zero.tif` | 1,286 | 1,290 | +0.3% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/cmyk.tif` | 890 | 1,001 | +12.5% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/deflate-predictor.tif` | 878 | 999 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/deflate.tif` | 878 | 999 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/g3-1d.tif` | 1,270 | 1,275 | +0.4% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/g3-2d.tif` | 1,270 | 1,275 | +0.4% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/g4-a4-600dpi.tif` | 23,527 | 39,878 | +69.5% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/g4-fill-lsb.tif` | 1,270 | 1,275 | +0.4% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/g4-strips.tif` | 1,270 | 1,275 | +0.4% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/g4-white-is-zero.tif` | 1,286 | 1,290 | +0.3% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/g4.tif` | 1,270 | 1,275 | +0.4% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/grey16.tif` | 832 | 832 | same size, other bytes | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/grey2.tif` | 857 | 944 | +10.2% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/grey4.tif` | 858 | 960 | +11.9% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/grey8.tif` | 858 | 960 | +11.9% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/lossless.webp` | 876 | 997 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/lzw-predictor.tif` | 878 | 999 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/lzw.tif` | 878 | 999 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/mh.tif` | 1,270 | 1,275 | +0.4% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/none.tif` | 878 | 999 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/p3.tif` | 1,272 | 1,394 | +9.6% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/p3.webp` | 1,766 | 1,769 | +0.2% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/packbits.tif` | 878 | 999 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/palette.tif` | 2,454 | 2,549 | +3.9% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/planar.tif` | 878 | 999 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/rgb16.tif` | 878 | 999 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/rgba-associated.tif` | 12,868 | 3,993 | -69.0% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/rgba-unassociated.tif` | 3,707 | 3,828 | +3.3% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/three-pages.tif` | 2,061 | 2,450 | +18.9% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/tiled.tif` | 878 | 999 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/turn-1.tif` | 878 | 999 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/turn-2.tif` | 879 | 1,000 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/turn-3.tif` | 880 | 1,001 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/turn-4.tif` | 879 | 1,000 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/turn-5.tif` | 882 | 1,003 | +13.7% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/turn-6.tif` | 881 | 1,002 | +13.7% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/turn-6.webp` | 876 | 997 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/turn-7.tif` | 880 | 1,001 | +13.8% | 0 |
+| webp-tiff-to-pdf | held | `webp-tiff/turn-8.tif` | 881 | 1,002 | +13.7% | 0 |

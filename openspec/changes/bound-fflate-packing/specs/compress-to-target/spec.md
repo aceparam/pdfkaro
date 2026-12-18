@@ -2,7 +2,7 @@
 
 ### Requirement: Each lossless picture's packing level is settled in the plan
 
-The plan SHALL ask, per lossless candidate, one deflate grant covering every encode it may make (the measuring pass and up to three writes), so every encode of a picture packs at the same level, and its measured size equals its written size. (SPEC.md: Definition of done; CLAUDE.md entry 69)
+The plan SHALL ask, per lossless candidate, one deflate grant covering every encode it may make (the measuring pass and up to three writes), so every encode of a picture packs at the same level, and its measured size equals its written size. The plan SHALL weight each lossless candidate's work by its colour components (`losslessPixelCost` 25 per pixel and component), so its work budget bounds RGB and CMYK pictures as it bounds grey ones. (SPEC.md: Definition of done; CLAUDE.md entry 69)
 
 #### Scenario: Measured equals written
 
@@ -13,3 +13,8 @@ The plan SHALL ask, per lossless candidate, one deflate grant covering every enc
 
 - **WHEN** a file of a few MB holding many lossless pictures of two-valued pixels drawn at 300 ppi is made to fit 20,000 bytes
 - **THEN** the job ends within its bound and under 30 s in Node
+
+#### Scenario: RGB pictures that fill the plan's budget
+
+- **WHEN** a file of RGB lossless pictures of two-valued bytes, whose plan fills more than 90% of the work budget, is made to fit 20,000 bytes
+- **THEN** the job ends within its same-run reference bound and under 30 s in Node

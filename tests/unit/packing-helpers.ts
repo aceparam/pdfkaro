@@ -336,3 +336,85 @@ export async function judged(name: string, job: (file: Uint8Array) => Promise<un
   expect(found.job, `${name}: within the same-run bound`).toBeLessThanOrEqual(found.limit);
   return rounds;
 }
+
+// ---------------------------------------------------------------------------
+// Ordinary scans (bound-fflate-packing, stage 2).
+
+/**
+ * One near-white grey A4 page scanned at 300 ppi (2,480 by 3,508): white paper with `grain` of its pixels a little grey
+ * (250), and lines of text in solid strokes from 40 fixed letters, 50 rows apart.
+ */
+export function nearWhiteScan(seed: number, grain = 0.03, width = 2480, height = 3508): Uint8Array {
+  const next = random(seed);
+  const data = new Uint8Array(width * height).fill(255);
+  const shapes = random(7);
+  const letters = Array.from({ length: 40 }, () => {
+    const letter = new Uint8Array(14 * 24).fill(255);
+    const bars = 2 + Math.floor(shapes() * 2);
+    for (let bar = 0; bar < bars; bar++) {
+      const thick = 2 + Math.floor(shapes() * 2);
+      if (shapes() < 0.5) {
+        const x0 = Math.floor(shapes() * (14 - thick));
+        for (let row = 2; row < 22; row++) for (let t = 0; t < thick; t++) letter[row * 14 + x0 + t] = 25;
+      } else {
+        const y0 = 2 + Math.floor(shapes() * (20 - thick));
+        for (let column = 1; column < 13; column++) for (let t = 0; t < thick; t++) letter[(y0 + t) * 14 + column] = 25;
+      }
+    }
+    return letter;
+  });
+  for (let y = 300; y < height - 300; y += 50) {
+    let x = 250;
+    while (x < width - 250 - 14 * 12) {
+      const word = 2 + Math.floor(next() * 9);
+      for (let at = 0; at < word; at++, x += 15) {
+        const letter = letters[Math.floor(next() * 40)]!;
+        for (let row = 0; row < 24; row++) for (let column = 0; column < 14; column++) if (letter[row * 14 + column] !== 255) data[(y + row) * width + x + column] = letter[row * 14 + column]!;
+      }
+      x += 15;
+    }
+  }
+  for (let at = 0; at < data.length; at++) if (data[at] === 255 && next() < grain) data[at] = 250;
+  return data;
+}
+
+/** `pages` near-white grey scans, one an A4 page, each drawn over its page, stored without loss as a scanner's software would. */
+export function nearWhiteScans(pages: number): Uint8Array {
+  const text = (value: string) => Buffer.from(value, 'latin1');
+  const kids = Array.from({ length: pages }, (_, at) => `${3 + 3 * at} 0 R`).join(' ');
+  const objects: Buffer[] = [text('<< /Type /Catalog /Pages 2 0 R >>'), text(`<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`)];
+  for (let at = 0; at < pages; at++) {
+    const page = 3 + 3 * at;
+    objects.push(text(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${page + 1} 0 R /Resources << /XObject << /Im0 ${page + 2} 0 R >> >> >>`));
+    const drawing = text('q 595 0 0 842 0 0 cm /Im0 Do Q');
+    objects.push(Buffer.concat([text(`<< /Length ${drawing.length} >>\nstream\n`), drawing, text('\nendstream')]));
+    const picture = deflateSync(nearWhiteScan(11 + at), { level: 6 });
+    objects.push(Buffer.concat([text(`<< /Type /XObject /Subtype /Image /Width 2480 /Height 3508 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${picture.length} >>\nstream\n`), picture, text('\nendstream')]));
+  }
+  const parts: Buffer[] = [text('%PDF-1.7\n')];
+  let length = 9;
+  const offsets: number[] = [];
+  objects.forEach((object, at) => {
+    offsets.push(length);
+    const part = Buffer.concat([text(`${at + 1} 0 obj\n`), object, text('\nendobj\n')]);
+    parts.push(part);
+    length += part.length;
+  });
+  parts.push(text(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`));
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+/**
+ * RGB pixels each 0 or 255 at random in each component (bound-fflate-packing, stage 2): scaled by area averaging they
+ * take five values a component, the RGB shape our own steps took longest on for each unit of Compress to a target
+ * size's plan.
+ */
+export function twoValuedRgb(side: number, seed: number): Uint8Array {
+  const next = random(seed);
+  const data = new Uint8Array(side * side * 3);
+  for (let at = 0; at < data.length; at++) data[at] = next() < 0.5 ? 0 : 255;
+  return data;
+}
+
+/** An 8-bit RGB picture of `data`, `side` pixels square, stored without loss behind /FlateDecode, packed quickly. */
+export const rgbPicture = (side: number, data: Uint8Array) => ({ data: deflateSync(data, { level: 1 }), dict: ` /Type /XObject /Subtype /Image /Width ${side} /Height ${side} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode` });
