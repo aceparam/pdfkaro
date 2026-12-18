@@ -44,6 +44,20 @@ Every tool that reads PDFs SHALL, after the filter check, count the weighted wor
 - **WHEN** a visitor picks the one-step Flate array file on Rotate PDF in Chromium and in Firefox, then an ordinary file in its place
 - **THEN** the crafted file shows the shared too-many-parts notice with no Repair link; the ordinary file reads as ready; and no request carries either file, its name or a password
 
+### Requirement: Streams that overlap are turned away at reading
+
+Every tool that reads PDFs SHALL, before any stream data is read, add up the stated `/Length` of every stream in the listing, counted or not, and SHALL turn the file away as too large inside to check, with no Repair link, when the total passes the file's size plus 4 KiB, or when a length is not a whole number. Repair PDF SHALL do the same on qpdf's view in its job. (SPEC.md: Privacy, limits and security; stage 2 security review)
+
+#### Scenario: Objects placed inside one another
+
+- **WHEN** a tool reads a file whose cross-reference table places hundreds of stream objects each inside the previous one's data, every `/Length` right, plain Flate, unfiltered or ASCIIHex
+- **THEN** the reading outcome is unsupported, too large inside to check, before any raw read and within a same-run reference bound, and Repair PDF's job stops before any check or rewrite
+
+#### Scenario: The edge
+
+- **WHEN** a file's stated lengths pass its size by exactly 4 KiB, and another's by one byte more
+- **THEN** the first reads as ready and the second is turned away
+
 ### Requirement: Which streams count, and the budgets
 
 The counted streams SHALL be exactly those a pin test finds qpdf's default write unpacks, and the catalog's metadata whenever its filter holds a counted step. Work SHALL be each step's output weighted 32 for predictors and 3 for ASCII85, plus 4 KiB a stream, against 32 MiB plus 64 times the file's size; the metadata against 16 MiB plus the file's size. A failed step SHALL count its output plus 1,032 times the raw bytes left. (SPEC.md: Privacy, limits and security)

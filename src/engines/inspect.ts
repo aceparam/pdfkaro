@@ -13,7 +13,7 @@
 import { pageTree } from './page-tree';
 import { finished, qpdfFrom, saidInvalidPassword } from './qpdf';
 import { listBounded, maxListingGrowth, readRawHere, type EarlyListing } from './qpdf-dicts';
-import { countedStreams, listingSource, repackProblem, type Counted } from './repack';
+import { countedStreams, listingSource, overlapProblem, repackProblem, type Counted } from './repack';
 import { filterProblem } from './stream-filters';
 import type { EngineTools, InflateStart, InspectOutcome, Inspector, WalkedPages } from './types';
 
@@ -59,7 +59,7 @@ export async function readPdf(
     // The early estimate runs first only when no password was given and qpdf printed nothing but its answer, so it read
     // the cross-reference as written (a rebuilt one can place objects differently from the file's own sections).
     const start = password === undefined && /^\s*\d+\s*$/.test(printed) ? await inflateFrom(tools) : undefined;
-    const judged = await judgedListing(qpdf, args, start ? { file, start } : undefined, printed);
+    const judged = await judgedListing(qpdf, args, start ? { file, start } : undefined, printed, file.length);
     if (judged === 'over') return { outcome: { kind: 'unsupported', reason: 'too-many-parts' }, printed, tree: 'over', pageIds: undefined };
     // qpdf counted the pages but could not list the file, or wrote something else: damaged, with the Repair link.
     if (judged === 'failed') return { outcome: { kind: 'damaged' }, printed, tree: 'unlisted', pageIds: undefined };
@@ -91,8 +91,8 @@ export async function readPdf(
 /**
  * The reading's listing, judged and let go (only this function holds it, so it is collected before any raw data is read
  * on the same qpdf): `'over'` or `'failed'` as `listBounded` gives them, `'packed'` when the filter check turns the
- * file away, otherwise the walked tree and what the re-pack count needs (bound-stream-unpacking): the counted streams
- * (`'packed'` past the reference depth) and whether stated lengths are trusted, which needs both the page count and
+ * file away or the streams' stated lengths add up past the file (`overlapProblem`, stage 2), otherwise the walked tree
+ * and what the re-pack count needs (bound-stream-unpacking): the counted streams (`'packed'` past the reference depth) and whether stated lengths are trusted, which needs both the page count and
  * the listing to have printed nothing but their answers (no rebuilt table, no warning).
  */
 async function judgedListing(
@@ -100,10 +100,11 @@ async function judgedListing(
   args: readonly string[],
   early: EarlyListing | undefined,
   printed: string,
+  size: number,
 ): Promise<'over' | 'failed' | 'packed' | { plan: Counted[] | 'packed'; trusted: boolean; tree: ReturnType<typeof pageTree> }> {
   const listing = await listBounded(qpdf, args, undefined, early);
   if (typeof listing === 'string') return listing;
-  if (filterProblem(listing) === 'packed') return 'packed';
+  if (filterProblem(listing) === 'packed' || overlapProblem(listing, size) === 'packed') return 'packed';
   return { plan: countedStreams(listingSource(listing)), trusted: listing.clean === true && /^\s*\d+\s*$/.test(printed), tree: pageTree(listing) };
 }
 

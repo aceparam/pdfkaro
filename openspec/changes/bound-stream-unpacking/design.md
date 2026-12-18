@@ -209,6 +209,20 @@ Stop rule (task 4.2): if Compress PDF's job on the 110 MB file grows more than 2
 
 A unit test reads the three pages' text and the Privacy draft as built for the published tools. It fails, naming the page, if the kept-shared-resources sentence is missing from any of them while the three tools are published. Own pruning is deferred to `bound-own-pruning`, which does not block launch (proposal, "Out of scope").
 
+### 9. Streams that overlap (stage 2, task 7.1)
+
+Stage 2 security found that the cross-reference table can place stream objects inside one another's data, every `/Length` right. qpdf's listing is then clean, the dictionary bound trusts each length, and qpdf copies, packs or unpacks the same bytes once per object. Measured by security on this branch before the fix: 1,000 nested plain-Flate objects over 1 MB (a 1.1 MB file) read as ready and `plainCopy` wrote 1.04 GB in 8.4 s at 3.27 GB RSS; 200 nested unfiltered objects over 1 MB of two-letter data took 47 s in `plainCopy`; 2,100 nested ASCIIHex objects made the reading itself run all 64 raw reads, about 2 GiB in 6.9 s, and still read as ready.
+
+**The rule.** At reading, after the filter check and before the tree walk or any raw read, `overlapProblem` in `repack.ts` adds up the stated `/Length` of every stream in the listing, counted or not. Past the file's size plus `overlapSlack`, the file is too many parts (TreeState `'packed'`, no Repair link). Repair PDF runs it on qpdf's view in its job (`judgedListing`), where it makes the plan `'packed'`, so the job stops as too damaged before any check or rewrite. The compress tools' `--recompress-flate` count runs it too, as one more doubt.
+
+**Lengths.** A `/Length` given by reference is resolved as `listingSource` resolves it. One that is not a whole number from 0 up counts as past. Probed for this fix: our qpdf build fails the whole listing (exit 2) on a stated length that is too long, too short, a real number, negative, or a reference to a missing or wrong object. It does not recover lengths, so a listing that comes back holds only lengths qpdf read the stream by, clean or not, and "the dictionary may still show the old wrong length" cannot happen in this build. The rule is the same for clean and unclean listings, so a crafted file cannot avoid it by adding a warning.
+
+**The slack: 4 KiB** (`overlapSlack`, one stream charge). Stream data cannot overlap other bytes in a genuine file, so its stated lengths add up to less than its size by at least every object header, every `stream` and `endstream`, the cross-reference table and the trailer. An encrypted stream's IV and padding are inside its stated length and inside the file. Incremental updates, hybrid references and linearized files list each object once. No genuine file needs slack; 4 KiB keeps the rule off an exact edge and lets a crafted file overlap by at most 4 KiB.
+
+**pdf-lib's view in Repair** is not checked this way: Repair's pre-pass rebuilds a damaged file linearly and records each object's end, so pdf-lib holds the outer object only, and its saved bytes, which qpdf then reads, overlap nothing (a damaged copy of 300 nested objects over 1 MB repairs to 615 bytes in 93 ms).
+
+**Untrusted listings (task 7.2, security should-fix 4).** After a listing that was not clean, a counted stream the raw read did not give now counts as past the budget, not its stated bound.
+
 ## Risks / Trade-offs
 
 - **Real files past the budget are turned away.**

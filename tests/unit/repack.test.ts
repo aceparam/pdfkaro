@@ -39,11 +39,24 @@ describe('task 1.3: the count\'s rules', () => {
     expect(asked).toHaveLength(1);
   });
 
-  test('a stream qpdf does not give counts its bound, and with no length counts as past', async () => {
+  test('a stream qpdf does not give counts its bound after a clean listing, and as past after any other (stage 2) or with no length', async () => {
     const none = () => new Map<string, Uint8Array>();
     expect(await countOver([{ id: '1 0 R', steps: [flateStep], length: 10, metadata: false }], options(none, 1, false))).toBe(true);
-    expect(await countOver([{ id: '1 0 R', steps: [flateStep], length: 10, metadata: false }], options(none, 20_000, false))).toBe(false);
     expect(await countOver([{ id: '1 0 R', steps: [flateStep], length: undefined, metadata: false }], options(none, 1e15, false))).toBe(true);
+    // Two streams whose bounds pass the budget: one given (50 KB of zeros, its bound 1,032 times its packed length),
+    // one not (its bound 10 × 1,032 + 4 KiB). After a clean listing the one not given counts its bound, and the two fit.
+    const given = deflateSync(Buffer.alloc(50_000), { level: 9 });
+    const two: Counted[] = [
+      { id: '1 0 R', steps: [flateStep], length: given.length, metadata: false },
+      { id: '2 0 R', steps: [flateStep], length: 10, metadata: false },
+    ];
+    const one = () => new Map([['1 0 R', new Uint8Array(given)]]);
+    const budget = 50_000 + 10 * 1032 + 2 * repackStreamCharge;
+    expect(given.length * 1032 + 10 * 1032 + 2 * repackStreamCharge).toBeGreaterThan(budget);
+    expect(await countOver(two, options(one, budget, true))).toBe(false);
+    // After a listing that was not clean, a stated length may not be the one qpdf read: a stream not given is past
+    // (security should-fix 4, task 7.2).
+    expect(await countOver(two, options(one, budget, false))).toBe(true);
   });
 
   /** What qpdf's own unpacking gives for a stream of `dict` and `data` (`--filtered-stream-data`), and whether it ended cleanly. */

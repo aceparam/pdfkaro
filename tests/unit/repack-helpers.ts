@@ -251,3 +251,61 @@ export function metadataFile(data: Buffer): Uint8Array {
   ]);
   return writePdf(objects);
 }
+
+/** Two-letter text of `size` bytes (`a` and `b` in a fixed order): hex digits, and slow for Flate at level 9. */
+export function twoLetters(size: number): Buffer {
+  const out = Buffer.alloc(size);
+  let seed = 1;
+  for (let at = 0; at < size; at += 1) {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    out[at] = (seed >>> 16) & 1 ? 0x61 : 0x62;
+  }
+  return out;
+}
+
+/**
+ * Stage 2 security's overlapping shape: `count` stream objects nested one inside the next's data, the innermost over
+ * `bulk`, every `/Length` right (direct, or `indirect` as an object after them), and the cross-reference table placing
+ * each at its own header inside its parent's data. The catalog names them all. The stated lengths add up to about
+ * `count` times the file's size.
+ */
+export function nestedFile(count: number, bulk: Buffer, filter = '', { indirect = false }: { indirect?: boolean } = {}): Uint8Array {
+  const first = 10;
+  const lengthOf = (number: number) => first + count + (number - first);
+  let data = bulk;
+  const headers: number[] = [];
+  const lengths = new Map<number, number>();
+  for (let number = first + count - 1; number >= first; number -= 1) {
+    const length = indirect ? `${lengthOf(number)} 0 R` : String(data.length);
+    const head = Buffer.from(`${number} 0 obj\n<< ${filter} /Length ${length} >>\nstream\n`, 'latin1');
+    headers.unshift(head.length);
+    lengths.set(number, data.length);
+    data = Buffer.concat([head, data, Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+  }
+  const parts: Buffer[] = [Buffer.from('%PDF-1.7\n', 'latin1')];
+  const offsets = new Map<number, number>();
+  let at = parts[0]!.length;
+  const add = (number: number, body: string) => {
+    offsets.set(number, at);
+    const bytes = Buffer.from(`${number} 0 obj\n${body}\nendobj\n`, 'latin1');
+    parts.push(bytes);
+    at += bytes.length;
+  };
+  const refs = Array.from({ length: count }, (_, index) => `${first + index} 0 R`).join(' ');
+  add(1, `<< /Type /Catalog /Pages 2 0 R /Nested [${refs}] >>`);
+  add(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  add(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>');
+  let inner = at;
+  for (let index = 0; index < count; index += 1) {
+    offsets.set(first + index, inner);
+    inner += headers[index]!;
+  }
+  parts.push(data);
+  at += data.length;
+  if (indirect) for (let number = first; number < first + count; number += 1) add(lengthOf(number), String(lengths.get(number)));
+  const max = Math.max(...offsets.keys()) + 1;
+  let table = `xref\n0 ${max}\n0000000000 65535 f \n`;
+  for (let number = 1; number < max; number += 1) table += offsets.has(number) ? `${String(offsets.get(number)).padStart(10, '0')} 00000 n \n` : '0000000000 65535 f \n';
+  parts.push(Buffer.from(`${table}trailer\n<< /Size ${max} /Root 1 0 R >>\nstartxref\n${at}\n%%EOF\n`, 'latin1'));
+  return new Uint8Array(Buffer.concat(parts));
+}

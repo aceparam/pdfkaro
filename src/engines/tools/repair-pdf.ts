@@ -34,7 +34,7 @@ import { freshQpdf, passwordFrom } from '../plain';
 import { cappedWrite, checkWritten, finished, oneFileLimit, OutputLimit, rewrite, type Qpdf } from '../qpdf';
 import { callWithArgumentFile, entryText, isDict, isRef, listBounded, maxDictionaryJson, maxListingGrowth, opening, passwordArgsFor, rawBatches, readDictionaries, readRawHere, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
 import { rebuild } from '../rebuild';
-import { countedStreams, listingSource, repackProblem, type RawReader, type RepackSource } from '../repack';
+import { countedStreams, listingSource, overlapProblem, repackProblem, type RawReader, type RepackSource } from '../repack';
 import { filterProblem, filterProblemIn, type FilterSource } from '../stream-filters';
 import type { Engine, EngineModule, EngineTools, InflateStart, InspectOutcome, Inspector } from '../types';
 import { inflateReadable, isZlib, type Fflate } from '../zlib';
@@ -1132,7 +1132,9 @@ async function judgedListing(checker: Qpdf, file: Uint8Array, passwordArgs: read
   for (const entry of listed.objects.values()) {
     if ('value' in entry && isDict(entry.value) && '/Linearized' in entry.value && entry.value['/L'] === file.length) linearizations.push(entry.value);
   }
-  return { walked: pageTree(listed), linearizations, plan: countedStreams(listingSource(listed)), trusted: listed.clean === true };
+  // Streams whose stated lengths add up past the file (stage 2, task 7.1) count as past the budget, as at reading.
+  const plan = overlapProblem(listed, file.length) === 'packed' ? 'packed' : countedStreams(listingSource(listed));
+  return { walked: pageTree(listed), linearizations, plan, trusted: listed.clean === true };
 }
 
 /**

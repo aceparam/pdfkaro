@@ -13,7 +13,7 @@ import { outlineDepthLimit } from './outline';
 import { cannotRedo, encodeJpeg, jpegForPdf, walkJpeg, type Decoded, type DecodedJpeg } from './picture';
 import { qpdfFrom, type Qpdf } from './qpdf';
 import { isDict, isRef, readDictionaries, readRawHere, type Dict, type Dictionaries, type ObjectEntry, type StreamReplacement } from './qpdf-json';
-import { countedStreams, countStream, countWork, listingSource, recompressBudget, type Step } from './repack';
+import { countedStreams, countStream, countWork, listingSource, overlapProblem, recompressBudget, type Step } from './repack';
 import { fittedSize, scaleDown, unpredict } from './resample';
 import type { JpegCanvasMaker } from './thumbnail';
 import type { EngineTools, InflateStart } from './types';
@@ -63,7 +63,8 @@ export async function recompressProblem(
 ): Promise<RecompressCount> {
   const budget = recompressBudget(size);
   const held = new Map<string, readonly Step[]>();
-  if (!dicts) return { over: true, work: Number.POSITIVE_INFINITY, budget, held };
+  // Streams whose stated lengths add up past the file (stage 2, task 7.1) are one more doubt.
+  if (!dicts || overlapProblem(dicts, size) === 'packed') return { over: true, work: Number.POSITIVE_INFINITY, budget, held };
   const plan = countedStreams(listingSource(dicts), 'recompress');
   if (plan === 'packed') return { over: true, work: Number.POSITIVE_INFINITY, budget, held };
   const listed = plan.filter((stream) => {

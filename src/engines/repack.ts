@@ -17,8 +17,12 @@
 // and counted by our own code: ASCII85 and ASCIIHex decoded in small loops, LZW through a counter that keeps only
 // string lengths, Flate through the browser's decompressor (`unpack`), predictors weighted, never run. The count stops
 // once it passes the budget or the rest is known to fit. Every doubt (no decompressor, a failed read, a stream qpdf did
-// not give with no finite bound, past 64 calls) counts as past the budget. Nothing of the file goes into an answer, an
+// not give with no finite bound or after a listing that was not clean, past 64 calls) counts as past the budget. Nothing of the file goes into an answer, an
 // error or the console.
+//
+// Before any of this, the stated lengths of every stream, counted or not, must add up to no more than the file's size
+// plus a small slack (`overlapProblem`, stage 2): otherwise the cross-reference table places objects inside one
+// another's data, and qpdf would copy, pack or unpack the same bytes once per object.
 //
 // Imports only qpdf-dicts, stream-filters and listing-estimate at run time (`check:worker`), and is built into
 // `inspect-*.js`, fetched after every pick on every PDF page, so no request depends on the file.
@@ -95,6 +99,34 @@ export function listingSource(listing: Dictionaries): RepackSource {
   const catalog = isRef(root) ? value(root) : root;
   if (isDict(catalog) && isRef(catalog['/Metadata'])) metadata = catalog['/Metadata'];
   return { streams: streams(), value, ...(metadata ? { metadata } : {}) };
+}
+
+/**
+ * What the stated lengths of every stream may add up to past the file's size (stage 2, task 7.1). Stream data cannot
+ * overlap other bytes in a file qpdf reads cleanly, so in a genuine file the lengths add up to less than its size by at
+ * least every object header, every `stream` and `endstream`, the cross-reference table and the trailer; an encrypted
+ * stream's IV and padding are inside its stated length and inside the file. No genuine file needs any slack: this one
+ * stream charge keeps the rule off an exact edge, and lets a crafted file overlap by at most 4 KiB.
+ */
+export const overlapSlack = repackStreamCharge;
+
+/**
+ * Whether the stated `/Length` of every stream in the listing, counted or not, adds up past the file's size plus
+ * `overlapSlack` (stage 2 security, task 7.1): a cross-reference table that places objects inside one another's data,
+ * every length right, gives a clean listing while qpdf copies, packs or unpacks the same bytes once per object. A
+ * length given by reference is resolved as the count resolves it; one that is not a whole number from 0 up counts as
+ * past (qpdf's listing fails on a wrong length, so a listed stream has none, crafted files only). Linear in the
+ * listing; reads no stream data.
+ */
+export function overlapProblem(listing: Dictionaries, size: number): 'packed' | undefined {
+  const limit = size + overlapSlack;
+  let total = 0;
+  for (const { length } of listingSource(listing).streams) {
+    if (length === undefined) return 'packed';
+    total += length;
+    if (total > limit) return 'packed';
+  }
+  return undefined;
 }
 
 /**
@@ -205,8 +237,8 @@ export type CountOptions = {
  * both budgets, nothing is read. Otherwise raw data is read in calls of at most `rawCallIds` ids and `rawCallBytes`
  * stated bytes, largest bound first (the metadata first when its bound passes its own budget), at most `maxRawCalls`
  * calls; the count stops once it passes the budget, or once it plus the remaining bounds fits (trusted lengths only).
- * Any doubt is true: a read that failed, a stream not given whose bound is not finite, no decompressor when one is
- * needed, or more calls than allowed.
+ * Any doubt is true: a read that failed, a stream not given whose bound is not finite or whose length is not trusted,
+ * no decompressor when one is needed, or more calls than allowed.
  */
 export async function countOver(streams: readonly Counted[], options: CountOptions): Promise<boolean> {
   return (await countWork(streams, options)).over;
@@ -269,7 +301,9 @@ export async function countWork(streams: readonly Counted[], options: CountOptio
       const raw = read.get(stream.id);
       read.delete(stream.id);
       let found: { work: number; out: number };
-      if (raw === undefined) found = bound;
+      // A stream qpdf did not give counts its bound only when its stated length is trusted; after a listing that was
+      // not clean it is past the budget (stage 2, task 7.2).
+      if (raw === undefined) found = options.trusted ? bound : { work: Number.POSITIVE_INFINITY, out: Number.POSITIVE_INFINITY };
       else {
         if (start === null && stream.steps.some((step) => step.kind === 'flate')) start = await options.start();
         found = await countStream(raw, stream.steps, options.budget - counted, start ?? undefined, stream.metadata ? options.metadataBudget : undefined);
