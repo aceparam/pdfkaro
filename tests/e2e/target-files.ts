@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
 import { createQpdf } from '../../src/engines/qpdf';
+import { losslessOptions } from '../../src/engines/shrink';
 import { sizeTargets, type SizeTargetKey } from '../../src/widget/option-values';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -20,10 +21,10 @@ const makeQpdf = () => createQpdf(async () => require('@neslinesli93/qpdf-wasm')
 // One folder for every test process, outside the repo. Each file is written under a name of this process and then
 // moved into place, so processes making the same file at once never read one half written; a file already there is
 // kept. The version in the name changes whenever what is made here changes.
-const folder = join(tmpdir(), 'pdfkaro-target-files-v1');
+const folder = join(tmpdir(), 'pdfkaro-target-files-v2');
 export const targetPassword = 'open-sesame';
-/** qpdf's options for writing a file again without loss, as Compress PDF writes it (shrink.ts). */
-const lossless = ['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--compression-level=9', '--remove-unreferenced-resources=yes'];
+/** qpdf's options for writing a file again without loss, as Compress PDF writes it: imported, so they never drift. */
+const lossless = losslessOptions;
 
 /** A tiny random number maker, so every file comes out the same. */
 function seeded(seed: number) {
