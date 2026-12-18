@@ -24,7 +24,7 @@ const unused = new WeakSet<object>();
  * Whether `value` is a grant `PackAllowance.grant` made that no call has used yet; using it here, so each grant buys
  * one qpdf call. The qpdf wrapper is its one caller.
  */
-export function useGrant(value: unknown): value is PackGrant {
+export function spendGrant(value: unknown): value is PackGrant {
   if (typeof value !== 'object' || value === null || !unused.has(value)) return false;
   unused.delete(value);
   return true;

@@ -1,7 +1,7 @@
 // bound-qpdf-packing, task 2.1: the packing allowance (design decision 2) at its edges.
 
 import { describe, expect, it } from 'vitest';
-import { packAllowance, PackAllowance, useGrant } from '../../src/engines/pack';
+import { packAllowance, PackAllowance, spendGrant } from '../../src/engines/pack';
 
 const mib = 1024 * 1024;
 
@@ -43,10 +43,10 @@ describe('the packing allowance', () => {
 
   it('gives grants that buy one call each, and nothing else counts as one', () => {
     const grant = new PackAllowance(0).grant(10);
-    expect(useGrant(grant)).toBe(true);
-    expect(useGrant(grant)).toBe(false);
-    expect(useGrant({ bytes: 10 })).toBe(false);
-    expect(useGrant(undefined)).toBe(false);
+    expect(spendGrant(grant)).toBe(true);
+    expect(spendGrant(grant)).toBe(false);
+    expect(spendGrant({ bytes: 10 })).toBe(false);
+    expect(spendGrant(undefined)).toBe(false);
     expect(Object.isFrozen(new PackAllowance(0).grant(1))).toBe(true);
   });
 });

@@ -11,7 +11,7 @@
 //   a bounded call (`tests/unit/qpdf-growth.test.ts` holds a stand-in to the rule; `page-tree-reading.test.ts` the real
 //   glue). A glue that grew memory any other way would leave the bound silently off.
 
-import { useGrant, type PackGrant } from './pack';
+import { spendGrant, type PackGrant } from './pack';
 import type { EngineTools } from './types';
 
 /**
@@ -312,7 +312,7 @@ export async function createQpdf(load: () => Promise<unknown>, wasm: string): Pr
     },
     call(args, { growth, pack } = {}) {
       // The packing level first, always: qpdf keeps a level for the whole instance once a write has used it.
-      const level = useGrant(pack) ? grantedPack : quickPack;
+      const level = spendGrant(pack) ? grantedPack : quickPack;
       out = '';
       printed = '';
       lines.out = [];
