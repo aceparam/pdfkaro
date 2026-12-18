@@ -376,6 +376,8 @@ Node's `DecompressionStream` is slow on large data: 2,620 ms for the 105 MB stre
 | ReportLab-shaped, 200 pages | 838 ms | 836 ms |
 | grey 600 ppi, clean | 829 ms | 830 ms |
 
+**The raw read holds its data twice (stage 2, task 7.6, architect).** The +786 MB against `main`'s +359 MB on the 110 MB file with arrays is mostly the raw read: qpdf writes the 105 MB stream into a file in its own memory, `qpdf.read` copies it into the worker, and both are held until `qpdf.remove` returns the first (and qpdf's memory, once grown, never shrinks). A read that hands the data over without a copy was looked at and left: this qpdf build's file system is minified (no `usedBytes` or `contents` to view), and a view would still hold qpdf's grown memory. Recorded as a follow-up, `bound-raw-read-copy`, which does not block launch: read large streams in pieces through the decompressor, or give qpdf the read's budget. Also left: a raw read that ends `'over'` or `'failed'` does not remove data files it already wrote, as `Qpdf` has no way to list a folder; they go when that qpdf instance is let go at the end of its step.
+
 At the phone estimate (×3.5), the 200-page ReportLab-shaped file costs about +0.5 s in Node's figures and nothing visible in Chromium. The 2,000-page one costs about +1.8 s.
 
 **Compress PDF's 110 MB job** (the one Flate stream qpdf recompresses, counted first):
