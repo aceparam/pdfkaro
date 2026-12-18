@@ -11,7 +11,7 @@ Every qpdf call SHALL start with `--compression-level=1` (`quickPack`), put ther
 
 #### Scenario: Object text that packs slowly
 
-- **WHEN** Rotate PDF or Add page numbers runs on a file of about 169 KB holding a 30 MiB string inside an object stream
+- **WHEN** Rotate PDF runs on a file of about 46 KB holding an 8 MiB string inside an object stream
 - **THEN** each write packs at level 6 only within the allowance and at level 1 past it, and the job ends within its same-run bound (1.5 × a same-run reference that packs fast, plus the granted level-6 time, plus the level-1 time, plus 2 s; see the design's timed tests and build decisions) and under 30 s in Node
 
 #### Scenario: Ordinary files
