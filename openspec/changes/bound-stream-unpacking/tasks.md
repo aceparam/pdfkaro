@@ -74,7 +74,7 @@ The tests of section 1 are written first and seen failing against `main` before 
 
 - [x] 3.1 `recompressProblem` beside `losslessOptions` in `shrink.ts`, counting on `readDictionaries`' instance with `repack.ts`'s counters. Add `losslessOptionsFor(over)`.
 - [x] 3.2 Compress PDF and Compress to a target size use it before their first write. Their `ToolWidgetWords` gain the note, marked as a draft. The result shows it first, on an over-target result, and after the no-smaller advice.
-  - The note reaches the page as design decision 7 says (added at the build): `onProgress({ stage: 'kept' })`, `kept: true` on the worker's `done` message (guarded), kept on the result in the widget state, `keptNote` in `ToolWidgetWords`. Tested in `worker-core.test.ts`, the message guard tests and the state tests.
+  - The note reaches the page as design decision 7 says (added at the build): `onProgress({ stage: 'kept' })`, `kept: true` on the worker's `done` message (guarded), kept on the result in the widget state, `keptNote` in `ToolWidgetWords`. Tested in `worker-core.test.ts`, `messages.test.ts`, `client.test.ts`, `format.test.ts` and `components.test.tsx` (`Result`'s `afterAdvice`); the widget state change is a type only.
 
 ## 4. Every fixture, every engine, and costs
 
@@ -82,7 +82,7 @@ The tests of section 1 are written first and seen failing against `main` before 
   - every reading's outcome, page count and qpdf instance count is unchanged;
   - every output is byte for byte as on `main` (trailer `/ID` aside, `Date.now` fixed);
   - every Compress job's qpdf instance count is unchanged.
-- [ ] 4.2 Measure and record:
+- [x] 4.2 Measure and record:
   - scan-shaped files (mostly white 1-bit and grey scans as `[/FlateDecode]` at 300 and 600 ppi), a 2 MB ReportLab-shaped file, and a file shaped like an Illustrator or Photoshop export with large XMP metadata. All must read as ready, and the multiplier is set per decision 3. Any real file still refused at 256 is listed in the pull request and in issue #7, for the owner to name on Known problems;
   - the 110 MB file rewritten with arrays, which must read as ready within the growth budget, with Chromium memory measured;
   - readings of `pages-500.pdf`, the 110 MB file and the 120,000-page file against `main`;

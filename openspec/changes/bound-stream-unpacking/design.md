@@ -242,3 +242,160 @@ A unit test reads the three pages' text and the Privacy draft as built for the p
 - Compress reaches them through `shrink.ts`, whose every importer already imports `inspect-*.js`.
 - No new built file and no new library.
 - Loading the count late would make requests depend on the file, so the weight stop is recorded only.
+
+## As built
+
+### Task 0.1
+
+The same-instance pin test passed: the raw reader runs on the reading's own qpdf, with no instance added. The fallback was not needed.
+
+### Departures and additions
+
+- **The single name `/Fl`** is left packed by qpdf's default write, as `/FlateDecode` is (pin test), so it is not counted.
+- **The differential tests** (task 1.4) compare the counters with qpdf's unpacked length. `decode.ts` is not used there.
+- **A rebuilt cross-reference table** is stood in by a file whose listing prints a warning. Our qpdf build rebuilds no table; the shortcut needs a clean listing either way (`Dictionaries.clean`).
+- **Shared code:**
+  - `unpack` in `listing-estimate.ts` takes an iterable of pieces and an `accepted` callback.
+  - `stream-filters.ts` exports `resolverFor`, `stepsOf`, `TooDeep` and `Steps`.
+  - `repack.ts` gains `countWork`, which gives the work as well as whether it passed; `countOver` calls it.
+  - `readRawHere` is re-exported by `qpdf-json.ts`, for Repair PDF and `shrink.ts`.
+- **`check:worker`:** the inspect file's forbidden marker `--json-stream-prefix=` became `/raw.json`, as the same-instance raw reader is now part of the reading.
+- **Repair PDF:**
+  - The 1 GB `/Metadata` bomb test in `repair-hostile.test.ts` now expects too many parts at reading and `RepairFailed` in the job (it was ready, then `OutputLimit` at save). pdf-lib's save guard is still tested, through a new export, `savedUnderGuards`, which `savedByPdflib` also uses.
+  - pdf-lib's view takes its catalog through `doc.context.lookup(trailerInfo.Root)`, guarded, as a damaged file can have none.
+- **Compress to a target size:** a picture kept as it is still counts towards `--recompress-flate` only where some planned step leaves it as it was, or measuring failed. Counting every kept picture put `compress-scans.pdf` (a predictor lossless scan, 835 M units) over its budget.
+  - Gap: a redo that fails in a write after a successful measure is recompressed uncounted. The functions are the same ones in both passes, so this is not expected.
+- **The compress tests' tools gain `inflateStream`,** as the worker always gives it. Without it the count fails closed and the file is written without `--recompress-flate`.
+- **The kept note with no file:** `Result` shows a new optional `afterAdvice` after the advice. A no-file result still shows no notes, as an existing component test requires.
+- **Timing references:**
+  - The crafted readings (task 1.2) are judged against the same shape just within its budget. That reference is counted in full and reads as ready.
+  - The two are timed back to back in three rounds; the bound (1.5 × reference + 200 ms, 10 s ceiling) is unchanged.
+  - The first reference was an uncounted file. Under the full suite it failed once (225 against 216 ms), because the crafted file's own bounded count takes 100 to 200 ms.
+  - The new reference does not notice a count that never stops, except on Flate arrays. A new test in `repack.test.ts` covers that instead: each shape stops soon after its room, and the test fails with the stop removed.
+
+### Fixtures (task 4.1)
+
+Every engine on every fixture, 850 rows, is identical to `main`: reading outcomes, qpdf instances at reading and in the job, and outputs, with the trailer `/ID` aside and `Date.now` fixed.
+
+### Measurements (task 4.2, Node 22 with qpdf 12.2 WebAssembly, and Chromium)
+
+**The multiplier stays 64.**
+
+The scan-shaped files below are made in the scratch tests: text-like blobs on white, letter pages, stored as `[/FlateDecode]` images. "Needs" is (counted work − 32 MiB) ÷ file size.
+
+| File | Size | Counted work | Needs | Reading |
+| --- | --- | --- | --- | --- |
+| 1-bit, 300 ppi, clean, 10 pages | 0.43 MB | 10.1 Mi | 0 | ready |
+| 1-bit, 300 ppi, speckled, 10 pages | 0.90 MB | 10.1 Mi | 0 | ready |
+| 1-bit, 600 ppi, clean, 4 pages | 0.30 MB | 16.1 Mi | 0 | ready |
+| grey, 300 ppi, clean, 4 pages | 0.52 MB | 32.1 Mi | 0.2 | ready |
+| grey, 300 ppi, grain, 4 pages | 17.9 MB | 32.1 Mi | 0 | ready |
+| grey, 600 ppi, clean, 2 pages | 0.89 MB | 64.2 Mi | 38.1 | ready |
+| grey, 600 ppi, grain, 2 pages | 35.3 MB | 64.2 Mi | 1.0 | ready |
+| 1-bit, 300 ppi, clean, PNG Up in the array, 10 pages | 0.69 MB | 322 Mi | 438 | too many parts |
+| grey, 300 ppi, clean, PNG Up in the array, 4 pages | 0.37 MB | 1,028 Mi | 2,833 | too many parts |
+| grey, 300 ppi, grain, PNG Up in the array, 4 pages | 20.0 MB | 1,028 Mi | 52 | ready |
+| ReportLab-shaped, 200 pages, a photo every 10 pages | 1.58 MB | 5.8 Mi | 0 | ready |
+| ReportLab-shaped, 2,000 pages | 7.67 MB | 33.3 Mi | 0.2 | ready |
+| XMP, 10,000 Photoshop ancestors and a 256 KB thumbnail | 0.49 MB | metadata 0.9 MiB of 16.5 | | ready |
+| XMP, 400,000 ancestors | 8.65 MB | metadata 23.3 MiB of 24.2 | | ready |
+| XMP, 1,000,000 ancestors | 21.6 MB | metadata 58.2 MiB of 36.6 | | too many parts |
+
+What the multiplier rests on:
+
+- Flate arrays with no predictor need at most 38, so 64 is kept.
+- Raising it would raise the cost of crafted high-ratio shapes without helping any of these files.
+- Scans whose predictor sits in the array form are refused at any value up to 256. The weight of 32 is set by the 1-bit TIFF predictor, but qpdf's actual time on these files was 0.25 to 0.48 s a write.
+- Producers that write predictors with the single name `/FlateDecode` are not counted.
+- No real producer file was found refused. The synthetic shapes refused, listed for the pull request and issue #7, are:
+  - clean PNG-predicted scans in a Flate array;
+  - XMP over 16 MiB plus the file's size (about a million Photoshop document ancestors).
+
+**What a unit costs.** The design assumed about 6 ms a unit-MiB; slow data costs much more. qpdf's write of a 64 MiB stream:
+
+| Data | Default write | Level 9 with `--recompress-flate` | Flate ratio at level 1 |
+| --- | --- | --- | --- |
+| zeros | 5.3 ms/MiB | 5.3 ms/MiB | about 1,000 |
+| random | 35.8 | 33.2 | 1 |
+| period 3, 1% changes | 14.1 | 173 | 17.9 |
+| drawing text | 96.5 | 275 | 3.6 |
+| four letters | 252 | 1,185 | 2.9 |
+| two letters | 213 | 6,870 | 4.4 |
+
+- **Default write, per MB of file:** about 0.94 s at worst (two letters: 213 ms × 4.4), and 0.34 s for zeros at the budget. That is about 3.3 s at the ×3.5 phone estimate. It is linear in the file's size; the design's 0.4 s assumed the 6 ms unit.
+- **Compress's `--recompress-flate` at level 9:** two-letter data costs about 30 s per MB of file, well inside the 256 MiB + 32 × size budget. The same holds on `main`.
+- **Uncompressed streams compressed at level 9** (`--compress-streams=y`) are never counted and cost up to 6.9 s per MB. Also on `main`.
+- **Not lowered, the agent's call:** lowering the recompress budget enough to bound this (about 0.2 MiB + 0.03 × size) would leave `--recompress-flate` off nearly every real file and show the kept note on most results. It would also change fixture outputs, against task 4.1. The cost depends on the data's shape, not on how much there is.
+- **Follow-up:** whether to keep level 9 for recompression, and how to bound the packing cost, go to a change of their own. It is named in the pull request as a launch question.
+
+**Readings against `main`** (Node, Rotate PDF's reading, median of 5; 3 for the 120,000-page file):
+
+| File | `main` | This change | Node maxRSS |
+| --- | --- | --- | --- |
+| `pages-500.pdf` | 76 ms | 59 ms | 129 → 130 MB |
+| the 110 MB file | 162 ms | 139 ms | 843 MB both |
+| the 120,000-page file | 3,179 ms | 3,195 ms | 586 → 581 MB |
+| the 110 MB file with `[/FlateDecode]` | 157 ms | 2,817 ms, ready | 844 → 1,122 MB |
+| ReportLab-shaped, 200 pages | 34 ms | 186 ms | 119 → 160 MB |
+| ReportLab-shaped, 2,000 pages | 152 ms | 998 ms | 228 → 257 MB |
+| grey 600 ppi, grain | 53 ms | 1,119 ms | 375 → 392 MB |
+
+Node's `DecompressionStream` is slow on large data: 2,620 ms for the 105 MB stream, against 140 ms for `zlib.inflateSync`. So Chromium was measured too, from the pick to the row, after a warm-up pick:
+
+| File | `main` | This change |
+| --- | --- | --- |
+| the 110 MB file with arrays | 842 ms, +359 MB | 1,857 ms, +786 MB, ready |
+| the 110 MB file | 857 ms, +365 MB | 843 ms, +338 MB |
+| ReportLab-shaped, 2,000 pages | 857 ms | 1,379 ms |
+| ReportLab-shaped, 200 pages | 838 ms | 836 ms |
+| grey 600 ppi, clean | 829 ms | 830 ms |
+
+At the phone estimate (×3.5), the 200-page ReportLab-shaped file costs about +0.5 s in Node's figures and nothing visible in Chromium. The 2,000-page one costs about +1.8 s.
+
+**Compress PDF's 110 MB job** (the one Flate stream qpdf recompresses, counted first):
+
+- Chromium: 4,877 ms → 5,368 ms (+10%), with peak growth +860 to +904 MB → +918 to +1,090 MB.
+- Node: 4,647 ms → 7,931 ms, maxRSS 1,193 → 1,339 MB, all in `DecompressionStream`.
+- Judged in Chromium, where the site runs, the 25% stop rule is not met, so it is not applied. It would not help this file anyway: its one stream's bound passes 1 MiB.
+
+**`main`'s `plainCopy` on the crafted shapes** (each 256 MiB unless named; 66 to 522 KB files):
+
+| Shape | Time | Note |
+| --- | --- | --- |
+| `[/FlateDecode]` | 1.7 s | |
+| `[/Fl]` | 1.6 s | |
+| ASCIIHex over Flate | 1.7 s | |
+| ASCII85 over Flate | 1.6 s | |
+| Flate over ASCII85 | 4.0 s | |
+| LZW | 1.2 s | |
+| 1-bit predictor, 72 MiB | 9.5 s | |
+| metadata, 512 MiB | 3.5 s | 2.67 GB maxRSS, a 537 MB plain copy |
+
+Each is now turned away at reading in under 1.1 s.
+
+### Weight (task 4.3)
+
+gzip -9, `main` → this change:
+
+| File | `main` | This change |
+| --- | --- | --- |
+| `inspect-*.js` | 10,166 B | 13,108 B (+2.9 KB after every PDF pick) |
+| `compress-pdf-*.js` | 770 B | 863 B |
+| `shrink-*.js` | 2,857 B | 3,281 B |
+| `compress-to-target-*.js` (held) | 3,219 B | 3,300 B |
+| `repair-pdf-*.js` (held) | 10,105 B | 10,473 B |
+| the tool worker | 8,709 B | 8,746 B |
+| `ToolWorkspace-*.js` | 39,589 B | 39,693 B |
+
+- Pages before a pick are unchanged.
+- The most fetched after a pick is 2,142.6 KB, against 2,138.6 KB.
+- No built file was added.
+
+### End to end (section 5)
+
+- `repack.spec.ts`, phone and desktop:
+  - Rotate PDF turns the Flate-array file away, then reads `text.pdf` as ready.
+  - Compress PDF shows the kept note first.
+  - Both pass, and both fail against `main`'s build.
+- `uniform-requests.spec.ts` `/rotate-pdf` passes with the crafted file.
+- The screenshots at 360 and 1280 px are in the pull request.
