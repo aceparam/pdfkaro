@@ -180,7 +180,8 @@ export class OutputLimit extends Error {
 }
 
 /**
- * Deflates rows pushed band by band into one zlib stream, as /FlateDecode reads, at level 6 (design decision 16).
+ * Deflates rows pushed band by band into one zlib stream, as /FlateDecode reads, at level 1 (design decision 16;
+ * bound-fflate-packing, design decision 2: no grant, so never level 6).
  * Nothing holds a whole page of rows: each band is deflated and let go, and the compressed pieces are kept as they
  * come, never joined into one buffer (they are written one after another by `piecesStream`). What it makes is counted
  * against `limit` as it comes; passing it throws the shared `OutputLimit`.
@@ -189,7 +190,7 @@ export function deflateBands(fflate: Fflate, limit: number): { push(band: Uint8A
   const pieces: Uint8Array[] = [];
   let size = 0;
   // The shared writer adds the header and the Adler-32 and checks the start (fix-zlib-writer); every piece is counted.
-  const writer = new ZlibWriter(fflate, 6, (piece) => {
+  const writer = new ZlibWriter(fflate, undefined, (piece) => {
     size += piece.length;
     if (size > limit) throw new OutputLimit();
     pieces.push(piece);

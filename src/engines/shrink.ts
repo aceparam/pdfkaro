@@ -17,6 +17,7 @@ import { boundOf, countedStreams, countStream, countWork, listingSource, overlap
 import { fittedSize, scaleDown, unpredict } from './resample';
 import type { JpegCanvasMaker } from './thumbnail';
 import type { EngineTools, InflateStart } from './types';
+import type { PackAllowance, PackGrant } from './pack';
 import { inflateLimited, isZlib, zlibDeflate, type Fflate, type InflateClass } from './zlib';
 
 /** How sharp a picture may be, in pixels to the inch across the file's largest page. */
@@ -400,25 +401,26 @@ export function decodeLossless(raw: Uint8Array, candidate: Candidate, Inflate: I
  * without loss again, as zlib data /FlateDecode reads. `size` is never larger
  * than the picture.
  */
-export function encodeLossless(decoded: DecodedLossless, size: { width: number; height: number }, fflate: Fflate): Uint8Array {
+export function encodeLossless(decoded: DecodedLossless, size: { width: number; height: number }, fflate: Fflate, grant?: PackGrant): Uint8Array {
   const { samples, width, height, components } = decoded;
   if (!isWhole(size.width, 1) || !isWhole(size.height, 1) || size.width > width || size.height > height) throw new Error(cannotRedo);
-  return zlibDeflate(scaleDown(samples, width, height, components, size.width, size.height), fflate);
+  return zlibDeflate(scaleDown(samples, width, height, components, size.width, size.height), fflate, grant);
 }
 
 /**
  * A picture stored without loss, made smaller, or undefined to leave it. Only
  * a picture too large for the page is redone: inflated (`decodeLossless`),
  * scaled down by area averaging and stored without loss again
- * (`encodeLossless`). It replaces the old one only when smaller.
+ * (`encodeLossless`). It replaces the old one only when smaller. Once it decodes, it asks `allowance` for a one-use
+ * deflate grant of its scaled unpacked size: level 6 when that fits, level 1 otherwise (bound-fflate-packing).
  */
-export function shrinkLossless(raw: Uint8Array, dict: Dict, candidate: Candidate, limit: number, fflate: Fflate): StreamReplacement | undefined {
+export function shrinkLossless(raw: Uint8Array, dict: Dict, candidate: Candidate, limit: number, fflate: Fflate, allowance?: PackAllowance): StreamReplacement | undefined {
   const { width, height } = candidate;
   if (Math.max(width, height) <= limit) return undefined;
   const decoded = decodeLossless(raw, candidate, fflate.Inflate);
   if (!decoded) return undefined;
   const size = fittedSize(width, height, limit);
-  const data = encodeLossless(decoded, size, fflate);
+  const data = encodeLossless(decoded, size, fflate, allowance?.deflateGrant(unpackedSize(size, candidate)));
   if (data.length >= raw.length) return undefined;
   return { dict: newDictionary(dict, size, '/FlateDecode'), data, unpacked: unpackedSize(size, candidate) };
 }

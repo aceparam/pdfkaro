@@ -60,6 +60,9 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
 
   const replacements = new Map<string, StreamReplacement>();
+  // One packing allowance for the job, made before the first deflate: each lossless picture asks it for a deflate grant
+  // once it decodes, and the final write asks what is left (bound-fflate-packing, design decision 2).
+  const allowance = new PackAllowance(file.length);
   let max = 0;
   let dicts: Dictionaries | null;
   let limit: number | undefined;
@@ -99,7 +102,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
           let replacement: StreamReplacement | undefined;
           try {
             replacement =
-              candidate.kind === 'jpeg' ? await shrinkJpeg(raw, dict, candidate, limit, decoder!, canvases!) : shrinkLossless(raw, dict, candidate, limit, fflate!);
+              candidate.kind === 'jpeg' ? await shrinkJpeg(raw, dict, candidate, limit, decoder!, canvases!) : shrinkLossless(raw, dict, candidate, limit, fflate!, allowance);
           } catch {
             // A picture the browser or our code cannot redo is left as it was.
             replacement = undefined;
@@ -123,7 +126,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   if (count.over) onProgress({ stage: 'kept' });
   onProgress({ stage: 'writing', percent: 75 });
   // The write's packing grant, counted on the listing before the replacements are handed to qpdf (bound-qpdf-packing).
-  const pack = new PackAllowance(file.length).grant(compressPackCharge(count, dicts, replacements));
+  const pack = allowance.grant(compressPackCharge(count, dicts, replacements));
   // A fresh qpdf, once the reading ones are let go.
   const output = writeUpdate(await freshQpdf(tools, file), passwordArgs, max, replacements, losslessOptionsFor(count.over), undefined, pack);
   replacements.clear();

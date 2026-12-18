@@ -163,7 +163,7 @@ export class PngWriter {
     // Room for a gathered piece and one more row, so every push but the last holds at least `gatherBytes`.
     this.gather = new Uint8Array(gatherBytes + this.rowBytes + 1);
     // The rows' whole length is known, so a picture of at most 32 KiB of rows is one stored block, as before.
-    this.zlib = new ZlibWriter(fflate, 1, (data) => this.idat(data), { size: (this.rowBytes + 1) * shape.height });
+    this.zlib = new ZlibWriter(fflate, undefined, (data) => this.idat(data), { size: (this.rowBytes + 1) * shape.height });
   }
 
   /** Counts bytes added to the parts, and stops once they pass the room. */

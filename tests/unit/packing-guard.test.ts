@@ -32,6 +32,8 @@ export function packingProblems(name: string, code: string): string[] {
   if (!inPack) {
     if (/\bgrantBrand\b/.test(code)) problems.push(`${name}: grantBrand`);
     if (/\bas\s+(unknown\s+as\s+)?PackGrant\b|<PackGrant>|\bsatisfies\s+PackGrant\b/.test(code)) problems.push(`${name}: a grant cast`);
+    // Grants are instances since bound-fflate-packing: made only by pack.ts's allowance.
+    if (/\bnew\s+PackGrant\b/.test(code)) problems.push(`${name}: a grant made`);
   }
   return problems;
 }
@@ -51,10 +53,11 @@ describe('the packing guard', () => {
     expect(qpdf).toContain("export const quickPack = ['--compression-level=1'] as const;");
     expect(qpdf).toContain("export const grantedPack = ['--compression-level=6'] as const;");
     expect(packingProblems('src/engines/plain.ts', qpdf)).toEqual(['src/engines/plain.ts: a packing level outside quickPack and grantedPack', 'src/engines/plain.ts: a packing level outside quickPack and grantedPack']);
-    // pack.ts makes its grants with a brand and a cast, which would be refused anywhere else.
+    // pack.ts makes its grants with its token (grantBrand), which would be refused anywhere else (bound-fflate-packing:
+    // grants are instances made with `new PackGrant(grantBrand, …)`, not a cast).
     expect(pack).toMatch(/\bgrantBrand\b/);
-    expect(pack).toMatch(/as PackGrant\b/);
-    expect(packingProblems('src/engines/plain.ts', pack)).toEqual(['src/engines/plain.ts: grantBrand', 'src/engines/plain.ts: a grant cast']);
+    expect(pack).toMatch(/new PackGrant\(grantBrand,/);
+    expect(packingProblems('src/engines/plain.ts', pack)).toEqual(['src/engines/plain.ts: grantBrand', 'src/engines/plain.ts: a grant made']);
   });
 
   it('refuses each form', () => {
@@ -68,6 +71,7 @@ describe('the packing guard', () => {
       ['const pack = { bytes: 1 } as unknown as PackGrant;', 'a grant cast'],
       ['const pack = <PackGrant>{ bytes: 1 };', 'a grant cast'],
       ['const pack = { bytes: 1 } satisfies PackGrant;', 'a grant cast'],
+      ["const pack = new PackGrant(token, 'deflate', 1, 1);", 'a grant made'],
     ];
     for (const [code, problem] of refused) expect(packingProblems('src/engines/tools/x.ts', code)).toEqual([`src/engines/tools/x.ts: ${problem}`]);
     // A level outside the two constant lines is refused in qpdf.ts too; comments are left out before the scan.

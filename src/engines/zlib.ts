@@ -4,12 +4,24 @@
 // whole on it (`zlibDeflate`), raw deflate inflated with a cap (`inflateLimited`),
 // the first bytes of zlib data (`inflatePrefix`), and a rolling Adler-32 (`Adler32`).
 // A pure module with no library: fflate's classes come in as arguments, so no
-// engine imports fflate as a value.
+// engine imports fflate as a value. It packs at level 1 (`quickLevel`), or at
+// level 6 (`grantedLevel`) under a deflate grant from the job's packing
+// allowance (pack.ts, bound-fflate-packing), imported as a type only, so this
+// file gains no run-time import.
+
+import type { PackGrant } from './pack';
 
 /** fflate's streaming inflater, the one part of fflate used here. */
 export type InflateClass = new (ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
+/** The levels our deflate may pack at: never 9 (bound-fflate-packing, design decision 5). */
+export type DeflateLevel = 1 | 6;
+/** The level every deflate packs at without a grant: never past about 51 ms per MiB on any data measured. */
+export const quickLevel = 1;
+/** The level a deflate packs at under a deflate grant with a use left: up to about 0.28 s per MiB. */
+export const grantedLevel = 6;
+
 /** fflate's streaming deflater. */
-export type DeflateClass = new (options: { level: 1 | 6 | 9; dictionary?: Uint8Array }, ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
+export type DeflateClass = new (options: { level: DeflateLevel; dictionary?: Uint8Array }, ondata: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
 /** fflate's streaming inflater and deflater. */
 export type Fflate = { Inflate: InflateClass; Deflate: DeflateClass };
 
@@ -177,7 +189,7 @@ const tryBytes = 64 * 1024;
 /** fflate's output is given to the checker this much at a time, so it never inflates far past the window. */
 const checkSlice = 8 * 1024;
 /** The zlib header's second byte by level: deflate with a 32 KB window; each pair checks as a multiple of 31. */
-const levelFlags = { 1: 0x01, 6: 0x9c, 9: 0xda } as const;
+const levelFlags: Record<DeflateLevel, number> = { 1: 0x01, 6: 0x9c };
 const sentences = {
   wrongLength: 'A zlib stream was not the length it was given.',
   ended: 'A zlib stream was given more data after its end.',
@@ -198,6 +210,10 @@ class Differs extends Error {}
  * with them as its dictionary, so every match reaches data the reader has seen. With no zero byte in the window,
  * nothing is checked and the output is exactly fflate's. A push is used in place while `push` runs and copied only if
  * the check is still open when it returns.
+ *
+ * Its level: `grantedLevel` when `grant` is a deflate grant with a use left (one use taken here, once, and every push
+ * then takes its bytes from the grant, which throws a fixed sentence past them); `quickLevel` otherwise, a single-use
+ * grant included (bound-fflate-packing, design decision 1).
  *
  * `options.size`, when the caller knows the stream's whole length: at most `windowBytes` gives one stored block with no
  * compressor; data past it, or a final push short of it, throws a fixed sentence.
@@ -229,20 +245,32 @@ export class ZlibWriter {
   private wroteAgain = false;
   private readonly adler = new Adler32();
   private readonly size: number | undefined;
+  private readonly level: DeflateLevel;
+  /** The grant each push takes its bytes from, when packing at level 6. */
+  private readonly chargedGrant: PackGrant | undefined;
 
   constructor(
     private readonly fflate: Fflate,
-    private readonly level: 1 | 6 | 9,
+    grant: PackGrant | undefined,
     private readonly ondata: (piece: Uint8Array) => void,
     options: { size?: number } = {},
   ) {
+    const granted = grant !== undefined && grant.use();
+    this.level = granted ? grantedLevel : quickLevel;
+    this.chargedGrant = granted ? grant : undefined;
     this.size = options.size;
+    const level = this.level;
     if (options.size !== undefined && options.size <= windowBytes) {
       this.state = 'stored';
       this.stored = new StoredWindow(fflate.Deflate, level, (piece) => this.emit(piece));
       return;
     }
     this.deflater = new fflate.Deflate({ level }, (chunk, final) => this.made(chunk, final));
+  }
+
+  /** The level this writer packs at (tests read it). */
+  get packedAt(): DeflateLevel {
+    return this.level;
   }
 
   /** Whether this stream was written again with its window stored (tests read it). */
@@ -253,6 +281,7 @@ export class ZlibWriter {
   push(data: Uint8Array, final = false): void {
     if (this.ended) throw new Error(sentences.ended);
     if (this.size !== undefined && (this.total + data.length > this.size || (final && this.total + data.length !== this.size))) throw new Error(sentences.wrongLength);
+    this.chargedGrant?.take(data.length);
     this.adler.update(data);
     this.total += data.length;
     if (this.state === 'stored') this.stored!.push(data, final);
@@ -383,7 +412,7 @@ class StoredWindow {
 
   constructor(
     private readonly Deflate: DeflateClass,
-    private readonly level: 1 | 6 | 9,
+    private readonly level: DeflateLevel,
     private readonly ondata: (piece: Uint8Array) => void,
   ) {}
 
@@ -412,10 +441,13 @@ class StoredWindow {
   }
 }
 
-/** Data deflated at level 9 through `ZlibWriter` in 1 MiB pushes, as zlib data, which /FlateDecode reads. */
-export function zlibDeflate(data: Uint8Array, fflate: Fflate): Uint8Array {
+/**
+ * Data deflated through `ZlibWriter` in 1 MiB pushes, as zlib data, which /FlateDecode reads: at level 6 under a
+ * deflate grant with a use left, else at level 1.
+ */
+export function zlibDeflate(data: Uint8Array, fflate: Fflate, grant?: PackGrant): Uint8Array {
   const parts: Uint8Array[] = [];
-  const writer = new ZlibWriter(fflate, 9, (piece) => parts.push(piece));
+  const writer = new ZlibWriter(fflate, grant, (piece) => parts.push(piece));
   const piece = 1024 * 1024;
   if (data.length === 0) writer.finish();
   for (let at = 0; at < data.length; at += piece) writer.push(data.subarray(at, at + piece), at + piece >= data.length);
