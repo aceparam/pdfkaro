@@ -25,8 +25,8 @@ describe('WebP and TIFF to PDF at the whole work budget of slow-packing Deflate 
 
   it('charges each page its unpacking twice and its packing at packWeight, so a file of one more page is refused', async () => {
     expect(each).toBe((2 + packWeight) * width * height);
-    expect(pages).toBe(8);
-    expect(tiff(pages).length).toBeLessThan(2_000_000);
+    expect(pages).toBe(6);
+    expect(tiff(pages).length).toBeLessThan(5_000_000);
     expect(await inspect(tiff(pages), undefined, allTools)).toMatchObject({ kind: 'ready', pages });
     expect(await inspect(tiff(pages + 1), undefined, allTools)).toEqual({ kind: 'too-large', reason: 'work' });
   });

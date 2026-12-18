@@ -25,7 +25,7 @@ describe('Extract images at the whole work budget of slow-packing pictures', { t
 
   it('charges each picture its rows unpacked twice and packed at packWeight, and stops a file of more before reading any', async () => {
     expect(charge).toBe((2 + packWeight) * (width + 1) * height + 64 * height);
-    expect(count).toBe(8);
+    expect(count).toBe(6);
     expect(pdf(count + 1).length).toBeLessThan(5_000_000);
     const start = performance.now();
     await expect(run([pdf(count + 1)], {}, () => {}, engineTools)).rejects.toBeInstanceOf(OutputTooLarge);

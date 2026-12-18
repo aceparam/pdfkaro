@@ -10,11 +10,12 @@ import type { FileCost } from '../engines/types';
 export const workBudget = 2 * 1024 * 1024 * 1024;
 /**
  * What each byte our own deflate packs is charged against `workBudget`, beside the decoding before it
- * (bound-fflate-packing, design decision 6): WebP and TIFF to PDF and Extract images pack at level 1, about 25 to 36 ms
- * a MiB of what they decode and pack on the slowest shapes measured in Node (two-valued rows, zeros), so at this weight
- * a job at the whole budget packs at most 2 GiB / 3 of stored data and ends in about 17 to 18 s.
+ * (bound-fflate-packing, design decision 6). WebP and TIFF to PDF and Extract images pack at level 1; on the slowest
+ * shape measured in Node (two-valued rows repeating every 32,000 bytes, which a file holds in little) a job of 500 MiB
+ * unpacked and packed took about 22 s, so at this weight a job at the whole budget packs at most 2 GiB / 5 of Deflate
+ * data (2 GiB / 4 of other data) and ends in about 17 s.
  */
-export const packWeight = 2;
+export const packWeight = 3;
 /** The most pictures the browser may decode for one job (JPEG strips and tiles). */
 export const decodeBudget = 10_000;
 /** The most pixels a picture the browser must decode may have (the owner's limit of 30 Nov 2026). */
