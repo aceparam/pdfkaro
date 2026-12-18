@@ -68,18 +68,29 @@ describe('task 1.3: the count\'s rules', () => {
     return { length: Math.max(0, shown.out.length - 1), clean: finished(shown.code) };
   }
 
+  // Each case: what the first zlib member unpacks to, the member as stored, and what follows it (the junk the
+  // decompressor may still be given). The noise case (printable, as qpdfUnpacked reads) barely packs, so a bound from the whole data's length
+  // says little there; the bound from the junk's length does (stage 2, code review 3).
+  const letters = Buffer.from('A'.repeat(100_000));
+  let seed = 7;
+  const next = () => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) >> 16;
+  const noise = Buffer.from(Array.from({ length: 200_000 }, () => (next() % 94) + 33));
   test.each([
-    ['trailing junk', Buffer.concat([deflateSync(Buffer.from('A'.repeat(100_000))), Buffer.from('junk junk')])],
-    ['concatenated members', Buffer.concat([deflateSync(Buffer.from('A'.repeat(100_000))), deflateSync(Buffer.from('B'.repeat(50_000)))])],
-    ['a missing checksum', deflateSync(Buffer.from('A'.repeat(100_000))).subarray(0, -4)],
-  ])('the decompressor failure rule: %s', async (_name, data) => {
+    ['trailing junk', letters, deflateSync(letters), Buffer.from('junk junk')],
+    ['concatenated members', letters, deflateSync(letters), deflateSync(Buffer.from('B'.repeat(50_000)))],
+    ['a missing checksum', letters, deflateSync(letters).subarray(0, -4), Buffer.alloc(0)],
+    ['noise, then trailing junk', noise, deflateSync(noise), Buffer.from('junk junk')],
+  ])('the decompressor failure rule: %s', async (_name, plain, first, junk) => {
+    const data = Buffer.concat([first, junk]);
     const counted = await countStream(new Uint8Array(data), [flateStep], Number.POSITIVE_INFINITY, start);
     const qpdf = await qpdfUnpacked('/Filter [/FlateDecode]', data);
-    expect(qpdf.length).toBe(100_000);
+    expect(qpdf.length).toBe(plain.length);
     expect(counted.out).toBeGreaterThanOrEqual(qpdf.length);
     expect(counted.work).toBeGreaterThanOrEqual(qpdf.length + repackStreamCharge);
-    // The failure comes after the output, so nothing taken by the decompressor is counted twice.
+    // The failure comes after the output, so nothing taken by the decompressor is counted twice: past what qpdf
+    // unpacks, at most what the stored data could unpack to, and at most what the junk and one 4 KiB piece could.
     expect(counted.out).toBeLessThanOrEqual(qpdf.length + 1032 * data.length);
+    expect(counted.out).toBeLessThanOrEqual(qpdf.length + 1032 * (junk.length + 4096));
   });
 
   test("Chromium's 128 KiB refusal: a decompressor that refuses a write once it has given 128 KiB", async () => {

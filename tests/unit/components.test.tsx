@@ -286,13 +286,21 @@ describe('Result', () => {
     expect(none).toContain('>Start again</button>');
   });
 
-  it('with no new file: a sentence after the advice, never tied to the heading (bound-stream-unpacking)', () => {
+  it('with no new file: a sentence after the advice, tied to the heading after the advice (bound-stream-unpacking, stage 2)', () => {
     const kept = 'Some parts of this file were left as they were, because compressing them again would take too long.';
     const none = renderToStaticMarkup(
       <Result heading="This file could not be made smaller." advice="It may already be compressed." notes={['less sharp']} afterAdvice={kept} onStartAgain={noop} />,
     );
     const describedBy = none.match(/<h2 [^>]*aria-describedby="([^"]+)"/)?.[1];
-    expect(none).toMatch(new RegExp(`<p id="${describedBy}"[^>]*>It may already be compressed\\.</p><p class="[^"]*">${kept}</p>`));
+    const [adviceId, keptId, ...rest] = describedBy?.split(' ') ?? [];
+    expect(rest).toEqual([]);
+    expect(keptId).toBeDefined();
+    expect(keptId).not.toBe(adviceId);
+    expect(none).toMatch(new RegExp(`<p id="${adviceId}"[^>]*>It may already be compressed\\.</p><p id="${keptId}"[^>]*>${kept}</p>`));
+    // With no advice, the sentence alone describes the heading.
+    const alone = renderToStaticMarkup(<Result heading="This file could not be made smaller." notes={[]} afterAdvice={kept} onStartAgain={noop} />);
+    const aloneId = alone.match(/<h2 [^>]*aria-describedby="([^"]+)"/)?.[1];
+    expect(alone).toMatch(new RegExp(`<p id="${aloneId}"[^>]*>${kept}</p>`));
     expect(none).not.toContain('less sharp');
     // With a file, it is not shown: the note goes among the file's notes.
     const withFile = renderToStaticMarkup(

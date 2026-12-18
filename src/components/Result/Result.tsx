@@ -41,8 +41,11 @@ type Props = {
 export function Result({ heading, file, advice, sentence, notes, afterAdvice, nextSteps = [], onBack, onStartAgain, headingRef }: Props) {
   const adviceId = useId();
   const sentenceId = useId();
-  // With no file, the advice is tied to the heading, so focus on the heading says both; over the target, the sentence.
-  const describedBy = file ? (sentence ? sentenceId : undefined) : advice ? adviceId : undefined;
+  const afterId = useId();
+  // With no file, the advice, then the sentence after it, are tied to the heading, so focus on the heading says them
+  // all; over the target, the sentence.
+  const noFile = [advice ? adviceId : undefined, afterAdvice ? afterId : undefined].filter((id) => id !== undefined).join(' ');
+  const describedBy = file ? (sentence ? sentenceId : undefined) : noFile || undefined;
   return (
     <section className={styles.result}>
       <h2 ref={headingRef} tabIndex={-1} className={styles.heading} aria-describedby={describedBy}>
@@ -93,7 +96,11 @@ export function Result({ heading, file, advice, sentence, notes, afterAdvice, ne
               {advice}
             </p>
           ) : null}
-          {afterAdvice ? <p className={styles.note}>{afterAdvice}</p> : null}
+          {afterAdvice ? (
+            <p id={afterId} className={styles.note}>
+              {afterAdvice}
+            </p>
+          ) : null}
         </>
       )}
       {onBack ? (
