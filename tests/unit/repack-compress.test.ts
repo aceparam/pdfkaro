@@ -14,6 +14,7 @@ import { decodeLossless, encodeLossless } from '../../src/engines/shrink';
 import { run as targetRun, shrinkToBytes } from '../../src/engines/tools/compress-to-target';
 import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { nodeInflate } from './listing-estimate-helpers';
+import { nearWhiteScan, withGrants } from './packing-helpers';
 import { latin1, once } from './repack-helpers';
 import { protectedCopy, writePdf, type Objects } from './page-tree-helpers';
 import { qpdfOn } from './repair-helpers';
@@ -133,6 +134,56 @@ describe('task 1.7: the compress tools on the predictor file', () => {
       expect(kept(done.progress)).toHaveLength(1);
     }
   }, 120_000);
+});
+
+/**
+ * bound-fflate-packing, stage 2 round 2: with the count over from the start (no --recompress-flate, so the final write
+ * keeps streams as they are), each lossless picture Compress PDF scales asks a deflate grant, and replaces its source
+ * only when smaller. One A4 page draws the predictor form that turns the count over and two 2,480 × 3,508 grey
+ * pictures that are scaled to 1,241 × 1,755: a smooth ramp stored unpacked, which packs far smaller scaled, and a clean
+ * scan of text on white packed at level 6, which scaled packs larger than it was stored (the shape of
+ * `compress-pdf.test.ts`' "keeps a scaled picture larger…"), so it is left as it was.
+ */
+function overCountWithPictures(): Uint8Array {
+  return once('compress over count with pictures', () => {
+    const zeros = deflateSync(Buffer.alloc(72 * 1024 * 1024), { level: 9 });
+    const width = 2480;
+    const height = 3508;
+    const ramp = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) ramp.fill(Math.floor((y * 255) / (height - 1)), y * width, (y + 1) * width);
+    const picture = (data: Uint8Array) => stream(`/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`, data);
+    const objects: Objects = new Map([
+      [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+      [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+      [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /XObject << /A 5 0 R /R 6 0 R /S 7 0 R >> >> >>'],
+      [4, stream('', Buffer.from('/A Do q 595 0 0 842 0 0 cm /R Do Q q 595 0 0 842 0 0 cm /S Do Q\n'))],
+      [5, stream('/Type /XObject /Subtype /Form /BBox [0 0 1 1] /Filter /FlateDecode /DecodeParms << /Predictor 2 /Colors 1 /BitsPerComponent 1 /Columns 8 >>', zeros)],
+      [6, picture(deflateSync(ramp, { level: 0 }))],
+      [7, picture(deflateSync(nearWhiteScan(5, 0), { level: 6 }))],
+    ]);
+    return writePdf(objects);
+  });
+}
+
+describe('Compress PDF with the count over from the start (bound-fflate-packing, stage 2 round 2)', () => {
+  test('each scaled lossless picture asks a deflate grant, no write repacks, and a picture that would grow is left', async () => {
+    const file = overCountWithPictures();
+    const job = recorded();
+    const progress: EngineSignal[] = [];
+    const { value: outputs, deflated } = await withGrants(() => compressRun([file], {}, (step) => progress.push(step), job.tools));
+    expect(recompressing(job.calls)).toEqual([]);
+    expect(kept(progress)).toHaveLength(1);
+    // Both pictures decode and are scaled, so each asks a grant of its scaled unpacked size (1,241 × 1,755 grey).
+    expect(deflated).toEqual([1241 * 1755, 1241 * 1755]);
+    expect(outputs).toHaveLength(1);
+    expect((await qpdfOn(outputs[0]!, ['--check'])).code).toBe(0);
+    const listed = JSON.parse((await qpdfOn(outputs[0]!, ['--json=2', '--json-key=qpdf', '--json-stream-data=none'])).out).qpdf[1] as Record<string, { stream?: { dict: Record<string, unknown> } }>;
+    const sizes = Object.values(listed)
+      .flatMap(({ stream: each }) => (each?.dict['/Subtype'] === '/Image' ? [`${each.dict['/Width']}x${each.dict['/Height']}`] : []))
+      .sort();
+    // The ramp is replaced; the clean scan, larger once scaled and packed, is left as it was.
+    expect(sizes).toEqual(['1241x1755', '2480x3508']);
+  }, 180_000);
 });
 
 /**
