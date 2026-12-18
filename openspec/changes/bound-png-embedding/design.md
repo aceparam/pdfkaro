@@ -131,6 +131,8 @@ Over the limit in the job, the engine throws `OverBudget` (its `name`, which the
 - **One file listed:** "<name> would take this tool past what it can convert in one go. Save a copy with fewer pixels, and add the copy." The same words as that file's reading refusal (the registry's `tooLarge.work` and `tooLarge.workAloneAdvice`), so the two agree. `failureSentence` is given the one listed file's name for this kind when the tool has `tooLarge` words.
 - **Several files:** the existing "These files would take this tool past what it can convert in one go. Convert fewer files at a time."
 
+**A second departure** (stage 1 round 2, UX 1). The new too-large words give what to try but no limit and no size, departing from `SPEC.md` "States every tool handles", Too large row ("The limit, the file's size, and what to try"). The limit is counted in work units a visitor cannot use, and a small file can reach it, so naming its size would mislead; WebP and TIFF to PDF's `work` reason and the too-many-parts words (owner, 7 Dec 2026) already do the same. No size or number is added to the words.
+
 **A departure from `SPEC.md`** (stage 1, P4). This departs from "Privacy, limits and security", "There is no fixed size limit". It is a limit on decoding and packing work against crafted files, not on file size, as the 30 Nov 2026 (WebP and TIFF), 1 Dec 2026 (Extract images), 6 Dec 2026 (item pictures) and 8 and 9 Dec 2026 (Sign PDF) budgets were. It is also a refusal where Image to PDF had none ("Very large PNGs", settled as built on 11 Dec 2026: a notice, not a refusal). Under "The agent decides and ships" the agent accepts it, because:
 
 - it counts work, not size;
@@ -270,10 +272,10 @@ Each fails first against `main`, or is recorded as a bound only.
 
   > "Many PNGs keep their own compressed data in the PDF, so their pages are about the size of the files. Some, such as PNGs with see-through parts, are stored in full colour instead, which can make a page several times larger. If the PDF is too big to send, compress it afterwards."
 
-  A point for the text review: many phone and computer screenshots are saved with an alpha channel even when nothing is see-through, and go the decoded path, so "Most" may overstate.
+  A point for the text review: many phone and computer screenshots are saved with an alpha channel even when nothing is see-through, and go the decoded path, so even "Many" may overstate.
 - **"Is there a limit on size?"** (stage 1, P2, U3) says "There is no fixed limit", which stops being true. Its first sentence becomes, keeping the notice sentence after it:
 
-  > "There is no limit on file size, as the work happens on your device. A set of very large pictures can be too much to convert at once; the page then asks you to convert fewer at a time."
+  > "There is no limit on file size, as the work happens on your device. A very large picture, or a set of them, can be too much to convert at once; the page then says what to do."
 
 Registry words added for Image to PDF (stage 1, P6): `tooLarge` with `row` "Too large to convert", `work` "would take this tool past what it can convert in one go." and `workAloneAdvice` "Save a copy with fewer pixels, and add the copy." The `tooLarge` type's page, pixel and shared-budget words become optional, as Image to PDF can give only reason `work`; `tooLargeNotice` falls back to the shared cannot-read words if a reason's words are missing (never expected). WebP and TIFF to PDF's existing registry tests keep its full words required; a unit test checks Image to PDF's reading gives only reason `work`.
 

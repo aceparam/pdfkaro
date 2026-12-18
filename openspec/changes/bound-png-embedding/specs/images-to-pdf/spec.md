@@ -25,7 +25,7 @@ A PNG of more than 50 million pixels SHALL be listed with a notice that names it
 
 #### Scenario: A PNG with very many pixels
 
-- **WHEN** a 1 MB PNG that claims 16,000 by 16,000 pixels is listed
+- **WHEN** a 1 MB grey PNG that claims 16,000 by 16,000 pixels is listed
 - **THEN** nothing is decoded on listing, its blank box stays, the notice "huge.png has 256 million pixels" says "Converting it may be slow, and a phone may run out of memory. You can still go ahead.", and the main button works
 
 #### Scenario: A plain very large PNG converts
@@ -89,7 +89,7 @@ A file's picture work SHALL be counted from its header before any of its data is
 #### Scenario: A header that claims a huge picture
 
 - **WHEN** a small PNG whose zero-filled data sits under a header claiming 60,000 by 60,000 pixels is listed
-- **THEN** within 100 ms, with nothing inflated, its row reads "Too large to convert" and the page says "bomb.png would take this tool past what it can convert in one go." then "Save a copy with fewer pixels, and add the copy."
+- **THEN** within 100 ms, with nothing inflated, its row reads "Too large to convert" and the page says "bomb.png would take this tool past what it can convert in one go." then "Save a copy with fewer pixels, and add the copy.", the words are announced, and "Leave this file out" is offered (or "Choose another file" when it is the only file)
 
 #### Scenario: Crafted pictures past the budget
 

@@ -36,7 +36,7 @@
 
 ## 6. End-to-end tests
 
-- [ ] 6.1 The Image to PDF, Sign PDF and WebP and TIFF to PDF e2e specs (published projects and `all-*`), `-- --trace off`. Add Image to PDF tests (decision 10, "End to end"): a job past the picture work budget with several files listed, and with one file listed, each showing its sentence at once; in each, the failure heading takes focus, the sentence is announced, "Go back to your files" (or "file") returns the same list in the same order, and the main button works again; a lone file past its budget refused when read, its row "Too large to convert". Add a test, in Chromium and Firefox, that a plain PNG with junk after its stream falls back to decoding and gives a PDF whose Flate streams read strictly, and that the `unpack` copies agree past 128 KiB.
+- [ ] 6.1 The Image to PDF, Sign PDF and WebP and TIFF to PDF e2e specs (published projects and `all-*`), `-- --trace off`. Add Image to PDF tests (decision 10, "End to end"): a job past the picture work budget with several files listed, and with one file listed, each showing its sentence at once; in each, the failure heading takes focus, the sentence is announced, "Go back to your files" (or "file") returns the same list in the same order, and the main button works again; a lone file past its budget refused when read, its row "Too large to convert", its words announced and "Leave this file out" (or "Choose another file") offered. Add a test, in Chromium and Firefox, that a plain PNG with junk after its stream falls back to decoding and gives a PDF whose Flate streams read strictly, and that the `unpack` copies agree past 128 KiB.
 
 ## 7. No-upload test
 
@@ -58,11 +58,11 @@
 ## Workflow follow-up
 
 - At archive: CLAUDE.md entry 71. It carries:
-  - Image to PDF's picture work budget as a lasting agent decision under "The agent decides and ships", with the figures chosen at task 3.3 (units, base and growth), the reading refusal of a lone file, and that it departs from `SPEC.md`'s "There is no fixed size limit" as a limit on work, not file size;
-  - the same budget as a Known problems candidate for the owner (a set of very large pictures can be refused; convert fewer at a time);
+  - Image to PDF's picture work budget as a lasting agent decision under "The agent decides and ships", with the figures chosen at task 3.3 (units, base and growth), the reading refusal of a lone file, and that it departs from `SPEC.md`'s "There is no fixed size limit" as a limit on work, not file size, and that its too-large words give no limit or size, departing from the Too large row for the same reason;
+  - the same budget as a Known problems candidate for the owner (a very large picture, or a set of them, can be refused);
   - `bound-object-streams`, which still blocks launch;
   - `add-edit-pdf-images` must put pictures in through the shared step;
   - the design's "Left for later" list;
-  - the two `/png-to-pdf` answers for the text review in issue #7, with the note that many screenshots carry an alpha channel, so "Most PNGs" may overstate;
+  - the two `/png-to-pdf` answers for the text review in issue #7, with the note that many screenshots carry an alpha channel, so even "Many PNGs" may overstate;
   - WebP and TIFF to PDF's scanning-app advice on a PNG past its budget, for its text review in issue #7;
   - the hand checks in issue #7: passed-through images in Acrobat Reader, Preview, Chrome, Firefox and Safari; and in Safari and iOS Safari, that a plain PNG with junk after its stream falls back to decoding.
