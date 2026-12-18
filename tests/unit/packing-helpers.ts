@@ -183,11 +183,29 @@ export async function levelSixMs(bytes: number): Promise<number> {
   return ms;
 }
 
-/** One timed round: the job on the crafted file, the same job on its reference, and the level-6 time of the job's grants. */
-export type Round = { job: number; reference: number; granted: number; grants: number[] };
+/**
+ * How long qpdf takes to pack `data` at level 1 with no grant, in this run: what the design lets an ungranted write
+ * spend on the same MiB of the same shape (build decision 2).
+ */
+export async function levelOneMs(data: Uint8Array | undefined): Promise<number> {
+  if (!data || data.length === 0) return 0;
+  const qpdf = await makeQpdf();
+  qpdf.write('/in.pdf', storedForm(data));
+  const start = performance.now();
+  const written = qpdf.call(['/in.pdf', '--compress-streams=y', '/out.pdf']);
+  const ms = performance.now() - start;
+  if (written.code !== 0) throw new Error('qpdf could not pack the timing data.');
+  return ms;
+}
 
-/** Times one job on `crafted` and on `reference`, recording the crafted job's grants and their level-6 time. */
-export async function round(job: (file: Uint8Array) => Promise<unknown>, crafted: Uint8Array, reference: Uint8Array): Promise<Round> {
+/** One timed round: the job on the crafted file, the same job on its reference, and the level-6 and level-1 times it is allowed. */
+export type Round = { job: number; reference: number; granted: number; levelOne: number; grants: number[] };
+
+/**
+ * Times one job on `crafted` and on `reference`, recording the crafted job's grants and their level-6 time, and the
+ * level-1 time of `ungranted`, the data its ungranted writes pack.
+ */
+export async function round(job: (file: Uint8Array) => Promise<unknown>, crafted: Uint8Array, reference: Uint8Array, ungranted?: Uint8Array): Promise<Round> {
   let start = performance.now();
   const { granted: grants } = await withGrants(() => job(crafted.slice()));
   const jobMs = performance.now() - start;
@@ -195,19 +213,22 @@ export async function round(job: (file: Uint8Array) => Promise<unknown>, crafted
   await job(reference.slice());
   const referenceMs = performance.now() - start;
   const granted = await levelSixMs(grants.reduce((sum, bytes) => sum + bytes, 0));
-  return { job: jobMs, reference: referenceMs, granted, grants };
+  const levelOne = await levelOneMs(ungranted);
+  return { job: jobMs, reference: referenceMs, granted, levelOne, grants };
 }
 
 /** The ceiling every crafted job stays under, in Node. */
 export const ceilingMs = 30_000;
 
 /**
- * The same-run bound (design decision 7): the shortest job of two rounds within 1.5 × the shortest reference, plus the
- * shortest level-6 time of its grants, plus 2 s; every job under the ceiling.
+ * The same-run bound (design decision 7, with build decision 2's level-1 term): the shortest job of two rounds within
+ * 1.5 × the shortest reference, plus the shortest level-6 time of its grants, plus the shortest level-1 time of what its
+ * ungranted writes pack, plus 2 s; every job under the ceiling.
  */
-export function bound(rounds: readonly Round[]): { job: number; reference: number; granted: number; limit: number; slowest: number } {
+export function bound(rounds: readonly Round[]): { job: number; reference: number; granted: number; levelOne: number; limit: number; slowest: number } {
   const job = Math.min(...rounds.map((each) => each.job));
   const reference = Math.min(...rounds.map((each) => each.reference));
   const granted = Math.min(...rounds.map((each) => each.granted));
-  return { job, reference, granted, limit: 1.5 * reference + granted + 2000, slowest: Math.max(...rounds.map((each) => each.job)) };
+  const levelOne = Math.min(...rounds.map((each) => each.levelOne));
+  return { job, reference, granted, levelOne, limit: 1.5 * reference + granted + levelOne + 2000, slowest: Math.max(...rounds.map((each) => each.job)) };
 }

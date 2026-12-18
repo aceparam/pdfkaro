@@ -1,11 +1,14 @@
-// bound-qpdf-packing, task 3.1 (design decision 7): the crafted files that made qpdf pack for tens of seconds, each
-// timed against a same-run reference, the same file with its crafted data replaced by data of the same size that packs
-// quickly. A job passes within 1.5 × its reference, plus the level-6 time of the bytes it was granted, timed in the
-// same run, plus 2 s, shortest of two rounds, and under 30 s in Node. Each also checks which writes were granted.
-// Written failing first: with every write at qpdf's own default level and no grants, as on `main`, each fails.
-
+// bound-qpdf-packing, task 3.1 (design decision 7, with the build decisions of 18 Dec 2026): the crafted files that made
+// qpdf pack for tens of seconds, each timed against a same-run reference, the same file with its crafted data replaced
+// by data of the same size that packs quickly. A job passes within 1.5 × its reference, plus the level-6 time of the
+// bytes it was granted, plus the level-1 time of the data its ungranted writes pack, both timed in the same run, plus
+// 2 s, shortest of two rounds, and under 30 s in Node. Each also checks which writes were granted.
+// Failing first: the 240 MiB shapes against an unbounded level-6 write (the stage 1 plan), the 8 MiB and 200 MiB shapes
+// against `main`'s packing. The 30 MiB string and Repair's sweep are charged within the allowance, pack at level 6 as
+// `main` does, and pass there too: they are bounds, not changes (record.md).
 import { describe, expect, it } from 'vitest';
 import { PackAllowance } from '../../src/engines/pack';
+import { OutputLimit } from '../../src/engines/qpdf';
 import { run as addPageNumbers } from '../../src/engines/tools/add-page-numbers';
 import { run as compress } from '../../src/engines/tools/compress-pdf';
 import { shrinkToBytes } from '../../src/engines/tools/compress-to-target';
@@ -35,12 +38,12 @@ import { allTools } from './engine-loads-helpers';
 import { hostile, latin1 } from './repair-helpers';
 
 /** Runs two rounds, checks the bound and the ceiling, and gives what was measured, for the record. */
-async function judged(name: string, job: (file: Uint8Array) => Promise<unknown>, crafted: Uint8Array, reference: Uint8Array) {
+async function judged(name: string, job: (file: Uint8Array) => Promise<unknown>, crafted: Uint8Array, reference: Uint8Array, ungranted?: Uint8Array) {
   const rounds: Round[] = [];
-  for (let at = 0; at < 2; at++) rounds.push(await round(job, crafted, reference));
+  for (let at = 0; at < 2; at++) rounds.push(await round(job, crafted, reference, ungranted));
   const found = bound(rounds);
   // For the change's record: the file's size, each round's times and grants, and the bound.
-  const line = `[packing] ${name}: file ${crafted.length} B; job ${Math.round(found.job)} ms (slowest ${Math.round(found.slowest)}); reference ${Math.round(found.reference)} ms; granted ${rounds[0]!.grants.join('+') || 'none'} B = ${Math.round(found.granted)} ms; limit ${Math.round(found.limit)} ms`;
+  const line = `[packing] ${name}: file ${crafted.length} B; job ${Math.round(found.job)} ms (slowest ${Math.round(found.slowest)}); reference ${Math.round(found.reference)} ms; granted ${rounds[0]!.grants.join('+') || 'none'} B = ${Math.round(found.granted)} ms; level 1 ${Math.round(found.levelOne)} ms; limit ${Math.round(found.limit)} ms`;
   if (process.env.PACKING_LOG) appendFileSync(process.env.PACKING_LOG, `${line}\n`);
   expect(found.slowest, `${name}: under the ceiling`).toBeLessThan(ceilingMs);
   expect(found.job, `${name}: within the same-run bound`).toBeLessThanOrEqual(found.limit);
@@ -50,7 +53,9 @@ async function judged(name: string, job: (file: Uint8Array) => Promise<unknown>,
 const noOptions = { passwords: [] } as never;
 
 describe('Compress PDF and Compress to a target size on 240 MiB of the slow repeat behind /FlateDecode', { timeout: 600_000 }, () => {
-  const crafted = flateForm(slowData(240 * mib));
+  // The data the ungranted final write packs at level 1, for the bound's level-1 term (build decision 2).
+  const data = slowData(240 * mib);
+  const crafted = flateForm(data);
   const reference = flateForm(quickData(240 * mib));
 
   it('the file is small, and the final write is refused a grant', async () => {
@@ -62,14 +67,27 @@ describe('Compress PDF and Compress to a target size on 240 MiB of the slow repe
   });
 
   it('Compress PDF ends within its same-run bound', async () => {
-    await judged('compress-pdf 240 MiB', (file) => compress([file], noOptions, () => {}, allTools), crafted, reference);
+    await judged('compress-pdf 240 MiB', (file) => compress([file], noOptions, () => {}, allTools), crafted, reference, data);
   });
 
-  it('Compress to a target size ends within its same-run bound, with no write granted', async () => {
+  // Build decision 3: at level 1 the first write passes its cap (2 × input + 16 MiB), so the crafted file stops with the
+  // output-limit words, within the bound; the reference runs to its end.
+  it('Compress to a target size stops with output-limit within its same-run bound, with no write granted', async () => {
     const watched = packingTools();
-    await shrinkToBytes(crafted.slice(), 100_000, [], watched.tools, () => {});
+    await expect(shrinkToBytes(crafted.slice(), 100_000, [], watched.tools, () => {})).rejects.toBeInstanceOf(OutputLimit);
     expect(watched.grantedWrites()).toBe(0);
-    await judged('compress-to-target 240 MiB', (file) => shrinkToBytes(file, 100_000, [], allTools, () => {}), crafted, reference);
+    let stopped = 0;
+    const job = async (file: Uint8Array) => {
+      try {
+        return await shrinkToBytes(file, 100_000, [], allTools, () => {});
+      } catch (error) {
+        if (!(error instanceof OutputLimit) || file.length !== crafted.length) throw error;
+        stopped += 1;
+        return undefined;
+      }
+    };
+    await judged('compress-to-target 240 MiB', job, crafted, reference, data);
+    expect(stopped).toBe(2);
   });
 });
 
@@ -86,7 +104,8 @@ describe('Compress PDF on an 8 MiB stored stream of two letters', { timeout: 600
 });
 
 describe('the plain copy of 200 MiB of the slow repeat behind [/FlateDecode]', { timeout: 600_000 }, () => {
-  const crafted = flateForm(slowData(200 * mib), true);
+  const data = slowData(200 * mib);
+  const crafted = flateForm(data, true);
   const reference = flateForm(quickData(200 * mib), true);
   const turn = (file: Uint8Array) => rotate([file], { turns: { all: 1, pages: [] }, passwords: [] } as never, () => {}, allTools);
 
@@ -96,20 +115,21 @@ describe('the plain copy of 200 MiB of the slow repeat behind [/FlateDecode]', {
     await rotate([crafted.slice()], { turns: { all: 1, pages: [] }, passwords: [] } as never, () => {}, watched.tools);
     const copy = watched.calls.find(({ args }) => args.includes('/plain.pdf'));
     expect(copy?.args[0]).toBe('--compression-level=1');
-    await judged('rotate-pdf 200 MiB [/FlateDecode]', turn, crafted, reference);
+    await judged('rotate-pdf 200 MiB [/FlateDecode]', turn, crafted, reference, data);
   });
 });
 
 describe('a 30 MiB string inside an object stream', { timeout: 600_000 }, () => {
   it('Rotate PDF and Add page numbers each pack at level 6 only within the allowance, within their same-run bounds', async () => {
-    const crafted = await stringInObjectStream(slowData(30 * mib));
+    const data = slowData(30 * mib);
+    const crafted = await stringInObjectStream(data);
     const reference = await stringInObjectStream(Buffer.alloc(30 * mib, 97));
     expect(crafted.length).toBeLessThan(200_000);
     for (const [name, job] of [
       ['rotate-pdf', (file: Uint8Array, tools = allTools) => rotate([file], { turns: { all: 1, pages: [] }, passwords: [] } as never, () => {}, tools)],
       ['add-page-numbers', (file: Uint8Array, tools = allTools) => addPageNumbers([file], { position: 'bottom-centre', passwords: [] } as never, () => {}, tools)],
     ] as const) {
-      const rounds = await judged(`${name} 30 MiB string`, (file) => job(file), crafted, reference);
+      const rounds = await judged(`${name} 30 MiB string`, (file) => job(file), crafted, reference, data);
       // Every grant fits the job's one allowance.
       for (const { grants } of rounds) expect(grants.reduce((sum, bytes) => sum + bytes, 0)).toBeLessThanOrEqual(new PackAllowance(crafted.length).left);
     }
