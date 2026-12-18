@@ -40,7 +40,7 @@
 
 ## 7. No-upload test
 
-- [ ] 7.1 The no-upload and uniform-requests tests for those five tools and Image to PDF and Sign PDF pass with request lists unchanged. Every other one passes; the `/compress-pdf-to-2mb` thumbnail test fails locally on `main` too (Build decisions 3 and 10), so this is ticked once CI passes it.
+- [x] 7.1 The no-upload and uniform-requests tests for those five tools and Image to PDF and Sign PDF pass with request lists unchanged. CI passed every one on PR #89, including `/compress-pdf-to-2mb` (Build decisions 3 and 10).
 
 ## 8. Screenshots
 
@@ -54,4 +54,4 @@
 ## 10. Review
 
 - [x] 10.1 Run the review panel (stage 2) and settle its findings.
-- [ ] 10.2 At archive: CLAUDE.md entry 70, carrying `bound-png-embedding` and `bound-object-streams` (still block launch); the design's "Left for later" list; Build decision 2 (Grayscale PDF `output-limit` on crafted text where `main` gave a file); Build decision 7 (Compress to a target size, held, +14.9% on the 21 MB scanned file); Build decision 9 (the narrowed WebP and TIFF limit); 7.1 waiting on CI; the Compress PDF page-text qualifier for issue #7.
+- [x] 10.2 At archive: CLAUDE.md entry 70, carrying `bound-png-embedding` and `bound-object-streams` (still block launch); the design's "Left for later" list; Build decision 2 (Grayscale PDF `output-limit` on crafted text where `main` gave a file); Build decision 7 (Compress to a target size, held, +14.9% on the 21 MB scanned file); Build decision 9 (the narrowed WebP and TIFF limit); 7.1 waiting on CI; the Compress PDF page-text qualifier for issue #7.
