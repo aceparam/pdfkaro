@@ -76,6 +76,17 @@ export const cutSteps: readonly number[] = [0, 3, 6];
 export const pixelWorkBudget = 12_000_000_000;
 
 /**
+ * What each byte of the file adds to the plan's budget, in the same units (bound-fflate-packing, stage 2, as Compress
+ * PDF's lossless budget grows): a larger scanned file keeps its pictures, while a small crafted one stays bounded. 300
+ * lets the 106 MB lossless scans plan all 12 pictures at every step; a crafted file of the slowest shape adds about
+ * 0.5 s a MB in Node.
+ */
+export const pixelWorkPerByte = 300;
+
+/** The plan's budget for a file of `size` bytes. */
+export const pixelBudgetFor = (size: number): number => pixelWorkBudget + pixelWorkPerByte * size;
+
+/**
  * How many JPG pixels one lossless pixel counts as, for each of its components: inflating, area averaging and deflating
  * run in our own JavaScript. 25 since bound-fflate-packing (stage 2; was 10, counted by pixels): a plan filling the budget
  * with lossless pictures of the slowest shape ends in about 20 s in Node, under the 30 s ceiling.
@@ -230,7 +241,7 @@ export async function shrinkToBytes(
 ): Promise<Trace> {
   const trace: Trace = { output: undefined, step: null, estimates: ladder.map(() => undefined), writes: 0, plan: null, sizes: new Map(), passes: [] };
   if (file.length <= targetBytes) return trace;
-  const budget = knobs.budget ?? pixelWorkBudget;
+  const budget = knobs.budget ?? pixelBudgetFor(file.length);
   const lossless = knobs.lossless ?? { decode: realDecodeLossless, encode: realEncodeLossless };
   const progress = monotone(onProgress);
   onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });

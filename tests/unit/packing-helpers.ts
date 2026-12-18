@@ -416,5 +416,23 @@ export function twoValuedRgb(side: number, seed: number): Uint8Array {
   return data;
 }
 
-/** An 8-bit RGB picture of `data`, `side` pixels square, stored without loss behind /FlateDecode, packed quickly. */
-export const rgbPicture = (side: number, data: Uint8Array) => ({ data: deflateSync(data, { level: 1 }), dict: ` /Type /XObject /Subtype /Image /Width ${side} /Height ${side} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode` });
+/**
+ * RGB pixels in 2 × 2 blocks, each block's channels 0 or 255 at random: as slow per unit of the plan as `twoValuedRgb`,
+ * and about four times smaller packed at level 9, so a few MB of file fill the plan's size-grown budget.
+ */
+export function twoValuedRgbBlocks(side: number, seed: number): Uint8Array {
+  const next = random(seed);
+  const data = new Uint8Array(side * side * 3);
+  for (let y = 0; y < side; y += 2) {
+    for (let x = 0; x < side; x += 2) {
+      for (let channel = 0; channel < 3; channel++) {
+        const value = next() < 0.5 ? 0 : 255;
+        for (let dy = 0; dy < 2 && y + dy < side; dy++) for (let dx = 0; dx < 2 && x + dx < side; dx++) data[((y + dy) * side + x + dx) * 3 + channel] = value;
+      }
+    }
+  }
+  return data;
+}
+
+/** An 8-bit RGB picture of `data`, `side` pixels square, stored without loss behind /FlateDecode, packed at `level`. */
+export const rgbPicture = (side: number, data: Uint8Array, level = 1) => ({ data: deflateSync(data, { level }), dict: ` /Type /XObject /Subtype /Image /Width ${side} /Height ${side} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode` });

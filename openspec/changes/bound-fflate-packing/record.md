@@ -191,19 +191,23 @@ The shape has 34 pictures of zeros (30 before) so that, with the larger budget, 
 
 | Shape, tool | `main` | before | job (slowest) | reference | grants | work term | limit |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| RGB pictures of two-valued bytes, sides 3,300, 3,300, 2,400, 1,700, 20,663,662 B, target 20,000 B | 40,586 | 20,042 | 16,377 (18,214) | 2,854 | qpdf 31,608,914 B = 6,879; deflate 3 of 114,545,376 B = 30,894 | 21,778 | 65,833 |
-| 8 slow grey lossless pictures, 4,353,546 B, target 20,000 B | killed at 240,000 | 18,520 | 14,195 (15,138) | 5,619 | deflate 4 of 61,375,556 B = 15,340 | 8,435 | 34,203 |
+| RGB pictures in 2 × 2 blocks of two-valued bytes, sides 3,300, 3,300, 2,400, 1,700, packed at level 9, 5,205,932 B, target 20,000 B | 170,936 | | 13,347 (13,416) | 2,868 | deflate 1 of 38,181,792 B = 10,118 | 22,391 | 38,812 |
+| 8 slow grey lossless pictures, 4,353,546 B, target 20,000 B | killed at 240,000 | 18,520 | 15,847 (16,517) | 6,003 | deflate 4 of 61,375,556 B = 16,429 | 8,549 | 35,982 |
 
-The RGB plan fills more than 90% of the budget at steps 1, 4 and 7 with 3 pictures kept. It fails first against `main` (40.6 s); it does not fail first against the first build (20.0 s), whose packing the grants already bounded: the test pins the plan's weighting by its plan-only check (work over 90% of the budget and within it), which the first build's weighting fails.
+**Amended after review (the plan's budget grows with the file).** The coordinator did not accept the first form of Build decision 7, which held the plan to a fixed 12,000,000,000 units and so left 9 of the 106 MB scans' 12 pictures. The budget is now `pixelBudgetFor(size)` = 12,000,000,000 + `pixelWorkPerByte` 300 × the file's size, in the same component-weighted units, with `losslessPixelCost` 25 kept. Plan work measured with stand-in steps: the 106 MB scans 42,366,075,300 at every step (40,481,784,000 at steps 1, 4, 7), so they need at least 286 a byte to plan every step; the 21 MB file 119,838,936,678 (114,308,096,760 at steps 1, 4, 7), which would need about 4,830 a byte. 300 is chosen: the scans plan all 12 pictures at all 7 steps; the 21 MB file plans 71 of its 100 candidates at steps 1, 4, 7.
 
-Fixtures: the only Compress to a target size change is `compress-scans.pdf`, unchanged by the weighting (86,523 B, as first built). Large files:
+The RGB timed test changed shape with it: its first form (pixels, packed at level 1, 20,663,662 B) planned only 75% of its own grown budget (18,199,098,600). It now uses 2 × 2 blocks packed at level 9 (`twoValuedRgbBlocks`; 1.689 ns a unit against the pixels' 1.753), 5,205,932 B, whose plan holds 12,947,179,200 of its 13,561,791,900 budget (95.5%) with all 4 pictures at steps 1, 4, 7 (more than the fixed budget would allow, so the plan-only check also pins the growth). It fails first against `main` (170.9 s, no file).
 
-| File | `main` | before | after |
-| --- | --- | --- | --- |
-| 106 MB lossless scans, each target 100 KB to 2 MB | 66,443–75,014 → 5,224,864 B (step 7, 12 pictures) | 59,711–67,819 → same, deflate 12/12 | 11,595–14,124 → **80,260,428 B** (step 7, 3 pictures shrunk, 9 left, `kept`), qpdf 1/1, deflate 3/3 (91,623,600 B) |
-| 21 MB, 100 pages, each target 100 KB to 2 MB | 36,958–42,810 → 3,088,465 B | 37,995–40,328 → 3,103,848 B | 12,681–14,735 → 3,609,438 B (+16.9% on `main`), qpdf 1/1, deflate 2/2 (61,010,520 B), `kept` |
+Fixtures: unchanged by the growth; the only Compress to a target size row that differs from `main` is still `compress-scans.pdf` (80,769 → 86,523 B, the same output as before this amendment), re-run after it. Large files:
 
-Every target there is missed on `main` as on the branch; the 106 MB scans' file given is now 15 times `main`'s. Recorded under Build decision 7; a planning model that spends measured time rather than the worst shape's is left for later.
+| File | `main` | before | fixed budget (first stage 2 fix) | grown budget (now) |
+| --- | --- | --- | --- | --- |
+| 106 MB lossless scans, targets 100 KB and 2 MB | 66,443–75,014 → 5,224,864 B (step 7, 12 pictures) | 59,711–67,819 → same, deflate 12/12 | 11,595–14,124 → 80,260,428 B (3 pictures, `kept`) | **55,262–55,430 → 5,224,864 B** (step 7, all 12 pictures, 7 steps), qpdf 1/1, deflate 12/12 (441,866,052 B), no `kept` |
+| 21 MB, 100 pages, targets 100 KB and 2 MB | 36,958–42,810 → 3,088,465 B | 37,995–40,328 → 3,103,848 B | 12,681–14,735 → 3,609,438 B | 15,314–15,336 → 3,549,633 B (+14.9% on `main`), 71 of 100 candidates planned (4 lossless pictures given deflate grants), `kept` |
+
+The 106 MB scans' job takes about 0.52 s a MB of file (55.4 s for 106.4 MB), against 0.62–0.70 s a MB on `main`; a crafted file of the slowest shape adds about 300 × 1.75 ns, 0.53 s a MB, through the growth. The 21 MB file stays about 15% over `main`'s output: the term it would need (about 4,830 a byte) makes a crafted file of the slowest shape about 8.5 s a MB, so a 5 MB crafted file would pass the 30 s ceiling. Every target there is missed on `main` as on the branch.
+
+Checks after the amendment: the Compress to a target size unit files (`compress-to-target`, `target`, `target-texts`, `packing-grants`, `zlib-callers-compress`, `repack-compress`, both target timed tests) 152 passed; `npm run lint`, `npm run check` (0 errors), `npm run spec` (35 passed), `npm run build`, `weigh` (after a pick at most 2,144.8 KB, 57 files; `compress-to-target-*.js` a few bytes larger), `check:worker`, `build:all` and the `dist-all` forms of weight, worker, policy, search and harness pass; `compress-to-target.spec.ts`, every project, 56 passed in 1.3 min.
 
 **5. Deflate guard.** The zlib rule now reads whole import and export statements, across lines (`importStatements`), so a value import split over several lines, an `export … from`, `import * as`, `import(` and `require(` are refused; a multi-line `import type` passes (positive control).
 

@@ -19,7 +19,9 @@ import {
   losslessPixelCost,
   maxCandidates,
   minPictureBytes,
+  pixelBudgetFor,
   pixelWorkBudget,
+  pixelWorkPerByte,
   plan,
   run,
   shrinkToBytes,
@@ -177,6 +179,14 @@ describe('the ladder', () => {
     ]);
     expect(cutSteps).toEqual([0, 3, 6]);
     expect([pixelWorkBudget, losslessPixelCost, minPictureBytes, maxCandidates]).toEqual([pixelWorkBudget, 25, 4096, 10_000]);
+  });
+
+  it('grows the plan budget with the file (bound-fflate-packing, stage 2)', () => {
+    expect(pixelWorkPerByte).toBe(300);
+    expect(pixelBudgetFor(0)).toBe(pixelWorkBudget);
+    expect(pixelBudgetFor(1_000_000)).toBe(pixelWorkBudget + 300_000_000);
+    // The 106 MB lossless scans plan 42,366,075,300 units at every step (record.md): the budget for their size holds it.
+    expect(pixelBudgetFor(106_440_092)).toBeGreaterThan(42_366_075_300);
   });
 
   it('never asks for a size larger than the picture', () => {
