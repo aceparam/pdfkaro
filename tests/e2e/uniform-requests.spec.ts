@@ -227,7 +227,7 @@ const inputs: Record<string, Input[]> = {
     { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
   ],
   // Repair reads every pick the repair way when qpdf cannot: a damaged file is ready here. Jobs on both routes (a broken
-  // table, a cut-off file), a sound file with nothing to repair, and a damaged file whose job fails under the guards.
+  // table, a cut-off file), a sound file with nothing to repair, and a damaged file turned away at reading.
   '/repair-pdf': [
     ...pdfPicks,
     { label: 'damaged-xref.pdf', files: ['damaged-xref.pdf'], job: true, expect: 'done' },
@@ -237,7 +237,8 @@ const inputs: Record<string, Input[]> = {
     { label: 'text.pdf (no damage found; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
     { label: 'rich.pdf (no damage found; no new file)', files: ['rich.pdf'], job: true, expect: 'no-file' },
     { label: 'password.pdf with its password (no damage found; no new file)', files: ['password.pdf'], password, job: true, expect: 'no-file' },
-    { label: 'a damaged file whose /Metadata unpacks to 1 GB (the job fails; no thumbnail)', files: [repairFailing], job: true, noThumbnail: true },
+    // Turned away at reading by the re-pack count on pdf-lib's view (bound-stream-unpacking), before any job.
+    { label: 'a damaged file whose /Metadata unpacks to 1 GB (too many parts to check)', files: [repairFailing], job: false },
   ],
   // Flatten judges every pick with its job's plan: a damaged pick and one waiting for its password make one qpdf read,
   // a file that can be judged about four (named, owner question 10 of add-flatten-pdf); a form turned away; jobs that
