@@ -11,7 +11,7 @@
 // is decoded; the total for a job is checked again here before the first picture is decoded.
 
 import type * as PdfLib from '@cantoo/pdf-lib';
-import { decodeBudget, fitsBudget, workBudget } from '../../widget/budget';
+import { decodeBudget, fitsBudget, packWeight, workBudget } from '../../widget/budget';
 import { isHuge, jpegForPdf, orientedMatrix, pngDataFits, profileColourOnly, profileFits, readPicture, walkJpeg, type Decoded } from '../picture';
 import { addPicturePage, place } from '../picture-pages';
 import type { CanvasMaker, JpegCanvasMaker } from '../thumbnail';
@@ -64,9 +64,14 @@ type Drawing2d = {
   putImageData?(data: unknown, x: number, y: number): void;
 };
 
-/** A WebP's own cost against the shared budget: one browser decode, charged at 4 bytes a pixel, at least 64 KiB. */
-function webpCost(picture: Pick<WebpPicture, 'width' | 'height'>): FileCost {
-  return { work: Math.max(picture.width * picture.height * 4, tiffBounds.decodeCharge), decodes: 1 };
+/**
+ * A WebP's own cost against the shared budget: one browser decode, charged at 4 bytes a pixel, at least 64 KiB; and what
+ * our deflate may pack for it, at `packWeight` a byte (bound-fflate-packing): at most 4 bytes a pixel (its colour without
+ * loss and its alpha) and its colour profile.
+ */
+function webpCost(picture: Pick<WebpPicture, 'width' | 'height' | 'profile'>): FileCost {
+  const pixels = picture.width * picture.height;
+  return { work: Math.max(pixels * 4, tiffBounds.decodeCharge) + packWeight * (pixels * 4 + (picture.profile?.length ?? 0)), decodes: 1 };
 }
 
 /**

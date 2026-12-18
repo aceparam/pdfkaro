@@ -31,7 +31,7 @@ import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { isDict, isRef, rawBatches, readRawStreams, type Dict, type ObjectEntry } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, Inspector } from '../types';
 import { inflatePrefix, type Fflate } from '../zlib';
-import { pixelBudget, workBudget } from '../../widget/budget';
+import { packWeight, pixelBudget, workBudget } from '../../widget/budget';
 import { OutputTooLarge, outputTally, TooBigForZip, zipMaxFiles } from '../../widget/zip-limits';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
@@ -663,12 +663,18 @@ export function kindOf(id: string, dict: Dict, objects: Objects): Planned | Left
   return { id, kind: predicted && !invert ? 'png-stored' : 'png-rows', shape, length: stated, predicted, invert, ...palette };
 }
 
-/** The work a planned picture is charged before any of its data is read (decision 5). */
+/**
+ * The work a planned picture is charged before any of its data is read (decision 5), with what the PNG writer packs
+ * (each row and its filter byte) at `packWeight` a byte (bound-fflate-packing).
+ */
 export function planCharge(planned: Planned): number {
   if (planned.kind === 'jpeg') return planned.length;
-  if (planned.kind === 'fax') return 2 * (Math.ceil(planned.width / 8) + 1) * planned.height + rowCost * planned.height + planned.length;
+  if (planned.kind === 'fax') {
+    const line = (Math.ceil(planned.width / 8) + 1) * planned.height;
+    return (2 + packWeight) * line + rowCost * planned.height + planned.length;
+  }
   const line = (rowBytesOf(planned.shape) + 1) * planned.shape.height;
-  return (planned.kind === 'png-stored' ? 3 : 2) * line + rowCost * planned.shape.height;
+  return ((planned.kind === 'png-stored' ? 3 : 2) + packWeight) * line + rowCost * planned.shape.height;
 }
 
 // ---------------------------------------------------------------------------

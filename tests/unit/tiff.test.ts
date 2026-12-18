@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { Inflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { decodeBudget, workBudget } from '../../src/widget/budget';
-import { deflateFits, readTiff, tiffBounds, TiffDamaged, unpackLzw, unpackPackBits, unpackPage, type TiffPage } from '../../src/engines/tiff';
+import { decodeBudget, packWeight, workBudget } from '../../src/widget/budget';
+import { deflateFits, pageCost, readTiff, tiffBounds, TiffDamaged, unpackLzw, unpackPackBits, unpackPage, type TiffPage } from '../../src/engines/tiff';
 import { buildTiff, plainEntries } from './tiff-helpers';
 
 const dir = 'tests/fixtures/webp-tiff/';
@@ -127,13 +127,30 @@ describe('what is refused when the file is read', () => {
 
   it('pages that each fit but together pass 2 GiB of work, by themselves', () => {
     const page = { entries: plainEntries(16384, 16000, { compression: 32773 }), strips: [new Uint8Array(4)] };
-    const bytes = buildTiff(Array.from({ length: 9 }, () => ({ ...page, strips: [new Uint8Array(4)] })));
+    // Each page is charged its stored rows once and, at packWeight a byte, what our deflate packs (bound-fflate-packing).
+    const each = 262_144_000 * (1 + packWeight);
+    expect(pageCost(pagesOf(buildTiff([page]))[0]!).work).toBe(each);
+    const fitting = Math.floor(workBudget / each);
+    const bytes = buildTiff(Array.from({ length: fitting + 1 }, () => ({ ...page, strips: [new Uint8Array(4)] })));
     // Refused by the reader itself once its running total passes the budget, before the last pages are looked at.
     expect(readTiff(bytes)).toEqual({ kind: 'too-large', reason: 'work' });
-    // Eight of them fit (8 × 262,144,000 bytes is under 2 GiB).
-    const eight = readTiff(buildTiff(Array.from({ length: 8 }, () => ({ ...page, strips: [new Uint8Array(4)] }))));
-    expect(eight.kind).toBe('ok');
-    if (eight.kind === 'ok') expect(eight.cost.work).toBeLessThanOrEqual(workBudget);
+    const fits = readTiff(buildTiff(Array.from({ length: fitting }, () => ({ ...page, strips: [new Uint8Array(4)] }))));
+    expect(fits.kind).toBe('ok');
+    if (fits.kind === 'ok') expect(fits.cost.work).toBe(fitting * each);
+  });
+
+  it('charges what our deflate packs: a Deflate page twice its stored rows, then its output and profile at packWeight (bound-fflate-packing)', () => {
+    const profile = new Uint8Array(5000);
+    const flate = { entries: plainEntries(1000, 1000, { compression: 8 }), strips: [new Uint8Array(4)] };
+    expect(pageCost(pagesOf(buildTiff([flate]))[0]!).work).toBe(2 * 1_000_000 + packWeight * 1_000_000);
+    const withProfile = { entries: plainEntries(1000, 1000, { compression: 8, extra: [{ tag: 34675, type: 7, bytes: profile }] }), strips: [new Uint8Array(4)] };
+    expect(pageCost(pagesOf(buildTiff([withProfile]))[0]!).work).toBe(2 * 1_000_000 + packWeight * (1_000_000 + profile.length));
+    // RGB with alpha: every output byte packed, the alpha included.
+    const [page] = pagesOf(fixture('rgba-associated.tif'));
+    expect(page!.alpha).toBe('associated');
+    expect(page!.outputBytes).toBe(page!.width * page!.height * 4);
+    // Past the 64 KiB least charge, each more byte the page unpacks to costs packWeight more.
+    expect(pageCost({ ...page!, outputBytes: 2_000_000 }).work - pageCost({ ...page!, outputBytes: 1_000_000 }).work).toBe(packWeight * 1_000_000);
   });
 
   it('more JPEG strips than one job may decode, before any strip is looked at', () => {

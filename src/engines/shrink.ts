@@ -425,6 +425,41 @@ export function shrinkLossless(raw: Uint8Array, dict: Dict, candidate: Candidate
   return { dict: newDictionary(dict, size, '/FlateDecode'), data, unpacked: unpackedSize(size, candidate) };
 }
 
+/**
+ * Compress PDF's lossless work budget (bound-fflate-packing, design decision 6), in bytes of work counted from
+ * dictionaries before any raw data is read (`losslessWork`): every picture stored without loss that a job redoes is
+ * inflated and scaled (its source's unpacked bytes, weight 1) and packed by our deflate and again by qpdf's final write
+ * (its scaled bytes, weight `scaledWeight`). Measured in Node (task 3.4) on crafted two-valued pictures, about 22 ms of
+ * work a unit; the 106 MB lossless scans (12 A4 pages at 300 ppi) count 523 MiB and fit.
+ */
+export const losslessWorkBudget = 576 * 1024 * 1024;
+/** What one scaled byte counts against `losslessWorkBudget`, against one byte of the source. */
+export const scaledWeight = 3;
+
+/** A lossless candidate's work against `losslessWorkBudget` under `limit`: 0 when it is not scaled, so not redone. */
+export function losslessWork(candidate: Candidate, limit: number): number {
+  const { width, height, components, predictor } = candidate;
+  if (candidate.kind !== 'lossless' || Math.max(width, height) <= limit) return 0;
+  const source = (width * components + (predictor ? 1 : 0)) * height;
+  return source + scaledWeight * unpackedSize(fittedSize(width, height, limit), candidate);
+}
+
+/**
+ * The lossless candidates a job leaves as they were, past `losslessWorkBudget`: taken largest work first, each one
+ * whose work would pass what is left is left (ties by listing order).
+ */
+export function pastLosslessBudget(candidates: readonly Listed[], limit: number, budget: number = losslessWorkBudget): Set<string> {
+  const left = new Set<string>();
+  const order = candidates.map((each, index) => ({ id: each.id, index, work: losslessWork(each.candidate, limit) })).filter(({ work }) => work > 0);
+  order.sort((a, b) => b.work - a.work || a.index - b.index);
+  let spent = 0;
+  for (const { id, work } of order) {
+    if (spent + work > budget) left.add(id);
+    else spent += work;
+  }
+  return left;
+}
+
 /** The bytes `encodeLossless` packs for a picture of `size`: what `--recompress-flate` unpacks and packs again. */
 export const unpackedSize = (size: { width: number; height: number }, candidate: Pick<Candidate, 'components'>) => size.width * size.height * candidate.components;
 

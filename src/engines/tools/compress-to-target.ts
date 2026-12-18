@@ -13,7 +13,7 @@
 // by qpdf without loss; a password and restrictions are kept, as Compress PDF keeps them.
 
 import { inspectPdf } from '../inspect';
-import { PackAllowance } from '../pack';
+import { PackAllowance, type PackGrant } from '../pack';
 import { freshQpdf, passwordFrom } from '../plain';
 import { oneFileLimit, OutputLimit } from '../qpdf';
 import { passwordArgsFor, rawBatches, readDictionaries, readRawStreams, writeUpdate, type Dict, type StreamReplacement } from '../qpdf-json';
@@ -277,6 +277,27 @@ export async function shrinkToBytes(
   const decoder = needsJpeg ? await need<PictureDecoder>(tools, 'decodePicture') : undefined;
   const canvases = needsJpeg ? await need<JpegCanvasMaker>(tools, 'canvas') : undefined;
   const fflate = needsLossless ? await need<Fflate>(tools, 'fflate') : undefined;
+  // Each lossless picture's packing level, settled once here, before the first deflate (bound-fflate-packing, design
+  // decision 4): one deflate grant covering every encode it may make (each distinct size measured once, and the
+  // largest written in each of the at most three writes), asked largest first. Every encode of the picture uses it,
+  // so its measured and written sizes are packed at the same level, under a grant or past the allowance.
+  const grants = new Map<string, PackGrant | undefined>();
+  if (limits) {
+    const encodes = kept.flatMap((picture) => {
+      if (picture.kind !== 'lossless') return [];
+      const sizes = new Map<string, number>();
+      for (const step of steps) {
+        if (Math.max(picture.width, picture.height) <= limits[step]!) continue;
+        const size = sizeUnder(picture, limits[step]!);
+        sizes.set(`${size.width}x${size.height}`, unpackedSize(size, picture.candidate));
+      }
+      if (sizes.size === 0) return [];
+      const each = [...sizes.values()];
+      return [{ id: picture.id, bytes: each.reduce((sum, bytes) => sum + bytes, 0) + maxWrites * Math.max(...each), uses: sizes.size + maxWrites }];
+    });
+    encodes.sort((a, b) => b.bytes - a.bytes || objectNumber(a.id) - objectNumber(b.id));
+    for (const { id, bytes, uses } of encodes) grants.set(id, allowance.deflateGrant(bytes, uses));
+  }
   // Pictures that threw, or that a step cannot redo, are left alone in every later pass.
   const skipped = new Set<string>();
   const rawLength = new Map<string, number>();
@@ -378,7 +399,7 @@ export async function shrinkToBytes(
       }
       const size = sizeAt(picture, step);
       const key = `${size.width}x${size.height}`;
-      if (!bySize.has(key)) bySize.set(key, lossless.encode(decoded, size, fflate!).length);
+      if (!bySize.has(key)) bySize.set(key, lossless.encode(decoded, size, fflate!, grants.get(picture.id)).length);
       sizes[step] = Math.min(raw.length, bySize.get(key)!);
     }
     return sizes;
@@ -491,7 +512,7 @@ export async function shrinkToBytes(
     const decoded = lossless.decode(raw, picture.candidate, fflate!.Inflate);
     if (!decoded) return undefined;
     const size = sizeAt(picture, step);
-    const data = lossless.encode(decoded, size, fflate!);
+    const data = lossless.encode(decoded, size, fflate!, grants.get(picture.id));
     if (data.length >= raw.length) return undefined;
     return { dict: newDictionary(picture.dict, size, '/FlateDecode'), data, unpacked: unpackedSize(size, picture.candidate) };
   }

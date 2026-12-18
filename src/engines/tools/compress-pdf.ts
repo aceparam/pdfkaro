@@ -35,6 +35,7 @@ import {
   listCandidates,
   losslessOptionsFor,
   need,
+  pastLosslessBudget,
   pictureContext,
   pixelLimit,
   recompressProblem,
@@ -67,6 +68,8 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   let dicts: Dictionaries | null;
   let limit: number | undefined;
   let candidates: ReturnType<typeof candidatesOf> = [];
+  // Lossless pictures past the job's lossless work budget, left as they were (bound-fflate-packing, design decision 6).
+  let pastBudget = new Set<string>();
   let count: RecompressCount;
   {
     // Every dictionary, with no stream data. A JSON too large, or any problem, skips the pictures; the file is still
@@ -74,10 +77,15 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
     const listing = await freshQpdf(tools, file);
     dicts = readDictionaries(listing, passwordArgs);
     limit = dicts ? pixelLimit(dicts.objects) : undefined;
-    if (dicts && limit !== undefined) candidates = candidatesOf(dicts);
+    if (dicts && limit !== undefined) {
+      candidates = candidatesOf(dicts);
+      pastBudget = pastLosslessBudget(candidates, limit);
+      candidates = candidates.filter(({ id }) => !pastBudget.has(id));
+    }
     // The --recompress-flate count (bound-stream-unpacking, design decision 7), on the listing's qpdf: every Flate
     // stream but the picture candidates, whose raw data this job reads itself and counts when it keeps one as it was.
-    count = await recompressProblem(listing, passwordArgs, dicts, new Set(candidates.map(({ id }) => id)), file.length, tools);
+    // Pictures past the lossless work budget are held too: never read, they count at their dictionary bound.
+    count = await recompressProblem(listing, passwordArgs, dicts, new Set([...candidates.map(({ id }) => id), ...pastBudget]), file.length, tools);
   }
   if (dicts && limit !== undefined) {
     max = dicts.max;
@@ -118,12 +126,13 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
       if (done < total) onProgress({ stage: 'working', unit: 'picture', done: total, total });
     }
   }
-  // Every candidate left as it was and not yet counted (a batch gave no data for it) counts at its dictionary bound
-  // (stage 2, task 7.3).
+  // Every candidate left as it was and not yet counted (a batch gave no data for it, or it was past the lossless work
+  // budget and never read) counts at its dictionary bound (stage 2, task 7.3).
   chargeKept(count, new Set(replacements.keys()));
 
-  // Past the count's budget, or with no listing, the file is written without --recompress-flate, and the result says so.
-  if (count.over) onProgress({ stage: 'kept' });
+  // Past the count's budget, or with no listing, the file is written without --recompress-flate; past the lossless work
+  // budget, some pictures were left as they were: either way the result says so.
+  if (count.over || pastBudget.size > 0) onProgress({ stage: 'kept' });
   onProgress({ stage: 'writing', percent: 75 });
   // The write's packing grant, counted on the listing before the replacements are handed to qpdf (bound-qpdf-packing).
   const pack = allowance.grant(compressPackCharge(count, dicts, replacements));

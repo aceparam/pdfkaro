@@ -380,7 +380,7 @@ describe('damage found while converting (stage 2, code C1)', () => {
 });
 
 describe('the band deflate (decisions 11 and 16)', () => {
-  it('inflates back to exactly the bands pushed, at level 6, its pieces kept apart', async () => {
+  it('inflates back to exactly the bands pushed, at level 1 (bound-fflate-packing), its pieces kept apart', async () => {
     const { Deflate, Inflate } = await import('fflate');
     const data = new Uint8Array(3_000_000).map((_, index) => (index * 7) % 251 ^ (index >> 12));
     const bands = deflateBands({ Inflate, Deflate }, 10_000_000);
@@ -389,7 +389,7 @@ describe('the band deflate (decisions 11 and 16)', () => {
     expect(pieces.reduce((sum, piece) => sum + piece.length, 0)).toBe(size);
     expect(pieces.length).toBeGreaterThan(3);
     const joined = Buffer.concat(pieces);
-    expect([joined[0], joined[1]]).toEqual([0x78, 0x9c]);
+    expect([joined[0], joined[1]]).toEqual([0x78, 0x01]);
     expect(new Uint8Array(inflateSync(joined))).toEqual(data);
   });
 

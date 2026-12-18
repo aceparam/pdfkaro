@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { batchIds, extractWith, maxPairs, maxPictureBytes, maxRounds, pairCost, planCharge, rowCost, type ExtractLimits, type ScanStats } from '../../src/engines/tools/extract-images';
-import { workBudget } from '../../src/widget/budget';
+import { packWeight, workBudget } from '../../src/widget/budget';
 import { OutputTooLarge, TooBigForZip, zipMaxFiles } from '../../src/widget/zip-limits';
 import { drawingPdf, formChainsPdf, greyRows, resourcelessFormsPdf, sharedXObjectPdf, tallFax, tallRows, type Picture } from './extract-hostile-helpers';
 import { frameOnlyJpeg, rawPdf, streamObject } from './target-helpers';
@@ -44,7 +44,7 @@ describe('the work budget', () => {
   it('stops pictures past the work budget before any picture data is read, with OutputTooLarge and no limit', { timeout: 60_000 }, async () => {
     const pdf = drawingPdf(3, () => tallFax);
     const charge = planCharge({ id: '', kind: 'fax', width: 1, height: 65_535, length: 0, mode: { kind: 't6' }, blackIs1: false, invert: false, endOfBlock: true });
-    expect(charge).toBe(2 * 2 * 65_535 + rowCost * 65_535);
+    expect(charge).toBe((2 + packWeight) * 2 * 65_535 + rowCost * 65_535);
     // Room for the drawing and two pictures, not three.
     const within = await run(pdf, { work: 3 * charge + 1024 * 1024 });
     const past = await run(pdf, { work: 2 * charge + 2 * pairCost });
