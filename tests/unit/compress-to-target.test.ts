@@ -7,7 +7,8 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Deflate, Inflate } from 'fflate';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { PackAllowance } from '../../src/engines/pack';
 import type { Qpdf } from '../../src/engines/qpdf';
 import { decodeLossless, keepBelow, losslessOptions } from '../../src/engines/shrink';
 import {
@@ -33,6 +34,7 @@ import { shownProgress } from './signals';
 import { progressFraction } from '../../src/widget/format';
 import { sizeTargets } from '../../src/widget/option-values';
 import { watchFetch } from './resize-helpers';
+import { losslessPictures } from './packing-helpers';
 import { fixture, makeQpdf, pageStreams, password, qpdfOn, texts } from './stamp-helpers';
 import { strictPdf } from './strict-flate';
 import { countingLossless, countingStandIns, flatJpeg, frameOnlyJpeg, losslessData, paddedJpeg, photoJpeg, picturePdf, rawPdf, streamObject, type Placed } from './target-helpers';
@@ -791,4 +793,43 @@ describe('a capped write', () => {
     expect(counted.caps).toEqual([2 * tiny.length + 16 * 1024 * 1024]);
     expect(trace.output === undefined || trace.output.length <= tiny.length * keepBelow).toBe(true);
   });
+});
+
+describe('measured and written at one packing level (bound-fflate-packing, task 3.6)', () => {
+  // Two lossless pictures that scale to 0 and 255 at random, and three of zeros: each measured, then written.
+  const file = losslessPictures(2, 3);
+
+  it('under deflate grants, each picture written is the size it was measured at', async () => {
+    const grants: (number | undefined)[] = [];
+    const real = PackAllowance.prototype.deflateGrant;
+    const spy = vi.spyOn(PackAllowance.prototype, 'deflateGrant').mockImplementation(function (this: PackAllowance, bytes: number, uses?: number) {
+      const made = real.call(this, bytes, uses);
+      grants.push(made?.bytes);
+      return made;
+    });
+    try {
+      const { trace } = await shrink(file, Math.floor(file.length / 2));
+      // The allowance (32 MiB and 8 times this small file) covers the largest pictures first; the rest pack at level 1.
+      expect(grants.length).toBe(5);
+      expect(grants.filter((bytes) => bytes !== undefined).length).toBeGreaterThan(0);
+      expect(trace.passes.length).toBeGreaterThan(0);
+      expect(trace.sizes.size).toBe(5);
+      expectExactEstimates(trace);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 120_000);
+
+  it('past the allowance (no grant), each picture written is the size it was measured at', async () => {
+    const spy = vi.spyOn(PackAllowance.prototype, 'deflateGrant').mockReturnValue(undefined);
+    try {
+      const { trace } = await shrink(file, Math.floor(file.length / 2));
+      expect(spy).toHaveBeenCalledTimes(5);
+      expect(trace.passes.length).toBeGreaterThan(0);
+      expect(trace.sizes.size).toBe(5);
+      expectExactEstimates(trace);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 120_000);
 });

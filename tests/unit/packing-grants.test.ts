@@ -32,7 +32,7 @@ const inputs: Record<string, () => Uint8Array[][]> = {
   'webp-tiff-to-pdf': () => [[read('webp-tiff', 'alpha-lossless.webp')], [read('webp-tiff', 'bilevel-none.tif')], [read('webp-tiff', 'rgba-associated.tif')]],
   'merge-pdf': () => [pdfs.slice(0, 2).map((name) => read(name))],
 };
-const optionsFor: Record<string, Record<string, unknown>> = { 'compress-to-target': { target: '100kb' }, 'watermark-pdf': { text: 'DRAFT' } };
+const optionsFor: Record<string, Record<string, unknown>> = { 'watermark-pdf': { text: 'DRAFT' } };
 const granted = new Set(['compress-pdf', 'compress-to-target', 'grayscale-pdf']);
 
 /** The levels of every Deflate made while `call` runs, and every `use()` answer of every grant. */
@@ -64,7 +64,9 @@ describe('every Deflate an engine makes (decision 9)', { timeout: 600_000 }, () 
       for (const files of jobs) {
         const found = await captured(async () => {
           try {
-            await engine.run(files, { passwords: [], ...optionsFor[id] } as never, () => {}, allTools);
+            // Every fixture is under Compress to a target size's smallest target: its own step takes half the file as one.
+            if (id === 'compress-to-target') await (engine as unknown as typeof import('../../src/engines/tools/compress-to-target')).shrinkToBytes(files[0]!, Math.floor(files[0]!.length / 2), [], allTools, () => {});
+            else await engine.run(files, { passwords: [], ...optionsFor[id] } as never, () => {}, allTools);
           } catch {
             // A job that needs options or another kind of file stops; what it made before still counts.
           }
