@@ -481,8 +481,13 @@ export function pngDataRead(bytes: Uint8Array, fflate: { Inflate: InflateClass }
   if (walk.kind !== 'ok') return { fits: false };
   const limit = walk.size + pngDataMargin;
   const idat = walk.chunks.filter((chunk) => chunk.type === 'IDAT');
-  const first = idat[0]!;
-  if (first.length < 2 || (bytes[first.data]! & 0x0f) !== 8 || ((bytes[first.data]! << 8) | bytes[first.data + 1]!) % 31 !== 0) return { fits: false };
+  // The zlib header's two bytes, which may lie in two chunks (a first IDAT of one byte is a sound PNG).
+  const head: number[] = [];
+  for (let index = 0; index < idat.length && head.length < 2; index++) {
+    const chunk = idat[index]!;
+    for (let at = chunk.data; at < chunk.data + chunk.length && head.length < 2; at++) head.push(bytes[at]!);
+  }
+  if (head.length < 2 || (head[0]! & 0x0f) !== 8 || ((head[0]! << 8) | head[1]!) % 31 !== 0) return { fits: false };
   let size = 0;
   const inflater = new fflate.Inflate((chunk) => {
     size += chunk.length;
@@ -496,11 +501,13 @@ export function pngDataRead(bytes: Uint8Array, fflate: { Inflate: InflateClass }
   const staging = new Uint8Array(readPiece);
   let held = 0;
   let pushed = 0;
+  let skip = 2;
   try {
     for (let index = 0; index < idat.length; index++) {
       const chunk = idat[index]!;
-      let at = chunk.data + (index === 0 ? 2 : 0);
       const end = chunk.data + chunk.length;
+      let at = chunk.data + Math.min(skip, chunk.length);
+      skip -= at - chunk.data;
       while (at < end) {
         const take = Math.min(readPiece - held, end - at);
         staging.set(bytes.subarray(at, at + take), held);

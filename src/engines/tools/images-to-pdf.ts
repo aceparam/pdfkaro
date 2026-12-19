@@ -40,8 +40,11 @@ async function need<T>(tools: EngineTools, name: string): Promise<T> {
   return (await make()) as T;
 }
 
-/** A file's units and charged bytes against the picture work budget, from its header alone; undefined for one that cannot be read. */
-function counted(file: Uint8Array): { units: number; charged: number } | undefined {
+/**
+ * A file's units and charged bytes against the picture work budget, from its header alone; undefined for one that cannot
+ * be read. Exported for its tests: JPG data and chunks the picture step drops earn the job nothing.
+ */
+export function counted(file: Uint8Array): { units: number; charged: number } | undefined {
   const read = readPicture(file);
   if (read.kind !== 'ok') return undefined;
   if (read.picture.type === 'jpeg') return { units: jpegUnits(jpegForPdf(file)?.profile?.length ?? 0), charged: 0 };

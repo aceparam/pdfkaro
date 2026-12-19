@@ -270,7 +270,8 @@ async function passedThrough(context: PdfLib.PDFContext, file: Uint8Array, walk:
     context.assign(options.ref, stream);
     ref = options.ref;
   } else ref = context.register(stream);
-  return { ref, width, height, colours: colours as 1 | 3, indexed: palette !== undefined };
+  // A palette's colours are its RGB base's: a profile goes on that base (picture-pages.ts).
+  return { ref, width, height, colours: palette ? 3 : (colours as 1 | 3), indexed: palette !== undefined };
 }
 
 function hexOf(bytes: Uint8Array): string {
