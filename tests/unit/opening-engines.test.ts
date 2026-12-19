@@ -8,11 +8,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readEncryptAnswer } from '../../src/engines/encrypt-json';
 import { countOpening, readPdf } from '../../src/engines/inspect';
-import { readingOpenings } from '../../src/engines/opening';
+import { openingBudget, readingOpenings } from '../../src/engines/opening';
 import { OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import type { EngineModule, EngineTools } from '../../src/engines/types';
 import { allTools, engineIds, options } from './engine-loads-helpers';
-import { a6, basePlain, buildPdf, dictShape, MiB, objstm } from './opening-helpers';
+import { a6, basePlain, buildPdf, dictShape, MiB, objstm, unitsOf } from './opening-helpers';
 import { makeQpdf } from './stamp-helpers';
 
 const fixtureDir = join(__dirname, '../fixtures');
@@ -184,6 +184,27 @@ describe('the reading', () => {
   });
 });
 
+describe('/Encrypt or /ID in an object stream (T1)', () => {
+  // T1b: /Encrypt in a 128 MiB object stream; T1p64 and T1id64: /Encrypt or /ID in a 64 MiB TIFF-predicted one. On
+  // `main` qpdf unpacked the stream before it checked any password (T1p256: 31 s); now no qpdf call is made at all.
+  const t1 = (trailer: string, pad: number, dictExtra = '') =>
+    buildPdf({ streams: [objstm(10, [[11, '<< /Filter /Standard /V 2 /R 3 /O <00> /U <00> /P -4 >>']], pad, 0, { dictExtra })], trailerExtra: trailer });
+  const shapes = {
+    T1b: () => t1('/Encrypt 11 0 R', 128 * MiB),
+    T1p64: () => t1('/Encrypt 11 0 R', 64 * MiB, '/DecodeParms << /Predictor 2 /Columns 1024 >>'),
+    T1id64: () => t1('/ID [11 0 R 11 0 R]', 64 * MiB, '/DecodeParms << /Predictor 2 /Columns 1024 >>'),
+  };
+  it.each(Object.keys(shapes) as (keyof typeof shapes)[])('%s is too many parts, with or without a password, and no qpdf call', async (name) => {
+    const file = shapes[name]();
+    for (const password of [undefined, 'u']) {
+      const { tools, calls } = capturing();
+      const read = await readPdf(file, password, tools);
+      expect(read.outcome, `${name} ${password}`).toMatchObject({ kind: 'unsupported', reason: 'too-many-parts' });
+      expect(calls).toEqual([]);
+    }
+  }, 60_000);
+});
+
 describe('every job on a file over its count', () => {
   it.each(pdfIds)('%s stops before any qpdf call opens the file', async (id) => {
     const engine = (await import(`../../src/engines/tools/${id}.ts`)) as EngineModule;
@@ -224,5 +245,56 @@ describe('Repair PDF and a chain the count cannot read', () => {
     const { tools, onVisitor } = capturing(allTools, file);
     await engine.run([file], { passwords: [] }, () => {}, tools).catch(() => undefined);
     expect(onVisitor.length).toBeGreaterThan(0);
+  }, 120_000);
+});
+
+describe('Compress PDF past its openings', () => {
+  // 2,000 pictures read in 10 batches of 200, each batch its own qpdf opening. `pad` bytes of white space in an object
+  // stream make each opening cost `share` of its budget: with 8 budgets a job, one held back for the final write, the
+  // batches run out and the rest are kept as they were, with the kept note.
+  const pictures = 2_000;
+  const withPad = (pad: number) =>
+    buildPdf({
+      plain: [
+        ...basePlain,
+        ...Array.from({ length: pictures }, (_, i): [number, string] => [
+          100 + i,
+          '<< /Type /XObject /Subtype /Image /Width 64 /Height 64 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode /Length 2 >>\nstream\nxx\nendstream',
+        ]),
+      ],
+      streams: [objstm(10, [[11, 'null']], pad)],
+    });
+  async function nearBudget(share: number): Promise<Uint8Array> {
+    let pad = 0;
+    let file = withPad(pad);
+    for (let round = 0; round < 3; round++) {
+      const units = (await unitsOf(file)) as number;
+      pad = Math.max(0, pad + Math.floor((share * openingBudget(file.length) - units) / 16));
+      file = withPad(pad);
+    }
+    return file;
+  }
+  async function job(file: Uint8Array) {
+    const engine = (await import('../../src/engines/tools/compress-pdf.ts')) as EngineModule;
+    const { tools, instances } = capturing();
+    const stages: string[] = [];
+    await engine.run([file], { ...options['compress-pdf']!(1), passwords: [] }, (progress) => stages.push((progress as { stage: string }).stage), tools);
+    return { instances: instances(), kept: stages.includes('kept') };
+  }
+
+  it('reads every batch of a file that costs little to open (the positive control)', async () => {
+    const file = await nearBudget(0);
+    const done = await job(file);
+    expect(done.kept).toBe(false);
+    expect(done.instances).toBeGreaterThanOrEqual(1 + pictures / 200 + 1);
+  }, 120_000);
+
+  it('stops reading batches once only the final write\'s opening is left, and keeps the rest with the note', async () => {
+    const file = await nearBudget(0.85);
+    expect(await unitsOf(file)).toBeGreaterThan(0.8 * openingBudget(file.length));
+    const done = await job(file);
+    expect(done.kept).toBe(true);
+    // The listing, at most 8 openings in all, and the final write.
+    expect(done.instances).toBeLessThan(1 + pictures / 200 + 1);
   }, 120_000);
 });
