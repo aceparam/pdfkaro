@@ -134,3 +134,47 @@ export async function unitsOf(file: Uint8Array, tools: OpeningTools = openingToo
   const answer = await count(file, tools);
   return answer.kind === 'within' || answer.kind === 'unreadable' ? answer.units : answer.kind;
 }
+
+/** A5: `streams` object streams of `pad` zeros each (40 of 128 MiB: 5.2 MB, over its budget many times). */
+export const a5 = (streams = 40, pad = 128 * MiB) =>
+  buildPdf({ streams: Array.from({ length: streams }, (_, i) => objstm(10 + 2 * i, [[11 + 2 * i, 'null']], pad, 0)) });
+
+/** A plain stream of `bytes` incompressible bytes, numbered 5, to give a shape the file size a test needs. */
+export function padding(bytes: number, seed = 1): [number, string] {
+  const data = Buffer.alloc(bytes);
+  let state = seed >>> 0;
+  for (let i = 0; i < bytes; i++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    data[i] = state >>> 24;
+  }
+  return [5, `<< /Length ${bytes} >>\nstream\n${data.toString('latin1')}\nendstream`];
+}
+
+/** Dense shapes of stage 1 round 2: one object of `text`, in one object stream, with optional padding. */
+export const oneObject = (text: string, pad?: [number, string]) => buildPdf({ plain: pad ? [...basePlain, pad] : basePlain, streams: [objstm(10, [[11, text]])] });
+
+/** KEA: an array of `items` empty arrays. */
+export const keaShape = (items: number) => oneObject(`[${'[]'.repeat(items)}]`);
+
+/** UDICT: one dictionary of `keys` unique keys. */
+export function udictShape(keys: number): Uint8Array {
+  const parts: string[] = [];
+  for (let i = 0; i < keys; i++) parts.push(`/k${i.toString(36)} 0`);
+  return oneObject(`<< ${parts.join(' ')} >>`);
+}
+
+/** B1: `streams` small object streams of one object each. */
+export const b1 = (streams: number) => buildPdf({ streams: Array.from({ length: streams }, (_, i) => objstm(10 + 2 * i, [[11 + 2 * i, '<< /A 1 >>']])) });
+
+/** P1: `objects` tiny unreferenced objects, `each` to a stream. */
+export function p1(objects: number, each = 100): Uint8Array {
+  const streams: ObjStm[] = [];
+  let num = 10;
+  for (let made = 0; made < objects; made += each) {
+    const stream = num++;
+    const members: [number, string][] = [];
+    for (let k = 0; k < each && made + k < objects; k++) members.push([num++, 'null']);
+    streams.push(objstm(stream, members));
+  }
+  return buildPdf({ streams });
+}

@@ -1,7 +1,7 @@
 // The one narrow reader of qpdf's `--json-key=encrypt` answer (bound-object-streams, design decision 5). qpdf's answer
 // can hold the file key (only when asked with `--show-encryption-key`, which only `countOpening` in inspect.ts does)
-// and, for an R 2 to 4 file opened with its permissions password, the recovered opening password under a key this
-// reader never names or reads. Only whether the file is encrypted, its methods, V, R, bits and the key are kept; the
+// and, for an R 2 to 4 file opened with its permissions password, the recovered opening password (`recovereduserpassword`),
+// which this reader never reads. Only whether the file is encrypted, its methods, V, R, bits and the key are kept; the
 // parsed object and the text are let go when this returns. A parse that fails gives undefined: its error is dropped,
 // never carried, so nothing of the answer can reach an error, a log or a message. Running out of memory goes through
 // unchanged, so the page says so.
