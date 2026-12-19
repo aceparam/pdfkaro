@@ -49,8 +49,8 @@ import {
   type Drawing,
 } from '../../widget/option-values';
 import { inspectPdf } from '../inspect';
-import { acceptedPicture, inflateFrom, jpegForPdf, orientedMatrix, pictureOutcome, pngDataRead, pngHeader, pngImage, PngJob, pngUnits, readPicture, shownSize, type Orientation } from '../picture';
-import { pdfLibWork, workProblem } from '../picture-work';
+import { acceptedPicture, FileDamaged, inflateFrom, jpegForPdf, orientedMatrix, pictureOutcome, pngHeader, pngImage, readPicture, shownSize, startPngJob, type Orientation } from '../picture';
+import { pdfLibWorkOf, workProblem } from '../picture-work';
 import { PackAllowance } from '../pack';
 import { passwordFrom, plainCopy } from '../plain';
 import { pdfNumber } from '../pages';
@@ -272,12 +272,12 @@ export async function pictureParts(bytes: Uint8Array, lib: Lib, png: { fflate: F
     // chosenSignature has charged exactly that against the picture budget (pdfLibWork), and acceptedPicture has checked
     // the data inflates to no more than its header says, so the decode holds no more than was charged. Its picture work
     // is within the job's budget for any picture pdfLibWork allows (design decision 4, a stop rule's test).
-    const header = pngHeader(bytes);
-    if (!header) throw new PictureRefused();
-    const job = new PngJob(header.charged);
-    job.charge(pngUnits(header));
-    const data = pngDataRead(bytes, png.fflate);
-    if (!data.fits) throw new PictureRefused();
+    if (!pngHeader(bytes)) throw new PictureRefused();
+    const { job, reads } = await startPngJob([bytes], async () => png.fflate).catch((error: unknown) => {
+      throw error instanceof FileDamaged ? new PictureRefused() : error;
+    });
+    const data = reads[0];
+    if (!data) throw new PictureRefused();
     const image = await asPicture(() => pngImage(scratch.context, bytes, { lib, fflate: png.fflate, start: png.start, job, read: data }));
     if (image.width !== picture.width || image.height !== picture.height) throw new PictureRefused();
     ref = image.ref;
@@ -432,7 +432,7 @@ export async function chosenSignature(options: Options, tools: EngineTools): Pro
   if (source === 'picture') {
     const fflate = await need<Fflate>(tools, 'fflate');
     // Its work counted from its header first, as pdf-lib will hold it, so nothing is inflated or decoded past the budget.
-    if (options.picture instanceof Uint8Array && workProblem(pdfLibWork(options.picture, pngHeader(options.picture))) !== undefined) throw new PictureRefused();
+    if (options.picture instanceof Uint8Array && workProblem(pdfLibWorkOf(options.picture, pngHeader(options.picture))) !== undefined) throw new PictureRefused();
     const bytes = acceptedPicture('sign-pdf', 'picture', options.picture, fflate, optionPictures);
     if (bytes === undefined) throw new PictureRefused();
     return { kind: 'picture', parts: await pictureParts(bytes, await need<Lib>(tools, 'pdflib'), { fflate, start: await inflateFrom(tools) }) };
@@ -476,12 +476,12 @@ export const inspect: Inspector = inspectPdf;
 
 /**
  * Reads the chosen picture before the job, under the tool's rule. fflate is asked for whatever the picture's type, so the
- * same files are fetched for a JPG and a PNG. Its work is counted from its header (pdfLibWork) before anything is
+ * same files are fetched for a JPG and a PNG. Its work is counted from its header (pdfLibWorkOf) before anything is
  * inflated: one that cannot be counted is damaged, one past the picture budget is over it.
  */
 export const inspectPicture: NonNullable<EngineModule['inspectPicture']> = async (key, bytes, tools) => {
   const rule = pictureRule('sign-pdf', key, optionPictures);
   if (rule === undefined) return { kind: 'damaged' };
   const fflate = await need<Fflate>(tools, 'fflate');
-  return workProblem(pdfLibWork(bytes, pngHeader(bytes))) ?? pictureOutcome(bytes, rule, fflate);
+  return workProblem(pdfLibWorkOf(bytes, pngHeader(bytes))) ?? pictureOutcome(bytes, rule, fflate);
 };

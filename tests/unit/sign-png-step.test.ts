@@ -6,14 +6,14 @@ import { join as joinPath } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { pngHeader, pngUnits, PngJob } from '../../src/engines/picture';
-import { pdfLibWork } from '../../src/engines/picture-work';
+import { pdfLibWork, pdfLibWorkOf } from '../../src/engines/picture-work';
 import { pictureWorkLimit } from '../../src/widget/item-limits';
 import { chunk, iccpOf, ihdr, idats, join, palette, png, rows, signature } from './png-image-helpers';
 
 const dirs = ['pictures', 'item-pictures'].map((name) => joinPath(__dirname, '../fixtures', name));
 const fixtures = dirs.flatMap((dir) => readdirSync(dir).filter((name) => /\.(png|jpe?g)$/.test(name)).map((name) => [name, new Uint8Array(readFileSync(joinPath(dir, name)))] as const));
 
-describe('pdfLibWork with the header', () => {
+describe('pdfLibWorkOf', () => {
   it('gives today’s value on every picture fixture and crafted shape the walk reads', () => {
     const crafted = [
       png({ width: 300, height: 200, colourType: 6 }),
@@ -23,9 +23,9 @@ describe('pdfLibWork with the header', () => {
     ];
     for (const [name, bytes] of [...fixtures, ...crafted.map((bytes, index) => [`crafted ${index}`, bytes] as const)]) {
       const header = pngHeader(bytes);
-      if (bytes[0] === 0xff) expect(pdfLibWork(bytes, header), name).toBe(pdfLibWork(bytes));
-      else if (header) expect(pdfLibWork(bytes, header), name).toBe(pdfLibWork(bytes));
-      else expect(pdfLibWork(bytes, header), name).toBeUndefined();
+      if (bytes[0] === 0xff) expect(pdfLibWorkOf(bytes, header), name).toBe(pdfLibWork(bytes));
+      else if (header) expect(pdfLibWorkOf(bytes, header), name).toBe(pdfLibWork(bytes));
+      else expect(pdfLibWorkOf(bytes, header), name).toBeUndefined();
     }
   });
 
@@ -39,7 +39,7 @@ describe('pdfLibWork with the header', () => {
     for (const bytes of shapes) {
       // The one-argument form, which reads only the IHDR, still counts it; with the header it fails closed.
       expect(pdfLibWork(bytes)).toBeDefined();
-      expect(pdfLibWork(bytes, pngHeader(bytes))).toBeUndefined();
+      expect(pdfLibWorkOf(bytes, pngHeader(bytes))).toBeUndefined();
     }
   });
 });
@@ -66,7 +66,7 @@ describe('no picture pdfLibWork allows reaches OverBudget (the proof of decision
             let high = 1 << 20;
             while (low < high) {
               const middle = Math.ceil((low + high) / 2);
-              const work = pdfLibWork(shape(middle), pngHeader(shape(middle)));
+              const work = pdfLibWorkOf(shape(middle), pngHeader(shape(middle)));
               if (work !== undefined && work <= pictureWorkLimit) low = middle;
               else high = middle - 1;
             }
@@ -74,7 +74,7 @@ describe('no picture pdfLibWork allows reaches OverBudget (the proof of decision
           };
           for (const bytes of [largest((side) => make(side, side)), largest((side) => make(side, 1))]) {
             const header = pngHeader(bytes)!;
-            expect(pdfLibWork(bytes, header)).toBeLessThanOrEqual(pictureWorkLimit);
+            expect(pdfLibWorkOf(bytes, header)).toBeLessThanOrEqual(pictureWorkLimit);
             // As Sign PDF's pictureParts charges it, on the decode path too (a candidate that falls back).
             const job = new PngJob(header.charged);
             job.charge(pngUnits(header, 'decoded'));

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { Inflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { optionPictures, type PictureRule } from '../../src/widget/option-values';
+import { png as pngOfShape, palette as paletteOf } from './png-image-helpers';
 import {
   acceptedPicture,
   isHuge,
@@ -504,6 +505,39 @@ describe("a PNG's image data, counted against its header", () => {
     garbled.fill(0xff, idat + 2, idat + 40);
     expect(pngDataFits(garbled, fflate)).toBe(false);
     expect(pngDataFits(picture('broken.png'), fflate)).toBe(false);
+  });
+});
+
+describe('PLTE and tRNS chunks of a size pdf-lib would copy uncharged (bound-png-embedding, Build decision 19)', () => {
+  // pdf-lib's UPNG copies PLTE and tRNS into plain arrays at about 24 bytes a byte, so an oversized chunk is never given
+  // to it: the PNG is damaged, at reading and in the job.
+  const shapes: [string, Uint8Array][] = [
+    ['a PLTE over 768 bytes', pngOfShape({ width: 4, height: 4, colourType: 3, palette: paletteOf(257) })],
+    ['a PLTE not a multiple of 3', pngOfShape({ width: 4, height: 4, colourType: 3, depth: 2, palette: new Uint8Array(7) })],
+    ['a tRNS over 256 bytes on a palette PNG', pngOfShape({ width: 4, height: 4, colourType: 3, palette: paletteOf(4), trns: new Uint8Array(257) })],
+    ['a tRNS not 2 bytes on a grey PNG', pngOfShape({ width: 4, height: 4, colourType: 0, trns: new Uint8Array(3) })],
+    ['a tRNS not 6 bytes on an RGB PNG', pngOfShape({ width: 4, height: 4, colourType: 2, trns: new Uint8Array(5) })],
+    ['a tRNS on a grey PNG with alpha', pngOfShape({ width: 4, height: 4, colourType: 4, trns: new Uint8Array(2) })],
+    ['a tRNS on an RGBA PNG', pngOfShape({ width: 4, height: 4, colourType: 6, trns: new Uint8Array(6) })],
+  ];
+  for (const [name, bytes] of shapes) {
+    it(`calls ${name} damaged`, () => {
+      expect(readPicture(bytes)).toEqual({ kind: 'damaged' });
+      expect(pngForPdf(bytes)).toBeUndefined();
+      expect(pngDataFits(bytes, fflate)).toBe(false);
+    });
+  }
+
+  it('still reads the largest chunks allowed', () => {
+    const allowed = [
+      pngOfShape({ width: 4, height: 4, colourType: 3, palette: paletteOf(256), trns: new Uint8Array(256) }),
+      pngOfShape({ width: 4, height: 4, colourType: 0, trns: new Uint8Array(2) }),
+      pngOfShape({ width: 4, height: 4, colourType: 2, trns: new Uint8Array(6) }),
+    ];
+    for (const bytes of allowed) {
+      expect(readPicture(bytes)).toMatchObject({ kind: 'ok' });
+      expect(pngDataFits(bytes, fflate)).toBe(true);
+    }
   });
 });
 

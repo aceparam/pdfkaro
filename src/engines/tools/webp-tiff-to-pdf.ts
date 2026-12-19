@@ -12,7 +12,7 @@
 
 import type * as PdfLib from '@cantoo/pdf-lib';
 import { decodeBudget, fitsBudget, packWeight, workBudget } from '../../widget/budget';
-import { FileDamaged, inflateFrom, isHuge, jpegForPdf, jpegUnits, orientedMatrix, OverBudget, pngDataFits, pngDataRead, pngHeader, PngJob, pngUnits, profileColourOnly, profileFits, readPicture, walkJpeg, type DataRead, type Decoded, type PngHeader } from '../picture';
+import { checkedAtReading, FileDamaged, inflateFrom, isHuge, jpegForPdf, orientedMatrix, OverBudget, pngDataFits, pngHeader, profileColourOnly, profileFits, readPicture, startPngJob, walkJpeg, type Decoded, type PngHeader } from '../picture';
 import { addPicturePage, place } from '../picture-pages';
 import type { CanvasMaker, JpegCanvasMaker } from '../thumbnail';
 import { componentsOf, deflateFits, frameFits, jpegPiece, piecesOf, readTiff, storedBits, tiffBounds, TiffDamaged, unpackPage, type TiffPage } from '../tiff';
@@ -108,10 +108,6 @@ export function jpegCost(file: Uint8Array): FileCost {
   return { work: packWeight * (jpegForPdf(file)?.profile?.length ?? 0), decodes: 0 };
 }
 
-/** The most a PNG may unpack to for its data to be checked at reading: 64 MiB, and at most 256 times its packed data (design decisions 4 and 8). */
-const readingCheckBytes = 64 * 1024 * 1024;
-const readingCheckRatio = 256;
-
 export const inspect: Inspector = async (file, _password, tools) => {
   const kind = kindOf(file);
   if (kind === 'jpeg' || kind === 'png') {
@@ -124,7 +120,7 @@ export const inspect: Inspector = async (file, _password, tools) => {
       cost = pngCost(header);
       // Charged before anything is inflated: a file past the budget by itself is refused.
       if (!fitsBudget(cost)) return { kind: 'too-large', reason: 'work' };
-      if (header.size <= readingCheckBytes && header.size <= readingCheckRatio * header.charged && !pngDataFits(file, await need<Fflate>(tools, 'fflate'))) return { kind: 'damaged' };
+      if (checkedAtReading(header) && !pngDataFits(file, await need<Fflate>(tools, 'fflate'))) return { kind: 'damaged' };
     } else {
       cost = jpegCost(file);
       if (!fitsBudget(cost)) return { kind: 'too-large', reason: 'work' };
@@ -565,24 +561,13 @@ export const run: Engine<Record<string, unknown>> = async (files, _options, onPr
     return { kind, tiff: tiff?.kind === 'ok' ? tiff : undefined };
   });
   if (work > workBudget || decodes > decodeBudget) throw new OverBudget();
-  // The JPGs and PNGs also against the shared picture work budget (bound-png-embedding, design decision 4): whichever comes first applies.
-  const headers = files.map((file, index) => (reads[index]!.kind === 'png' ? pngHeader(file) : undefined));
-  const pngJob = new PngJob(headers.reduce((sum, header) => sum + (header?.charged ?? 0), 0));
-  files.forEach((file, index) => {
-    const header = headers[index];
-    if (header) pngJob.charge(pngUnits(header));
-    else if (reads[index]!.kind === 'jpeg') pngJob.charge(jpegUnits(jpegForPdf(file)?.profile?.length ?? 0));
-  });
+  // The JPGs and PNGs also against the shared picture work budget (bound-png-embedding, design decision 4): whichever
+  // comes first applies. Every PNG's data is read once before the first page, so a damaged one stops the job before any
+  // picture is decoded (startPngJob, Build decision 19).
+  const { job: pngJob, reads: dataReads } = await startPngJob(files, () => need<Fflate>(tools, 'fflate'));
   const pdflib = await need<typeof PdfLib>(tools, 'pdflib');
   const fflate = await need<Fflate>(tools, 'fflate');
   const start = await inflateFrom(tools);
-  // Every PNG's data read once before the first page, so a damaged one stops the job before any picture is decoded.
-  const dataReads: (DataRead | undefined)[] = files.map((file, index) => {
-    if (!headers[index]) return undefined;
-    const read = pngDataRead(file, fflate);
-    if (!read.fits) throw new FileDamaged(index + 1);
-    return read;
-  });
   // No Info dictionary and no XMP: nothing about the pictures or the tool.
   const doc = await pdflib.PDFDocument.create({ updateMetadata: false });
   const limit = outputLimit(files);

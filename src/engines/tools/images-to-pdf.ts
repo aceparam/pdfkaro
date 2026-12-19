@@ -9,7 +9,7 @@
 // picture tools; no document information or XMP is written.
 
 import type * as PdfLib from '@cantoo/pdf-lib';
-import { FileDamaged, inflateFrom, isHuge, jpegForPdf, jpegUnits, pngDataFits, pngDataRead, pngHeader, PngJob, pngUnits, readPicture, workLimit, type DataRead } from '../picture';
+import { checkedAtReading, inflateFrom, isHuge, pictureUnits, pngDataFits, pngHeader, pngUnits, readPicture, startPngJob, workLimit } from '../picture';
 import { addPicturePage } from '../picture-pages';
 import type { DeclaredOutcome, Engine, EngineModule, EngineTools, Inspector } from '../types';
 import type { Fflate } from '../zlib';
@@ -23,17 +23,6 @@ export const loads: EngineModule['loads'] = { read: ['fflate'], job: ['fflate', 
 /** The reading outcomes beyond the shared ones this engine gives, each worded in the registry: a file past its own picture work (bound-png-embedding). */
 export const outcomes: readonly DeclaredOutcome[] = ['too-large'];
 
-/**
- * The most a PNG may unpack to for its data to be checked at reading: 64 MiB, and at most 256 times its packed data
- * (bound-png-embedding, design decision 4). Reading has no budget shared across a pick, so each read is kept small; a
- * larger PNG's data is checked when the job starts, where its work is charged.
- */
-export const readingCheckBytes = 64 * 1024 * 1024;
-export const readingCheckRatio = 256;
-
-/** Whether a PNG of this header has its data checked at reading. */
-export const checkedAtReading = (header: { size: number; charged: number }) => header.size <= readingCheckBytes && header.size <= readingCheckRatio * header.charged;
-
 async function need<T>(tools: EngineTools, name: string): Promise<T> {
   const make = tools[name];
   if (!make) throw new Error(`${name} was not given to the engine.`);
@@ -41,36 +30,19 @@ async function need<T>(tools: EngineTools, name: string): Promise<T> {
 }
 
 /**
- * A file's units and charged bytes against the picture work budget, from its header alone; undefined for one that cannot
- * be read. Exported for its tests: JPG data and chunks the picture step drops earn the job nothing.
+ * A file's units and charged bytes against the picture work budget, from its header alone (picture.ts's
+ * `pictureUnits`). Exported under this name for its tests: JPG data and chunks the picture step drops earn the job nothing.
  */
-export function counted(file: Uint8Array): { units: number; charged: number } | undefined {
-  const read = readPicture(file);
-  if (read.kind !== 'ok') return undefined;
-  if (read.picture.type === 'jpeg') return { units: jpegUnits(jpegForPdf(file)?.profile?.length ?? 0), charged: 0 };
-  const header = pngHeader(file);
-  return header ? { units: pngUnits(header), charged: header.charged } : undefined;
-}
+export const counted = pictureUnits;
 
 export const run: Engine<Record<string, unknown>> = async (files, _options, onProgress, tools) => {
   if (files.length < 1) throw new Error('Image to PDF needs at least one picture.');
-  // Every file counted from its header before anything is inflated, checked or decoded (design decision 4).
-  const counts = files.map((file) => counted(file));
-  const job = new PngJob(counts.reduce((sum, each) => sum + (each?.charged ?? 0), 0));
-  for (const each of counts) if (each) job.charge(each.units);
+  // Every file counted from its header before anything is inflated, checked or decoded (design decision 4), then every
+  // PNG's data read once, so a damaged one anywhere in the list stops the job before any picture is decoded (startPngJob).
+  const { job, reads } = await startPngJob(files, () => need<Fflate>(tools, 'fflate'));
   const pdflib = await need<typeof PdfLib>(tools, 'pdflib');
   const fflate = await need<Fflate>(tools, 'fflate');
   const start = await inflateFrom(tools);
-  // Every PNG's data read once before the first page, so a damaged one anywhere in the list stops the job before any picture is decoded.
-  const reads: (DataRead | undefined)[] = files.map((file, index) => {
-    const picture = readPicture(file);
-    if (picture.kind === 'ok' && picture.picture.type === 'png') {
-      const read = pngDataRead(file, fflate);
-      if (!read.fits) throw new FileDamaged(index + 1);
-      return read;
-    }
-    return undefined;
-  });
   // No Info dictionary and no XMP: nothing about the pictures or the tool.
   const doc = await pdflib.PDFDocument.create({ updateMetadata: false });
   const total = files.length;

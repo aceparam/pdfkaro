@@ -9,6 +9,8 @@ import * as PdfLib from '@cantoo/pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
 import { Inflate } from 'fflate';
 import {
+  checkedAtReading,
+  FileDamaged,
   pictureOutcome,
   pngDataFits,
   pngDataRead,
@@ -18,6 +20,9 @@ import {
   pngUnits,
   PngJob,
   readPicture,
+  readingCheckBytes,
+  readingCheckRatio,
+  startPngJob,
   workLimit,
   type PngHeader,
 } from '../../src/engines/picture';
@@ -233,6 +238,60 @@ describe('the header description and its units (task 2.2, decision 4)', () => {
   });
 });
 
+describe('the reading check and the job start, shared by the three engines (Build decision 19)', () => {
+  it('checks data at reading up to 64 MiB and 256 times the packed data, each side of each', () => {
+    expect(readingCheckBytes).toBe(64 * 1024 * 1024);
+    expect(readingCheckRatio).toBe(256);
+    const big = readingCheckBytes; // charged large enough that only the 64 MiB rule decides
+    expect(checkedAtReading({ size: readingCheckBytes, charged: big })).toBe(true);
+    expect(checkedAtReading({ size: readingCheckBytes + 1, charged: big })).toBe(false);
+    // Only the ratio decides.
+    expect(checkedAtReading({ size: 256 * 1000, charged: 1000 })).toBe(true);
+    expect(checkedAtReading({ size: 256 * 1000 + 1, charged: 1000 })).toBe(false);
+    // Both at once: the smaller wins.
+    expect(checkedAtReading({ size: readingCheckBytes, charged: readingCheckBytes / 256 })).toBe(true);
+    expect(checkedAtReading({ size: readingCheckBytes + 1, charged: readingCheckBytes })).toBe(false);
+  });
+
+  it('counts every file before asking for fflate, then reads each PNG once', async () => {
+    const first = png({ width: 4, height: 4, colourType: 2 });
+    const jpeg = fixture('wide.jpg');
+    const second = png({ width: 8, height: 8, colourType: 0 });
+    const asked = vi.fn(async () => fflate);
+    const { job, reads } = await startPngJob([first, jpeg, second], asked);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect([first, jpeg, second].map((file) => job.counted(file))).toEqual([true, true, true]);
+    expect(reads.map((read) => read?.fits)).toEqual([true, undefined, true]);
+    expect(job.limit).toBe(workLimit(pngHeader(first)!.charged + pngHeader(second)!.charged));
+  });
+
+  it('never asks for fflate when no file is a PNG', async () => {
+    const asked = vi.fn(async () => fflate);
+    const jpeg = fixture('wide.jpg');
+    const { reads } = await startPngJob([jpeg], asked);
+    expect(asked).not.toHaveBeenCalled();
+    expect(reads).toEqual([undefined]);
+  });
+
+  it('names the first PNG whose data does not fit, from 1', async () => {
+    const good = png({ width: 4, height: 4, colourType: 0 });
+    // Rows for 20,000 lines under a header of 4: the data inflates well past what the header says.
+    const long = join(signature, ihdr(4, 4, 8, 0), ...idats(deflateSync(rows(4, 20_000, 0, 8, (x) => x))), chunk('IEND'));
+    const error = await startPngJob([good, long, long], async () => fflate).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(FileDamaged);
+    expect((error as FileDamaged).file).toBe(2);
+  });
+
+  it('refuses in the picture step a file the job never counted', async () => {
+    const bytes = png({ width: 4, height: 4, colourType: 2 });
+    const header = pngHeader(bytes)!;
+    const job = new PngJob(header.charged);
+    job.charge(pngUnits(header));
+    const doc = await PdfLib.PDFDocument.create();
+    await expect(pngImage(doc.context, bytes, { lib: PdfLib, fflate, start: nodeStart, job, read: pngDataRead(bytes, fflate) })).rejects.toThrow('without being counted');
+  });
+});
+
 type Embedded = { doc: PdfLib.PDFDocument; ref: PdfLib.PDFRef; decode: ReturnType<typeof vi.fn> };
 
 /** Runs the step on a new document with `start`, counting pdf-lib's decoder. */
@@ -241,7 +300,7 @@ async function embed(bytes: Uint8Array, start: typeof nodeStart | 'none' = nodeS
   const lib = { ...PdfLib, PngEmbedder: { for: decode } } as unknown as typeof PdfLib;
   const doc = await PdfLib.PDFDocument.create();
   const header = pngHeader(bytes)!;
-  job.charge(pngUnits(header));
+  job.count(bytes, pngUnits(header));
   // The reference made first, as pdf-lib's embedPng and addPicturePage make it.
   const ref = doc.context.nextRef();
   const image = await pngImage(doc.context, bytes, { lib, fflate, start: start === 'none' ? undefined : start, job, read: pngDataRead(bytes, fflate), ref });
@@ -277,6 +336,9 @@ describe('the passed-through path (task 2.3)', () => {
     expect([...inflateSync(lookup.contents)]).toEqual([0x28, 0x29, 0x5c, 0x0d, 0x0a, 0x00, 0, 0, 0, 0, 0, 0]);
   });
 
+  // Every shape reads at fflate's pass (its data fits), is turned back by one of the passed-through checks (bytes after
+  // the stream at `read.trailing !== 4`, the strict decompressor, the row count or filter bytes, the Adler-32, the
+  // palette length), and is decoded by pdf-lib's decoder, which gives a picture (code review 2: each case asserts it).
   const fallbacks: [string, () => Uint8Array][] = [
     ['a wrong Adler-32', () => {
       const data = deflateSync(rows(8, 8, 2, 8, (x) => x));
@@ -292,8 +354,7 @@ describe('the passed-through path (task 2.3)', () => {
     }],
     ['a stream short of its rows', () => png({ width: 8, height: 8, colourType: 2, zlib: deflateSync(rows(8, 7, 2, 8, (x) => x)) })],
     ['a filter byte of 5', () => png({ width: 8, height: 8, colourType: 2, raw: rows(8, 8, 2, 8, (x) => x, 5) })],
-    ['a PLTE not whole', () => png({ width: 4, height: 4, colourType: 3, depth: 2, palette: new Uint8Array(7), raw: rows(4, 4, 3, 2, () => 0) })],
-    ['a PLTE too long', () => png({ width: 4, height: 4, colourType: 3, depth: 1, palette: palette(3), raw: rows(4, 4, 3, 1, () => 0) })],
+    ['a PLTE too long for the depth', () => png({ width: 4, height: 4, colourType: 3, depth: 1, palette: palette(3), raw: rows(4, 4, 3, 1, () => 0) })],
   ];
 
   for (const [name, make] of fallbacks) {
@@ -301,22 +362,17 @@ describe('the passed-through path (task 2.3)', () => {
       const bytes = make();
       const header = pngHeader(bytes)!;
       expect(header.path).toBe('candidate');
-      const read = pngDataRead(bytes, fflate);
-      if (!read.fits) {
-        // fflate itself refuses it: the file is damaged, and no job gets this far.
-        expect(name).toMatch(/short|Adler-32 written again/);
-        return;
-      }
-      const job = new PngJob(header.charged);
-      const charged = pngUnits(header);
-      const decoded = embed(bytes, nodeStart, job);
-      const result: Error | Awaited<typeof decoded> = await decoded.catch((error: unknown) => error as Error);
-      // The decode path ran (pdf-lib may still refuse a picture with a bad row), and the job was charged the difference.
-      if (result instanceof Error) expect(result.message).not.toMatch(/budget/);
-      else expect(result.decode).toHaveBeenCalledTimes(1);
-      void charged;
+      expect(pngDataRead(bytes, fflate).fits).toBe(true);
+      const { decode, image } = await embed(bytes, nodeStart, new PngJob(header.charged));
+      expect(decode).toHaveBeenCalledTimes(1);
+      // The decoded path's 8-bit RGB picture, never the PNG's own data with predictors.
+      expect(image.colours).toBe(3);
     });
   }
+
+  it('calls a PLTE that is not whole damaged before any path (Build decision 19)', () => {
+    expect(pngHeader(png({ width: 4, height: 4, colourType: 3, depth: 2, palette: new Uint8Array(7), raw: rows(4, 4, 3, 2, () => 0) }))).toBeUndefined();
+  });
 
   it('decodes every candidate when no decompressor is given', async () => {
     const bytes = png({ width: 8, height: 8, colourType: 2 });
@@ -415,7 +471,7 @@ describe('profiles (task 2.5)', () => {
     const flate = vi.spyOn(PdfLib.PDFContext.prototype, 'flateStream');
     const header = pngHeader(bytes);
     const job = new PngJob(header?.charged ?? 0);
-    if (header) job.charge(pngUnits(header));
+    if (header) job.count(bytes, pngUnits(header));
     await addPicturePage(doc, PdfLib, fflate, bytes, { job, start: nodeStart, read: header ? pngDataRead(bytes, fflate) : { fits: false } });
     const calls = flate.mock.calls.length;
     flate.mockRestore();

@@ -24,7 +24,7 @@
 // so Image to PDF's engine and thumbnails, which share this file, would fetch one more file than before.
 import type { PictureMime, PictureRule, PictureTable } from '../widget/option-values';
 import type * as PdfLib from '@cantoo/pdf-lib';
-import { pngHeader as pngHeaderOf, pngImageFrom, type DataRead, type PngHeader, type PngImage, type PngImageOptions } from './png-image';
+import { FileDamaged, jpegUnits, PngJob, pngHeader as pngHeaderOf, pngImageFrom, pngUnits, profileMost, type DataRead, type PngHeader, type PngImage, type PngImageOptions } from './png-image';
 import type { JpegCanvasMaker } from './thumbnail';
 import type { PictureOutcome } from './types';
 import { inflateLimited, type InflateClass } from './zlib';
@@ -32,7 +32,7 @@ import { inflateLimited, type InflateClass } from './zlib';
 // The shared PNG step (png-image.ts), re-exported here and imported nowhere else: so the bundler builds it into this
 // file's chunk, picture-*.js, which Image to PDF, Sign PDF and WebP and TIFF to PDF already fetch. A second importer
 // would split it into a file of its own, a new request on three tools (bound-png-embedding, design decision 6).
-export { FileDamaged, inflateFrom, jpegUnits, OverBudget, PngJob, pngUnits, workLimit, type DataRead, type PngHeader, type PngImage, type PngImageOptions } from './png-image';
+export { checkedAtReading, FileDamaged, inflateFrom, jpegUnits, OverBudget, PngJob, pngUnits, readingCheckBytes, readingCheckRatio, workLimit, type DataRead, type PngHeader, type PngImage, type PngImageOptions } from './png-image';
 
 type PdfLibContext = PdfLib.PDFContext;
 
@@ -60,8 +60,8 @@ export type PictureRead = { kind: 'ok'; picture: Picture } | { kind: 'damaged' }
 /** Above this many pixels, a PNG gets a notice and no thumbnail: decoding it could use most of a phone's memory. */
 export const maxPngPixels = 50_000_000;
 
-/** The largest colour profile kept, joined or inflated. */
-export const maxProfileBytes = 4 * 1024 * 1024;
+/** The largest colour profile kept, joined or inflated: png-image.ts's `profileMost`, written once there (Build decision 19). */
+export const maxProfileBytes = profileMost;
 
 // Caps on every loop over a file's parts.
 const maxJpegSegments = 65_536;
@@ -340,6 +340,14 @@ type PngWalk = PngWalkOk | { kind: 'damaged' };
  * wherever it sits, while the passed-through path takes the first and the joined run, so every reader must agree. The
  * checks are made in the one pass, with flags.
  */
+/** Whether a tRNS chunk of `length` bytes is one the PNG standard allows for `colourType`. */
+function trnsFits(colourType: number, length: number): boolean {
+  if (colourType === 3) return length <= 256;
+  if (colourType === 0) return length === 2;
+  if (colourType === 2) return length === 6;
+  return false;
+}
+
 function walkPng(bytes: Uint8Array): PngWalk {
   if (bytes.length < 8 + 25 || !pngSignature.every((byte, index) => bytes[index] === byte)) return { kind: 'damaged' };
   if (u32(bytes, 8) !== 13 || !startsWith(bytes, 12, 'IHDR')) return { kind: 'damaged' };
@@ -362,11 +370,13 @@ function walkPng(bytes: Uint8Array): PngWalk {
     const type = text(bytes, at + 4, 4);
     if (!/^[A-Za-z]{4}$/.test(type)) return { kind: 'damaged' };
     if (type === 'IHDR' && count > 0) return { kind: 'damaged' };
+    // PLTE and tRNS of a size the PNG standard allows only (Build decision 19): pdf-lib's decoder copies both into plain
+    // arrays, at about 24 bytes a byte, uncharged.
     if (type === 'PLTE') {
-      if (plte || idat > 0) return { kind: 'damaged' };
+      if (plte || idat > 0 || length > 768 || length % 3 !== 0) return { kind: 'damaged' };
       plte = true;
     } else if (type === 'tRNS') {
-      if (trns || idat > 0) return { kind: 'damaged' };
+      if (trns || idat > 0 || !trnsFits(colourType, length)) return { kind: 'damaged' };
       trns = true;
     }
     if (type === 'IDAT') {
@@ -769,3 +779,42 @@ export async function encodeJpeg(
   if (components !== 1 && components !== 3) return undefined;
   return { bytes: written.bytes, components };
 }
+
+/**
+ * A file's units and charged bytes against the shared picture work budget, from its header alone: a PNG's on its
+ * header's path, a JPG's colour profile charged nothing (JPG data earns nothing); undefined for any other file, or one
+ * that cannot be read (design decision 4).
+ */
+export function pictureUnits(file: Uint8Array): { units: number; charged: number } | undefined {
+  const read = readPicture(file);
+  if (read.kind !== 'ok') return undefined;
+  if (read.picture.type === 'jpeg') return { units: jpegUnits(jpegForPdf(file)?.profile?.length ?? 0), charged: 0 };
+  const header = pngHeader(file);
+  return header ? { units: pngUnits(header), charged: header.charged } : undefined;
+}
+
+/**
+ * Starts a job's picture work (Build decision 19, shared by Image to PDF, WebP and TIFF to PDF and Sign PDF): counts
+ * every file from its header before anything is inflated (`OverBudget` past the limit, before `fflate` is asked for),
+ * then reads every PNG's data once, throwing `FileDamaged` with its place from 1 at the first that does not fit, so a
+ * damaged PNG anywhere in the list stops the job before any picture is decoded. It lives here, not in png-image.ts,
+ * because the PNG walk and `pngDataRead` are here and png-image.ts imports no value from this file.
+ */
+export async function startPngJob(files: readonly Uint8Array[], fflate: () => Promise<{ Inflate: InflateClass }>): Promise<{ job: PngJob; reads: (DataRead | undefined)[] }> {
+  const counts = files.map((file) => pictureUnits(file));
+  const job = new PngJob(counts.reduce((sum, each) => sum + (each?.charged ?? 0), 0));
+  counts.forEach((each, index) => {
+    if (each) job.count(files[index]!, each.units);
+  });
+  const headers = files.map((file) => pngHeader(file));
+  if (!headers.some(Boolean)) return { job, reads: files.map(() => undefined) };
+  const given = await fflate();
+  const reads = files.map((file, index) => {
+    if (!headers[index]) return undefined;
+    const read = pngDataRead(file, given);
+    if (!read.fits) throw new FileDamaged(index + 1);
+    return read;
+  });
+  return { job, reads };
+}
+

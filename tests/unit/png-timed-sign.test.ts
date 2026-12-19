@@ -6,7 +6,7 @@
 // pdf-lib's level 6) and the whole new file fit their size limits (Build decision 16).
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { pdfLibWork } from '../../src/engines/picture-work';
+import { pdfLibWorkOf } from '../../src/engines/picture-work';
 import { pngHeader } from '../../src/engines/picture';
 import { run } from '../../src/engines/tools/sign-pdf';
 import { allTools } from './engine-loads-helpers';
@@ -26,7 +26,7 @@ describe('Sign PDF with an RGBA signature of two-valued rows', { timeout: 900_00
     const pdf = await paddedPdf();
     const crafted = shapePng('two-valued RGBA', 6000);
     const reference = shapePng('two-valued RGBA', 6000, 6000, true);
-    expect(pdfLibWork(crafted, pngHeader(crafted))).toBeLessThanOrEqual(512 * 1024 * 1024);
+    expect(pdfLibWorkOf(crafted, pngHeader(crafted))).toBeLessThanOrEqual(512 * 1024 * 1024);
     const { units, charged } = tally([crafted]);
     const job = (picture: Uint8Array) => async () => {
       const [output] = await run([pdf.slice()], { source: 'picture', picture: picture.slice(), page: 'last', position: 'bottom-right', passwords: [] } as never, () => {}, allTools);

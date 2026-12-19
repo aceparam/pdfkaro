@@ -74,16 +74,28 @@ export function pictureWork(bytes: Uint8Array): number | undefined {
  * pdf-lib's work for a picture (fix-sign-picture-budget, design decision 2): what its PNG decoder holds at once, the
  * unpacked data (`pictureWork`) and 8 bytes a pixel (an RGBA copy, then a colour copy and an alpha copy beside it); a JPG
  * 0, as pdf-lib copies its data and never decodes it. `undefined` when `pictureWork` is, or the sum is not a safe whole
- * number. With a `header` argument (picture.ts's `pngHeader`, bound-png-embedding, design decision 4) the pixels are
- * taken from it, and a PNG given no header (one `walkPng` calls damaged) is `undefined`, so the budget fails closed; a
- * JPG is told by its first bytes, as `pictureWork` tells it. Without the argument the IHDR is read here, as before.
+ * number. The IHDR is read here; `pdfLibWorkOf` takes the pixels from a header already walked.
  */
-export function pdfLibWork(bytes: Uint8Array, ...given: [header: PngHeader | undefined] | []): number | undefined {
+export function pdfLibWork(bytes: Uint8Array): number | undefined {
   const work = pictureWork(bytes);
   if (work === undefined || work === 0) return work;
-  if (given.length === 1 && given[0] === undefined) return undefined;
   // pictureWork has checked the header: a PNG whose IHDR is at offset 8.
-  const pixels = given.length === 1 ? given[0]!.pixels : u32(bytes, 16) * u32(bytes, 20);
+  return sumOf(work, u32(bytes, 16) * u32(bytes, 20));
+}
+
+/**
+ * `pdfLibWork` with the pixels taken from `header` (picture.ts's `pngHeader`, bound-png-embedding, design decision 4;
+ * Build decision 19 for the explicit form). A PNG given no header (one `walkPng` calls damaged) is `undefined`, so the
+ * budget fails closed; a JPG is told by its first bytes, as `pictureWork` tells it, and is 0 whatever `header` is.
+ */
+export function pdfLibWorkOf(bytes: Uint8Array, header: PngHeader | undefined): number | undefined {
+  const work = pictureWork(bytes);
+  if (work === undefined || work === 0) return work;
+  if (header === undefined) return undefined;
+  return sumOf(work, header.pixels);
+}
+
+function sumOf(work: number, pixels: number): number | undefined {
   const total = work + 8 * pixels;
   return Number.isSafeInteger(total) ? total : undefined;
 }

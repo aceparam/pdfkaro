@@ -33,8 +33,20 @@ export const steepCap = 8 * 1024 * 1024;
 export const flatGrowth = 4;
 /** Units every PNG is charged a packed (IDAT) byte, for the passes over its packed data. */
 export const packedWeight = 3;
-/** The largest colour profile kept, inflated (picture.ts's `maxProfileBytes`, written again here as this file imports no value from it). */
-const profileMost = 4 * 1024 * 1024;
+/** The largest colour profile kept, joined or inflated: written once here, and picture.ts gives it as `maxProfileBytes` (Build decision 19). */
+export const profileMost = 4 * 1024 * 1024;
+
+/**
+ * The most a PNG may unpack to for its data to be checked at reading: 64 MiB, and at most 256 times its packed data
+ * (design decisions 4 and 8). Reading has no budget shared across a pick, so each read is kept small; a larger PNG's
+ * data is checked when the job starts, where its work is charged. Written once here for Image to PDF and WebP and TIFF
+ * to PDF (Build decision 19).
+ */
+export const readingCheckBytes = 64 * 1024 * 1024;
+export const readingCheckRatio = 256;
+
+/** Whether a PNG of this header has its data checked at reading. */
+export const checkedAtReading = (header: { size: number; charged: number }): boolean => header.size <= readingCheckBytes && header.size <= readingCheckRatio * header.charged;
 /** Deflate's largest ratio of unpacked to packed bytes. */
 const deflateRatio = 1032;
 
@@ -107,6 +119,8 @@ export class PngJob {
   readonly limit: number;
   private used = 0;
   private packing = pdfLibPacking;
+  /** The files this job has counted (`count`): only these may reach the step (Build decision 19). */
+  private readonly files = new WeakSet<Uint8Array>();
   constructor(charged: number) {
     this.limit = workLimit(charged);
   }
@@ -114,6 +128,15 @@ export class PngJob {
   charge(units: number): void {
     this.used += units;
     if (this.used > this.limit) throw new OverBudget();
+  }
+  /** Charges a file's units from its header and records it as counted; past the limit, throws `OverBudget`. */
+  count(file: Uint8Array, units: number): void {
+    this.files.add(file);
+    this.charge(units);
+  }
+  /** Whether `file` was counted by this job. */
+  counted(file: Uint8Array): boolean {
+    return this.files.has(file);
   }
   /** Whether pdf-lib may pack `bytes` of one picture's colour and alpha, taking them from its budget if so. */
   takePacking(bytes: number): boolean {
@@ -143,12 +166,15 @@ export type PngImageOptions = {
 
 /**
  * Puts one PNG into `context`, through the path its header and checks allow. `walk` is picture.ts's `walkPng` result,
- * `forPdf` gives the PNG rebuilt from its picture chunks (picture.ts's `pngForPdf`). The caller has charged the job the
- * file's units on its header's path; a candidate that fails a check is charged the difference here, which can throw
+ * `forPdf` gives the PNG rebuilt from its picture chunks (picture.ts's `pngForPdf`). The caller has counted the file
+ * (`PngJob.count`) at its units on its header's path; a candidate that fails a check is charged the difference here, which can throw
  * `OverBudget`.
  */
 export async function pngImageFrom(context: PdfLib.PDFContext, file: Uint8Array, walk: PngWalkOk, header: PngHeader, forPdf: () => Uint8Array | undefined, options: PngImageOptions): Promise<PngImage> {
   const { lib, fflate, job, read } = options;
+  // Every PNG is counted before anything is inflated (startPngJob, or the caller's own count): one that was not would
+  // reach pdf-lib uncharged (Build decision 19).
+  if (!job.counted(file)) throw new Error('A picture reached the picture step without being counted.');
   if (!read.fits) throw new Error('A picture cannot be read.');
   if (header.path === 'candidate') {
     const passed = await passedThrough(context, file, walk, header, options);
