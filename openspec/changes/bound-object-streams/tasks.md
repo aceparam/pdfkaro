@@ -58,7 +58,7 @@
 
 ## 10. Checks and review
 
-- [ ] 10.1 Run `npm run lint`, `npm run check`, `npm test`, the `timed` project, `npm run build`, `npm run build:all`, `npm run check:worker`, `npm run check:csp`, `npm run check:seo`, `npm run check:base`, `npm run weigh`, `npm run e2e -- --trace off` and `npm run spec`; record each result.
+- [x] 10.1 Run `npm run lint`, `npm run check`, `npm test`, the `timed` project, `npm run build`, `npm run build:all`, `npm run check:worker`, `npm run check:csp`, `npm run check:seo`, `npm run check:base`, `npm run weigh`, `npm run e2e -- --trace off` and `npm run spec`; record each result.
 - [ ] 10.2 Run the review panel, stage 2 (the review-panel skill), and fix every must-fix finding behind a failing-first test.
 
 ## Workflow follow-up
