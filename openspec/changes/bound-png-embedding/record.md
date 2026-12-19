@@ -744,3 +744,12 @@ Run one at a time against the three builds of task 4.1, `-- --trace off`, Chromi
 - `images-to-pdf.spec.ts` in full: 56 passed (59 s). `sign-pdf.spec.ts`: 74 passed (1.7 min). `webp-tiff-to-pdf.spec.ts` (`all-phone`, `all-desktop`): 41 passed (40 s).
 - Task 7.1: `uniform-requests.spec.ts` for `/jpg-to-pdf`, `/png-to-pdf`, `/image-to-pdf`, `/sign-pdf` and, in the full build, `/webp-to-pdf` and `/tiff-to-pdf`: 6 passed (1.6 min), with `tool-files.ts` and `request-record.ts` unchanged from `main`, so the request lists are unchanged. The no-upload tests of the three tools' own specs passed in the runs above; `no-upload.spec.ts` 6 passed.
 
+## Screenshots (task 8.1)
+
+Taken from the published build at 360 and 1280 px wide, light and dark, 16 files in the scratchpad's `png-shots/` folder: `/png-to-pdf` with the two changed answers (`answers-*`), the over-budget failure with several files (`over-budget-several-*`) and with one file (`over-budget-one-*`), and the reading refusal row (`reading-refusal-*`). Checked by eye: the answers show; the failure and refusal sentences wrap cleanly at 360 px inside their boxes, with no sideways scroll; nothing from "Banned patterns" appears (no pop-up, icon, colour alarm, exclamation or banned word).
+
+## Licences and checks (tasks 9.1 and 9.2)
+
+- `package.json`, the lockfile and `LICENSES.md` are unchanged from `main`; no dependency added.
+- `npm run lint`: no problem. `npm run check`: 0 errors, 0 warnings, 5 hints (as on `main`). `npm run check:csp` and `npm run check:seo` pass on `dist/` and `dist-all/`. `npm run check:base` passes (30 pages, 527 addresses under the sub-path). `npm run spec`: 35 passed, 0 failed.
+

@@ -44,12 +44,12 @@
 
 ## 8. Screenshots
 
-- [ ] 8.1 Screenshots at 360 px and 1280 px, light and dark, saved in the scratchpad and attached to the pull request: `/png-to-pdf` with the changed answers; the over-budget failure with several files and with one file; and the one-file reading refusal row. Verify: the changed answers show, the sentences wrap cleanly at 360 px, and nothing from "Banned patterns" appears.
+- [x] 8.1 Screenshots at 360 px and 1280 px, light and dark, saved in the scratchpad and attached to the pull request: `/png-to-pdf` with the changed answers; the over-budget failure with several files and with one file; and the one-file reading refusal row. Verify: the changed answers show, the sentences wrap cleanly at 360 px, and nothing from "Banned patterns" appears.
 
 ## 9. Licences and checks
 
-- [ ] 9.1 No new dependency, so no `LICENSES.md` line. Verify: `package.json` and the lockfile are unchanged.
-- [ ] 9.2 Run `npm run lint`, `npm run check`, `npm run check:csp`, `npm run check:seo`, `npm run check:base` and `npm run spec`. Verify: all pass.
+- [x] 9.1 No new dependency, so no `LICENSES.md` line. Verify: `package.json` and the lockfile are unchanged.
+- [x] 9.2 Run `npm run lint`, `npm run check`, `npm run check:csp`, `npm run check:seo`, `npm run check:base` and `npm run spec`. Verify: all pass.
 
 ## 10. Review
 
