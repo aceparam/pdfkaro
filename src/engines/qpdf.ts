@@ -209,6 +209,7 @@ export async function rewrite(
     limit = oneFileLimit(bytes.length),
     onCode,
     pack,
+    opening,
   }: {
     failed: string | (() => Error);
     limit?: number;
@@ -219,10 +220,17 @@ export async function rewrite(
      * write). A rewrite of a visitor's own bytes never has one: what it packs is not known before it runs.
      */
     pack?: PackGrant | undefined;
+    /**
+     * The opening count (bound-object-streams): run on the writer, holding `bytes` at /in.pdf, before qpdf opens them
+     * (`openingStep` in inspect.ts, which counts or spends from an allowance and throws past it), or `'output'` for
+     * bytes the job itself made with no object streams (Repair PDF's copies), which are not counted again.
+     */
+    opening: ((writer: Qpdf) => Promise<void>) | 'output';
   },
 ): Promise<Uint8Array> {
   const writer = await qpdfFrom(tools);
   writer.write('/in.pdf', bytes);
+  if (opening !== 'output') await opening(writer);
   const written = cappedWrite(writer, limit, (qpdf) => qpdf.call(rewriteArgs(passwordArgs, extraArgs), { pack }), onWriting);
   if (!finished(written.code)) {
     if (saidInvalidPassword(written.printed)) throw new Error('A password did not open the file.');

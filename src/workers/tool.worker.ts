@@ -103,6 +103,16 @@ const tools = {
   // (fix-listing-estimate): a new zlib inflater each time `start` is called, fed and read as byte streams. It fetches
   // nothing; a browser without one throws when `start` is called, and the estimate then gives no answer.
   inflateStream: async () => ({ start: () => new DecompressionStream('deflate') }),
+  // AES-CBC for the opening count (bound-object-streams): an encrypted file's object streams are decrypted one at a
+  // time, by the browser's Web Crypto, to count what qpdf would parse in them. The key object is made for each call,
+  // cannot be read back, and is never stored. It fetches nothing; with no Web Crypto the count charges each such
+  // stream its bound.
+  decryptAesCbc: async () => ({
+    async decrypt(key: Uint8Array, iv: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
+      const imported = await crypto.subtle.importKey('raw', key as BufferSource, 'AES-CBC', false, ['decrypt']);
+      return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-CBC', iv: iv as BufferSource }, imported, data as BufferSource));
+    },
+  }),
 } satisfies Record<ToolKey, () => Promise<unknown>>;
 
 // Each library's files, by name, loaded for a step before any file is read (worker-core's `ready`): the same

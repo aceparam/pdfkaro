@@ -5,8 +5,6 @@
 // written without the option too. Imports nothing from repack.ts, so it runs against main to fail first.
 
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
 import { run as compressRun } from '../../src/engines/tools/compress-pdf';
@@ -15,6 +13,7 @@ import { run as targetRun, shrinkToBytes } from '../../src/engines/tools/compres
 import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { nodeInflate } from './listing-estimate-helpers';
 import { nearWhiteScan, withGrants } from './packing-helpers';
+import { basePlain, buildPdf } from './opening-helpers';
 import { latin1, once } from './repack-helpers';
 import { protectedCopy, writePdf, type Objects } from './page-tree-helpers';
 import { qpdfOn } from './repair-helpers';
@@ -122,8 +121,12 @@ describe('task 1.7: the compress tools on the predictor file', () => {
   }, 120_000);
 
   test('a file whose dictionaries cannot be listed is written without the option, with the note', async () => {
-    // A 140 KB file whose listing passes the 64 MiB cap (fix-listing-estimate's crafted file).
-    const bomb = new Uint8Array(readFileSync(join(__dirname, '../fixtures/compress-json-bomb.pdf')));
+    // A file whose listing passes the 64 MiB cap. fix-listing-estimate's crafted file did this from object streams;
+    // since bound-object-streams the opening count stops its job before any listing, so a plain dictionary holds a string
+    // of 34 MiB of control bytes, each written as two hex digits in the listing, which the opening count charges nothing.
+    const bomb = once('listing over from a plain string', () =>
+      buildPdf({ plain: [[1, '<< /Type /Catalog /Pages 2 0 R /X 5 0 R >>'], ...basePlain.slice(1), [5, `<< /S (${'\x01'.repeat(34 * 1024 * 1024)}) >>`]] }),
+    );
     for (const job of [
       (onProgress: (progress: EngineSignal) => void, tools: EngineTools) => compressRun([bomb], {}, onProgress, tools),
       (onProgress: (progress: EngineSignal) => void, tools: EngineTools) => targetRun([bomb], { target: '100kb' }, onProgress, tools),

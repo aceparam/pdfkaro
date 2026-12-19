@@ -3,7 +3,7 @@
 // file itself. Run after a build.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 
 // The built folder: dist by default, or the one named (dist-all for the full test build, hold-phase-2-tools).
 const builtDir = process.argv[2] ?? 'dist';
@@ -107,8 +107,11 @@ for (const option of ['--json-stream-prefix=', '--recompress-flate', '--update-f
   if (worker.includes(option)) problems.push(`The worker file holds Compress PDF's steps ("${option}").`);
 }
 
-// Lookup tables from fflate's deflate code: present only if fflate itself is in the file.
-if (worker.includes('[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]')) problems.push("The worker file holds fflate's code.");
+// fflate's own error words, present only if fflate itself is in the file. (Its code-length order table, checked here
+// before, is the zlib standard's and is also in the opening count's own small inflater, Build decision 48.)
+const fflateMarker = 'invalid length/literal';
+if (!fflate.some((name) => readFileSync(join(assets, name), 'utf8').includes(fflateMarker))) problems.push(`fflate's file no longer holds "${fflateMarker}", so the checks for fflate's code would find nothing.`);
+if (worker.includes(fflateMarker)) problems.push("The worker file holds fflate's code.");
 
 // The native canvas package used by tests in Node must never be shipped. PDF.js names it,
 // for Node only, in its own script; nothing else may.
@@ -569,7 +572,11 @@ for (const id of engineIds) {
   const estimateSentence = 'The listing estimate was given a limit it cannot use.';
   if (!estimateSource.includes(estimateSentence)) problems.push(`${estimatePath} no longer holds "${estimateSentence}", so this check would find nothing.`);
   const runtime = [...estimateSource.matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
-  for (const specifier of runtime) problems.push(`${estimatePath} imports ${specifier} at run time; the early listing estimate imports nothing, so it stays in the shared reading's file.`);
+  // Since bound-object-streams (task 0.1) the estimate imports the chain reader (xref.ts), which imports nothing.
+  for (const specifier of runtime) if (specifier !== './xref') problems.push(`${estimatePath} imports ${specifier} at run time; the early listing estimate imports only the chain reader (./xref), so it stays in the shared reading's file.`);
+  const xrefPath = join('src', 'engines', 'xref.ts');
+  const xrefRuntime = [...readFileSync(xrefPath, 'utf8').matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+  for (const specifier of xrefRuntime) problems.push(`${xrefPath} imports ${specifier} at run time; the chain reader imports nothing.`);
   const holding = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(estimateSentence));
   if (holding.length !== 1 || !/^inspect-[A-Za-z0-9_-]{8}\.js$/.test(holding[0])) problems.push(`Expected the early listing estimate's sentence in the shared reading's file (inspect-[hash].js) only, found it in ${holding.length === 0 ? 'none' : holding.join(', ')}.`);
   for (const name of files.filter((each) => /^inspect-[A-Za-z0-9_-]{8}\.js$/.test(each))) {
@@ -577,10 +584,21 @@ for (const id of engineIds) {
     for (const imported of staticImports(name)) {
       if (/^(zlib|decode|fflate|shrink)-[A-Za-z0-9_-]{8}\.js$/.test(imported)) problems.push(`${name}, the shared reading, imports ${imported}; the early listing estimate unpacks with the browser's own decompressor only.`);
     }
-    for (const marker of ['--recompress-flate', '--remove-unreferenced-resources=yes', '[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]', quotedDecodeMarker]) {
+    for (const marker of ['--recompress-flate', '--remove-unreferenced-resources=yes', fflateMarker, pdflibSentence, quotedDecodeMarker]) {
       if (typeof marker === 'string' ? text.includes(marker) : marker.test(text)) problems.push(`${name}, the shared reading, holds code from shrink.ts, fflate or the decoder ("${marker}").`);
     }
   }
+  // The opening count's small inflater (bound-object-streams, Build decisions 48 and 51): its own source file, imported
+  // only by opening.ts, importing nothing, and inlined into the shared reading's file, never a file of its own.
+  const smallPath = join(enginesDir, 'small-inflate.ts');
+  const smallImporters = importersOf(join(enginesDir, 'small-inflate')).map((name) => relative(enginesDir, name));
+  if (smallImporters.length !== 1 || smallImporters[0] !== 'opening.ts') problems.push(`src/engines/small-inflate.ts is imported by ${smallImporters.join(', ') || 'nothing'}; only opening.ts may import it.`);
+  if (importsOf(smallPath).length > 0) problems.push('src/engines/small-inflate.ts imports something; it imports nothing.');
+  if (files.some((name) => /^small-inflate-[A-Za-z0-9_-]{8}\.js$/.test(name))) problems.push('The small inflater was built as a file of its own; it stays inside the shared reading (inspect-[hash].js).');
+  const smallMarker = '[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]';
+  if (!readFileSync(smallPath, 'utf8').includes(smallMarker.slice(1, -1).split(',').join(', '))) problems.push('src/engines/small-inflate.ts no longer holds its code-length order table, so this check would find nothing.');
+  const smallHolders = files.filter((name) => /^inspect-[A-Za-z0-9_-]{8}\.js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(smallMarker));
+  if (smallHolders.length !== 1) problems.push(`Expected the small inflater inside the shared reading's file (inspect-[hash].js), found it in ${smallHolders.length} such files.`);
   if (!/inflateStream\s*:/.test(worker) || !worker.includes('DecompressionStream')) problems.push(`${workers[0]} does not give engines the browser's decompressor as inflateStream.`);
   for (const name of engineSources) {
     const source = readFileSync(name, 'utf8').replace(/\/\/.*$|\/\*[^]*?\*\//gm, '');
@@ -608,6 +626,29 @@ for (const id of engineIds) {
   if (holders.length !== 1 || !/^inspect-[A-Za-z0-9_-]{8}\.js$/.test(holders[0])) problems.push(`Expected the re-pack count's step ratios in the shared reading's file (inspect-[hash].js) only, found them in ${holders.length === 0 ? 'none' : holders.join(', ')}.`);
 }
 
+// The opening count (opening.ts, bound-object-streams, task 4.2) and its narrow key reader (encrypt-json.ts) are built
+// into the shared reading's file alone, found by the count's one sentence; no built file is named after the count, the
+// chain reader or the key reader; the count imports at run time only the chain reader, the early estimate (for its
+// decompressor step) and the filter check; and Web Crypto appears only in the tool worker's own file, where
+// `decryptAesCbc` is filled.
+{
+  const path = join(enginesDir, 'opening.ts');
+  const sentence = 'The opening count was given a key it cannot use.';
+  if (!readFileSync(path, 'utf8').includes(sentence)) problems.push(`${path} no longer holds "${sentence}", so this check would find nothing.`);
+  const holders = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(sentence));
+  if (holders.length !== 1 || !/^inspect-[A-Za-z0-9_-]{8}\.js$/.test(holders[0])) problems.push(`Expected the opening count's sentence in the shared reading's file (inspect-[hash].js) only, found it in ${holders.length === 0 ? 'none' : holders.join(', ')}.`);
+  for (const name of files) if (/^(opening|xref|encrypt-json)-[A-Za-z0-9_-]{8}\.js$/.test(name)) problems.push(`${name} is a built file of its own; the opening count, the chain reader and the key reader belong in the shared reading's file.`);
+  const allowed = new Set(['xref', 'listing-estimate', 'stream-filters', 'small-inflate'].map((each) => join(enginesDir, each)));
+  const runtime = [...readFileSync(path, 'utf8').matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+  if (runtime.length === 0) problems.push('No run-time import was found in src/engines/opening.ts, so the rule on its imports found nothing to check.');
+  for (const specifier of runtime) {
+    if (!specifier.startsWith('.') || !allowed.has(targetOf(path, specifier))) problems.push(`src/engines/opening.ts imports ${specifier} at run time; the opening count may bring only ./xref, ./listing-estimate, ./stream-filters and ./small-inflate.`);
+  }
+  const subtle = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes('crypto.subtle'));
+  const toolWorker = subtle.filter((name) => /^tool\.worker-[A-Za-z0-9_-]{8}\.js$/.test(name));
+  if (toolWorker.length !== 1 || subtle.length !== 1) problems.push(`Expected Web Crypto (crypto.subtle) in the tool worker's own file only, found it in ${subtle.length === 0 ? 'none' : subtle.join(', ')}.`);
+}
+
 // PDF to text (add-pdf-to-text) reads text with PDF.js in its job, and since fix-page-tree-counts its job loads qpdf
 // through `tools` to walk the page tree first: its engine file holds its own sentence, and neither it nor anything it
 // imports statically holds the qpdf library (only the qpdf wrapper, through inspect), pdf-lib or fflate. Its file is
@@ -624,7 +665,7 @@ else {
   for (const name of brought) {
     const text = readFileSync(join(assets, name), 'utf8');
     if (qpdfLibrary.includes(name)) problems.push(`${textEngine} imports the qpdf library (${name}); its job may reach qpdf only through tools.`);
-    if (fflate.includes(name) || text.includes('[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]')) problems.push(`${textEngine} brings fflate's code (${name}).`);
+    if (fflate.includes(name) || text.includes(fflateMarker)) problems.push(`${textEngine} brings fflate's code (${name}).`);
     if (pdflib.includes(name) || text.includes(pdflibSentence)) problems.push(`${textEngine} brings pdf-lib's code (${name}).`);
   }
 }

@@ -587,8 +587,12 @@ describe('the crafted listing file', () => {
       const read = await readPdf(file, undefined, tools);
       const reading = performance.now() - at;
       expect(read.outcome).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
-      expect(read.tree).toBe('over');
+      // Since bound-object-streams the opening count turns it away first (its object streams unpack past the opening
+      // budget), before qpdf opens it at all: no page count and no listing (the estimate's own answer stays pinned
+      // by its tests above).
+      expect(read.tree).toBe('packed');
       expect(asked.join('\n')).not.toContain('--json=2');
+      expect(asked.join('\n')).not.toContain('--show-npages');
       times.push({ reading, reference });
     }
     const reading = Math.min(...times.map((t) => t.reading));

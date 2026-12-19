@@ -614,6 +614,11 @@ export const objectStreamPage =
   (k: number): PageShape =>
   async () => ({ page: [[latin1(`${mediaBox} /X [[`), 1], ...repeatCount('<<>>', k), [latin1(']]'), 1]], packPage: true });
 
+/** The same page dictionary written as a plain object, which the opening count lets through (bound-object-streams). */
+export const plainDictionaryPage =
+  (k: number): PageShape =>
+  async () => ({ page: [[latin1(`${mediaBox} /X [[`), 1], ...repeatCount('<<>>', k), [latin1(']]'), 1]] });
+
 /** The same page dictionary behind `mb` megabytes of padding. */
 export const paddedObjectStreamPage = (k: number, mb: number) => onePage(objectStreamPage(k), { padding: Math.round(mb * 1e6) });
 
@@ -678,7 +683,7 @@ export const textThroughForm =
  * `k` pages, each page dictionary in its own packed object stream holding `d` empty dictionaries, apart from the first
  * and last, which hold none; the middle pages sit under a page-tree node of their own.
  */
-export async function pageDictionaries(k: number, d: number): Promise<Uint8Array> {
+export async function pageDictionaries(k: number, d: number, options: { plain?: boolean } = {}): Promise<Uint8Array> {
   const pdf = new PdfWriter();
   const catalog = pdf.reserve();
   const tree = pdf.reserve();
@@ -689,7 +694,10 @@ export async function pageDictionaries(k: number, d: number): Promise<Uint8Array
     pageNums.push(num);
     const parent = i === 0 || i === k - 1 ? tree : middle;
     const body: Repeat = [[latin1(`<< /Type /Page /Parent ${parent} 0 R ${mediaBox} /X [`), 1], ...(i === 0 || i === k - 1 ? [] : repeatCount('<<>>', d)), [latin1('] >>'), 1]];
-    pdf.set(num, body, i + 1);
+    // With `plain`, each page dictionary is written as a plain object, not in an object stream of its own: the opening
+    // count (bound-object-streams) turns the packed file away at reading, and a plain one reaches PDF.js's own bounds.
+    if (options.plain) pdf.set(num, concat(body.flatMap(([b, n]) => Array<Uint8Array>(n).fill(b))));
+    else pdf.set(num, body, i + 1);
   }
   const inner = pageNums.slice(1, -1);
   pdf.set(middle, `<< /Type /Pages /Parent ${tree} 0 R /Kids [${inner.map((n) => `${n} 0 R`).join(' ')}] /Count ${inner.length} >>`);

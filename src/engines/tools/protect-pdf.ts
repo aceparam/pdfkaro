@@ -20,7 +20,7 @@
 // permission, qpdf's structural check (`checkWritten`) passing with the
 // password, and refused without it.
 
-import { inspectPdf } from '../inspect';
+import { inspectPdf, openingStep } from '../inspect';
 import { freshQpdf, passwordFrom } from '../plain';
 import { checkWritten, finished, oneFileLimit, rewrite, rewriteArgs, saidInvalidPassword } from '../qpdf';
 import { isDict, passwordArgsFor } from '../qpdf-json';
@@ -55,7 +55,9 @@ export function protectedBytes(
   onWriting: (percent: number) => void,
   limit: number = oneFileLimit(file.length),
 ): Promise<Uint8Array> {
-  return rewrite(tools, file, passwordArgsFor(old), encryptArgs(password), onWriting, { failed: 'qpdf could not write the protected file.', limit });
+  // The writer counts the file before qpdf opens it (bound-object-streams), on the one instance the write starts.
+  const opening = openingStep(file, passwordArgsFor(old), tools);
+  return rewrite(tools, file, passwordArgsFor(old), encryptArgs(password), onWriting, { failed: 'qpdf could not write the protected file.', limit, opening });
 }
 
 /** Every permission qpdf reports for an encrypted file. */

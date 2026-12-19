@@ -27,6 +27,7 @@ import { expectWalkedPage } from '../page-tree';
 import type { Engine, EngineModule, Inspector } from '../types';
 import { chunkWork, documentRunPages, heldLineBytes, heldLinePieces, maxTextBytes, maxTextWork, pageCost, pieceWork, tidyEvery } from '../../widget/text-limits';
 import { OutputTooLarge } from '../../widget/zip-limits';
+import { OutputLimit } from '../qpdf';
 import { markUnnamed } from '../../widget/marks';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
@@ -383,7 +384,9 @@ export function makeRun(limits: Partial<TextLimits> = {}, every = tidyEvery, run
     const password = passwordOf(options);
     // qpdf lists and walks the page tree first (fix-page-tree-counts, design decision 5), keeping only the page ids: its
     // qpdf and the listing are let go inside readPdf, before PDF.js opens the file.
-    const { pageIds: ids } = await readPdf(file, password, tools);
+    const { pageIds: ids, tree, allowance } = await readPdf(file, password, tools);
+    // Over the opening count (bound-object-streams): stopped before qpdf opened the file, with the shared output-limit failure.
+    if (tree === 'packed' && allowance === undefined) throw new OutputLimit();
     if (!ids) throw new Error('The pages could not be read.');
     // qpdf has read the file before the job and asked for any password; PDF.js opens it with the same one. PDF.js takes
     // over the bytes it is given, so the first run gets the file itself, with no copy.

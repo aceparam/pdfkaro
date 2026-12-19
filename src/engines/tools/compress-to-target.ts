@@ -12,8 +12,9 @@
 // whole-file writes, each through `cappedWrite` with its own fresh qpdf. Text, drawings and fonts are written again
 // by qpdf without loss; a password and restrictions are kept, as Compress PDF keeps them.
 
-import { inspectPdf } from '../inspect';
+import { countJob, inspectPdf, spendBeforeWrite, spendOpening } from '../inspect';
 import { PackAllowance, type PackGrant } from '../pack';
+import type { OpeningAllowance } from '../opening';
 import { freshQpdf, passwordFrom } from '../plain';
 import { oneFileLimit, OutputLimit } from '../qpdf';
 import { passwordArgsFor, rawBatches, readDictionaries, readRawStreams, writeUpdate, type Dict, type StreamReplacement } from '../qpdf-json';
@@ -254,8 +255,16 @@ export async function shrinkToBytes(
   // The candidates: Compress PDF's own, with a stated length of at least 4 KB, the 10,000 largest, then the plan.
   let kept: Kept[] = [];
   let count: RecompressCount;
+  let opening: OpeningAllowance;
+  // Whether raw reads were left unmade because the job's openings ran out.
+  let openingsKept = false;
   {
     const listing = await freshQpdf(tools, file);
+    // The opening count (bound-object-streams), on the listing's instance before qpdf opens the file. One opening is
+    // held back for each write still to come (at most three): past the rest, no more raw reads or picture batches are
+    // made, and what they would have changed is kept as it was, with the kept note.
+    opening = await countJob(listing, file, passwordArgs, tools);
+    spendOpening(opening);
     dicts = readDictionaries(listing, passwordArgs);
     const listed = dicts;
     const limitByPpi = new Map<number, number | undefined>();
@@ -281,8 +290,12 @@ export async function shrinkToBytes(
     }
     // The --recompress-flate count (bound-stream-unpacking, design decision 7), once per job before the first write, on
     // the listing's qpdf: every Flate stream but the kept pictures, whose raw data the measuring pass reads and counts.
-    count = await recompressProblem(listing, passwordArgs, dicts, new Set(kept.map(({ id }) => id)), file.length, tools);
+    const held = opening;
+    count = await recompressProblem(listing, passwordArgs, dicts, new Set(kept.map(({ id }) => id)), file.length, tools, () => spendBeforeWrite(held, maxWrites));
   }
+  const jobOpening = opening;
+  // Writes not yet made, each with an opening held back for it.
+  let writesLeft = maxWrites;
   const max = dicts?.max ?? 0;
   // One packing allowance for the job: each of its at most three writes asks a grant from it.
   const allowance = new PackAllowance(file.length);
@@ -342,8 +355,15 @@ export async function shrinkToBytes(
   /** Each raw-data pass reads the kept pictures not skipped, in bounded batches, each by its own fresh qpdf. */
   async function* rawPass(): AsyncGenerator<[Kept, Uint8Array]> {
     const wanted = kept.filter((each) => !skipped.has(each.id));
-    const batches = rawBatches(wanted.map(({ id, stated }) => ({ id, length: stated })));
-    for await (const batch of readRawStreams(() => freshQpdf(tools, file), passwordArgs, batches)) {
+    const allowed: string[][] = [];
+    for (const batch of rawBatches(wanted.map(({ id, stated }) => ({ id, length: stated })))) {
+      if (!spendBeforeWrite(jobOpening, writesLeft)) {
+        openingsKept = true;
+        break;
+      }
+      allowed.push(batch);
+    }
+    for await (const batch of readRawStreams(() => freshQpdf(tools, file), passwordArgs, allowed)) {
       for (const [id, raw] of batch) {
         const picture = byId.get(id);
         // The raw data is let go as soon as its picture is done.
@@ -425,7 +445,7 @@ export async function shrinkToBytes(
   // once, before the first write that leaves it out.
   let said = false;
   const sayKept = () => {
-    if (!count.over || said) return;
+    if (!(count.over || openingsKept) || said) return;
     said = true;
     onProgress({ stage: 'kept' });
   };
@@ -492,6 +512,8 @@ export async function shrinkToBytes(
     // A fresh qpdf, once the reading ones are let go.
     // Each write's packing grant, from the job's one allowance, counted on the listing (bound-qpdf-packing).
     const pack = allowance.grant(compressPackCharge(count, dicts, replacements));
+    writesLeft = Math.max(0, writesLeft - 1);
+    spendOpening(jobOpening);
     const bytes = writeUpdate(
       await freshQpdf(tools, file),
       passwordArgs,

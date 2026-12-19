@@ -74,6 +74,8 @@ export async function recompressProblem(
   own: ReadonlySet<string>,
   size: number,
   tools: EngineTools,
+  /** Spends one opening of the job's allowance for each raw read (bound-object-streams); false, the read is not made. */
+  canRead: () => boolean = () => true,
 ): Promise<RecompressCount> {
   const budget = recompressBudget(size);
   const held = new Map<string, Counted>();
@@ -98,7 +100,7 @@ export async function recompressProblem(
     budget,
     metadataBudget: Number.POSITIVE_INFINITY,
     trusted: dicts.clean === true,
-    read: (ids) => readRawHere(qpdf, passwordArgs, ids, call++),
+    read: (ids) => (canRead() ? readRawHere(qpdf, passwordArgs, ids, call++) : 'over'),
     start: starter,
   });
   return { ...found, budget, held, charged, start };

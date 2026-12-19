@@ -28,7 +28,8 @@
 
 import type * as PdfLib from '@cantoo/pdf-lib';
 import { decodeContent, decodesContent, maxContentBytes, PageTooLarge } from '../content';
-import { certificateEncrypted, inflateFrom, readPdf } from '../inspect';
+import { certificateEncrypted, countOpening, inflateFrom, openingStep, readPdf, spendOpening } from '../inspect';
+import { jobOpenings, type OpeningAllowance } from '../opening';
 import { pageTree, pageTreeCounts } from '../page-tree';
 import { PackAllowance } from '../pack';
 import { freshQpdf, passwordFrom } from '../plain';
@@ -672,12 +673,18 @@ async function pdflibRepacked(lib: typeof PdfLib, doc: PdfLib.PDFDocument, size:
  * memory, never to standard output. Undefined when qpdf cannot list them (such as a loop in the page tree), so the
  * file is read the repair way; qpdf's /Count when the JSON passes its cap.
  */
-async function pagesQpdfWrites(tools: EngineTools, file: Uint8Array, password: string | undefined): Promise<number | undefined> {
+async function pagesQpdfWrites(tools: EngineTools, file: Uint8Array, password: string | undefined, allowance: OpeningAllowance | undefined): Promise<number | 'over' | undefined> {
   const qpdf = await freshQpdf(tools, file);
   qpdf.capFile('/pages.json', maxPagesJson);
-  const { code } = qpdf.call([...passwordArgsFor(password), '--json=2', '--json-key=pages', '/in.pdf', '/pages.json']);
+  // Each call opens the visitor's bytes, so each spends one opening of the reading's allowance (bound-object-streams).
+  // Each is held to the reading's memory budget, as the reading's own calls are: past it, too many parts to check.
+  if (allowance && !allowance.spend()) return 'over';
+  const { code, refusedGrowth } = qpdf.call([...passwordArgsFor(password), '--json=2', '--json-key=pages', '/in.pdf', '/pages.json'], { growth: maxListingGrowth });
+  if (refusedGrowth) return 'over';
   if (qpdf.refused('/pages.json')) {
-    const counted = qpdf.call([...passwordArgsFor(password), '--show-npages', '/in.pdf']);
+    if (allowance && !allowance.spend()) return 'over';
+    const counted = qpdf.call([...passwordArgsFor(password), '--show-npages', '/in.pdf'], { growth: maxListingGrowth });
+    if (counted.refusedGrowth) return 'over';
     const pages = Number(counted.out.split('\n').find((line) => /^\d+$/.test(line.trim())));
     return finished(counted.code) && Number.isInteger(pages) ? pages : undefined;
   }
@@ -707,7 +714,7 @@ function budgetFor(input: number): (bytes: number) => void {
  */
 export function makeInspect(given: Limits = limits): Inspector {
   return async (file, password, tools): Promise<InspectOutcome> => {
-    const { outcome, printed, tree } = await readPdf(file, password, tools);
+    const { outcome, printed, tree, allowance } = await readPdf(file, password, tools);
     // Too many repeated page listings, a tree deeper than 64 levels, or a listing past its bounds, on a file qpdf reads:
     // turned away as on every tool (fix-page-tree-counts, design decision 9), before anything asks qpdf for its pages,
     // which would make the copies. A file qpdf counted but could not list (`unlisted`) is read the repair way below,
@@ -718,7 +725,8 @@ export function makeInspect(given: Limits = limits): Inspector {
     if (outcome.kind === 'ready' || tree === 'fails') {
       // qpdf's page count is the page tree's /Count; the pages qpdf will write are counted from its JSON instead. A tree
       // that fails the check is read the same way: its repair sets the counts and parents (the sweep).
-      const pages = await pagesQpdfWrites(tools, file, password);
+      const pages = await pagesQpdfWrites(tools, file, password, allowance);
+      if (pages === 'over') return { kind: 'unsupported', reason: 'too-many-parts' };
       if (pages !== undefined) return pages > 0 ? { kind: 'ready', pages } : { kind: 'damaged' };
     } else if (outcome.kind !== 'damaged') return outcome;
     if (certificateEncrypted(printed)) return { kind: 'unsupported' };
@@ -1081,16 +1089,19 @@ async function sweep(
  * pdf-lib route (`no`), whose own view is judged before its bytes reach qpdf. With `start` (the browser's decompressor),
  * the listing makes the early estimate first (fix-listing-estimate).
  */
-async function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly string[], start: InflateStart | undefined): Promise<'clean' | 'yes' | 'no'> {
+async function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly string[], start: InflateStart | undefined, opening: OpeningAllowance): Promise<'clean' | 'yes' | 'no'> {
+  // Each call below opens the visitor's bytes, so each spends one opening of the job's allowance (bound-object-streams).
+  const open = () => spendOpening(opening, () => new RepairFailed());
   // Every call here reads the file's own bytes, so all of them share this qpdf's one memory budget (`maxListingGrowth`,
   // as at reading). The listing comes first: past its bounds it is a file the reading turned away as too many parts,
   // and a job sent one anyway stops before qpdf unpacks anything.
-  const judged = await judgedTree(checker, file, passwordArgs, start);
+  const judged = await judgedTree(checker, file, passwordArgs, start, opening);
   if (judged === 'no') return 'no';
   const { walked, linearizations } = judged;
   // The structural check reads every object and parses no drawing (bound-final-check); a check refused its growth did
   // not finish, so the file is not clean and goes on to the count.
   const bounded = { growth: maxListingGrowth };
+  open();
   const checked = checkWritten(checker, '/in.pdf', passwordArgs, bounded);
   if (!checked.refusedGrowth && checked.code === 0 && onlyCheckLines(checked.printed) && startsWithHeader(file) && endsWithEof(file)) {
     // Nothing to repair also needs the page tree to pass (fix-page-tree-counts).
@@ -1099,6 +1110,7 @@ async function qpdfReads(checker: Qpdf, file: Uint8Array, passwordArgs: readonly
     return 'yes';
   }
   if (!checked.refusedGrowth && finished(checked.code)) return 'yes';
+  open();
   const counted = checker.call([...passwordArgs, '--show-npages', '/in.pdf'], bounded);
   if (counted.refusedGrowth) throw new RepairFailed();
   const pages = Number(counted.out.split('\n').find((line) => /^\d+$/.test(line.trim())));
@@ -1115,7 +1127,9 @@ async function judgedTree(
   file: Uint8Array,
   passwordArgs: readonly string[],
   start: InflateStart | undefined,
+  opening: OpeningAllowance,
 ): Promise<{ walked: ReturnType<typeof pageTree>; linearizations: Dict[] } | 'no'> {
+  spendOpening(opening, () => new RepairFailed());
   // The early estimate runs before the check now, so on a damaged file it reads the file's own sections, which a
   // rebuilt cross-reference may not follow; its 'over' still stops the job, a refusal either way, crafted files only
   // (stage 2, code review; design decision 6).
@@ -1125,7 +1139,7 @@ async function judgedTree(
   // The re-pack count (bound-stream-unpacking, design decision 5), on this same qpdf once its listing is let go: a
   // stream the plain copy would unpack past the file's budgets stops the job before any check or rewrite.
   let call = 0;
-  if ((await repackProblem(plan, file.length, trusted, (ids) => readRawHere(checker, passwordArgs, ids, call++), async () => start)) === 'packed') throw new RepairFailed();
+  if ((await repackProblem(plan, file.length, trusted, (ids) => (opening.spend() ? readRawHere(checker, passwordArgs, ids, call++) : 'over'), async () => start)) === 'packed') throw new RepairFailed();
   return { walked, linearizations };
 }
 
@@ -1213,7 +1227,14 @@ export function makeRun(given: Limits = limits, { route }: { route?: 'pdflib' } 
 
     // The qpdf route. A file qpdf reads with no warning, starting with %PDF- and ending with %%EOF, is only a candidate
     // for nothing to repair: every readable file goes through the same steps (bound-final-check, design decision 3).
-    const reads = route === undefined ? await qpdfReads(await fresh(file), file, passwordArgs, await inflateFrom(tools)) : 'no';
+    // The opening count (bound-object-streams, design decision 6), on the first instance, before qpdf opens the file:
+    // over stops the job as too damaged; over by the scan of a chain the count could not read goes straight to the
+    // pdf-lib route, with no qpdf call on the visitor's bytes; otherwise each opening spends from the job's allowance.
+    const first = route === undefined ? await fresh(file) : undefined;
+    const counted = first ? await countOpening(first, file, passwordArgs, tools, { budgets: jobOpenings }) : undefined;
+    if (counted?.kind === 'over' && !counted.doubt) throw new RepairFailed();
+    const opening = counted?.kind === 'over' ? undefined : counted?.allowance;
+    const reads = first && opening ? await qpdfReads(first, file, passwordArgs, await inflateFrom(tools), opening) : 'no';
     const readable = reads !== 'no';
     let copiedCleanly = false;
     // The plain copy, held in an object so it can be let go once the sweep has written its update.
@@ -1225,6 +1246,7 @@ export function makeRun(given: Limits = limits, { route }: { route?: 'pdflib' } 
         held.plain = await rewrite(tools, file, passwordArgs, ['--decrypt', '--object-streams=disable'], writing(0, 25), {
           failed: () => new RouteFailed(),
           limit: plainLimit(file.length),
+          opening: openingStep(file, passwordArgs, tools, opening, () => new RepairFailed()),
           onCode: (code) => {
             copiedCleanly = code === 0;
           },
@@ -1238,7 +1260,8 @@ export function makeRun(given: Limits = limits, { route }: { route?: 'pdflib' } 
     if (!held.plain) {
       const bytes = await savedByPdflib(tools, file, password, given);
       meter.add(bytes.length);
-      held.plain = await rewrite(tools, bytes, [], ['--object-streams=disable'], writing(0, 25), { failed: () => new RepairFailed(), limit: plainLimit(file.length) });
+      // pdf-lib's saved bytes hold no object streams, so they are not counted again (design decision 6).
+      held.plain = await rewrite(tools, bytes, [], ['--object-streams=disable'], writing(0, 25), { failed: () => new RepairFailed(), limit: plainLimit(file.length), opening: 'output' });
     }
 
     const { Inflate } = await need<Fflate>(tools, 'fflate');
@@ -1255,7 +1278,7 @@ export function makeRun(given: Limits = limits, { route }: { route?: 'pdflib' } 
     meter.add(held.swept.length);
     // The swept copy is qpdf's own plain write, so generating object streams packs only its object text: its size.
     const pack = allowance.grant(held.swept.length);
-    const out = await rewrite(tools, held.swept, [], ['--object-streams=generate'], writing(35, 50), { failed: () => new RepairFailed(), limit: writeLimit, pack });
+    const out = await rewrite(tools, held.swept, [], ['--object-streams=generate'], writing(35, 50), { failed: () => new RepairFailed(), limit: writeLimit, pack, opening: 'output' });
     delete held.swept;
     onProgress({ stage: 'writing', percent: 55 });
     const final = await fresh(out);

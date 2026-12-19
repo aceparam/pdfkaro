@@ -23,7 +23,8 @@
 // When the result is not at least 1% smaller, the engine gives no file, and
 // the page says the file could not be made smaller.
 
-import { inspectPdf } from '../inspect';
+import { countJob, inspectPdf, spendBeforeWrite, spendOpening } from '../inspect';
+import type { OpeningAllowance } from '../opening';
 import { PackAllowance } from '../pack';
 import { freshQpdf, passwordFrom } from '../plain';
 import { passwordArgsFor, rawBatches, readDictionaries, readRawStreams, writeUpdate, type Dictionaries, type StreamReplacement } from '../qpdf-json';
@@ -74,10 +75,18 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   // Lossless pictures past the job's lossless work budget, left as they were (bound-fflate-packing, design decision 6).
   let pastBudget = new Set<string>();
   let count: RecompressCount;
+  let opening: OpeningAllowance;
+  // Whether picture batches were left unread because the job's openings ran out.
+  let openingsKept = false;
   {
     // Every dictionary, with no stream data. A JSON too large, or any problem, skips the pictures; the file is still
     // written again. The qpdf is held only in this block, so it is let go before the candidates' raw data is read.
     const listing = await freshQpdf(tools, file);
+    // The opening count (bound-object-streams), on the listing's instance before qpdf opens the file. One opening is
+    // always held back for the final write: past the rest, no more raw reads or picture batches are made, and what
+    // they would have changed is kept as it was, with the kept note.
+    opening = await countJob(listing, file, passwordArgs, tools);
+    spendOpening(opening);
     dicts = readDictionaries(listing, passwordArgs);
     limit = dicts ? pixelLimit(dicts.objects) : undefined;
     if (dicts && limit !== undefined) {
@@ -88,7 +97,8 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
     // The --recompress-flate count (bound-stream-unpacking, design decision 7), on the listing's qpdf: every Flate
     // stream but the picture candidates, whose raw data this job reads itself and counts when it keeps one as it was.
     // Pictures past the lossless work budget are held too: never read, they count at their dictionary bound.
-    count = await recompressProblem(listing, passwordArgs, dicts, new Set([...candidates.map(({ id }) => id), ...pastBudget]), file.length, tools);
+    const held = opening;
+    count = await recompressProblem(listing, passwordArgs, dicts, new Set([...candidates.map(({ id }) => id), ...pastBudget]), file.length, tools, () => spendBeforeWrite(held));
   }
   if (dicts && limit !== undefined) {
     max = dicts.max;
@@ -103,7 +113,17 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
       const fflate = needsLossless ? await need<Fflate>(tools, 'fflate') : undefined;
       const batches = rawBatches(candidates.map(({ id, dict }) => ({ id, length: statedLength(dict, objects) })));
       let done = 0;
-      for await (const batch of readRawStreams(() => freshQpdf(tools, file), passwordArgs, batches)) {
+      const held = opening;
+      // A batch is read only while one more opening and the final write's still fit the job's allowance.
+      const allowed: string[][] = [];
+      for (const batch of batches) {
+        if (!spendBeforeWrite(held)) {
+          openingsKept = true;
+          break;
+        }
+        allowed.push(batch);
+      }
+      for await (const batch of readRawStreams(() => freshQpdf(tools, file), passwordArgs, allowed)) {
         for (const [id, raw] of batch) {
           const found = byId.get(id);
           // readRawStreams gives only ids it was asked for; anything else is left alone.
@@ -137,11 +157,12 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
 
   // Past the count's budget, or with no listing, the file is written without --recompress-flate; past the lossless work
   // budget, some pictures were left as they were: either way the result says so.
-  if (count.over || pastBudget.size > 0) onProgress({ stage: 'kept' });
+  if (count.over || pastBudget.size > 0 || openingsKept) onProgress({ stage: 'kept' });
   onProgress({ stage: 'writing', percent: 75 });
   // The write's packing grant, counted on the listing before the replacements are handed to qpdf (bound-qpdf-packing).
   const pack = allowance.grant(compressPackCharge(count, dicts, replacements));
   // A fresh qpdf, once the reading ones are let go.
+  spendOpening(opening);
   const output = writeUpdate(await freshQpdf(tools, file), passwordArgs, max, replacements, losslessOptionsFor(count.over), undefined, pack);
   replacements.clear();
   // No 100% here: the result follows at once, and a full bar beside "Writing" would say the work is done before it is.

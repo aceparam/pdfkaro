@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { Deflate, Inflate } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PackAllowance } from '../../src/engines/pack';
-import type { Qpdf } from '../../src/engines/qpdf';
+import { OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import { decodeLossless, keepBelow, losslessOptions } from '../../src/engines/shrink';
 import {
   cutSteps,
@@ -42,7 +42,7 @@ import { strictPdf } from './strict-flate';
 import { countingLossless, countingStandIns, flatJpeg, frameOnlyJpeg, losslessData, paddedJpeg, photoJpeg, picturePdf, rawPdf, streamObject, type Placed } from './target-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
 import { splitWalked } from '../../src/workers/worker-core';
-import { inflateStreamKey as inflateStream } from './listing-estimate-helpers';
+import { decryptAesCbcKey as decryptAesCbc, inflateStreamKey as inflateStream } from './listing-estimate-helpers';
 
 // ---------------------------------------------------------------------------
 // Tools: qpdf with its whole-file writes counted, and everything else as the worker gives it.
@@ -67,7 +67,7 @@ async function countingQpdf(patch?: (path: string, data: Uint8Array) => Uint8Arr
   return qpdf;
 }
 // The browser's decompressor, which the worker always gives (the --recompress-flate count needs it, bound-stream-unpacking).
-const tools: EngineTools = { ...drawingTools, qpdf: () => countingQpdf(), inflateStream };
+const tools: EngineTools = { ...drawingTools, qpdf: () => countingQpdf(), inflateStream, decryptAesCbc };
 const withTools = (more: Partial<Record<string, () => Promise<unknown>>>): EngineTools => ({ ...tools, ...more }) as EngineTools;
 
 let fetchWatch: ReturnType<typeof watchFetch>;
@@ -629,6 +629,9 @@ describe('every file in the test set', () => {
   const withPassword = new Set(['password.pdf', 'compress-password.pdf']);
   // Files the engine cannot read, as every PDF tool says; their outcome is a fixed sentence.
   const unreadable = new Set(['damaged-xref.pdf', 'damaged-cut.pdf', 'not-a-pdf.pdf']);
+  // Turned away at reading by the opening count (bound-object-streams); a job sent it anyway stops with the
+  // output-limit failure before qpdf opens it.
+  const overOpening = new Set(['compress-json-bomb.pdf']);
 
   it.each(names)('%s: at or under each target, or the smallest made, or no file; checks pass', async (name) => {
     const file = fixture(name);
@@ -639,6 +642,10 @@ describe('every file in the test set', () => {
       try {
         result = await shrink(file, goal, { given });
       } catch (error) {
+        if (overOpening.has(name)) {
+          expect(error).toBeInstanceOf(OutputLimit);
+          continue;
+        }
         expect(unreadable.has(name), `${name} at ${goal}: ${(error as Error).message}`).toBe(true);
         expect((error as Error).message).not.toContain(password);
         continue;
@@ -794,7 +801,9 @@ describe('hostile files', () => {
     const result = await shrink(file, Math.floor(file.length / 10), { tools: withTools({ fflate: async () => ({ Inflate: CountingInflate, Deflate }) }) }).catch((error: Error) => error);
     expect(Date.now() - started).toBeLessThan(60_000);
     expect(inflated).toBeLessThan(64 * 1024 * 1024);
-    if (result instanceof Error) expect(result.message).toMatch(/^(qpdf could not write the new file \(exit \d+\)\.|The new file did not pass qpdf's check\.)$/);
+    // compress-json-bomb.pdf is over the opening count (bound-object-streams): the output-limit failure.
+    if (name === 'compress-json-bomb.pdf') expect(result).toBeInstanceOf(OutputLimit);
+    else if (result instanceof Error) expect(result.message).toMatch(/^(qpdf could not write the new file \(exit \d+\)\.|The new file did not pass qpdf's check\.)$/);
   }, 120_000);
 });
 

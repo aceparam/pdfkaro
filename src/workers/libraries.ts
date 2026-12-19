@@ -25,6 +25,7 @@ export const toolLibrary = {
   canvas: 'always',
   decodePicture: 'always',
   inflateStream: 'always',
+  decryptAesCbc: 'always',
 } as const satisfies Record<string, LibraryName | 'always'>;
 
 /** A key of the worker's `tools`. */

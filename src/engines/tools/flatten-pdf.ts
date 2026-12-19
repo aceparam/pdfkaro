@@ -32,7 +32,7 @@ import { outOfMemory } from '../../widget/memory';
 import { PackAllowance } from '../pack';
 import { pageUpdateWriter, readPages, treeDepthLimit, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
-import { oneFileLimit } from '../qpdf';
+import { oneFileLimit, OutputLimit } from '../qpdf';
 import { isDict, isRef, type Dict } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, InspectOutcome, Inspector } from '../types';
 
@@ -1081,12 +1081,14 @@ export const run: Engine<Options> = makeRun();
 /** Reads the file, and judges it with the job's own plan, so a file the job would turn away is turned away now. */
 export function makeInspect(bounds: Limits = limits): Inspector {
   return async (file, password, tools: EngineTools): Promise<InspectOutcome> => {
-    const { outcome } = await readPdf(file, password, tools);
+    const { outcome, allowance } = await readPdf(file, password, tools);
     if (outcome.kind !== 'ready') return outcome;
     let plainCopied: Uint8Array;
     try {
-      plainCopied = (await plainCopy(tools, file, password)).plain;
+      plainCopied = (await plainCopy(tools, file, password, allowance)).plain;
     } catch (error) {
+      // Past the reading's opening allowance (bound-object-streams): too many parts to check, as the reading says.
+      if (error instanceof OutputLimit) return { kind: 'unsupported', reason: 'too-many-parts' };
       // Running out of memory is said as that, not as a damaged file (as Remove a password and Sign PDF do).
       if (outOfMemory(error)) throw error;
       return { kind: 'damaged' };

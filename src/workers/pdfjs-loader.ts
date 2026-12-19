@@ -23,6 +23,10 @@ export function createPdfjsLoader(
 ): PdfjsLoader {
   let loading: Promise<unknown> | null = null;
   let failed = false;
+  // PDF.js's own worker, held here from the moment it starts (bound-object-streams, Build decision 50). Until its
+  // "ready" message it was reachable only through its own listener, and Firefox closed it, with no message and no
+  // error, when a garbage collection in this worker (a long reading) took it: no page of that file was ever drawn.
+  const held = new Set<NestedWorker>();
   let stop: (reason: Error) => void = () => {};
   const stopped = new Promise<never>((_, reject) => {
     stop = reject;
@@ -40,6 +44,7 @@ export function createPdfjsLoader(
         let port: NestedWorker;
         try {
           port = startWorker();
+          held.add(port);
         } catch (error) {
           imported.catch(() => {});
           failed = true;
@@ -74,13 +79,17 @@ export function createPdfjsLoader(
             if (failed) {
               // Ready, then failed before PDF.js arrived: end its worker, as for a failed import.
               port.terminate();
+              held.delete(port);
               throw new Error('PDF.js is unavailable in this worker.');
             }
+            // PDF.js holds it from here on, as its worker port, so the loader lets it go.
             pdfjs.GlobalWorkerOptions.workerPort = port;
+            held.delete(port);
             return pdfjs;
           },
           (error: unknown) => {
             port.terminate();
+            held.delete(port);
             throw error;
           },
         );
