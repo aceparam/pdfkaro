@@ -698,14 +698,49 @@ Compress PDF on each Image to PDF output of a PNG, and Merge PDF on that output 
 
 What changes: Merge PDF's output follows its input (+3 to +132 B where the picture is passed through or its profile repacked, −471 B for `grey-profile.png`); Compress PDF now makes `animated.png`'s output smaller (945 → 922 B; on `main` it gave no file), since the passed-through data packed by the PNG's maker can be packed again by qpdf; on `huge.png` (which `main` cannot convert) Compress PDF gives no file and shows the kept note, because its passed-through data, weighed 32 times for its predictor, passes the `--recompress-flate` budget. No job failed.
 
-## First build (task 4.1, not finished)
+## Ordinary sets on the built code (task 3.6)
 
-`npm run build` on this branch and on `main` (b860fc4), gzip level 9 as `npm run weigh` counts. `check:worker` passes (after commit 8255bd5 gave the step's size check its own sentence: the first build found it repeating `picture-pages.ts`'s marker sentence inside `picture-*.js`).
+Image to PDF's `run` with the real tools (`allTools`, the browser's decompressor stood in by Node's `DecompressionStream`), Node 22, one worker, after Build decision 18, with the figures of decision 4 as built (640 MiB, 48 a byte up to 8 MiB, then 4; packed-data weight 3; 16 MiB pdf-lib allowance). Units are what `counted` charges; time is the whole job.
+
+| Set | Files | Size | Path | Units of limit | Spare | Charged | Result | Time |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 60 phone screenshots (stop rule) | 60 | 11.5 MB | decoded | 923 M of 1,120 M (82.5%) | 17.5% | 11.5 MB | converted | 11.50 s |
+| 20 4K screenshots (stop rule) | 20 | 7.2 MB | decoded | 851 M of 1,046 M (81.4%) | 18.6% | 7.2 MB | converted | 9.45 s |
+| 20 photos of 12 MP RGB (stop rule) | 20 | 382.0 MB | passed through | 1,326 M of 2,602 M (51.0%) | 49.0% | 382.0 MB | converted | 19.77 s |
+| `huge.png` (stop rule) | 1 | 0.2 MB | passed through | 65 M of 684 M (9.5%) | 90.5% | 0.2 MB | ready at reading, converted | 1.24 s |
+| A 48 MP RGB PNG (single picture, stop rule) | 1 | 143.9 MB | passed through | 468 M of 1,649 M (28.4%) | 71.6% | 143.9 MB | ready, converted | 6.50 s |
+| A 16-bit RGBA PNG of 24 MP (single picture, stop rule) | 1 | 191.8 MB | decoded | 720 M of 1,841 M (39.1%) | 60.9% | 191.8 MB | ready, converted | 9.79 s |
+| 60 noisier phone screenshots (recorded) | 60 | 157.9 MB | decoded | 1,363 M of 1,705 M (79.9%) | 20.1% | 157.9 MB | converted | 20.60 s |
+| 20 noisier 4K screenshots (recorded) | 20 | 76.1 MB | decoded | 1,058 M of 1,378 M (76.8%) | 23.2% | 76.1 MB | converted | 13.71 s |
+| 20 RGBA photos of 12 MP (recorded; 10 run, shares for 20) | 10 | 403.8 MB | decoded | 3,623 M of 4,304 M for 20 (84.2%) | 15.8% | 807.6 MB for 20 | 10 converted | 26.74 s for 10 |
+| 120 MB of plain and RGBA PNGs (recorded) | 15 | 121.8 MB | both | 559 M of 1,561 M (35.8%) | 64.2% | 121.8 MB | converted | 8.66 s |
+
+No stop rule fires: no ordinary set is refused, each stop-rule set keeps at least 15% of its limit to spare (the least, the phone screenshots, 17.5%), and each runs under 30 s in Node. The whole run took 146 s.
+
+## Output pins and the full unit suite (task 3.7)
+
+The output pins that moved are named in the design's Build decision 10: `images-to-pdf.test.ts` "gives pdf-lib no text chunk …" (now watches `PngEmbedder.for`), `picture.test.ts` "refuses image data that inflates past the header …" (bounded by one 16 KiB piece), `sign-pdf.test.ts` "a 16-million-pixel gradient PNG …" (pdf-lib's `flateStream` no times, one level-1 pack by our writer) and `sign-pdf.test.ts`'s `pictureParts` calls (the new third argument). `palette-escapes.png` joins the outcome tables of `picture.test.ts` and `sign-pdf.test.ts` (ready, 2,048 pixels). `webp-tiff-to-pdf.test.ts` needed no change. No assertion was loosened.
+
+`npm test` in full after Build decision 18: 176 files, 4,923 tests passed, none failed or skipped, in 1,349 s (22 min 30 s wall, 69 min 50 s of CPU), against about 1,790 s recorded for `bound-fflate-packing`.
+
+## Build (task 4.1)
+
+`npm run build`, `npm run build:all` and `npm run build:harness` after Build decision 18, one after another; gzip level 9 as `npm run weigh` counts, against `main` (b860fc4). `check:worker` passes on `dist/` and `dist-all/` (after commit 8255bd5 gave the step's size check its own sentence: the first build found it repeating `picture-pages.ts`'s marker sentence inside `picture-*.js`). `weigh` passes on both.
 
 - Built files: 71 on both, the same names apart from hashes; no file added.
-- `picture-*.js`: 4,106 → 6,260 B (+2,154 B, under the 2.5 KB stop rule). `picture-pages-*.js` 867 → 1,019 B. `picture-thumbnail-*.js` 548 → 547 B.
-- `ToolWorkspace-*.js` 39,725 → 39,820 B (+95 B, the `failures.ts` change). Tool worker 8,743 → 8,742 B.
-- Before a pick: `/jpg-to-pdf`, `/png-to-pdf` and `/image-to-pdf` 80.3 / 80.3 / 80.2 KB → 80.4 / 80.4 / 80.3 KB (the new `tooLarge` words in the island's props); every other page unchanged.
-- `weigh`'s most fetched after a pick: 2,144.8 → 2,147.9 KB (57 files).
+- `picture-*.js`: 4,106 → 6,205 B (+2,099 B, under the 2.5 KB stop rule; the first build, with the hex lookup, was 6,260 B). `picture-pages-*.js` 867 → 1,019 B. `picture-thumbnail-*.js` 548 → 548 B. `zlib-*.js` 2,280 → 2,280 B.
+- Engines: `images-to-pdf-*.js` 651 → 1,024 B; `sign-pdf-*.js` 3,548 → 3,939 B.
+- `ToolWorkspace-*.js` 39,725 → 39,820 B (+95 B, the `failures.ts` change). Tool worker 8,743 → 8,739 B.
+- Before a pick: `/jpg-to-pdf`, `/png-to-pdf` and `/image-to-pdf` 80.3 / 80.3 / 80.2 KB → 80.4 / 80.4 / 80.3 KB (the new `tooLarge` words in the island's props); every other page unchanged (`weigh`'s page table compared line by line).
+- `weigh`'s most fetched after a pick: 2,144.8 → 2,148.1 KB (57 files), the same on `dist-all/`.
+- `check:csp`, `check:seo` and `check:harness` pass on `dist/` and `dist-all/`.
 
-Not run because of the stop: the ordinary sets on the real job path (3.6), the full unit suite (3.7), `build:all`, `build:harness`, `check:base`, `check:csp`, `check:seo`, the browser tests (6.1, 7.1) and the screenshots (8.1).
+## Browser tests (tasks 6.1 and 7.1)
+
+Run one at a time against the three builds of task 4.1, `-- --trace off`, Chromium, with Firefox installed on this machine for the Firefox arm (Playwright's Firefox 155.0, build v1543).
+
+- New in `images-to-pdf.spec.ts`, "the picture work budget" (phone and desktop): several files past the budget (`small.png` and two 9,000 × 9,000 RGBA PNGs of one colour, each ready alone) say "These files would take this tool past what it can convert in one go. Convert fewer files at a time." within 5 s of the press, the failure heading takes focus, "Go back to your files" gives the same list in the same order with focus on the main button, and with the two removed the job gives a PDF; one file listed (a 15,000 × 15,000 RGB PNG of one colour with a byte after its zlib stream: ready at reading, refused by the strict check, counted again as decoded: 170.7 M units as passed through, 845.7 M as decoded, against a limit of 705.2 M) names it with the one-file sentence, and going back keeps it with the main button working; a lone 20,000 × 20,000 RGBA header refused when read, its row "Too large to convert", its sentence in the status line, "Leave this file out" with others and "Choose another file" alone; a 5,000 × 5,000 RGB PNG with its data cut short listed as ready, then marked damaged by the job with its notice and the other files kept. 8 passed (2.3, 5.2, 1.7 and 1.3 s on a phone).
+- New `png-passthrough.spec.ts` (desktop and Firefox; `playwright.config.ts`'s Firefox match gains it): a 200 × 300 RGB PNG (180,300 bytes unpacked, past 128 KiB) on `/png-to-pdf` passes through (`/Predictor 15`) and its PDF reads strictly; the same with a byte after its zlib stream is decoded (no `/DecodeParms`) and reads strictly; on `/merge-pdf` a PDF whose object stream unpacks to 300 KB reads as one page. 6 passed, 3 in each browser.
+- `images-to-pdf.spec.ts` in full: 56 passed (59 s). `sign-pdf.spec.ts`: 74 passed (1.7 min). `webp-tiff-to-pdf.spec.ts` (`all-phone`, `all-desktop`): 41 passed (40 s).
+- Task 7.1: `uniform-requests.spec.ts` for `/jpg-to-pdf`, `/png-to-pdf`, `/image-to-pdf`, `/sign-pdf` and, in the full build, `/webp-to-pdf` and `/tiff-to-pdf`: 6 passed (1.6 min), with `tool-files.ts` and `request-record.ts` unchanged from `main`, so the request lists are unchanged. The no-upload tests of the three tools' own specs passed in the runs above; `no-upload.spec.ts` 6 passed.
+
