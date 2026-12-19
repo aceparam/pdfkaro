@@ -333,13 +333,6 @@ const validDepths: Record<number, number[]> = { 0: [1, 2, 4, 8, 16], 2: [8, 16],
 export type PngWalkOk = { kind: 'ok'; chunks: PngChunk[]; width: number; height: number; colourType: number; depth: number; interlaced: boolean; size: number };
 type PngWalk = PngWalkOk | { kind: 'damaged' };
 
-/**
- * Walks a PNG's chunks from IHDR to IEND. CRCs are not checked, as browsers do not refuse on them. A PNG is damaged when,
- * before IEND, a second IHDR, PLTE or tRNS appears, a PLTE or tRNS comes after the first IDAT, or the IDAT chunks are not
- * consecutive (bound-png-embedding, design decision 5): pdf-lib's decoder takes the last of each and joins every IDAT
- * wherever it sits, while the passed-through path takes the first and the joined run, so every reader must agree. The
- * checks are made in the one pass, with flags.
- */
 /** Whether a tRNS chunk of `length` bytes is one the PNG standard allows for `colourType`. */
 function trnsFits(colourType: number, length: number): boolean {
   if (colourType === 3) return length <= 256;
@@ -348,6 +341,13 @@ function trnsFits(colourType: number, length: number): boolean {
   return false;
 }
 
+/**
+ * Walks a PNG's chunks from IHDR to IEND. CRCs are not checked, as browsers do not refuse on them. A PNG is damaged when,
+ * before IEND, a second IHDR, PLTE or tRNS appears, a PLTE or tRNS comes after the first IDAT, or the IDAT chunks are not
+ * consecutive (bound-png-embedding, design decision 5): pdf-lib's decoder takes the last of each and joins every IDAT
+ * wherever it sits, while the passed-through path takes the first and the joined run, so every reader must agree. The
+ * checks are made in the one pass, with flags.
+ */
 function walkPng(bytes: Uint8Array): PngWalk {
   if (bytes.length < 8 + 25 || !pngSignature.every((byte, index) => bytes[index] === byte)) return { kind: 'damaged' };
   if (u32(bytes, 8) !== 13 || !startsWith(bytes, 12, 'IHDR')) return { kind: 'damaged' };
@@ -782,7 +782,7 @@ export async function encodeJpeg(
 
 /**
  * A file's units and charged bytes against the shared picture work budget, from its header alone: a PNG's on its
- * header's path, a JPG's colour profile charged nothing (JPG data earns nothing); undefined for any other file, or one
+ * header's path, a JPG charged its colour profile's bytes (its data earns nothing); undefined for any other file, or one
  * that cannot be read (design decision 4).
  */
 export function pictureUnits(file: Uint8Array): { units: number; charged: number } | undefined {
