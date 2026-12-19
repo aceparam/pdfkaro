@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { countOpening } from '../../src/engines/inspect';
 import { maxObjectNumber, ObjectStreamCounter, readingOpenings, unpackCounted } from '../../src/engines/opening';
 import { allTools } from './engine-loads-helpers';
-import { basePlain, buildPdf, count, doubledLength, indirectLength, MiB, objstm, openingTools, padding, rawPdf, unitsOf } from './opening-helpers';
+import { appendSections, basePlain, buildPdf, count, doubledLength, indirectLength, MiB, objstm, openingTools, padding, rawPdf, unitsOf } from './opening-helpers';
 import { damagedCopy } from './repair-helpers';
 import { makeQpdf } from './stamp-helpers';
 
@@ -236,3 +236,78 @@ function freeThenObjects(free: number, from: number, pad: number): Uint8Array {
   parts.push(latin1(`${xrefNum} 0 obj\n<< /Type /XRef /W [1 4 4] /Index [${index.join(' ')}] /Size ${from + free} /Root 1 0 R /Filter /FlateDecode /Length ${data.length} >>\nstream\n`), data, latin1(`\nendstream\nendobj\nstartxref\n${at}\n%%EOF\n`));
   return new Uint8Array(Buffer.concat(parts));
 }
+
+describe('an object stream whose /Type, /N or /First is given by reference (stage 2 round 2, code review)', () => {
+  // qpdf resolves each of them and still parses every object from its own offset, so a lead that opens a comment or a
+  // string cannot hide the objects after it from qpdf. The count resolves none of them: such a stream is charged its
+  // bound in doubt (Build decision 45). On round 1's code each was counted as one run, 25.6 M units of 140 M, and read
+  // as ready in 4.6 to 5.6 s.
+  function hidden(keys: number, lead: string, extra: string): Uint8Array {
+    const header = `11 0 12 ${lead.length} `;
+    const first = header.length + 1;
+    const packed = deflateSync(latin1(`${header}\n${lead}<<${'/a 0'.repeat(keys)}>>`), { level: 9 });
+    const plain: [number, string][] = [[1, '<< /Type /Catalog /Pages 2 0 R /X 12 0 R >>'], ...basePlain.slice(1), [7, '2'], [8, String(first)], [9, '/ObjStm']];
+    return buildPdf({ plain, streams: [{ num: 10, packed, n: 2, first, dictExtra: extra, members: [[11, 0], [12, 1]] }] });
+  }
+  const shapes: [string, string][] = [
+    ['an indirect /N', '/N 7 0 R'],
+    ['an indirect /First', '/First 8 0 R'],
+    ['an indirect /Type', '/Type 9 0 R'],
+  ];
+  for (const [name, extra] of shapes)
+    for (const lead of ['% ', '( '])
+      it(`${name} after ${JSON.stringify(lead)}: over`, async () => {
+        expect(await count(hidden(400_000, lead, extra))).toMatchObject({ kind: 'over' });
+      }, 60_000);
+
+  it('qpdf resolves an indirect /N and /First and reads object 12 from its own offset', async () => {
+    const file = hidden(3, '% ', '/N 7 0 R /First 8 0 R');
+    const { code, out } = await qpdfSays(file, ['--show-object=12']);
+    expect(code).not.toBe(2);
+    expect(out).toContain('/a 0');
+  });
+
+  it('the same stream with direct values and a clean first object is counted object by object, within', async () => {
+    expect((await count(hidden(3, 'null ', ''))).kind).toBe('within');
+  });
+});
+
+describe('older sections that place the same numbers elsewhere (stage 2 round 2, architect)', () => {
+  // Two cross-reference streams list the same 8,000,000 numbers as in use, the older one at another offset. The walk
+  // kept every second place in a Map, filled before any header was checked: 8.9 s and about 1 GB on round 1's code,
+  // against 1.9 s and 148 MB when both give the same offset. The extra places are now capped (Build decision 46).
+  const count8m = 8_000_000;
+  function twoSections(older: number, newer: number): Uint8Array {
+    const rowsAt = (offset: number) => {
+      const rows = Buffer.alloc(count8m * 9);
+      for (let i = 0; i < count8m; i++) {
+        rows[i * 9] = 1;
+        rows.writeUInt32BE(offset, i * 9 + 1);
+      }
+      return rows;
+    };
+    const base = buildPdf({ plain: [...basePlain, padding(34 * MiB)] });
+    const once = appendSections(base, 1, { first: 100, count: count8m, rows: rowsAt(older) });
+    return appendSections(once, 1, { first: 100, count: count8m, rows: rowsAt(newer) });
+  }
+  const timed = async (file: Uint8Array) => {
+    const started = performance.now();
+    const answer = await count(file);
+    return { ms: performance.now() - started, kind: answer.kind };
+  };
+
+  it('takes no longer than the same shape with one place for each number', async () => {
+    const same = twoSections(200, 200);
+    const apart = twoSections(100, 200);
+    let reference = Infinity;
+    let shape = Infinity;
+    for (let round = 0; round < 2; round++) {
+      reference = Math.min(reference, (await timed(same)).ms);
+      const result = await timed(apart);
+      shape = Math.min(shape, result.ms);
+      expect(['over', 'unreadable']).toContain(result.kind);
+    }
+    expect(shape).toBeLessThan(1.5 * reference + 500);
+    expect(shape).toBeLessThan(10_000);
+  }, 180_000);
+});

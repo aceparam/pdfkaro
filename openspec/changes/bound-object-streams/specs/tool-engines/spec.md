@@ -58,6 +58,11 @@ Each stream SHALL be charged once: 16 units per unpacked byte times its predicto
 - **WHEN** an object nests past 64 levels, or a dictionary holds more than 4,096 keys
 - **THEN** the rest of that object is charged as one-byte tokens, and every further key as repeated
 
+#### Scenario: An object stream described by reference
+
+- **WHEN** an object stream's `/Type`, `/N` or `/First` is given by reference, and its first object opens a comment or a string
+- **THEN** the stream is charged its bound in doubt, and a file whose hidden objects pass the budget is turned away as too large inside to check
+
 ### Requirement: A stream that fails to unpack is charged closed
 
 A stream that fails to unpack SHALL be charged what was counted plus the bound of the packed bytes it did not accept, unless a fresh decompressor given exactly the bytes before a place matching its output's Adler-32 closes cleanly there, which proves junk after a clean end. (SPEC.md: Privacy, limits and security)
@@ -89,6 +94,11 @@ The count SHALL read sections newest first, the first entry for an object number
 
 - **WHEN** a section places an object stream's number twice, the first at a 256 MiB stream
 - **THEN** the 256 MiB stream is charged and the file is turned away as too large inside to check
+
+#### Scenario: Older sections that place many numbers elsewhere
+
+- **WHEN** two cross-reference streams list the same 8,000,000 numbers as in use at different offsets
+- **THEN** at most 1,048,576 extra places are held, the chain past that is read by the raw-byte scan, and the count takes no longer than the same file with one place for each number
 
 ### Requirement: A chain the count cannot read
 

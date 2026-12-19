@@ -996,6 +996,57 @@ class Adler {
 /** Object numbers the walk reads: 0 to 8,388,607, the most ISO 32000 allows; an entry past them is over (stage 2, M5). */
 export const maxObjectNumber = 8_388_608;
 
+/** The most places older sections may give besides each number's applying entry, in all (Build decision 46). */
+export const maxExtraPlaces = 1_048_576;
+
+/**
+ * Places older sections give besides an applying entry's own, as (number, place) pairs in a typed array grown by
+ * doubling to at most `maxExtraPlaces` pairs (8 MiB). Read back by number once the walk is done, through a sorted copy
+ * made on the first read; repeats are dropped by the reader.
+ */
+class ExtraPlaces {
+  private pairs = new Uint32Array(0);
+  private length = 0;
+  private sorted: Float64Array | undefined;
+
+  /** Adds a pair; false past `maxExtraPlaces`. */
+  push(num: number, place: number): boolean {
+    if (this.length >= maxExtraPlaces) return false;
+    if (this.length * 2 >= this.pairs.length) {
+      const grown = new Uint32Array(Math.max(64, this.pairs.length * 2));
+      grown.set(this.pairs);
+      this.pairs = grown;
+    }
+    this.pairs[this.length * 2] = num;
+    this.pairs[this.length * 2 + 1] = place;
+    this.length++;
+    this.sorted = undefined;
+    return true;
+  }
+
+  /** Every place recorded for `num`, in order. */
+  of(num: number): number[] {
+    if (this.length === 0) return [];
+    if (!this.sorted) {
+      const keys = new Float64Array(this.length);
+      for (let i = 0; i < this.length; i++) keys[i] = this.pairs[i * 2]! * 2 ** 32 + this.pairs[i * 2 + 1]!;
+      this.sorted = keys.sort();
+    }
+    const keys = this.sorted;
+    const low = num * 2 ** 32;
+    let lo = 0;
+    let hi = keys.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (keys[mid]! < low) lo = mid + 1;
+      else hi = mid;
+    }
+    const places: number[] = [];
+    for (let i = lo; i < keys.length && keys[i]! < low + 2 ** 32; i++) places.push(keys[i]! - low);
+    return places;
+  }
+}
+
 /**
  * The applying entry for each object number, held in typed arrays by number (8 MiB and 32 MiB at `maxObjectNumber`),
  * grown by doubling: a `Map` refuses its 16,777,217th entry, which a crafted chain of free entries reached (stage 2,
@@ -1169,14 +1220,18 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
   // Offsets are held in 32 bits: a file of 4 GiB or more is left to tiered doubt.
   if (first === undefined || file.length >= 0xffff_ffff) return 'unreadable';
   const table = new EntryTable();
-  // Every place an older section gives besides the applying entry's own (at most one a section, so at most 64): the
-  // applying entry's place is its field, so most numbers store nothing more (a set for every number made the walk of
-  // a file of 585,000 objects about 0.1 s slower).
-  const morePlaces = new Map<number, number[]>();
+  // Every place an older section gives besides the applying entry's own: the applying entry's place is its field, so
+  // most numbers store nothing more (a set for every number made the walk of a file of 585,000 objects about 0.1 s
+  // slower). They are held as (number, place) pairs in one typed array, at most `maxExtraPlaces` in all; past it the
+  // chain goes to tiered doubt (stage 2 round 2, Build decision 46: a Map of them held about 870 MB from 34 MB).
+  const extra = new ExtraPlaces();
+  let crowded = false;
   const placesOf = (num: number): number[] => {
     if (table.kindOf(num) !== 1) return [];
     const own = table.fieldOf(num);
-    return [...(own < file.length ? [own] : []), ...(morePlaces.get(num) ?? [])];
+    const places = own < file.length ? [own] : [];
+    for (const place of extra.of(num)) if (!places.includes(place)) places.push(place);
+    return places;
   };
   let trailer: Map<string, Direct> | undefined;
   const seen = new Set<number>();
@@ -1207,10 +1262,9 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
     const applying = table.kindOf(num);
     if (applying !== -1) {
       // Only an in-use number's places are read back (`placesOf`).
-      if (kind === 1 && applying === 1 && a < file.length && a !== table.fieldOf(num)) {
-        const others = morePlaces.get(num);
-        if (!others) morePlaces.set(num, [a]);
-        else if (!others.includes(a)) others.push(a);
+      if (kind === 1 && applying === 1 && a < file.length && a !== table.fieldOf(num) && !extra.push(num, a)) {
+        crowded = true;
+        return false;
       }
       return true;
     }
@@ -1243,7 +1297,7 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
           }
           const kind = file[e + 17];
           if (kind !== 110 && kind !== 102) return 'unreadable';
-          if (!add(from + k, kind === 110 ? 1 : 0, offset, false)) return refused ? done() : 'over';
+          if (!add(from + k, kind === 110 ? 1 : 0, offset, false)) return refused ? done() : crowded ? 'unreadable' : 'over';
         }
       }
       const stm = dict.get('XRefStm');
@@ -1333,7 +1387,7 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
         }
       }
       if (run.over) return 'over';
-      if (stop) return refused ? done() : 'over';
+      if (stop) return refused ? done() : crowded ? 'unreadable' : 'over';
     }
     if (hybrid.has(at)) continue;
     const prev = dict.get('Prev');
@@ -1568,11 +1622,18 @@ async function countList(candidates: Candidate[], run: Run, tools: OpeningTools,
 async function countOne(candidate: Candidate, data: Uint8Array, run: Run, tools: OpeningTools): Promise<boolean> {
   const { steps } = candidate;
   if (!run.charge(streamUnits + objectUnits * objectCount(candidate.dict))) return false;
-  // A stream qpdf reads objects from (`/Type /ObjStm` with whole numbers for `/N` and `/First`) is counted object by
-  // object; any other (a cross-reference stream the scan found, or one qpdf refuses as an object stream) is counted
-  // as one run of tokens, which charges at least what qpdf does with it.
+  // A stream qpdf reads objects from (`/Type /ObjStm` with direct whole numbers for `/N` and `/First`) is counted object
+  // by object. A stream with neither `/First` nor a `/Type` other than a direct name (a cross-reference stream) is
+  // counted as one run of tokens, which charges at least what qpdf does with it. Any other stream may be one qpdf reads
+  // objects from by values the count does not resolve (an indirect `/Type`, `/N` or `/First`, which qpdf resolves and
+  // then parses each object from its own offset), so it is charged its bound in doubt (stage 2 round 2, Build decision
+  // 45).
   const { dict } = candidate;
+  // A header or object that does not read as qpdf parses it: the stream's bound in doubt (stage 2, code review M4).
+  const inDoubt = () => run.charge(boundOf(candidate.data, steps, true, objectCount(candidate.dict)));
   const objectStream = nameIn(dict.get('Type')) === 'ObjStm' && isNumber(dict.get('N')) && Number.isInteger(dict.get('N')) && (dict.get('N') as number) >= 0 && isNumber(dict.get('First')) && Number.isInteger(dict.get('First'));
+  const oneRun = !dict.has('First') && (!dict.has('Type') || nameIn(dict.get('Type')) !== undefined);
+  if (!objectStream && !oneRun) return inDoubt();
   const reader = objectStream ? new ObjectStreamCounter(objectCount(dict), dict.get('First')) : new ObjectStreamCounter(0, 0);
   const { counter } = reader;
   let charged = 0;
@@ -1581,8 +1642,6 @@ async function countOne(candidate: Candidate, data: Uint8Array, run: Run, tools:
     charged = counter.units;
     return run.charge(units);
   };
-  // A header or object that does not read as qpdf parses it: the stream's bound in doubt (stage 2, code review M4).
-  const inDoubt = () => run.charge(boundOf(candidate.data, steps, true, objectCount(candidate.dict)));
   const undo = steps.columns > 0 ? new RowUndo(steps.columns) : undefined;
   const take = (chunk: Uint8Array): boolean => {
     if (!run.charge(chunk.length * byteUnits * steps.weight)) return false;

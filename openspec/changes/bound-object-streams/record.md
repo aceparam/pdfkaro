@@ -104,3 +104,13 @@ At 9e5ec51 every check passed, and the full e2e run gave 1,792 passed, 4 skipped
 After stage 2, round 1, every check passed. `npm run lint` and `npm run check` gave 0 errors. `npm test` passed as above. `npm run build`, `npm run build:harness` and `npm run build:all` built. `npm run weigh`, `check:worker`, `check:csp`, `check:seo`, `check:harness`, `check:base` and `npm run spec` (35 passed) passed.
 
 The e2e run covered the tools touched, with `--trace off`: `opening`, `repair-pdf`, `thumbnail-cap`, `rotate-pdf`, `compress-pdf`, `compress-to-target`, `unlock-pdf`, `protect-pdf`, `flatten-pdf`, `fill-pdf-form`, `no-upload`, `uniform-requests`, `listing-estimate`, `repack`, `stream-filters` and `page-tree`, published and `all-*` projects, Chromium, the phone size and Firefox. It gave 592 passed and 2 skipped in 21.8 min. The two skipped are the Chromium-only timing of the A5-style files in Firefox, skipped by design. The new Remove a password job on Protect's output of `pages-500.pdf` passed on the phone, desktop and Firefox projects.
+
+# Stage 2, round 2 (Build decisions 45 and 46)
+
+`inspect-*.js` 21,673 B gzip level 9 (13,180 B on `main`); `weigh`'s most fetched after a pick 2,157.1 KB; 71 built files. `npm run lint` and `npm run check` gave 0 errors, and every build, site check and `npm run spec` (35) passed.
+
+`npm test`: unit and astro 175 files, 5,213 passed (1,173.6 s). `timed`: 33 of 34 passed (1,111.0 s). The one failure is B1's fixed 10 s ceiling, at 10,072 ms best of three; its same-run bound passed (`main`'s path 4.67 s + the count 6.40 s). Alone it took 10.6 s here and 11.4 s on round 1's code (9c91657). The count alone took 7.25 s here and 7.37 s on 9e5ec51's code, both with 99,904 decompressor starts, against 4.9 s for 9e5ec51 when it was first recorded. Node's own zlib (`processChunk`) is most of the time. The ceiling is not loosened.
+
+Reading times re-measured (Build decision 20): the 585,000-dictionary file 5,233–5,243 → 5,763–5,765 ms, the packed 120,000-page file 2,063–2,098 → 2,262–2,294 ms, and its AES-256 copy 1,883–1,958 → 2,373–2,436 ms.
+
+After the e2e run, the `timed` file of readings that stay ready, run alone, failed B1 again: reading 10,449 ms, `main`'s path 4,602 ms, count 6,040 ms. P1, UDICT4 and the encrypted file passed. The e2e run gave 495 passed and 2 skipped (Chromium-only timings in Firefox, by design) in 20.4 min, for `opening`, `compress-pdf`, `compress-to-target`, `rotate-pdf`, `repair-pdf`, `protect-pdf`, `unlock-pdf`, `flatten-pdf`, `fill-pdf-form`, `uniform-requests`, `no-upload` and `thumbnail-cap`.
