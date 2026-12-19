@@ -22,7 +22,7 @@ A PNG SHALL reach pdf-lib's decoder only on the shared step's decode path, rebui
 #### Scenario: Palette and transparency chunks a PNG cannot hold
 
 - **WHEN** a 1 by 1 palette PNG with a 99 MB PLTE, a PNG with 257 palette entries or a 7-byte PLTE, a palette PNG with 257 bytes of tRNS, a grey PNG with 3 bytes of tRNS, an RGB PNG with 5, or an RGBA or grey-alpha PNG with any tRNS is listed
-- **THEN** it is shown as damaged when read, before pdf-lib copies any of its chunks, and a job sent it stops with the file named
+- **THEN** it is shown as damaged when read, before pdf-lib copies any of its chunks, and a job sent it fails before pdf-lib is given any of it
 
 ### Requirement: Very large pictures
 
