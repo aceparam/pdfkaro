@@ -2,7 +2,7 @@
 
 ### Requirement: PNG pictures reach a PDF through one bounded step
 
-Every PNG an engine puts into a PDF SHALL go through the shared PNG step. No engine SHALL call pdf-lib's `embedPng`, only the shared step SHALL use `PngEmbedder`, and no picture engine SHALL pack with pdf-lib's `flateStream` itself. The step SHALL hand pdf-lib's own packing at most 32 MiB a job, SHALL import pdf-lib as types only, and SHALL fetch no file of its own. (CLAUDE.md entries 68 to 70)
+Every PNG an engine puts into a PDF SHALL go through the shared PNG step. No engine SHALL call pdf-lib's `embedPng`, only the shared step SHALL use `PngEmbedder`, and no picture engine SHALL pack with pdf-lib's `flateStream` itself. The step SHALL hand pdf-lib's own packing at most 16 MiB a job, SHALL import pdf-lib as types only, and SHALL fetch no file of its own. (CLAUDE.md entries 68 to 70)
 
 #### Scenario: The guard runs
 
@@ -12,7 +12,7 @@ Every PNG an engine puts into a PDF SHALL go through the shared PNG step. No eng
 #### Scenario: The capture test runs
 
 - **WHEN** every picture engine runs on every picture fixture and the crafted shapes, with pdf-lib's decoder, its packing and `flateStream` wrapped for the whole job
-- **THEN** at most 32 MiB a job is packed by pdf-lib, every `flateStream` call is inside its packing of a decoded picture, no colour profile is packed by it, and no passed-through PNG is given to pdf-lib's decoder
+- **THEN** at most 16 MiB a job is packed by pdf-lib, every `flateStream` call is inside its packing of a decoded picture, no colour profile is packed by it, and no passed-through PNG is given to pdf-lib's decoder
 
 #### Scenario: The built files
 

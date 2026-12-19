@@ -70,7 +70,7 @@ A plain PNG SHALL be passed through only when the browser's strict decompressor 
 
 ### Requirement: Packing a PNG is bounded
 
-A decoded PNG SHALL be packed by pdf-lib's own packing only while the job's pdf-lib packing budget, 32 MiB of colour and alpha data, holds the whole picture. Otherwise it SHALL be packed at level 1 by the site's own writer, into the same image and soft-mask dictionaries. Every colour profile SHALL be packed at level 1 by the site's own writer. (CLAUDE.md entries 68 to 70)
+A decoded PNG SHALL be packed by pdf-lib's own packing only while the job's pdf-lib packing budget, 16 MiB of colour and alpha data, holds the whole picture. Otherwise it SHALL be packed at level 1 by the site's own writer, into the same image and soft-mask dictionaries. Every colour profile SHALL be packed at level 1 by the site's own writer. (CLAUDE.md entries 68 to 70)
 
 #### Scenario: Ordinary pictures
 
@@ -80,11 +80,11 @@ A decoded PNG SHALL be packed by pdf-lib's own packing only while the job's pdf-
 #### Scenario: Pictures that pack slowly
 
 - **WHEN** RGBA PNGs of identical two-valued rows (153 KB each, about 137 MiB unpacked) are converted, as many as the picture work budget holds
-- **THEN** pdf-lib packs at most 32 MiB of them, and the job ends within its same-run reference bound and under 30 s in Node
+- **THEN** pdf-lib packs at most 16 MiB of them, and the job ends within its same-run reference bound and under 30 s in Node
 
 ### Requirement: A job's picture work is bounded
 
-A file's picture work SHALL be counted from its header before any of its data is inflated, at reading and in the job. A file past the limit for it alone SHALL be refused at reading. A job past its limit SHALL stop with the over-budget words before any picture is inflated or decoded, keeping the list. A PNG counted as passed through that is then decoded SHALL be counted again as decoded. (SPEC.md: Privacy, limits and security; States every tool handles; CLAUDE.md entry 70)
+A file's picture work SHALL be counted from its header before any of its data is inflated, and the limit SHALL grow only with PNG image data, never JPG data or dropped chunks. A file past the limit alone SHALL be refused at reading, and a PNG over 64 MiB unpacked SHALL NOT be inflated at reading. A job past its limit SHALL stop with the over-budget words before any picture is inflated, keeping the list. (SPEC.md: Privacy, limits and security; States every tool handles; CLAUDE.md entry 70)
 
 #### Scenario: A header that claims a huge picture
 
@@ -101,9 +101,24 @@ A file's picture work SHALL be counted from its header before any of its data is
 - **WHEN** one file is listed and the job finds it past the budget, as when a plain PNG fails the strict check and is counted again as decoded
 - **THEN** the page says "<name> would take this tool past what it can convert in one go. Save a copy with fewer pixels, and add the copy." and the list is as it was
 
+#### Scenario: Padding does not buy work
+
+- **WHEN** a 10 MB JPG, a PNG with a 10 MB chunk the step drops and a PNG of 10 MB of stored random image data are listed with crafted slow PNGs up to the budget, and "Convert and download" is pressed
+- **THEN** the JPG and the dropped chunk add nothing to the limit, the random data adds at most its capped share, and the job ends within its same-run reference bound and under 30 s in Node
+
+#### Scenario: A large damaged PNG
+
+- **WHEN** a PNG of more than 64 MiB unpacked whose data is cut short is listed beside other pictures
+- **THEN** it is listed as ready with nothing inflated, and when "Convert and download" is pressed the page goes back to the list with that file marked damaged and its damaged notice, the other files kept
+
+#### Scenario: Data after a stream
+
+- **WHEN** a 16 by 16 PNG whose image data holds its stream and then 32 MiB of other bytes is listed
+- **THEN** it is read in under a second, and when converted it is decoded, not passed through
+
 #### Scenario: Ordinary sets still convert
 
-- **WHEN** 60 phone screenshots of 1,170 by 2,532 RGBA pixels, 20 screenshots of 3,840 by 2,160 RGBA pixels, or the other ordinary sets named in the change's design are converted
+- **WHEN** 60 phone screenshots of 1,170 by 2,532 RGBA pixels, 20 screenshots of 3,840 by 2,160 RGBA pixels, 20 photos of 4,000 by 3,000 RGB pixels saved as PNG, or the other ordinary sets named in the change's design are converted
 - **THEN** none is refused, each has at least 15% of its limit to spare, and each gives a PDF
 
 #### Scenario: Requests stay as they were

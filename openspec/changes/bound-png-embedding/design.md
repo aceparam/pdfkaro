@@ -14,7 +14,8 @@ See proposal.md, "Why", for the callers and the measurements. What pdf-lib 2.11.
 
 Our code before the call:
 
-- `pngDataFits` checks that the IDAT data inflates to no more than the header's size plus 1 KiB. It inflates at reading (`images-to-pdf.ts:50`, `webp-tiff-to-pdf.ts:101`) and in the job, up to whatever size the header claims.
+- `pngDataFits` checks that the IDAT data inflates to no more than the header's size plus 1 KiB. It inflates at reading (`images-to-pdf.ts:50`, `webp-tiff-to-pdf.ts:101`) and in the job, up to whatever size the header claims, in pushes of 1 KiB.
+- **It is quadratic on data after the stream** (stage 1 round 2, M2). Once the final block has ended, fflate 0.8.3's `Inflate` no longer consumes input, so each further `push` copies all the input held so far into a new array (`Inflate.prototype.e`). `pngDataFits` pushes every remaining byte, so a tiny PNG with 32 MiB of junk after its stream inside its IDAT had pushed only 14.3 MiB after 60 s in Node (`png/r2/junk.mjs`). This is on `main`, at reading, in Image to PDF and WebP and TIFF to PDF. Sign PDF is spared by `pictureWork`'s packed-data bound (packed data at most its size plus 1/8,192 and 4 KiB), which calls such a file damaged before it is inflated.
 - `pngForPdf` keeps only IHDR, PLTE, tRNS, IDAT and IEND.
 - Sign PDF also charges `pdfLibWork` against 512 MiB.
 - `addPicturePage` packs each colour profile with `doc.context.flateStream` (`picture-pages.ts:96`): level 6, outside every budget.
@@ -29,8 +30,8 @@ The bounds `bound-fflate-packing` set:
 ## Goals / Non-Goals
 
 **Goals:**
-- No crafted picture or set of pictures makes a picture job run past about 30 s in Node in any tool that embeds PNGs.
-- No crafted PNG holds a file's row on "Getting ready" past a few seconds.
+- No crafted picture or set of pictures makes a picture job run past about 30 s in Node in any tool that embeds PNGs while the job's PNG data is 8 MiB or less, and past that it grows by at most about 0.1 s for each further MB of PNG data (decision 4, "Time"). JPG data and chunks the step drops add nothing.
+- No crafted PNG holds a file's row on "Getting ready" past a few seconds: at reading nothing larger than 64 MiB unpacked is inflated, and nothing after a stream's end is pushed (decision 4, "When it is counted").
 - Ordinary pictures give the same pixels as today. Ordinary jobs keep today's bytes where possible: any picture that is decoded and fits the pdf-lib packing budget.
 - Ordinary sets are never refused (decision 10, a stop rule).
 - No new built file. No change to any page's request list.
@@ -47,7 +48,7 @@ These are the agent's calls under "The agent decides and ships" (CLAUDE.md, owne
 
 ### 1. Two paths in one shared step
 
-`pngImage(context, file, { lib, fflate, start, job })` puts one PNG into a pdf-lib `PDFContext` (stage 1, A6). `lib` is `tools.pdflib()`'s module, `fflate` the job's fflate, `start` the browser decompressor's start (or undefined), `job` the job's `PngJob`. It returns the image's reference and its width, height and number of colours. The colour profile is set by the caller, as today.
+`pngImage(context, file, { lib, fflate, start, job, read })` puts one PNG into a pdf-lib `PDFContext` (stage 1, A6). `lib` is `tools.pdflib()`'s module, `fflate` the job's fflate, `start` the browser decompressor's start from `inflateFrom` (or undefined; decision 2, "The private copies"), `job` the job's `PngJob`, and `read` the result of `pngDataRead` (decision 2) the caller has already made for this file, `{ fits: true, trailing }`. It returns the image's reference and its width, height and number of colours. The colour profile is set by the caller, as today.
 
 - **Passed through** (decision 2): a raw stream over the PNG's own IDAT bytes, joined, with `/Filter /FlateDecode` and `/DecodeParms << /Predictor 15 /Colors c /BitsPerComponent d /Columns w >>`.
   - Grey (type 0) is `/DeviceGray`.
@@ -63,7 +64,7 @@ These are the agent's calls under "The agent decides and ships" (CLAUDE.md, owne
 Alternatives considered:
 
 - **Our own decoder for alpha, `tRNS`, interlaced and 16-bit PNGs.** Rejected for now: it re-implements `toRGBA8`'s palette, `tRNS` and 16-bit rules, with every pixel to prove again, and gains no time, since packing is the cost.
-- **Level 1 for every decoded PNG.** Rejected: it gives about 7.5 times the bytes on flat screenshots (proposal, "Why"), changes every ordinary RGBA output, and gains nothing within 32 MiB.
+- **Level 1 for every decoded PNG.** Rejected: it gives about 7.5 times the bytes on flat screenshots (proposal, "Why"), changes every ordinary RGBA output, and gains nothing within 16 MiB.
 - **Grants from `pack.ts`.** Rejected: Image to PDF would fetch the qpdf wrapper's file or a new `pack-*.js` (decision 6).
 
 ### 2. Passing a plain PNG through, strictly
@@ -77,56 +78,92 @@ A PNG is a candidate when it:
 PDF image streams take exactly that data: zlib with PNG row predictors (ISO 32000, 7.4.4.4). Before it is used, every check must pass:
 
 - The first IDAT's zlib header: method 8, window of 32 KB or less, no preset dictionary, a valid check (`isZlib`).
-- **The stream ends exactly where the data ends, counted by our code** (stage 1, S3). The check runs fflate's `Inflate` (fflate 0.8.3, pinned) over the whole joined data, keeping no output, and after its final block reads how much input it did not use from the `Inflate`'s own state (`p`, the input left, and `s.p`, the bit position). The deflate data must end exactly four bytes before the data's end. Any byte after the Adler-32, even four bytes that repeat it, sends the PNG to the decode path. The pin test of fix-zlib-writer is extended to this state (junk of 1, 4 and 5 bytes after the stream, and the Adler-32 written again after junk). The browser decompressor's own trailing-data error is a second line only, never relied on: older Safari versions ignore trailing data.
+- **The stream ends exactly where the data ends, counted by our code** (stage 1, S3; round 2, M2 and architecture 1). There is no separate pass: the count is folded into the one fflate pass `pngDataFits` already makes, so a passed-through PNG is inflated twice in the job (this pass and the strict check), never three times.
+  - `picture.ts` gains `pngDataRead(bytes, fflate): { fits: false } | { fits: true; trailing: number }`, and `pngDataFits(bytes, fflate)` becomes `pngDataRead(bytes, fflate).fits`, so its other callers do not change.
+  - It pushes the joined IDAT data (after the 2-byte zlib header) in pieces of 16 KiB, and **stops as soon as the final block has ended**, which it reads from the `Inflate`'s own state after each push (`s.f` set and `s.l` unset). Nothing after the end is pushed, so the quadratic copy above cannot happen, and junk after the stream costs nothing.
+  - `trailing` is the bytes not yet pushed, plus `p.length − ceil(s.p / 8)`: the input the `Inflate` holds but has not used (`p`, and `s.p`, the bit position within it, below 8 after each push). The deflate data ends exactly at the Adler-32 when `trailing` is 4. Any other value, even four bytes that repeat the Adler-32 after junk, sends the PNG to the decode path.
+  - The output limit (the header's size plus 1 KiB) and every other rule of `pngDataFits` stay as they are: data that stops before its stream ends, or inflates past the limit, is `{ fits: false }`, as today.
+  - Pieces of 16 KiB instead of 1 KiB: on high-entropy data each push also copies fflate's 32 KiB window, so 1 KiB pieces cost about 1.5 s on a 12 MP photo PNG of 18.2 MiB against 0.59 s at 16 KiB (`png/r2/split.mjs`); on zeros the two are equal (64 MiB in 138 and 162 ms). One push can then give at most about 16.1 MiB of output (1,032 × 16 KiB), counted and let go at once, against about 1 MiB before.
+  - The private-state read (`s.f`, `s.l`, `s.p`, `p`) is in this one function in `picture.ts`, and nowhere else. The fflate 0.8.3 pin test of fix-zlib-writer is extended to it: junk of 1, 4 and 5 bytes after the stream, the Adler-32 written again after junk, a stream ending in a stored block, and a final block that ends exactly at a piece's end.
+  - `png-image.ts` takes `trailing` from the `read` it is given and inflates nothing of its own for it. The browser decompressor's own trailing-data error is a second line only, never relied on: older Safari versions ignore trailing data.
+  - A test: a 16 × 16 PNG whose IDAT holds its stream then 32 MiB of junk is read by `pngDataRead` in under 1 s (it finishes in about 1 ms; `main`'s `pngDataFits` had not finished after 60 s), with `{ fits: true, trailing: 33,554,436 }`, and is decoded in the job.
 - The joined data unpacks through the browser's strict decompressor (the existing `'always'` tools key `inflateStream`, `DecompressionStream('deflate')`, which fetches nothing). The output must end exactly at the header's size (`pngDataSize`), with no error, and no more output.
 - The first byte of every row is 0 to 4.
 - An Adler-32 of the output (`Adler32` in `zlib.ts`) equals the data's last four bytes.
 
 **The check keeps no decoded output** (stage 1, S5). Its `take` callback counts the bytes, reads each row's filter byte at its offset, and adds each piece to a running Adler-32, then lets the piece go. It stops as soon as the output passes the header's size. Measured in Node 22 on 1 GiB of zeros (1 MB packed): pieces of at most 16 KiB, about 21 MB of resident memory growth and about 10 MB of array buffers waiting for collection; nothing grows with the picture.
 
-Any failure, or no `inflateStream` (a test tool set, or a browser without `DecompressionStream`), sends the PNG to the decode path, which reads it as leniently as today. Nothing is refused for failing these checks.
+Any failure, or no `inflateStream` (a test tool set, or a browser without `DecompressionStream`), sends the PNG to the decode path, which reads it as leniently as today. Nothing is refused for failing these checks. Junk after the stream is decoded as today too: pdf-lib's own `unzlibSync` inflates the whole data at once and stops at the final block, with no quadratic copy.
 
-Why strict: fflate, and so `pngDataFits` and pdf-lib, read some data zlib refuses (fflate checks no Adler-32, and `pngDataFits` stops at the stream's end without looking past it; the build lists any other such fault it finds). Today pdf-lib re-packs such data cleanly. Passed through, strict readers would refuse it. This keeps `SPEC.md`'s "Output passes `qpdf --check`" true for the stricter reading `tests/unit/strict-flate.ts` gives every Flate output.
+Why strict: fflate, and so `pngDataFits` and pdf-lib, read some data zlib refuses (fflate checks no Adler-32, and `pngDataRead` stops at the stream's end and only counts what follows; the build lists any other such fault it finds). Today pdf-lib re-packs such data cleanly. Passed through, strict readers would refuse it. This keeps `SPEC.md`'s "Output passes `qpdf --check`" true for the stricter reading `tests/unit/strict-flate.ts` gives every Flate output.
 
-**The private copies** (stage 1, A3). The strict loop is `listing-estimate.ts`'s `unpack`, copied into `png-image.ts` with its body unchanged (with its `piece` of 4,096 bytes). Importing that file would bring `inspect-*.js` (13 KB) to the picture pages. The row and Adler-32 checks live only in the `take` callback the copy is given. `inspect.ts`'s four-line `inflateFrom` gets the same treatment: copied unchanged. A unit test strips comments from both pairs and requires identical bodies, and runs both `unpack`s on the same inputs: whole, cut short, with junk after, damaged, and with output past 128 KiB (Chromium's decompressor failed after 128 KiB in `bound-final-check`; the same inputs run in the Chromium and Firefox e2e projects through a harness page). The duplication stays under "Left for later".
+**The private copies** (stage 1, A3; round 2, architecture 2 and 3). The strict loop is `listing-estimate.ts`'s `unpack`, copied into `png-image.ts` with its body unchanged (with its `piece` of 4,096 bytes). Importing that file would bring `inspect-*.js` (13 KB) to the picture pages. The row and Adler-32 checks live only in the `take` callback the copy is given. `inspect.ts`'s four-line `inflateFrom` gets the same treatment: copied unchanged, once, into `png-image.ts`, and exported through `picture.ts`. It is the one place the picture engines get `start` from: Image to PDF, Sign PDF and WebP and TIFF to PDF each call `inflateFrom(tools)` from `picture.ts` in their job and pass its result as `start`; none imports `inspect.ts`'s for this. A unit test strips comments from both pairs and requires identical bodies, and runs both `unpack`s on the same inputs: whole, cut short, with junk after, damaged, and with output past 128 KiB (Chromium's decompressor failed after 128 KiB in `bound-final-check`). In the browser the two copies are compared on the published pages, with no harness tool: in the Chromium and Firefox e2e projects, `/png-to-pdf` converts a plain PNG whose unpacked data passes 128 KiB (so the copy in `png-image.ts` runs past it and the PNG must pass through), and a PDF page reads a PDF whose object stream unpacks past 128 KiB (so `listing-estimate.ts`'s runs past it). The duplication stays under "Left for later".
 
-### 3. The pdf-lib packing budget: 32 MiB a job, whole pictures
+### 3. The pdf-lib packing budget: 16 MiB a job, whole pictures
 
-A `PngJob` object, one per job, made by the engine. Its pdf-lib packing budget starts at 32 MiB.
+A `PngJob` object, one per job, made by the engine. Its pdf-lib packing budget starts at 16 MiB (32 MiB at round 1, halved at round 2, M1).
 
 - After decoding, a picture whose RGB plus alpha (as pdf-lib holds them) fits what is left is packed by pdf-lib and its size taken from the budget.
 - Otherwise it is packed by us at level 1. A picture is never split between the two.
 
-32 MiB at pdf-lib's slowest measured 199 ms per MiB (fflate's own worst, two letters at random, is 283) is at most about 6.4 to 9 s. This level-6 share is a fixed allowance outside the picture work budget: decision 4's units charge every decoded byte at level 1's rate, and never the level-6 rate (stage 1, U1). No growth with input.
+16 MiB at the slowest level-6 rates measured at round 2 (two letters at random 203.5 ms per MiB, two-valued rows 177.6) is at most about 3.3 s, against about 0.3 s for the same data at level 1. This level-6 share is a fixed allowance outside the picture work budget: decision 4's units charge every decoded byte at level 1's rate, and never the level-6 rate (stage 1, U1). No growth with input.
 
-Ordinary effect: a job's first 32 MiB of decoded pictures are as today. That is about three 2,560 × 1,440 screenshots, or about 3,000 small icons. Later ones are packed at level 1:
+**Why 16 MiB, not 32** (round 2, M1). The fixed part of decision 4's limit cannot go below about 1,050 million units, or the 60-screenshot set would keep less than 15% to spare, so the time it leaves is set by the per-unit rate and this allowance. At 32 MiB the slowest mix filled to the limit took 27.6 to 28.0 s in Node, too close to a 30 s ceiling for a test run under load; at 16 MiB the same mix took 25.9 s, and the costliest measured mix 27.8 s with 33 MB of PNG data. The agent's call: about 2 s of margin on crafted files against byte-identical output for the second 16 MiB of an ordinary job's decoded pictures.
+
+Ordinary effect: a job's first 16 MiB of decoded pictures are as today. That is about one 2,560 × 1,440 or phone screenshot (its colour, as pdf-lib drops an all-opaque alpha), or about 1,500 small icons; every picture fixture alone is within it (the largest decoded one, `screenshot.png`, is 3.5 MiB). Later ones are packed at level 1:
 
 - the fixture screenshot: 8 to 9 KB;
 - a flat synthetic one: 33 to 246 KB, the worst measured;
 - photos: equal.
 
-The figure is the same as `pack.ts`'s `32 MiB` base and is written once in `png-image.ts`. A test pins it to `pack.ts`'s constant, without a run-time import.
+The figure is written once in `png-image.ts`. It is no longer tied to `pack.ts`'s 32 MiB base, so the round 1 pin test is dropped.
 
 ### 4. The picture work budget, counted from headers
 
-**One header description** (stage 1, A4). `png-image.ts` exports `pngHeader(file)`, from `walkPng` alone: the path (`candidate` or `decoded`), the unpacked size (`pngDataSize`), the pixels, the channels pdf-lib may pack (3, or 4 for colour types 4 and 6 or any PNG with `tRNS`), and the profile's most inflated size (min(4 MiB, 1,032 × the iCCP data's length), so reading and the job agree without inflating it). Each budget applies its own weights to it: Image to PDF's units below, WebP and TIFF to PDF's cost (decision 8), and Sign PDF's `pdfLibWork` (unchanged in value, now read from it). One `OverBudget` class is exported from `png-image.ts` through `picture.ts`; WebP and TIFF to PDF's private copy is deleted and it imports this one. The comments at `src/widget/state.ts:76` and `src/workers/worker-core.ts:93` are updated to name the shared class and both tools.
+**One header description** (stage 1, A4; round 2, architecture 2). `png-image.ts` exports `pngHeader(walk): PngHeader`, built from `walkPng`'s result alone (`png-image.ts` imports only types from `picture.ts`), and `picture.ts` wraps it as `pngHeader(file): PngHeader | undefined` (undefined for a PNG `walkPng` calls damaged), the form every engine uses. A `PngHeader` holds:
 
-**Units** (re-derived at stage 1, U1, from the measurements under "Stage 1 review"):
+- the path (`candidate` or `decoded`);
+- the unpacked size (`pngDataSize`);
+- the pixels;
+- the channels pdf-lib may pack (3, or 4 for colour types 4 and 6 or any PNG with `tRNS`);
+- whether it is interlaced;
+- the packed data: the IDAT chunks' bytes, which this change calls the PNG's **charged bytes**;
+- the profile's most inflated size (min(4 MiB, 1,032 × the iCCP data's length), so reading and the job agree without inflating it).
 
-- **Passed-through candidate:** ¼ × its unpacked size. This pays for the two inflates (fflate about 2.2 ms per MiB, the strict decompressor with its Adler-32 about 4.5).
-- **Decoded:** ¼ × its unpacked size, plus c × its pixels, c being the channels above. That is decoding plus level-1 packing of the RGB and possible alpha, measured together; the earlier extra unit a pixel for decoding is dropped, as the measured time per unit already holds it. A colour type 6 PNG whose alpha is all opaque, common in screenshots, is still charged c = 4 (the header cannot tell), though pdf-lib packs only 3; that is part of the ordinary sets' margin.
+Each budget applies its own weights to it: Image to PDF's units below, WebP and TIFF to PDF's cost (decision 8), and Sign PDF's `pdfLibWork`. `sign-pdf.ts` calls `pngHeader(file)` from `picture.ts` and passes the result to `pdfLibWork(bytes, header)`, which keeps `pictureWork(bytes)`'s checks and value and takes the pixels from the header instead of reading IHDR again; for a JPG it passes no header and the value is 0, as today. `picture-work.ts` gains only a type import (`PngHeader`, from `picture.ts`), so entry 60's `check:worker` rules (only Sign PDF and `item-pictures.ts` import `picture-work.ts`, `picture.ts` never does, no value import from zlib, fflate or `option-values`) stand unchanged. A unit test compares `pdfLibWork`'s value with today's on every picture fixture and crafted shape.
+
+Shared errors: one `OverBudget` and one `FileDamaged` (a file's place in the job, from 1; its message holds nothing from the file) are exported from `png-image.ts` through `picture.ts`. WebP and TIFF to PDF's private copies of both are deleted and it imports these. The comments at `src/widget/state.ts:76` and `:78` and `src/workers/worker-core.ts:93` and `:95` are updated to name the shared classes and both tools.
+
+**Units** (re-derived at stage 1, U1, and at round 2, M1, from the measurements under "Stage 1 review"):
+
+- **Every PNG:** 3 × its charged bytes. This pays for the passes over packed data: the fflate pass of `pngDataRead` and either the strict check or pdf-lib's own inflate. On high-entropy data they cost up to about 54 ms per MB of packed data together (a 12 MP photo PNG of 19.1 MB: 0.59 s and 0.45 s), which the round 1 units did not charge: a decoded 2,000² RGBA PNG of two letters at random (2.4 MB) cost 30.7 ms per million units, against 22.5 with this term.
+- **Passed-through candidate:** plus ¼ × its unpacked size, for the two inflates' output (fflate about 2.2 ms per MiB, the strict decompressor with its Adler-32 about 4.5).
+- **Decoded:** plus ¼ × its unpacked size and c × its pixels, c being the channels above: decoding plus level-1 packing of the RGB and possible alpha, measured together. A colour type 6 PNG whose alpha is all opaque, common in screenshots, is still charged c = 4 (the header cannot tell), though pdf-lib packs only 3; that is part of the ordinary sets' margin. Interlacing adds no weight: interlaced shapes cost 19.4 and 20.6 ms per million units against 18.2 and 18.9 for the same shapes not interlaced (a 1-bit palette with `tRNS` at random, 4,000²; 16-bit RGBA of identical two-valued rows, 3,000²), below the worst shape's 22.5 (round 2, L5).
 - **Profile:** its most inflated size, as above, for a PNG; a JPG's ICC profile its own bytes (stage 1, A1).
 - **JPG:** otherwise 0. pdf-lib copies its data and never decodes it.
 
-**Limit:** `640 MiB + 48 × the job's input bytes`. Chosen at stage 1 from the measurements: the slowest crafted shapes cost 20 to 23 ms per million units in Node, so 640 MiB of units is about 18 s, plus the 6.4 to 9 s pdf-lib allowance; ordinary screenshots cost 11 to 13.4 ms per million units. Task 3.3 measures again on the built code and may move both figures, but only to values for which both hard stop rules of decision 10 hold: the crafted shapes under 30 s in Node, and every ordinary set converting with at least 15% of its limit to spare. **If no figures hold both, the plan stops**: the build records the figures under Build decisions, and the change goes back to planning. There is no rule that the time bound wins over an ordinary set.
+**Limit** (round 2, M1): `640 MiB + 48 × min(charged, 8 MiB) + 4 × charged`, where charged is the job's charged bytes: the IDAT bytes of the PNGs it counts. JPG data and every chunk `pngForPdf` drops earn nothing. The round 1 limit, `640 MiB + 48 × the job's input bytes`, let any bytes earn units cheaply: a 10 MB chunk the step drops, or 8 MB of stored random IDAT, beside two-valued RGBA rows filled to the limit took 38.3 s in Node, against 21.2 s with no padding, and two-letter RGBA PNGs (2.4 MB each) earned more than they cost, so a job of them had no bound but its input. Now:
+
+- the steep part, 48 a byte, is capped at 8 MiB of PNG data: it is what lets the screenshot sets fit, whose data is 7 to 12 MB;
+- past the cap, a byte earns 4 units and costs at least 3, so padding earns at most about 1 unit a byte, and a PNG pays for its own packed data;
+- the fixed part, the most a job can reach before its PNG data passes 8 MiB, is 640 MiB + 384 MiB + 32 MiB, about 1,108 million units.
+
+**Time** (round 2, M1: the goal stated as measured). In the planned job path, simulated in Node (`png/r2/lib.mjs`, `attack.mjs`), with the 16 MiB pdf-lib allowance (decision 3), the slowest shapes cost at most about 24.5 ns a unit, the allowance included:
+
+- **Fixed, while the job's PNG data is about 8 MiB:** about 26 s at most, under a 30 s goal. Measured filled to the limit: 25.9 s (a 10 MB dropped chunk and 8 MB of stored random IDAT, then RGBA two-valued rows and fillers, one packed by pdf-lib at level 6); 24.4 s and 23.7 s (a 10 MB dropped chunk and 10 MB of random IDAT, then RGBA rows); 23.7 s for passed-through RGB rows.
+- **Per MB of PNG data past 8 MiB:** at most about 0.1 s (4 units at 24.5 ns, while each byte also costs 3 of them); measured about 0.03 to 0.07 s. Measured: 27.8 s with 33 MB of PNG data (two-letter RGBA fillers); 22.7 s and 24.7 s for the interlaced shapes with 47 MB and 21 MB; 28.6 s with 100 MB of stored random IDAT beside RGBA rows, as padding buys almost nothing; 36.4 s for 154 MB of two-letter RGBA PNGs filled to the limit. A large job of PNG data legitimately takes longer: 20 photos of 19 MB each pass through in 20.5 s.
+
+Task 3.3 measures again on the built code and may move the three figures (base 640 MiB, 48 a byte up to 8 MiB, 4 a byte) and the packed-data weight (3), but only to values for which both hard stop rules of decision 10 hold: the fixed part under 30 s in Node with the per-MB term stated, and every ordinary set converting with at least 15% of its limit to spare. The packed-data weight stays below the growth past the cap, so no PNG earns more than a unit a byte. **If no figures hold both, the plan stops**: the build records the figures under Build decisions, and the change goes back to planning. There is no rule that the time bound wins over an ordinary set.
 
 **When it is counted:**
 
-- **At reading** (stage 1, S1), before any inflate: one file's units against the limit for that file alone (`640 MiB + 48 × its size`). Past it, the file gets the existing `too-large` reading outcome with reason `work`, with no inflating. Image to PDF now declares `'too-large'` in its engine's `outcomes`. Only then does `pngDataFits` run. A lone file within it inflates at most 4 × its limit at reading (a candidate of zeros at 2.2 ms per MiB: about 5.6 s for a small file); a header bomb past it is refused in milliseconds. A timed reading test with a header-bomb PNG (a zero-filled IDAT under an IHDR claiming 60,000 × 60,000 grey pixels) fails first against `main`, where it holds "Getting ready" for about 2.3 s a MB of file, and passes under 100 ms.
+- **At reading** (stage 1, S1), before any inflate: one file's units against the limit for that file alone (the same formula with its own charged bytes). Past it, the file gets the existing `too-large` reading outcome with reason `work`, with no inflating. Image to PDF now declares `'too-large'` in its engine's `outcomes`. A header bomb past it is refused in milliseconds. A timed reading test with a header-bomb PNG (a zero-filled IDAT under an IHDR claiming 60,000 × 60,000 grey pixels) fails first against `main`, where it holds "Getting ready" for about 2.3 s a MB of file, and passes under 100 ms.
+- **Then, at reading, `pngDataFits` runs only on a PNG whose header's unpacked size is 64 MiB or less** (round 2, L4). Reading has no budget shared across a pick, so each read is kept small instead: at most 64 MiB of output (about 0.16 s on zeros) and the file's own packed data (about 30 ms a MB at most), and nothing after a stream's end. Twenty crafted small files then hold "Getting ready" for about 3 s in all, where on `main` a padded file alone could hold it for minutes. A PNG over 64 MiB unpacked is listed as ready, with no inflating, and its data is first checked in the job, where its work is charged. The agent chose this over one read budget shared across a pick, which would make whether a file reads depend on the files picked before it.
+- **A large damaged PNG is now found when the main button is pressed, not when it is listed** (round 2, L4). In the job, a PNG whose `pngDataRead` gives `{ fits: false }` throws the shared `FileDamaged` with its place in the job, the existing `file-damaged` failure kind (entry 37): the worker sends the file's number, the page goes back to the list with that file marked damaged and its damaged notice, keeping the other files, and the main button works once it is left out. Before, Image to PDF's job threw a plain `Error` for such a file, which gave the generic failure. Today every PNG Image to PDF lists has passed `pngDataFits` at reading, so only a PNG over 64 MiB unpacked, or a file changed between reading and the job, can reach this. WebP and TIFF to PDF does the same for its PNG inputs with the same class. Sign PDF keeps checking its one picture at reading: its 512 MiB `pdfLibWork` bound already caps the unpacked data, and a new pick replaces the old one.
 - **In the job**, before any picture is decoded or checked: every file's units, against the job's limit. A test pins the order: with `pngDataFits`, the strict check and `PngEmbedder.for` wrapped, an over-budget set throws `OverBudget` with none of them called.
 - **A candidate that fails decision 2's checks** is charged the difference to its decoded cost when it fails. Past the limit there, the job stops the same way. Only a PNG fflate reads but strict zlib does not can do this: crafted or broken files.
 
-Over the limit in the job, the engine throws `OverBudget` (its `name`, which the worker maps to the existing `over-budget` failure). The page keeps the list, and the main button works again. Its words (stage 1, P6):
+Over the limit in the job, the engine throws the shared `OverBudget` (its `name`, which the worker maps to the existing `over-budget` failure). The page keeps the list, and the main button works again. Its words (stage 1, P6):
 
 - **One file listed:** "<name> would take this tool past what it can convert in one go. Save a copy with fewer pixels, and add the copy." The same words as that file's reading refusal (the registry's `tooLarge.work` and `tooLarge.workAloneAdvice`), so the two agree. `failureSentence` is given the one listed file's name for this kind when the tool has `tooLarge` words.
 - **Several files:** the existing "These files would take this tool past what it can convert in one go. Convert fewer files at a time."
@@ -137,12 +174,12 @@ Over the limit in the job, the engine throws `OverBudget` (its `name`, which the
 
 - it counts work, not size;
 - crafted shapes reach it from a few hundred KB;
-- a single ordinary picture reaches it only at about 130 MP of RGBA from a small file, which pdf-lib could not hold in memory anyway;
+- a single ordinary picture reaches it only at about 135 MP of RGBA from a small file, or about 215 MP from a file of 8 MiB or more, which pdf-lib could not hold in memory anyway;
 - the owner accepted the same kind of budget for Sign PDF and item pictures.
 
 In callers:
 
-- **Sign PDF** makes a `PngJob` with the same figures. Its one picture is within 512 MiB of `pdfLibWork` (unpacked data plus 8 bytes a pixel), so at most about 254 Mi units: a 1-bit palette with `tRNS` of about 63 Mi pixels. All are well under the base. The proof test (task 2.7) is a stop rule (decision 10, stage 1, U8): on the largest picture `pdfLibWork` allows in each colour type and depth, the job never throws `OverBudget`. Sign PDF's reading keeps its own `pdfLibWork` check and words; it does not take the `too-large` outcome.
+- **Sign PDF** makes a `PngJob` with the same figures. Its one picture is within 512 MiB of `pdfLibWork` (unpacked data U plus 8 bytes a pixel P), so its units other than the packed-data term, ¼U + c·P with c at most 4, are at most half of U + 8P: 256 MiB, well under the base. The packed-data term, 3 a charged byte, is always under the 4 a byte the limit grows by. The proof test (task 2.7) is a stop rule (decision 10, stage 1, U8): on the largest picture `pdfLibWork` allows in each colour type and depth, the job never throws `OverBudget`. Sign PDF's reading keeps its own `pdfLibWork` check and words; it does not take the `too-large` outcome.
 - **WebP and TIFF to PDF (held)** charges its PNG and JPG inputs against its own 2 GiB budget when read, in its own units (decision 8), before `pngDataFits`. Its job also makes a `PngJob`. Whichever bound comes first applies.
 
 ### 5. Chunk order a PNG must keep, or it is damaged
@@ -163,7 +200,7 @@ pdf-lib's decoder takes the last IHDR and the last PLTE and tRNS it meets, and j
 
 - Its only importer is `picture.ts`, which re-exports it, so Rollup builds it into `picture-*.js`. A comment at the re-export says why (stage 1, A7): a second importer would split it into a file of its own, a new request on three tools.
 - That file is already fetched after a pick by Image to PDF, Sign PDF and WebP and TIFF to PDF. No request list changes and no file is added.
-- To avoid an import cycle, `png-image.ts` takes `walkPng`'s result from `picture.ts`'s wrapper and imports only types from `picture.ts`, and `Adler32`, `isZlib` and `zlibDeflate` from `zlib.ts`, which `picture.ts` already imports as values. Imports from `pack.ts` are types only (the shared 32 MiB pin is a test). `@cantoo/pdf-lib` is imported as types only; every pdf-lib value arrives as `lib` (stage 1, A2).
+- To avoid an import cycle, `png-image.ts` takes `walkPng`'s result from `picture.ts`'s wrapper (`pngHeader(walk)`) and `pngDataRead`'s result from the caller (`read`), and imports only types from `picture.ts`, and `Adler32`, `isZlib` and `zlibDeflate` from `zlib.ts`, which `picture.ts` already imports as values. Its copy of `inflateFrom` needs only types (`EngineTools`, `InflateStart`). Nothing is imported from `pack.ts`. `@cantoo/pdf-lib` is imported as types only; every pdf-lib value arrives as `lib` (stage 1, A2).
 
 Alternatives:
 
@@ -177,8 +214,8 @@ Cost: Compress PDF, Compress to a target size and Extract images also fetch `pic
 - `addPicturePage`'s PNG branch calls the step instead of `doc.embedPng` and `image.embed()`. It names the returned reference on the page as before.
 - A colour profile (RGB only, `pngProfile`, unchanged) becomes `/ColorSpace [/ICCBased …]` for an RGB image. For a passed-through palette it becomes the `/Indexed` base: `[/Indexed [/ICCBased …] hival <palette>]`. Grey keeps none, as today.
 - **Profiles are packed by `zlibDeflate` at level 1, always** (stage 1, A1), PNG and JPG alike, instead of `doc.context.flateStream` (level 6). They are small (at most 4 MiB) and their inflated size counts in decision 4's units. Every output with a profile changes in its profile stream's bytes only: `profile.png`, `p3.jpg`, `tall.jpg` and `wide.jpg` among the fixtures, each listed with its size at task 3.5.
-- `images-to-pdf.ts` makes the `PngJob` from all files' sizes, counts the files (decision 4) before the first page, and passes `start` from its copy of `inflateFrom`.
-- `sign-pdf.ts`'s `pictureParts` calls the step on its scratch context instead of `PngEmbedder.for` and `embedIntoContext`, and keeps the streams' bytes and entries as today. The JPG branch is unchanged.
+- `images-to-pdf.ts` makes the `PngJob` from all files' charged bytes, counts the files (decision 4) before the first page, and for each PNG calls `pngDataRead` (a `FileDamaged` when it does not fit) and passes its result as `read` and `start` from `picture.ts`'s `inflateFrom`.
+- `sign-pdf.ts`'s `pictureParts` calls the step on its scratch context instead of `PngEmbedder.for` and `embedIntoContext`, with `start` from `picture.ts`'s `inflateFrom` and `read` from `pngDataRead`, and keeps the streams' bytes and entries as today. Its `pdfLibWork` takes the `pngHeader` result (decision 4). The JPG branch is unchanged.
 - `webp-tiff-to-pdf.ts` as decision 8.
 - `item-pictures.ts` embeds nothing yet. `add-edit-pdf-images` must put pictures in through this step (recorded in CLAUDE.md at archive).
 
@@ -191,7 +228,7 @@ Its PNG inputs had no `cost`, so its shared budget ignored them. Now, in its own
 - **Profile:** its most inflated size, at `packWeight`.
 - **JPG:** its profile's bytes at `packWeight`, else 0.
 
-`inspect` checks a file's own cost against the budget before `pngDataFits`: past it, the existing `too-large` reason `work`, with no inflating. Otherwise `ready` with that `cost`, so `overSharedBudget` and the job's check agree. This narrows in effect the owner's 30 Nov 2026 limit for this held tool, as `bound-fflate-packing` did.
+`inspect` checks a file's own cost against the budget before `pngDataFits`: past it, the existing `too-large` reason `work`, with no inflating. Otherwise `ready` with that `cost`, so `overSharedBudget` and the job's check agree. As in Image to PDF (decision 4, round 2, L4), `pngDataFits` runs at reading only when the PNG's unpacked size is 64 MiB or less; a larger PNG's damage is found in the job and reported with the shared `FileDamaged`, as its TIFF damage already is. Its job also passes `start` from `picture.ts`'s `inflateFrom`. This narrows in effect the owner's 30 Nov 2026 limit for this held tool, as `bound-fflate-packing` did.
 
 **Its advice for a PNG past the budget** (stage 1, U7). Its `workAloneAdvice` is scanning-app advice ("Open it in a scanning app, save it as several smaller files, and add those."), which fits a TIFF, not a PNG. Photo-app advice ("Open it in a photo app, save a smaller copy, and add the copy.") would need the file's kind on the `too-large` outcome or a new reason, with the worker's outcome guard, the page's state and the registry test widened for one held tool. The agent's call: not cheap, so not built here. It is recorded for the held tool's text review in issue #7.
 
@@ -205,8 +242,8 @@ Its PNG inputs had no `cost`, so its shared budget ignored them. Now, in its own
   - a value import of `@cantoo/pdf-lib` in `png-image.ts` (types only, stage 1, A2).
 - **Capture test** over Image to PDF, Sign PDF and WebP and TIFF to PDF on every picture fixture and every crafted shape. It wraps pdf-lib's `PngEmbedder.for`, `embedIntoContext` and `PDFContext.prototype.flateStream` for the whole job and checks that:
   - no passed-through PNG is given to `for`;
-  - the RGB and alpha handed to `embedIntoContext` add up to at most 32 MiB a job;
-  - every `flateStream` call happens inside the marked `embedIntoContext`, and their data adds up to at most 32 MiB a job: none for profiles, none anywhere else.
+  - the RGB and alpha handed to `embedIntoContext` add up to at most 16 MiB a job;
+  - every `flateStream` call happens inside the marked `embedIntoContext`, and their data adds up to at most 16 MiB a job: none for profiles, none anywhere else.
 - **`check:worker`:**
   - `png-image.ts` is imported only by `picture.ts`;
   - there is no `png-image-*.js`;
@@ -221,16 +258,18 @@ Its PNG inputs had no `cost`, so its shared budget ignored them. Now, in its own
 - Every PDF passes `qpdf --check`, and every Flate stream reads under strict zlib (`tests/unit/strict-flate.ts`), Sign PDF's PDFs with passed-through PNG signatures included (stage 1, P7).
 - Every passed-through image is drawn by PDF.js and decoded by Node's zlib with its predictor, and compared pixel for pixel with pdf-lib's decoding of the same PNG.
 
-**Ordinary sets, each must convert in Image to PDF**, with at least 15% of its limit to spare:
+**Ordinary sets, each must convert in Image to PDF**, with at least 15% of its limit to spare and under 30 s in Node. Figures from round 2 with the units and limit of decision 4, in the planned job path (`png/r2/ordinary.mjs`):
 
-- 60 synthetic phone screenshots of 1,170 × 2,532 RGBA, opaque. Measured at stage 1 at 186 KB each (smaller than real ones, so the stricter case): 888 M units against a limit of 1,220 M (73%).
-- 20 synthetic 3,840 × 2,160 RGBA screenshots, opaque, measured at 351 KB each: 830 M units against 1,016 M (82%). A set of 20 such screenshots averaging under about 165 KB each would be refused; none was seen.
+- 60 synthetic phone screenshots of 1,170 × 2,532 RGBA, opaque, at 186 KB each (smaller than real ones, so the stricter case): 923 M units against a limit of 1,120 M (82.5%), 11.0 s. A set of 60 averaging under about 74 KB each would be refused; none was seen.
+- 20 synthetic 3,840 × 2,160 RGBA screenshots, opaque, at 351 KB each: 851 M units against 1,046 M (81.4%), 10.0 s. A set of 20 averaging under about 160 KB each would be refused; none was seen.
+- 20 photos of 4,000 × 3,000 RGB as PNG, at 19.1 MB each (sensor-like noise, 382 MB in all): passed through, 1,326 M units against 2,602 M (51%), 20.5 s (round 2, M1).
+- Recorded beside them, not stop-rule sets: 60 noisier phone screenshots of 2.6 MB each, 1,363 M against 1,705 M (80%), about 24.5 s; 20 noisier 4K screenshots of 3.8 MB each, 1,058 M against 1,378 M (77%), about 15.9 s; 20 RGBA photos of 12 MP at 35.5 MB each (711 MB), 3,333 M against 3,917 M (85.1%), about 54 s, which converts but sits at the 15% line and is past 30 s as the large job it is.
 - 120 MB of plain and RGBA PNGs (the "Large files" scenario);
 - a 48 MP RGB PNG;
 - a 16-bit RGBA PNG of 24 MP;
 - `huge.png` (16,000 × 16,000 grey, 249 KB: 64 M units). It now converts by passing through. On `main` it ran out of memory.
 
-**Timed tests:** one file per shape, as in the two packing changes, Node, shortest of two rounds. The reference is the same job with the crafted data replaced by zeros of the same size and kind. The bound is `1.5 × reference + 32 MiB × measured pdf-lib worst ms per MiB + units used × measured worst ms per unit + 2 s`, under a 30 s ceiling.
+**Timed tests:** one file per shape, as in the two packing changes, Node, shortest of two rounds, each on the real job path (`run` with the real tools), never a simulation. The reference is the same job with the crafted data replaced by zeros of the same size and kind. The bound is `1.5 × reference + 16 MiB × measured pdf-lib worst ms per MiB + units used × measured worst ms per unit + 2 s`, under a 30 s ceiling.
 
 | Shape | Tool | `main` |
 | --- | --- | --- |
@@ -241,14 +280,18 @@ Its PNG inputs had no `cost`, so its shared budget ignored them. Now, in its own
 | a header bomb at reading: refused under 100 ms | Image to PDF | about 2.3 s a MB |
 | a 6,000² RGBA signature of identical two-valued rows | Sign PDF | about 26 s |
 | an RGB PNG of identical two-valued rows beside TIFF pages | WebP and TIFF to PDF | about 20 s |
+| interlaced shapes up to the budget: a 4,000² 1-bit palette with `tRNS` at random, and a 3,000² 16-bit RGBA of identical two-valued rows (round 2, L5) | Image to PDF | 7.8 s and 7.2 s a picture |
+| padding filled to the limit (round 2, M1): a 10 MB JPG, a PNG with a 10 MB chunk the step drops, and a PNG of 10 MB of stored random IDAT, then RGBA two-valued rows and two-letter fillers up to the budget, two of them packed by pdf-lib | Image to PDF | see below |
+| a 16 × 16 PNG with 32 MiB of junk after its stream inside its IDAT, read: under 1 s (round 2, M2) | Image to PDF | over 60 s |
+| a PNG over 64 MiB unpacked whose data is cut short: listed as ready with nothing inflated, then the job's `file-damaged` failure naming it (round 2, L4) | Image to PDF | listed as damaged after its inflate |
 
-Each fails first against `main`, or is recorded as a bound only.
+Each fails first against `main`, or is recorded as a bound only. The padding test fails first against the round 1 limit (`640 MiB + 48 × input`), not `main`: with it the test's job fills about 1.65 G units and took 38.3 s in the simulation, and passes under its explicit **30 s ceiling** with the round 2 limit (24.4 s, and 25.9 s with the pdf-lib allowance used, in the simulation). Its same-run bound is the usual one; the ceiling is stated beside it so the test cannot pass by a slow reference.
 
-**End to end** (stage 1, U5, P6): in Image to PDF, a job past the budget with several files listed shows the plural sentence; with one file listed, the one-file sentence. In each, the failure heading takes focus, the sentence is announced, "Go back to your files" (or "Go back to your file") returns the same list in the same order, and the main button works again. A lone file past its budget is refused when read, with its row reading "Too large to convert" and the one-file words.
+**End to end** (stage 1, U5, P6): in Image to PDF, a job past the budget with several files listed shows the plural sentence; with one file listed, the one-file sentence. In each, the failure heading takes focus, the sentence is announced, "Go back to your files" (or "Go back to your file") returns the same list in the same order, and the main button works again. A lone file past its budget is refused when read, with its row reading "Too large to convert" and the one-file words. A PNG over 64 MiB unpacked whose data is cut short is listed as ready, and pressing the main button returns to the list with that file marked damaged, its damaged notice shown and the other files kept (round 2, L4).
 
 **Stop rules (stop and decide, recorded under Build decisions):**
 
-- an ordinary set refused, or with less than 15% of its limit to spare, or past 30 s (a hard stop, stage 1, U1: no figure may be chosen that refuses one);
+- an ordinary set refused, or with less than 15% of its limit to spare, or past 30 s (a hard stop, stage 1, U1: no figure may be chosen that refuses one); the stop-rule sets are the three named first above, `huge.png` and the single pictures;
 - no figures for which both the ordinary sets and the crafted time bound hold: the plan stops and goes back to planning;
 - Sign PDF reaching `OverBudget` on any picture `pdfLibWork` allows (stage 1, U8);
 - any decoded-path output on a fixture not byte for byte as before, its profile stream aside;
@@ -313,14 +356,26 @@ Each finding and what the plan now does. Figures are from Node 22.23 on the agen
 - **U7, WebP and TIFF advice.** Decision 8: recorded for issue #7, not built.
 - **U8, Sign PDF proof.** Decision 4 and a stop rule in decision 10.
 
+Round 2 (stage 1, security and architecture). Figures from Node 22.23 on the agent's machine, in the planned job path simulated by the scripts in the session's scratchpad (`png/r2/gen.mjs`, `lib.mjs`, `rate.mjs`, `split.mjs`, `attack.mjs`, `ordinary.mjs`, `junk.mjs`, `trailing.mjs`, `read64.mjs`, `mainembed.mjs`); task 3.3 measures again on the built code.
+
+- **M1, padding earns budget cheaply.** Decision 4: growth is earned only by the IDAT bytes of counted PNGs (JPG data and dropped chunks earn nothing), 48 a byte capped at 8 MiB of PNG data, then 4 a byte; every PNG is charged 3 units a packed byte, which also fixes the undercharged packed-data passes the measurements found (a two-letter RGBA PNG 30.7 ms per million units without it, 22.5 with it). Under the round 1 limit two-letter RGBA PNGs earned more than they cost. To keep margin under the 30 s goal, the pdf-lib allowance is halved to 16 MiB (decision 3). Measured: fixed part about 26 s at most, plus at most about 0.1 s a MB of PNG data past 8 MiB (0.03 to 0.07 s measured); the round 1 limit with 18 MB of padding took 38.3 s. The three ordinary sets, now with 20 × 12 MP RGB photos, keep 17.5%, 18.6% and 49% to spare. A timed padding test with a 30 s ceiling fails first against the round 1 limit (decision 10). The Threats line is corrected.
+- **M2, architecture 1, L3, the end-of-stream finder.** Decision 2: folded into the one fflate pass as `pngDataRead` in `picture.ts`, 16 KiB pieces, stopping when the final block ends, giving `trailing`; the private-state read and its pin test only there; two inflates for a passed-through PNG in the job. The same quadratic copy was found on `main` in `pngDataFits` itself (32 MiB of junk after a tiny stream: 14.3 MiB pushed after 60 s); the folded pass reads it in about 1 ms. The trailing count matched the true count in 360 cases (levels 0 to 9, junk of 0 to 9 bytes, pieces of 1 byte to 16 KiB). Tasks 2.1, 2.3 and 3.3 updated.
+- **L4, reading has no shared bound.** Decision 4: at reading only a PNG of 64 MiB or less unpacked is inflated; a larger one's damage is found in the job with the shared `FileDamaged` (the existing `file-damaged` failure kind, naming the file and keeping the list), in Image to PDF and WebP and TIFF to PDF. A scenario and an e2e test are added. One shared read budget across a pick was not chosen: whether a file reads would depend on the files picked before it.
+- **L5, interlaced shapes.** Measured: 19.4 and 20.6 ms per million units against 18.2 and 18.9 not interlaced, below the worst shape; no weight added. Both are in task 3.3 and the timed tests (`main`: 7.8 s and 7.2 s a picture).
+- **Note, Compress PDF and Merge PDF on passed-through outputs.** Task 3.5 runs both on Image to PDF's outputs with passed-through PNGs and records what changes, such as Compress PDF's kept note (`repack.ts` weighs predictors 32 times).
+- **Architecture 2, one place for `start` and the header's signatures.** Decision 2, "The private copies": the `inflateFrom` copy lives in `png-image.ts`, exported through `picture.ts`, and all three engines take `start` from it. Decision 4: `pngHeader(walk)` in `png-image.ts`, `pngHeader(file)` in `picture.ts`; `sign-pdf.ts` passes the header to `pdfLibWork`, and `picture-work.ts` gains only a type import.
+- **Architecture 3, weights and the browser comparison.** Task 4.1 records the three Image to PDF pages' weight before a pick and `ToolWorkspace-*.js` after a pick. The browser `unpack` comparison uses the published pages, no harness tool (decision 2). The narrower `tooLarge` type is under "Left for later".
+
 ## Risks / Trade-offs
 
 - **[Readers and PNG predictors]** → `/Predictor 15` with 1 to 8 bits and `/Indexed` is in PDF 1.2 onward and common (img2pdf and pdfkit write it). Tests draw every passed-through fixture with PDF.js and decode it with Node. The hand checks in Acrobat Reader, Preview, Chrome, Firefox and Safari go to issue #7.
 - **[Strict check and browser differences]** → Any refusal or missing decompressor falls back to decoding. Nothing is refused for it. Trailing data is found by our own count, not the browser's. Safari and iOS Safari are hand checks.
 - **[pdf-lib's and fflate's private fields]** → Both versions are pinned exactly. A test fails on any shape change.
 - **[A refusal where none was]** → It counts work, not size. The ordinary sets are a hard stop rule. The words exist and keep the list.
-- **[Reading a file within its budget]** → A lone small candidate at its limit can still hold "Getting ready" about 5.6 s in Node while `pngDataFits` inflates it. Recorded.
-- **[Larger outputs past 32 MiB]** → Level 1 is at most about 7.5 times larger on the flattest synthetic screenshots and equal on photos. Recorded. A later grant-based allowance without a new request could narrow it.
+- **[Reading a file within its budget]** → At reading only a PNG of 64 MiB or less unpacked is inflated, about 0.16 s on zeros plus about 30 ms a MB of its packed data, and nothing after its stream's end. A large file of high-entropy PNG data still takes its packed data's time to read. Recorded.
+- **[Damage found later]** → A damaged PNG over 64 MiB unpacked is listed as ready and found only when the main button is pressed, with the `file-damaged` failure naming it and keeping the list (decision 4). Recorded; WebP and TIFF to PDF already reports TIFF damage this way.
+- **[Large legitimate jobs take longer]** → Past 8 MiB of PNG data the limit grows by 4 units a byte, so a job's time grows by at most about 0.1 s a MB of PNG data (decision 4, "Time"): 20 photos of 19 MB pass through in about 20.5 s, 20 RGBA photos of 35.5 MB take about 54 s. Recorded, not bounded by a fixed time: refusing them would refuse ordinary files.
+- **[Larger outputs past 16 MiB]** → Level 1 is at most about 7.5 times larger on the flattest synthetic screenshots and equal on photos. Recorded. A later grant-based allowance without a new request could narrow it.
 - **[Bytes on tools that never embed]** → 1.2 to 2 KB gzip on `picture-*.js`. Stop at 2.5 KB.
 - **[Very large plain PNGs now convert]** → For example `huge.png`, 256 MP. The PDF holds the PNG's own data and readers decode it. The 50 MP notice still shows.
 
@@ -331,13 +386,15 @@ Each finding and what the plan now does. Figures are from Node 22.23 on the agen
   - many such pictures, or 1-bit palettes that grow 32 times on decoding: bounded by decision 4, from headers before decoding;
   - a header claiming a huge size over a tiny zero-filled stream: refused at reading before any inflate (decision 4);
   - a second IHDR, PLTE or tRNS, a PLTE or tRNS after IDAT, split IDATs: damaged (decision 5);
-  - zlib data fflate reads but strict readers refuse, junk after the stream: decoded instead (decision 2);
+  - zlib data fflate reads but strict readers refuse, junk after the stream: decoded instead (decision 2), and junk after the stream is never pushed to fflate, which on `main` made a read quadratic (decision 2, round 2, M2);
+  - padding to earn budget (a large JPG, chunks the step drops, random IDAT): JPG data and dropped chunks earn nothing, and IDAT bytes earn 48 units a byte only up to 8 MiB of a job's PNG data, then 4 while costing 3 (decision 4, round 2, M1);
+  - many small crafted files at reading: each read inflates at most 64 MiB (decision 4, round 2, L4);
   - a palette with too few entries: padded to draw as today;
   - a PLTE that is not whole: decoded instead;
   - palette bytes that would end a string: written as hex (decision 1);
   - a large colour profile: at most 4 MiB, counted and packed at level 1 (decision 7);
   - text and animation chunks: still never reach pdf-lib (`pngForPdf`).
-- **Oversized file:** the budget grows with input at 48 units a byte, about 1.1 s a MB on the slowest shape. The pdf-lib budget does not grow.
+- **Oversized file:** the budget grows with the job's PNG data only, at 48 units a byte up to 8 MiB and 4 units a byte past it, while every PNG byte also costs 3: at most about 0.1 s a MB of PNG data past 8 MiB on the slowest measured shape (decision 4, "Time"). JPG data and dropped chunks add nothing. The pdf-lib budget does not grow.
 - **Hostile file name:** not read by this change; the one-file sentence shows the name as text, as every row does.
 - No new dependency, request, storage, page or server.
 
@@ -353,7 +410,9 @@ None for the owner.
 
 - One shared strict-unpack helper for `listing-estimate.ts` and `png-image.ts` that brings no file to pages that do not fetch it.
 - Folding `walkPng` and `picture-work.ts`'s header walk into one.
-- A packing allowance with grants for tools that load no qpdf, without a new request, so decoded PNGs past 32 MiB can pack at level 6.
+- A packing allowance with grants for tools that load no qpdf, without a new request, so decoded PNGs past 16 MiB can pack at level 6.
 - Read-time words for Image to PDF's shared work budget across several files, if the owner wants that refusal before the button (a lone file is refused at reading now).
 - Photo-app advice for a PNG past WebP and TIFF to PDF's budget (decision 8, issue #7).
 - Keeping a grey PNG's grey colour profile now that grey stays grey.
+- A narrower `tooLarge` registry type for tools that give only reason `work` (round 2, architecture 3), instead of making the page, pixel and shared-budget words optional for every tool.
+- Sign PDF's packed-data bound (`pictureWork`: packed data at most its size plus 1/8,192 and 4 KiB) for Image to PDF and WebP and TIFF to PDF, if junk inside IDAT should be refused rather than charged.

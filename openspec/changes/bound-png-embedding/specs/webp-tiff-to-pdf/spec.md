@@ -2,7 +2,7 @@
 
 ### Requirement: Very large pictures
 
-Sizes SHALL be read from headers before any decoding. A picture or TIFF page of more than 50 million pixels SHALL get no thumbnail and the large-picture notice, and the job SHALL still run unless the decoding work budget refuses the file or the job; a JPG or PNG is refused only by that budget. A WebP, or a JPEG-in-TIFF page that must be redrawn, of more than 100 million pixels SHALL be refused when read. (SPEC.md: States every tool handles, "Too large"; departs from Privacy, limits and security, "There is no fixed size limit", by CLAUDE.md: Owner decisions, 30 Nov 2026; owner question 2a)
+Sizes SHALL be read from headers before any decoding. A picture or TIFF page of over 50 million pixels SHALL get no thumbnail and the large-picture notice, and the job SHALL run unless the work budget refuses it; a JPG or PNG is refused only by that budget. A WebP, or a JPEG-in-TIFF page that must be redrawn, of over 100 million pixels SHALL be refused when read. (SPEC.md: States every tool handles, "Too large"; departs from "There is no fixed size limit" by the owner's 30 Nov 2026 decision)
 
 #### Scenario: A WebP of 50.3 million pixels
 
@@ -43,7 +43,7 @@ A PNG or JPG listed in WebP and TIFF to PDF SHALL go into the file through the s
 #### Scenario: Each input's cost
 
 - **WHEN** a PNG or JPG is read
-- **THEN** a passed-through PNG costs its unpacked data; a decoded PNG its unpacked data, 4 bytes a pixel and `packWeight` times the colour and alpha bytes it may pack; a colour profile `packWeight` times its most inflated size; a JPG nothing else
+- **THEN** a passed-through PNG costs its unpacked data; a decoded PNG its unpacked data, 4 bytes a pixel and `packWeight` times the colour and alpha bytes it may pack; a colour profile `packWeight` times its most inflated size; a JPG nothing else; and a PNG of more than 64 MiB unpacked is not inflated at reading, its damage, if any, found in the job with the file named
 
 #### Scenario: A PNG that packs slowly
 

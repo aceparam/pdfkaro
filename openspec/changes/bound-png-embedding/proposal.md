@@ -57,21 +57,23 @@ This keeps `SPEC.md` "Definition of done, Each tool" ("Progress is visible and C
 
     Any doubt sends the PNG to the decode path. Nothing is decoded or packed on this path.
   - **Decoded.** Alpha, `tRNS`, interlacing, 16 bits, or any doubt: pdf-lib's own decoder, as today, so every pixel is as today. Packing:
-    - by pdf-lib's own level-6 packing, unchanged, while the job's **pdf-lib packing budget** (32 MiB of colour and alpha a job, whole pictures only) holds the whole picture, so ordinary jobs give the same bytes as today;
+    - by pdf-lib's own level-6 packing, unchanged, while the job's **pdf-lib packing budget** (16 MiB of colour and alpha a job, whole pictures only) holds the whole picture, so ordinary jobs give the same bytes as today;
     - past it, by our `ZlibWriter` at level 1, into the same dictionaries pdf-lib writes.
 - **A job-wide picture work budget, counted from headers before anything is inflated or decoded,** in Image to PDF, Sign PDF and WebP and TIFF to PDF, from one shared header description:
-  - Units: a quarter of a PNG's unpacked size, plus, on the decode path, 3 bytes a pixel, or 4 when it can hold alpha; plus a colour profile's most inflated size.
-  - Limit: 640 MiB + 48 × the job's input, set at stage 1 from measurements (design decision 4) so the slowest crafted shapes stay under 30 s in Node and the ordinary sets convert with margin. Refusing an ordinary set is a hard stop rule.
+  - Units: 3 a byte of a PNG's packed image data (its IDAT bytes, which this change calls its charged bytes), plus a quarter of its unpacked size, plus, on the decode path, 3 bytes a pixel, or 4 when it can hold alpha; plus a colour profile's most inflated size.
+  - Limit: 640 MiB + 48 × min(charged, 8 MiB) + 4 × charged, the charged bytes being the job's PNGs' IDAT bytes only: JPG data and chunks the step drops earn nothing. Set at stage 1, rounds 1 and 2, from measurements (design decision 4) so the slowest crafted jobs stay under about 30 s in Node while their PNG data is 8 MiB or less (measured at most about 28 s), growing by at most about 0.1 s a MB of PNG data past that, and the ordinary sets convert with at least 15% to spare. Refusing an ordinary set is a hard stop rule.
+  - At reading, only a PNG of 64 MiB or less unpacked is inflated. A larger damaged PNG is found when the main button is pressed: the job stops with the existing `file-damaged` failure, which names the file and keeps the list.
   - **At reading**, a file whose own units pass the limit for it alone is refused before anything is inflated, with "<name> would take this tool past what it can convert in one go. Save a copy with fewer pixels, and add the copy." Today such a header bomb holds "Getting ready" about 2.3 s a MB.
   - **In the job**, past it, Image to PDF's job stops at once with the existing over-budget sentence ("These files would take this tool past what it can convert in one go. Convert fewer files at a time."), or the one-file words when one file is listed.
   - Sign PDF's one picture stays within it under its existing 512 MiB `pdfLibWork` bound, so its words do not change.
   - WebP and TIFF to PDF (held) also charges its JPG and PNG inputs against its existing 2 GiB budget when read.
+- **The data check stops at the stream's end.** `pngDataFits` becomes one pass (`pngDataRead`) that pushes 16 KiB pieces and stops when the final block has ended, also giving how many bytes follow the stream, which the passed-through path needs. On `main` it kept pushing what followed, and fflate copies its held input on every push after the end, so a tiny PNG with 32 MiB of junk after its stream held reading for over a minute in Image to PDF and WebP and TIFF to PDF (Sign PDF's packed-data bound refuses such a file first).
 - **PNG chunk order is checked** in `walkPng`, for every tool. A second IHDR, a second PLTE, a second tRNS, a PLTE or tRNS after the first IDAT, or IDAT chunks that are not consecutive make a PNG damaged, so pdf-lib, which takes the last of each, and the passed-through path, which takes the first, never disagree. Sign PDF already refuses a second IHDR (entry 60).
 - **Colour profiles are packed at level 1** by our own writer, for PNGs and JPGs, and counted in the units. Today `addPicturePage` packs each with pdf-lib's `flateStream` at level 6, outside every budget.
 - **Every new PDF object is built from pdf-lib values**, never joined text: the palette as a hex string, the image data as a raw stream.
 - **Guards:**
   - a scanner test: no `embedPng` anywhere under `src/engines/` or `src/workers/`, `PngEmbedder` only in `png-image.ts`, no `flateStream(` in `picture-pages.ts` or `png-image.ts`, and pdf-lib imported as types only in `png-image.ts`;
-  - a capture test: no job hands pdf-lib's packer, or `flateStream`, more than 32 MiB, and no passed-through PNG reaches `PngEmbedder.for`;
+  - a capture test: no job hands pdf-lib's packer, or `flateStream`, more than 16 MiB, and no passed-through PNG reaches `PngEmbedder.for`;
   - `check:worker`: `png-image.ts` is imported only by `picture.ts`, there is no `png-image-*.js`, its sentence is in `picture-*.js`, and `picture-*.js` imports only `zlib-*.js`.
 - **Timed tests** on crafted PNGs in Image to PDF, Sign PDF and WebP and TIFF to PDF, failing first against `main`, judged against a same-run reference, under a 30 s ceiling in Node, and a timed reading test on a header bomb.
 - **Two page answers change** on `/png-to-pdf`: "Why is the PDF bigger than my PNG files?" (it says every pixel is stored in full colour, untrue for plain PNGs) and "Is there a limit on size?" (it says there is no fixed limit, untrue past the work budget). Draft words are for the owner's text review (issue #7).
@@ -86,7 +88,7 @@ None.
 
 ### Modified Capabilities
 
-- `images-to-pdf`: plain PNGs are passed through, packing is bounded, and a job's picture work is bounded, a lone file at reading too. Only decoded PNGs in a sound chunk order reach pdf-lib's decoder. Very large pictures still get the notice, but a file or job past the work budget is refused.
+- `images-to-pdf`: plain PNGs are passed through, packing is bounded, and a job's picture work is bounded, a lone file at reading too. A large damaged PNG is found when the job starts. Only decoded PNGs in a sound chunk order reach pdf-lib's decoder. Very large pictures still get the notice, but a file or job past the work budget is refused.
 - `sign-pdf`: the signature PNG goes in through the same bounded step.
 - `webp-tiff-to-pdf`: JPG and PNG inputs go in through the same step and are charged against the work budget, before any inflate. Very large JPGs and PNGs can now be refused by it.
 - `tool-engines`: PNG pictures and colour profiles reach a PDF only through the shared bounded step, under a guard.
@@ -95,9 +97,10 @@ None.
 
 - **Code:**
   - New: `src/engines/png-image.ts`.
-  - `src/engines/picture.ts`: re-exports, and `walkPng`'s chunk-order checks.
+  - `src/engines/picture.ts`: re-exports, `walkPng`'s chunk-order checks, `pngHeader(file)` and `pngDataRead`.
+  - `src/engines/picture-work.ts`: `pdfLibWork` takes the header (a type import only).
   - `src/engines/picture-pages.ts`: `addPicturePage`'s PNG branch and profile packing.
-  - `src/engines/tools/images-to-pdf.ts` (reading check, `outcomes`), `sign-pdf.ts` and `webp-tiff-to-pdf.ts` (its private `OverBudget` removed).
+  - `src/engines/tools/images-to-pdf.ts` (reading check, `outcomes`), `sign-pdf.ts` and `webp-tiff-to-pdf.ts` (its private `OverBudget` and `FileDamaged` removed).
   - `src/tools/registry.ts`: Image to PDF's `tooLarge` words; the `tooLarge` type's optional members.
   - `src/widget/failures.ts`: the one-file over-budget sentence and `tooLargeNotice`'s fallback. Comments in `src/widget/state.ts` and `src/workers/worker-core.ts`.
   - `scripts/check-worker.mjs`.
@@ -115,7 +118,7 @@ None.
 ## Out of scope
 
 - qpdf unpacking object streams on opening: `bound-object-streams`, which still blocks launch.
-- The cost of `pngDataFits` on a file within its budget, which inflates it with fflate at reading and in the job, about 2.2 ms per MiB on crafted data. It is charged by the new budget's quarter-of-the-data term and now runs only after the header check, but is not otherwise changed.
+- A shared read budget across a pick. Each read is kept small instead: at most 64 MiB unpacked is inflated at reading, and nothing after a stream's end (design decision 4).
 - Shipping our own PNG decoder. The decode path keeps pdf-lib's, so its pixels stay exactly as today.
 - Keeping a grey PNG's colour profile. Grey PNGs get none today and get none after this change.
 - Combining the PNG header walks in `picture.ts` and `picture-work.ts` into one.
@@ -126,7 +129,7 @@ None.
 - **"Very large PNGs"** was settled as built on 11 Dec 2026: "a notice, not a refusal". This change adds a refusal at reading for a file whose own PNG work passes the budget, and at job start for a job whose PNG work does. It is the agent's call under "The agent decides and ships", recorded in design decision 4, for the same reason the owner accepted work budgets for WebP and TIFF (30 Nov), Extract images (1 Dec), item pictures (6 Dec) and Sign PDF (8 and 9 Dec): crafted pictures only. It departs from `SPEC.md`'s "There is no fixed size limit" as a limit on work, not on file size. The ordinary sets named in design decision 10 must still convert; refusing one is a hard stop.
 - The agent's other calls, recorded in the design:
   - passing plain PNGs through;
-  - keeping pdf-lib's level 6 within a 32 MiB budget instead of grants from `pack.ts`;
+  - keeping pdf-lib's level 6 within a 16 MiB budget instead of grants from `pack.ts`;
   - the budget's units and figures;
   - where the code lives;
   - the page words (drafts for the owner's text review, issue #7);
