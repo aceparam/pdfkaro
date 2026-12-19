@@ -158,7 +158,7 @@ export async function pngImageFrom(context: PdfLib.PDFContext, file: Uint8Array,
   const png = forPdf();
   if (!png) throw new Error('A picture cannot be read.');
   const embedder = await lib.PngEmbedder.for(png);
-  if (embedder.width !== walk.width || embedder.height !== walk.height) throw new Error('A picture is not the size its header says.');
+  if (embedder.width !== walk.width || embedder.height !== walk.height) throw new Error('A PNG is not the size its header says.');
   // pdf-lib's private field (design decision 1, pinned by a test on every picture fixture): the RGB and the alpha it packs.
   const image = (embedder as unknown as { image: { rgbChannel: Uint8Array; alphaChannel?: Uint8Array } }).image;
   const bytes = image.rgbChannel.length + (image.alphaChannel?.length ?? 0);
