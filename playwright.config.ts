@@ -11,7 +11,7 @@ import { allToolsOrigin } from './src/site';
 // WebKit is not run (owner, 22 Nov 2026): Playwright's WebKit does not report a worker started inside a worker
 // (CI run 44998603164), so the policy in PDF.js's worker is checked by hand in Safari instead (issue #7).
 const firefoxHere = Boolean(process.env.CI) || existsSync(firefox.executablePath());
-const firefoxMatch = /(csp|thumbnail-cap|listing-estimate|png-passthrough)\.spec\.ts/;
+const firefoxMatch = /(csp|thumbnail-cap|listing-estimate|png-passthrough|opening)\.spec\.ts/;
 
 // Two builds (hold-phase-2-tools): the published build in dist/, with no held tool, and the full test build in dist-all/,
 // every declared tool (npm run build:all). A test of a held tool's page carries the tag @held, read from the registry
