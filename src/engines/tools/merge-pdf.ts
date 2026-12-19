@@ -7,7 +7,7 @@
 // decision). Files are written under made-up paths; a visitor's file name is
 // never a path or an argument.
 
-import { inspectPdf } from '../inspect';
+import { countJob, inspectPdf, spendOpening } from '../inspect';
 import { finished, qpdfFrom, saidInvalidPassword } from '../qpdf';
 import type { Engine, EngineModule, Inspector } from '../types';
 
@@ -35,6 +35,12 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
     qpdf.write(`/in/${index}.pdf`, file);
     onProgress({ stage: 'reading', unit: 'file', done: index + 1, total: files.length });
   });
+  // The opening count (bound-object-streams), each file on this one instance before qpdf opens any: one over stops
+  // the job with the shared output-limit failure; the merge's one call opens each file once.
+  for (const [index, file] of files.entries()) {
+    const password = options.passwords?.[index];
+    spendOpening(await countJob(qpdf, file, password === undefined ? [] : [`--password=${password}`], tools, { path: `/in/${index}.pdf` }));
+  }
   let last = -1;
   qpdf.onLine = (line) => {
     const match = writeProgress.exec(line);

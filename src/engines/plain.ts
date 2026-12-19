@@ -12,6 +12,8 @@
 // and checks the result; a tool that keeps every page (Reorder) calls it alone.
 
 import { outlineUpdate, readStructure } from './outline';
+import { countJob, spendOpening } from './inspect';
+import type { OpeningAllowance } from './opening';
 import type { PackAllowance } from './pack';
 import { checkWritten, finished, qpdfFrom, saidInvalidPassword, type Qpdf } from './qpdf';
 import { callWithArgumentFile, updateJson } from './qpdf-json';
@@ -35,12 +37,16 @@ export async function freshQpdf(tools: EngineTools, bytes: Uint8Array): Promise<
 }
 
 /**
- * The plain copy and its page count. Only bytes come back, so the instances
+ * The plain copy and its page count. Without `opening` (a job), the file is counted first and the job's allowance
+ * made; with one (Flatten PDF's and Fill a form's readings), the copy spends from it. Only bytes come back, so the instances
  * that made them, with the input in their memory, can be let go.
  */
-export async function plainCopy(tools: EngineTools, file: Uint8Array, password: string | undefined): Promise<{ plain: Uint8Array; pages: number }> {
+export async function plainCopy(tools: EngineTools, file: Uint8Array, password: string | undefined, opening?: OpeningAllowance): Promise<{ plain: Uint8Array; pages: number }> {
   const passwordArgs = password === undefined ? [] : [`--password=${password}`];
   const opener = await freshQpdf(tools, file);
+  // The opening count (bound-object-streams): a job's first opening counts the file on this same instance, before qpdf
+  // opens it (`OutputLimit` when it is over); a reading's copy spends from the reading's allowance.
+  spendOpening(opening ?? (await countJob(opener, file, passwordArgs, tools)));
   // No grant: this write starts from the visitor's own bytes, whose object streams and re-packed streams it packs
   // with no size known before it runs, so it packs at level 1 (bound-qpdf-packing, design decision 3).
   const opened = opener.call([...passwordArgs, '--decrypt', '/in.pdf', '--object-streams=disable', '/plain.pdf']);

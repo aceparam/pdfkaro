@@ -569,7 +569,11 @@ for (const id of engineIds) {
   const estimateSentence = 'The listing estimate was given a limit it cannot use.';
   if (!estimateSource.includes(estimateSentence)) problems.push(`${estimatePath} no longer holds "${estimateSentence}", so this check would find nothing.`);
   const runtime = [...estimateSource.matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
-  for (const specifier of runtime) problems.push(`${estimatePath} imports ${specifier} at run time; the early listing estimate imports nothing, so it stays in the shared reading's file.`);
+  // Since bound-object-streams (task 0.1) the estimate imports the chain reader (xref.ts), which imports nothing.
+  for (const specifier of runtime) if (specifier !== './xref') problems.push(`${estimatePath} imports ${specifier} at run time; the early listing estimate imports only the chain reader (./xref), so it stays in the shared reading's file.`);
+  const xrefPath = join('src', 'engines', 'xref.ts');
+  const xrefRuntime = [...readFileSync(xrefPath, 'utf8').matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+  for (const specifier of xrefRuntime) problems.push(`${xrefPath} imports ${specifier} at run time; the chain reader imports nothing.`);
   const holding = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(estimateSentence));
   if (holding.length !== 1 || !/^inspect-[A-Za-z0-9_-]{8}\.js$/.test(holding[0])) problems.push(`Expected the early listing estimate's sentence in the shared reading's file (inspect-[hash].js) only, found it in ${holding.length === 0 ? 'none' : holding.join(', ')}.`);
   for (const name of files.filter((each) => /^inspect-[A-Za-z0-9_-]{8}\.js$/.test(each))) {
@@ -606,6 +610,29 @@ for (const id of engineIds) {
   if (!/flate: 1032, lzw: 4096/.test(readFileSync(path, 'utf8'))) problems.push('src/engines/repack.ts no longer holds its step ratios as "flate: 1032, lzw: 4096", so the rule on where it lands found nothing to check.');
   const holders = files.filter((name) => /\.m?js$/.test(name) && marker.test(readFileSync(join(assets, name), 'utf8')));
   if (holders.length !== 1 || !/^inspect-[A-Za-z0-9_-]{8}\.js$/.test(holders[0])) problems.push(`Expected the re-pack count's step ratios in the shared reading's file (inspect-[hash].js) only, found them in ${holders.length === 0 ? 'none' : holders.join(', ')}.`);
+}
+
+// The opening count (opening.ts, bound-object-streams, task 4.2) and its narrow key reader (encrypt-json.ts) are built
+// into the shared reading's file alone, found by the count's one sentence; no built file is named after the count, the
+// chain reader or the key reader; the count imports at run time only the chain reader, the early estimate (for its
+// decompressor step) and the filter check; and Web Crypto appears only in the tool worker's own file, where
+// `decryptAesCbc` is filled.
+{
+  const path = join(enginesDir, 'opening.ts');
+  const sentence = 'The opening count was given a key it cannot use.';
+  if (!readFileSync(path, 'utf8').includes(sentence)) problems.push(`${path} no longer holds "${sentence}", so this check would find nothing.`);
+  const holders = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(sentence));
+  if (holders.length !== 1 || !/^inspect-[A-Za-z0-9_-]{8}\.js$/.test(holders[0])) problems.push(`Expected the opening count's sentence in the shared reading's file (inspect-[hash].js) only, found it in ${holders.length === 0 ? 'none' : holders.join(', ')}.`);
+  for (const name of files) if (/^(opening|xref|encrypt-json)-[A-Za-z0-9_-]{8}\.js$/.test(name)) problems.push(`${name} is a built file of its own; the opening count, the chain reader and the key reader belong in the shared reading's file.`);
+  const allowed = new Set(['xref', 'listing-estimate', 'stream-filters'].map((each) => join(enginesDir, each)));
+  const runtime = [...readFileSync(path, 'utf8').matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+  if (runtime.length === 0) problems.push('No run-time import was found in src/engines/opening.ts, so the rule on its imports found nothing to check.');
+  for (const specifier of runtime) {
+    if (!specifier.startsWith('.') || !allowed.has(targetOf(path, specifier))) problems.push(`src/engines/opening.ts imports ${specifier} at run time; the opening count may bring only ./xref, ./listing-estimate and ./stream-filters.`);
+  }
+  const subtle = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes('crypto.subtle'));
+  const toolWorker = subtle.filter((name) => /^tool\.worker-[A-Za-z0-9_-]{8}\.js$/.test(name));
+  if (toolWorker.length !== 1 || subtle.length !== 1) problems.push(`Expected Web Crypto (crypto.subtle) in the tool worker's own file only, found it in ${subtle.length === 0 ? 'none' : subtle.join(', ')}.`);
 }
 
 // PDF to text (add-pdf-to-text) reads text with PDF.js in its job, and since fix-page-tree-counts its job loads qpdf

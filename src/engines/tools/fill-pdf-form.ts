@@ -1309,12 +1309,14 @@ export const run: Engine<Options> = makeRun();
 /** Reads the file and lists its fields with the job's own plan, so the page and the job agree. */
 export function makeInspect(bounds: Limits = limits): Inspector {
   return async (file, password, tools: EngineTools): Promise<InspectOutcome & WalkedPages> => {
-    const { outcome } = await readPdf(file, password, tools);
+    const { outcome, allowance } = await readPdf(file, password, tools);
     if (outcome.kind !== 'ready') return outcome;
     let plain: Uint8Array;
     try {
-      plain = (await plainCopy(tools, file, password)).plain;
+      plain = (await plainCopy(tools, file, password, allowance)).plain;
     } catch (error) {
+      // Past the reading's opening allowance (bound-object-streams): too many parts to check, as the reading says.
+      if (error instanceof OutputLimit) return { kind: 'unsupported', reason: 'too-many-parts' };
       // Running out of memory is said as that, not as a damaged file (as Flatten PDF does).
       if (outOfMemory(error)) throw error;
       return { kind: 'damaged' };

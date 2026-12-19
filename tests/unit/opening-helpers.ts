@@ -1,0 +1,136 @@
+// Crafted shapes for the opening count's tests (bound-object-streams, task 3.1), built in memory and never committed:
+// object streams and cross-reference streams of chosen sizes, filters and predictors, and the shapes the design names
+// (A6, DICT, ARR, KEA, W, WT, DUP, T1, junk after a clean end). Ported from the measurement scripts of the plan.
+
+import { deflateSync } from 'node:zlib';
+import { countOpening, type OpeningTools } from '../../src/engines/opening';
+import { nodeDecryptAesCbc } from './listing-estimate-helpers';
+
+export const MiB = 1024 * 1024;
+const latin1 = (text: string) => Buffer.from(text, 'latin1');
+
+/** The count's tools as the worker gives them, in Node. */
+export const openingTools: OpeningTools = { start: () => new DecompressionStream('deflate') as never, decryptAesCbc: nodeDecryptAesCbc };
+export const count = (file: Uint8Array, tools: OpeningTools = openingTools) => countOpening(file, tools);
+
+const deflated = new Map<string, Buffer>();
+/** `prefix` then `count` bytes of `byte`, deflated at level 9 (cached by its shape: building A-shapes is slow). */
+export function deflatePadded(prefix: string, byte: number, count: number): Buffer {
+  const key = `${prefix}|${byte}|${count}`;
+  const hit = deflated.get(key);
+  if (hit) return hit;
+  const body = Buffer.alloc(prefix.length + count, byte);
+  body.write(prefix, 0, 'latin1');
+  const packed = deflateSync(body, { level: 9 });
+  deflated.set(key, packed);
+  return packed;
+}
+
+/** One object stream: its number, packed data, header numbers, the dictionary's filter text and extra keys. */
+export type ObjStm = { num: number; packed: Uint8Array; n: number; first: number; filter?: string; dictExtra?: string; members: [number, number][] };
+
+/** An object stream holding `objects` ([number, text]), then `pad` bytes of `padByte`, deflated. */
+export function objstm(num: number, objects: [number, string][], pad = 0, padByte = 32, options: { filter?: string; dictExtra?: string; raw?: Uint8Array } = {}): ObjStm {
+  let header = '';
+  let body = '';
+  for (const [object, text] of objects) {
+    header += `${object} ${body.length} `;
+    body += `${text} `;
+  }
+  const first = header.length + 1;
+  const prefix = `${header}\n${body}`;
+  const packed = options.raw ?? deflatePadded(prefix, padByte, pad);
+  return { num, packed, n: objects.length, first, filter: options.filter, dictExtra: options.dictExtra, members: objects.map(([object], index) => [object, index]) };
+}
+
+export const basePlain: [number, string][] = [
+  [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+  [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+  [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>'],
+  [4, '<< /Length 14 >>\nstream\n0 0 m 9 9 l S\nendstream'],
+];
+
+/**
+ * A PDF with plain objects (type 1), object streams and extra type-2 entries ([object, stream, index]), and one
+ * cross-reference stream (W [1 4 4], unfiltered unless `packedXref`). `freeRows` adds that many free entries.
+ */
+export function buildPdf({
+  plain = basePlain,
+  streams = [],
+  extra = [],
+  trailerExtra = '',
+  packedXref = false,
+  freeRows = 0,
+  junkAfterEof = '',
+}: {
+  plain?: [number, string][];
+  streams?: ObjStm[];
+  extra?: [number, number, number][];
+  trailerExtra?: string;
+  packedXref?: boolean;
+  freeRows?: number;
+  junkAfterEof?: string;
+}): Uint8Array {
+  const parts: Buffer[] = [latin1('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n')];
+  let at = parts[0]!.length;
+  const entries = new Map<number, [number, number, number]>();
+  const push = (bytes: Uint8Array) => {
+    parts.push(Buffer.from(bytes));
+    at += bytes.length;
+  };
+  for (const [num, text] of plain) {
+    entries.set(num, [1, at, 0]);
+    push(latin1(`${num} 0 obj\n${text}\nendobj\n`));
+  }
+  for (const s of streams) {
+    entries.set(s.num, [1, at, 0]);
+    push(latin1(`${s.num} 0 obj\n<< /Type /ObjStm /N ${s.n} /First ${s.first} ${s.filter ?? '/Filter /FlateDecode'} ${s.dictExtra ?? ''} /Length ${s.packed.length} >>\nstream\n`));
+    push(s.packed);
+    push(latin1('\nendstream\nendobj\n'));
+    for (const [object, index] of s.members) if (!entries.has(object)) entries.set(object, [2, s.num, index]);
+  }
+  for (const [object, stream, index] of extra) entries.set(object, [2, stream, index]);
+  let top = 0;
+  for (const key of entries.keys()) top = Math.max(top, key + 1);
+  const xrefNum = top;
+  const total = xrefNum + 1 + freeRows;
+  entries.set(xrefNum, [1, at, 0]);
+  const rows = Buffer.alloc(total * 9);
+  for (let n = 0; n < total; n++) {
+    const e = entries.get(n);
+    if (!e) {
+      rows.writeUInt32BE(n === 0 ? 0 : 0, n * 9 + 1);
+      rows.writeUInt32BE(n === 0 ? 65535 : 0, n * 9 + 5);
+      continue;
+    }
+    rows[n * 9] = e[0];
+    rows.writeUInt32BE(e[1], n * 9 + 1);
+    rows.writeUInt32BE(e[2], n * 9 + 5);
+  }
+  const xrefAt = at;
+  const data = packedXref ? deflateSync(rows) : rows;
+  push(latin1(`${xrefNum} 0 obj\n<< /Type /XRef /W [1 4 4] /Index [0 ${total}] /Size ${total} /Root 1 0 R ${trailerExtra} ${packedXref ? '/Filter /FlateDecode' : ''} /Length ${data.length} >>\nstream\n`));
+  push(data);
+  push(latin1(`\nendstream\nendobj\nstartxref\n${xrefAt}\n%%EOF\n${junkAfterEof}`));
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+/** A6: one object stream of 128 MiB of spaces after one object (over its budget). */
+export const a6 = (pad = 128 * MiB) => buildPdf({ streams: [objstm(10, [[11, 'null']], pad)] });
+
+/** A dictionary of `keys` keys, all the same name (`/a 1`), `streams` times, deflated (DICT shapes). */
+export function dictShape(keys: number, streams = 1): Uint8Array {
+  const text = `<< ${'/a 1 '.repeat(keys)}>>`;
+  const list: ObjStm[] = [];
+  for (let i = 0; i < streams; i++) list.push(objstm(10 + 2 * i, [[11 + 2 * i, text]]));
+  return buildPdf({ streams: list });
+}
+
+/** An array of `items` small numbers in one object (ARR shapes). */
+export const arrayShape = (items: number) => buildPdf({ streams: [objstm(10, [[11, `[${'0 '.repeat(items)}]`]])] });
+
+/** Runs the count and gives its units, or the answer's kind when it gives none. */
+export async function unitsOf(file: Uint8Array, tools: OpeningTools = openingTools): Promise<number | string> {
+  const answer = await count(file, tools);
+  return answer.kind === 'within' || answer.kind === 'unreadable' ? answer.units : answer.kind;
+}

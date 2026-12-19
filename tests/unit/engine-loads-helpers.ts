@@ -11,8 +11,10 @@ import type { EngineModule, EngineTools, InspectOutcome, LibraryName } from '../
 import { libraryOf, libraryOrder } from '../../src/workers/libraries';
 import { isInspectOutcome } from '../../src/workers/messages';
 import { declared, splitWalked } from '../../src/workers/worker-core';
+import { nodeDecryptAesCbc } from './listing-estimate-helpers';
 import { makeQpdf } from './stamp-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
+
 
 const fixtureDir = join(__dirname, '../fixtures');
 const pictureDir = join(fixtureDir, 'pictures');
@@ -37,6 +39,7 @@ export const allTools: EngineTools = {
   qpdf: makeQpdf,
   pdfjsGuard: async () => (drawing: Promise<unknown>) => drawing,
   inflateStream: async () => ({ start: () => new DecompressionStream('deflate') }),
+  decryptAesCbc: async () => ({ decrypt: nodeDecryptAesCbc }),
 };
 
 /** A `tools` that records the library behind each key asked for. Unknown keys are recorded as themselves. */

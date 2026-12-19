@@ -71,6 +71,9 @@ export default defineConfig(
           name,
           message: 'Engines start no decompressor and make no request themselves. What they need comes in through `tools`.',
         })),
+        // Web Crypto comes in through `tools.decryptAesCbc` (bound-object-streams), filled by the tool worker alone, so no
+        // engine makes or holds a key object itself (`self.crypto` and `globalThis.crypto` are refused above).
+        { name: 'crypto', message: 'Engines use no Web Crypto themselves. AES-CBC comes in through `tools.decryptAesCbc`.' },
       ],
       // PDF.js comes in through `tools`, already loaded, so it is never bundled into an engine's file.
       // Its types may be imported; a value, such as one of its constants, is read from the module given.
