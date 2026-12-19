@@ -14,6 +14,7 @@ import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { createQpdf } from '../../src/engines/qpdf';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
+import { cutShort, pngOf, zerosPng, zerosRgbWithJunk } from './png-files';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -395,6 +396,92 @@ test.describe('problems', () => {
     await open(page);
     await picker(page).setInputFiles(large);
     await expect(page.getByRole('heading', { name: 'These files add up to more than 100 MB' })).toBeVisible({ timeout: 60000 });
+    await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+test.describe('the picture work budget', () => {
+  const overSentence = 'These files would take this tool past what it can convert in one go. Convert fewer files at a time.';
+  const aloneSentence = (name: string) => `${name} would take this tool past what it can convert in one go. Save a copy with fewer pixels, and add the copy.`;
+  const failedHeading = (page: Page) => page.getByRole('heading', { name: 'The conversion did not finish.' });
+
+  test('a job past the budget with several files listed says so at once, and going back keeps the list', async ({ page }) => {
+    test.setTimeout(120_000);
+    // Two 9,000 × 9,000 RGBA PNGs of one colour: each fits alone, the two do not.
+    const big = zerosPng(9000, 9000, 6);
+    await open(page, '/png-to-pdf');
+    await pick(page, ['small.png', { name: 'first.png', mimeType: 'image/png', buffer: big }, { name: 'second.png', mimeType: 'image/png', buffer: big }]);
+    expect(await listed(page)).toEqual(['small.png', 'first.png', 'second.png']);
+    const started = Date.now();
+    await mainButton(page).click();
+    await expect(failedHeading(page)).toBeVisible();
+    // Before any picture is inflated or decoded.
+    expect(Date.now() - started).toBeLessThan(5000);
+    await expect(failedHeading(page)).toBeFocused();
+    await expect(page.locator('section', { has: failedHeading(page) }).getByText(overSentence, { exact: true })).toBeVisible();
+    await noSidewaysScroll(page);
+    await page.getByRole('button', { name: 'Go back to your files' }).click();
+    expect(await listed(page)).toEqual(['small.png', 'first.png', 'second.png']);
+    await expect(mainButton(page)).toBeFocused();
+    await page.getByRole('button', { name: 'Remove second.png' }).click();
+    await page.getByRole('button', { name: 'Remove first.png' }).click();
+    const { bytes } = await convertAndDownload(page);
+    expect(await pageSizes(bytes)).toHaveLength(1);
+  });
+
+  test('a job past the budget with one file listed names it, and going back keeps it', async ({ page }) => {
+    test.setTimeout(180_000);
+    // A plain RGB PNG of 15,000 × 15,000 pixels, one colour, with a byte after its zlib stream: listed as ready (counted as
+    // passed through, and too large to inflate at reading), then refused by the strict check in the job and counted again
+    // as decoded, past the budget.
+    await open(page, '/png-to-pdf');
+    await pick(page, [{ name: 'wall.png', mimeType: 'image/png', buffer: zerosRgbWithJunk(15000, 15000) }]);
+    await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+    await mainButton(page).click();
+    await expect(failedHeading(page)).toBeVisible({ timeout: 120_000 });
+    await expect(failedHeading(page)).toBeFocused();
+    await expect(page.locator('section', { has: failedHeading(page) }).getByText(aloneSentence('wall.png'), { exact: true })).toBeVisible();
+    await noSidewaysScroll(page);
+    await page.getByRole('button', { name: 'Go back to your files' }).click();
+    expect(await listed(page)).toEqual(['wall.png']);
+    await expect(mainButton(page)).toBeFocused();
+    await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('a lone file past its budget is refused when read, with its row words and its sentence', async ({ page }) => {
+    // 20,000 × 20,000 RGBA claims 1.6 GB of pixels from a few bytes.
+    const bomb = pngOf(20_000, 20_000, 6, cutShort());
+    await open(page, '/png-to-pdf');
+    await pick(page, ['small.png', { name: 'bomb.png', mimeType: 'image/png', buffer: bomb }]);
+    await expect(page.getByRole('heading', { name: 'bomb.png would take this tool past what it can convert in one go.' })).toBeVisible();
+    await expect(page.getByText('Save a copy with fewer pixels, and add the copy.', { exact: true })).toBeVisible();
+    await expect(status(page)).toHaveText(aloneSentence('bomb.png'));
+    await expect(items(page).nth(1)).toContainText('Too large to convert');
+    await expect(mainButton(page)).toHaveCount(0);
+    await noSidewaysScroll(page);
+    await page.getByRole('button', { name: 'Leave this file out' }).click();
+    expect(await listed(page)).toEqual(['small.png']);
+    await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+    // Alone, it offers another file.
+    await page.getByRole('button', { name: 'Remove small.png' }).click();
+    await pick(page, [{ name: 'bomb.png', mimeType: 'image/png', buffer: bomb }]);
+    await expect(items(page).first()).toContainText('Too large to convert');
+    await expect(page.getByRole('button', { name: 'Choose another file' })).toBeVisible();
+  });
+
+  test('a PNG over 64 MiB unpacked with its data cut short is listed as ready; the job marks it damaged and keeps the others', async ({ page }) => {
+    // 5,000 × 5,000 RGB claims 75 MB of rows; its data is a zlib stream that never ends.
+    await open(page, '/png-to-pdf');
+    await pick(page, ['small.png', { name: 'cut.png', mimeType: 'image/png', buffer: pngOf(5000, 5000, 2, cutShort()) }, 'alpha.png']);
+    await expect(page.getByRole('heading', { name: /damaged/ })).toHaveCount(0);
+    await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+    await mainButton(page).click();
+    await expect(page.getByRole('heading', { name: 'cut.png is damaged and cannot be read.' })).toBeVisible({ timeout: 60_000 });
+    await expect(shown(page, 'Open it in a photo app, save a copy, and add the copy.')).toBeVisible();
+    expect(await listed(page)).toEqual(['small.png', 'cut.png', 'alpha.png']);
+    await expect(page.getByRole('button', { name: 'Leave this file out' })).toBeFocused();
+    await page.getByRole('button', { name: 'Leave this file out' }).click();
+    expect(await listed(page)).toEqual(['small.png', 'alpha.png']);
     await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
   });
 });
