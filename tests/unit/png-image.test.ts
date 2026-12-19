@@ -4,7 +4,7 @@
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { join as joinPath } from 'node:path';
-import { deflateRawSync, deflateSync, inflateSync } from 'node:zlib';
+import { deflateRawSync, deflateSync, inflateRawSync, inflateSync } from 'node:zlib';
 import * as PdfLib from '@cantoo/pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
 import { Inflate } from 'fflate';
@@ -89,7 +89,6 @@ describe('the walk refuses chunks out of order, in one pass (task 2.1)', () => {
 /** The true count of bytes after a deflate stream in `data` (a zlib stream with its header): its Adler-32 and any junk. */
 function trueTrailing(data: Uint8Array): number {
   // Node's raw inflater reports how much it used.
-  const { inflateRawSync } = require('node:zlib') as typeof import('node:zlib');
   const raw = data.subarray(2);
   const result = inflateRawSync(raw, { info: true }) as unknown as { engine: { bytesWritten: number } };
   return raw.length - result.engine.bytesWritten;
