@@ -99,7 +99,7 @@ Failing first: the same files on `main` (b860fc4), one round each, Node (the fir
 
 Each `main` time is past its test's bound and ceiling. The padding test fails first against the round 1 limit (`640 MiB + 48 × charged`), run by changing `workLimit` for one run: under it each two-letter filler earns 48 × 2,392,288 ≈ 115 M units against the 27.2 M it costs, so the fill never ends (the test stops with `RangeError: Invalid array length` while adding fillers). With the planned limit it fills 51 fillers and takes 32.75 s against its 43.71 s ceiling.
 
-## Fixture comparison with `main` (task 3.5, stopped)
+## Fixture comparison with `main` (task 3.5, first run, stopped; superseded by the second run below)
 
 Every picture engine on every file in `pictures/`, `item-pictures/` and `webp-tiff/` (Image to PDF on the first two, WebP and TIFF to PDF on all three), and Sign PDF on every PDF fixture with every PNG signature, plus the new `palette-escapes.png` given to both trees from outside the fixtures; `Date.now` pinned. `main` runs out of memory on `huge.png` (as the design records) and on `item-pictures/bomb.png`, so both are left out on `main`: the branch converts `huge.png` (249,747 B) and refuses `bomb.png` (`OverBudget` in Image to PDF, `PictureRefused` in Sign PDF).
 
@@ -382,6 +382,321 @@ diff webp__pictures__tall.jpg.pdf main 41634 branch 41638 (+0.01%)
 diff webp__pictures__text-bomb.png.pdf main 818 branch 893 (+9.17%) 
 diff webp__pictures__wide.jpg.pdf main 51817 branch 51821 (+0.01%) 
 ```
+
+## Fixture comparison with `main` (task 3.5, second run, after Build decision 18)
+
+The same comparison as the first run, after the palette lookup became a level-1 stream (Build decision 18): the same trees, files, `Date.now` pin and `main` outputs (`main` again leaves out `huge.png` and `item-pictures/bomb.png`).
+
+744 outputs compared: 590 identical, 154 differing; 108 only on the branch. Checks on all 552 branch PDFs: `qpdf --check` passes on all but `huge.jpg`'s two outputs, byte for byte `main`'s (exit 2 there too); strict Flate refuses none; the 7 passed-through images match pdf-lib's decoding pixel for pixel (the lookup stream inflated and applied); PDF.js draws every passed-through page exactly as it draws `main`'s.
+
+**No stop** under the restated rule (more than 5% **and** more than 512 B larger). `palette.png` is now 1,064 → 1,075 B (+1.0%), and Sign PDF with `palette.png` +11 B on each PDF fixture. Outputs more than 5% larger but within 512 B, listed as Build decision 18 asks:
+
+| Output | `main` | Branch | Change |
+| --- | --- | --- | --- |
+| Image to PDF, `palette-escapes.png` (given from outside the fixtures) | 906 B | 1,021 B | +115 B, +12.7% |
+| WebP and TIFF to PDF, `palette-escapes.png` (given from outside the fixtures) | 906 B | 1,021 B | +115 B, +12.7% |
+| Image to PDF, `animated.png` | 836 B | 945 B | +109 B, +13.0% |
+| WebP and TIFF to PDF, `animated.png` | 836 B | 945 B | +109 B, +13.0% |
+| Image to PDF, `text-bomb.png` | 818 B | 893 B | +75 B, +9.2% |
+| WebP and TIFF to PDF, `text-bomb.png` | 818 B | 893 B | +75 B, +9.2% |
+| Sign PDF, `palette-escapes.png` on `chinese-unembedded.pdf` | 2,144 B | 2,259 B | +115 B, +5.4% |
+| Sign PDF, `palette-escapes.png` on `flatten-cannot-draw.pdf` | 2,155 B | 2,270 B | +115 B, +5.3% |
+| Sign PDF, `animated.png` on `chinese-unembedded.pdf` | 2,071 B | 2,179 B | +108 B, +5.2% |
+| Sign PDF, `animated.png` on `flatten-cannot-draw.pdf` | 2,082 B | 2,190 B | +108 B, +5.2% |
+
+`palette-escapes.png` (64 × 32, 2-bit, 100 B) is so small that the fixed parts dominate: `main` stores pdf-lib's 8-bit RGB data, which packs to very little for this picture, while the branch writes the PNG's own data with `/DecodeParms`, an `/Indexed` space and a separate lookup stream object of 4 entries. `palette.png` (120 × 80, 8-bit) gains only 11 B because its own data is smaller than pdf-lib's RGB. `data-bomb.png` fails as `FileDamaged` (`main`: a plain `Error`), as decision 7 asks. Every other difference is as in the first run. The full list:
+
+```
+identical 590 differing 154 only branch 108 only main 0
+only branch images__item-pictures__bomb.png.err 10
+only branch images__pictures__huge.png.pdf 249747
+only branch images__pictures__palette-escapes.png.pdf 1021
+only branch sign__item-pictures__bomb.png__chinese-unembedded.pdf.err 14
+only branch sign__item-pictures__bomb.png__compress-bomb-attachment.pdf.err 14
+only branch sign__item-pictures__bomb.png__compress-flate-bomb.pdf.err 14
+only branch sign__item-pictures__bomb.png__compress-jpeg-mismatch.pdf.err 14
+only branch sign__item-pictures__bomb.png__compress-json-bomb.pdf.err 14
+only branch sign__item-pictures__bomb.png__compress-kinds.pdf.err 14
+only branch sign__item-pictures__bomb.png__compress-lossless.pdf.err 14
+only branch sign__item-pictures__bomb.png__compress-packed.pdf.err 14
+only branch sign__item-pictures__bomb.png__compress-password.pdf.err 14
+only branch sign__item-pictures__bomb.png__compress-scans.pdf.err 14
+only branch sign__item-pictures__bomb.png__compress-small-jpg.pdf.err 14
+only branch sign__item-pictures__bomb.png__compress-text.pdf.err 14
+only branch sign__item-pictures__bomb.png__damaged-cut.pdf.err 14
+only branch sign__item-pictures__bomb.png__damaged-xref.pdf.err 14
+only branch sign__item-pictures__bomb.png__extract-kinds.pdf.err 14
+only branch sign__item-pictures__bomb.png__fill-kinds.pdf.err 14
+only branch sign__item-pictures__bomb.png__fill-xfa.pdf.err 14
+only branch sign__item-pictures__bomb.png__flatten-cannot-draw.pdf.err 14
+only branch sign__item-pictures__bomb.png__flatten-kinds.pdf.err 14
+only branch sign__item-pictures__bomb.png__form.pdf.err 14
+only branch sign__item-pictures__bomb.png__grey-only.pdf.err 14
+only branch sign__item-pictures__bomb.png__images.pdf.err 14
+only branch sign__item-pictures__bomb.png__mixed.pdf.err 14
+only branch sign__item-pictures__bomb.png__multilingual.pdf.err 14
+only branch sign__item-pictures__bomb.png__not-a-pdf.pdf.err 14
+only branch sign__item-pictures__bomb.png__page-tree-lies.pdf.err 14
+only branch sign__item-pictures__bomb.png__pages-500.pdf.err 14
+only branch sign__item-pictures__bomb.png__password.pdf.err 14
+only branch sign__item-pictures__bomb.png__restricted.pdf.err 14
+only branch sign__item-pictures__bomb.png__rich.pdf.err 14
+only branch sign__item-pictures__bomb.png__scanned.pdf.err 14
+only branch sign__item-pictures__bomb.png__tagged.pdf.err 14
+only branch sign__item-pictures__bomb.png__text.pdf.err 14
+only branch sign__item-pictures__bomb.png__warning.pdf.err 14
+only branch sign__pictures__huge.png__chinese-unembedded.pdf.err 14
+only branch sign__pictures__huge.png__compress-bomb-attachment.pdf.err 14
+only branch sign__pictures__huge.png__compress-flate-bomb.pdf.err 14
+only branch sign__pictures__huge.png__compress-jpeg-mismatch.pdf.err 14
+only branch sign__pictures__huge.png__compress-json-bomb.pdf.err 14
+only branch sign__pictures__huge.png__compress-kinds.pdf.err 14
+only branch sign__pictures__huge.png__compress-lossless.pdf.err 14
+only branch sign__pictures__huge.png__compress-packed.pdf.err 14
+only branch sign__pictures__huge.png__compress-password.pdf.err 14
+only branch sign__pictures__huge.png__compress-scans.pdf.err 14
+only branch sign__pictures__huge.png__compress-small-jpg.pdf.err 14
+only branch sign__pictures__huge.png__compress-text.pdf.err 14
+only branch sign__pictures__huge.png__damaged-cut.pdf.err 14
+only branch sign__pictures__huge.png__damaged-xref.pdf.err 14
+only branch sign__pictures__huge.png__extract-kinds.pdf.err 14
+only branch sign__pictures__huge.png__fill-kinds.pdf.err 14
+only branch sign__pictures__huge.png__fill-xfa.pdf.err 14
+only branch sign__pictures__huge.png__flatten-cannot-draw.pdf.err 14
+only branch sign__pictures__huge.png__flatten-kinds.pdf.err 14
+only branch sign__pictures__huge.png__form.pdf.err 14
+only branch sign__pictures__huge.png__grey-only.pdf.err 14
+only branch sign__pictures__huge.png__images.pdf.err 14
+only branch sign__pictures__huge.png__mixed.pdf.err 14
+only branch sign__pictures__huge.png__multilingual.pdf.err 14
+only branch sign__pictures__huge.png__not-a-pdf.pdf.err 14
+only branch sign__pictures__huge.png__page-tree-lies.pdf.err 14
+only branch sign__pictures__huge.png__pages-500.pdf.err 14
+only branch sign__pictures__huge.png__password.pdf.err 14
+only branch sign__pictures__huge.png__restricted.pdf.err 14
+only branch sign__pictures__huge.png__rich.pdf.err 14
+only branch sign__pictures__huge.png__scanned.pdf.err 14
+only branch sign__pictures__huge.png__tagged.pdf.err 14
+only branch sign__pictures__huge.png__text.pdf.err 14
+only branch sign__pictures__huge.png__warning.pdf.err 14
+only branch sign__pictures__palette-escapes.png__chinese-unembedded.pdf 2259
+only branch sign__pictures__palette-escapes.png__compress-bomb-attachment.pdf 1045967
+only branch sign__pictures__palette-escapes.png__compress-flate-bomb.pdf 104061
+only branch sign__pictures__palette-escapes.png__compress-jpeg-mismatch.pdf 15879
+only branch sign__pictures__palette-escapes.png__compress-json-bomb.pdf.err 5
+only branch sign__pictures__palette-escapes.png__compress-kinds.pdf 40963
+only branch sign__pictures__palette-escapes.png__compress-lossless.pdf 17941
+only branch sign__pictures__palette-escapes.png__compress-packed.pdf 4564
+only branch sign__pictures__palette-escapes.png__compress-password.pdf.err 5
+only branch sign__pictures__palette-escapes.png__compress-scans.pdf 635366
+only branch sign__pictures__palette-escapes.png__compress-small-jpg.pdf 9918
+only branch sign__pictures__palette-escapes.png__compress-text.pdf 3523
+only branch sign__pictures__palette-escapes.png__damaged-cut.pdf.err 5
+only branch sign__pictures__palette-escapes.png__damaged-xref.pdf.err 5
+only branch sign__pictures__palette-escapes.png__extract-kinds.pdf 34047
+only branch sign__pictures__palette-escapes.png__fill-kinds.pdf 16703
+only branch sign__pictures__palette-escapes.png__fill-xfa.pdf 2446
+only branch sign__pictures__palette-escapes.png__flatten-cannot-draw.pdf 2270
+only branch sign__pictures__palette-escapes.png__flatten-kinds.pdf 9059
+only branch sign__pictures__palette-escapes.png__form.pdf 3751
+only branch sign__pictures__palette-escapes.png__grey-only.pdf 3835
+only branch sign__pictures__palette-escapes.png__images.pdf 2655
+only branch sign__pictures__palette-escapes.png__mixed.pdf 2717
+only branch sign__pictures__palette-escapes.png__multilingual.pdf 38365
+only branch sign__pictures__palette-escapes.png__not-a-pdf.pdf.err 5
+only branch sign__pictures__palette-escapes.png__page-tree-lies.pdf.err 5
+only branch sign__pictures__palette-escapes.png__pages-500.pdf 102647
+only branch sign__pictures__palette-escapes.png__password.pdf.err 5
+only branch sign__pictures__palette-escapes.png__restricted.pdf 4688
+only branch sign__pictures__palette-escapes.png__rich.pdf 2787
+only branch sign__pictures__palette-escapes.png__scanned.pdf 7065
+only branch sign__pictures__palette-escapes.png__tagged.pdf 3620
+only branch sign__pictures__palette-escapes.png__text.pdf 4654
+only branch sign__pictures__palette-escapes.png__warning.pdf 4654
+only branch webp__item-pictures__bomb.png.err 10
+only branch webp__pictures__huge.png.pdf 249747
+only branch webp__pictures__palette-escapes.png.pdf 1021
+diff images__extra__palette-escapes.png.pdf main 906 branch 1021 (+12.69%) 
+diff images__pictures__animated.png.pdf main 836 branch 945 (+13.04%) 
+diff images__pictures__data-bomb.png.err main 5 branch 11 (+120.00%) Error -> FileDamaged
+diff images__pictures__grey-profile.png.pdf main 1851 branch 1380 (-25.45%) 
+diff images__pictures__p3.jpg.pdf main 1876 branch 1879 (+0.16%) 
+diff images__pictures__palette.png.pdf main 1064 branch 1075 (+1.03%) 
+diff images__pictures__profile.png.pdf main 1741 branch 1745 (+0.23%) 
+diff images__pictures__tall.jpg.pdf main 41634 branch 41638 (+0.01%) 
+diff images__pictures__text-bomb.png.pdf main 818 branch 893 (+9.17%) 
+diff images__pictures__wide.jpg.pdf main 51817 branch 51821 (+0.01%) 
+diff sign__extra__palette-escapes.png__chinese-unembedded.pdf main 2144 branch 2259 (+5.36%) 
+diff sign__extra__palette-escapes.png__compress-bomb-attachment.pdf main 1045852 branch 1045967 (+0.01%) 
+diff sign__extra__palette-escapes.png__compress-flate-bomb.pdf main 103946 branch 104061 (+0.11%) 
+diff sign__extra__palette-escapes.png__compress-jpeg-mismatch.pdf main 15764 branch 15879 (+0.73%) 
+diff sign__extra__palette-escapes.png__compress-kinds.pdf main 40848 branch 40963 (+0.28%) 
+diff sign__extra__palette-escapes.png__compress-lossless.pdf main 17826 branch 17941 (+0.65%) 
+diff sign__extra__palette-escapes.png__compress-packed.pdf main 4449 branch 4564 (+2.58%) 
+diff sign__extra__palette-escapes.png__compress-scans.pdf main 635251 branch 635366 (+0.02%) 
+diff sign__extra__palette-escapes.png__compress-small-jpg.pdf main 9803 branch 9918 (+1.17%) 
+diff sign__extra__palette-escapes.png__compress-text.pdf main 3408 branch 3523 (+3.37%) 
+diff sign__extra__palette-escapes.png__extract-kinds.pdf main 33933 branch 34047 (+0.34%) 
+diff sign__extra__palette-escapes.png__fill-kinds.pdf main 16586 branch 16703 (+0.71%) 
+diff sign__extra__palette-escapes.png__fill-xfa.pdf main 2332 branch 2446 (+4.89%) 
+diff sign__extra__palette-escapes.png__flatten-cannot-draw.pdf main 2155 branch 2270 (+5.34%) 
+diff sign__extra__palette-escapes.png__flatten-kinds.pdf main 8944 branch 9059 (+1.29%) 
+diff sign__extra__palette-escapes.png__form.pdf main 3636 branch 3751 (+3.16%) 
+diff sign__extra__palette-escapes.png__grey-only.pdf main 3720 branch 3835 (+3.09%) 
+diff sign__extra__palette-escapes.png__images.pdf main 2540 branch 2655 (+4.53%) 
+diff sign__extra__palette-escapes.png__mixed.pdf main 2602 branch 2717 (+4.42%) 
+diff sign__extra__palette-escapes.png__multilingual.pdf main 38249 branch 38365 (+0.30%) 
+diff sign__extra__palette-escapes.png__pages-500.pdf main 102528 branch 102647 (+0.12%) 
+diff sign__extra__palette-escapes.png__restricted.pdf main 4574 branch 4688 (+2.49%) 
+diff sign__extra__palette-escapes.png__rich.pdf main 2673 branch 2787 (+4.26%) 
+diff sign__extra__palette-escapes.png__scanned.pdf main 6950 branch 7065 (+1.65%) 
+diff sign__extra__palette-escapes.png__tagged.pdf main 3505 branch 3620 (+3.28%) 
+diff sign__extra__palette-escapes.png__text.pdf main 4539 branch 4654 (+2.53%) 
+diff sign__extra__palette-escapes.png__warning.pdf main 4539 branch 4654 (+2.53%) 
+diff sign__pictures__animated.png__chinese-unembedded.pdf main 2071 branch 2179 (+5.21%) 
+diff sign__pictures__animated.png__compress-bomb-attachment.pdf main 1045782 branch 1045891 (+0.01%) 
+diff sign__pictures__animated.png__compress-flate-bomb.pdf main 103877 branch 103985 (+0.10%) 
+diff sign__pictures__animated.png__compress-jpeg-mismatch.pdf main 15694 branch 15802 (+0.69%) 
+diff sign__pictures__animated.png__compress-kinds.pdf main 40780 branch 40887 (+0.26%) 
+diff sign__pictures__animated.png__compress-lossless.pdf main 17758 branch 17866 (+0.61%) 
+diff sign__pictures__animated.png__compress-packed.pdf main 4377 branch 4484 (+2.44%) 
+diff sign__pictures__animated.png__compress-scans.pdf main 635183 branch 635291 (+0.02%) 
+diff sign__pictures__animated.png__compress-small-jpg.pdf main 9735 branch 9843 (+1.11%) 
+diff sign__pictures__animated.png__compress-text.pdf main 3340 branch 3448 (+3.23%) 
+diff sign__pictures__animated.png__extract-kinds.pdf main 33862 branch 33972 (+0.32%) 
+diff sign__pictures__animated.png__fill-kinds.pdf main 16513 branch 16621 (+0.65%) 
+diff sign__pictures__animated.png__fill-xfa.pdf main 2259 branch 2367 (+4.78%) 
+diff sign__pictures__animated.png__flatten-cannot-draw.pdf main 2082 branch 2190 (+5.19%) 
+diff sign__pictures__animated.png__flatten-kinds.pdf main 8869 branch 8977 (+1.22%) 
+diff sign__pictures__animated.png__form.pdf main 3563 branch 3671 (+3.03%) 
+diff sign__pictures__animated.png__grey-only.pdf main 3650 branch 3758 (+2.96%) 
+diff sign__pictures__animated.png__images.pdf main 2467 branch 2575 (+4.38%) 
+diff sign__pictures__animated.png__mixed.pdf main 2529 branch 2638 (+4.31%) 
+diff sign__pictures__animated.png__multilingual.pdf main 38180 branch 38288 (+0.28%) 
+diff sign__pictures__animated.png__pages-500.pdf main 102454 branch 102562 (+0.11%) 
+diff sign__pictures__animated.png__restricted.pdf main 4501 branch 4609 (+2.40%) 
+diff sign__pictures__animated.png__rich.pdf main 2600 branch 2708 (+4.15%) 
+diff sign__pictures__animated.png__scanned.pdf main 6877 branch 6985 (+1.57%) 
+diff sign__pictures__animated.png__tagged.pdf main 3435 branch 3543 (+3.14%) 
+diff sign__pictures__animated.png__text.pdf main 4466 branch 4574 (+2.42%) 
+diff sign__pictures__animated.png__warning.pdf main 4466 branch 4574 (+2.42%) 
+diff sign__pictures__grey-profile.png__chinese-unembedded.pdf main 3092 branch 2621 (-15.23%) 
+diff sign__pictures__grey-profile.png__compress-bomb-attachment.pdf main 1046798 branch 1046327 (-0.04%) 
+diff sign__pictures__grey-profile.png__compress-flate-bomb.pdf main 104896 branch 104425 (-0.45%) 
+diff sign__pictures__grey-profile.png__compress-jpeg-mismatch.pdf main 16713 branch 16242 (-2.82%) 
+diff sign__pictures__grey-profile.png__compress-kinds.pdf main 41799 branch 41328 (-1.13%) 
+diff sign__pictures__grey-profile.png__compress-lossless.pdf main 18774 branch 18303 (-2.51%) 
+diff sign__pictures__grey-profile.png__compress-packed.pdf main 5397 branch 4926 (-8.73%) 
+diff sign__pictures__grey-profile.png__compress-scans.pdf main 636199 branch 635728 (-0.07%) 
+diff sign__pictures__grey-profile.png__compress-small-jpg.pdf main 10752 branch 10280 (-4.39%) 
+diff sign__pictures__grey-profile.png__compress-text.pdf main 4356 branch 3884 (-10.84%) 
+diff sign__pictures__grey-profile.png__extract-kinds.pdf main 34882 branch 34412 (-1.35%) 
+diff sign__pictures__grey-profile.png__fill-kinds.pdf main 17533 branch 17063 (-2.68%) 
+diff sign__pictures__grey-profile.png__fill-xfa.pdf main 3280 branch 2809 (-14.36%) 
+diff sign__pictures__grey-profile.png__flatten-cannot-draw.pdf main 3103 branch 2632 (-15.18%) 
+diff sign__pictures__grey-profile.png__flatten-kinds.pdf main 9892 branch 9421 (-4.76%) 
+diff sign__pictures__grey-profile.png__form.pdf main 4584 branch 4113 (-10.27%) 
+diff sign__pictures__grey-profile.png__grey-only.pdf main 4662 branch 4191 (-10.10%) 
+diff sign__pictures__grey-profile.png__images.pdf main 3488 branch 3017 (-13.50%) 
+diff sign__pictures__grey-profile.png__mixed.pdf main 3550 branch 3079 (-13.27%) 
+diff sign__pictures__grey-profile.png__multilingual.pdf main 39191 branch 38721 (-1.20%) 
+diff sign__pictures__grey-profile.png__pages-500.pdf main 103475 branch 103003 (-0.46%) 
+diff sign__pictures__grey-profile.png__restricted.pdf main 5522 branch 5050 (-8.55%) 
+diff sign__pictures__grey-profile.png__rich.pdf main 3621 branch 3150 (-13.01%) 
+diff sign__pictures__grey-profile.png__scanned.pdf main 7898 branch 7427 (-5.96%) 
+diff sign__pictures__grey-profile.png__tagged.pdf main 4447 branch 3976 (-10.59%) 
+diff sign__pictures__grey-profile.png__text.pdf main 5487 branch 5016 (-8.58%) 
+diff sign__pictures__grey-profile.png__warning.pdf main 5487 branch 5016 (-8.58%) 
+diff sign__pictures__palette.png__chinese-unembedded.pdf main 2299 branch 2310 (+0.48%) 
+diff sign__pictures__palette.png__compress-bomb-attachment.pdf main 1046012 branch 1046022 (+0.00%) 
+diff sign__pictures__palette.png__compress-flate-bomb.pdf main 104105 branch 104116 (+0.01%) 
+diff sign__pictures__palette.png__compress-jpeg-mismatch.pdf main 15922 branch 15933 (+0.07%) 
+diff sign__pictures__palette.png__compress-kinds.pdf main 41007 branch 41017 (+0.02%) 
+diff sign__pictures__palette.png__compress-lossless.pdf main 17985 branch 17995 (+0.06%) 
+diff sign__pictures__palette.png__compress-packed.pdf main 4604 branch 4615 (+0.24%) 
+diff sign__pictures__palette.png__compress-scans.pdf main 635410 branch 635421 (+0.00%) 
+diff sign__pictures__palette.png__compress-small-jpg.pdf main 9962 branch 9973 (+0.11%) 
+diff sign__pictures__palette.png__compress-text.pdf main 3567 branch 3578 (+0.31%) 
+diff sign__pictures__palette.png__extract-kinds.pdf main 34091 branch 34103 (+0.04%) 
+diff sign__pictures__palette.png__fill-kinds.pdf main 16741 branch 16754 (+0.08%) 
+diff sign__pictures__palette.png__fill-xfa.pdf main 2488 branch 2498 (+0.40%) 
+diff sign__pictures__palette.png__flatten-cannot-draw.pdf main 2310 branch 2321 (+0.48%) 
+diff sign__pictures__palette.png__flatten-kinds.pdf main 9098 branch 9108 (+0.11%) 
+diff sign__pictures__palette.png__form.pdf main 3791 branch 3802 (+0.29%) 
+diff sign__pictures__palette.png__grey-only.pdf main 3878 branch 3889 (+0.28%) 
+diff sign__pictures__palette.png__images.pdf main 2696 branch 2706 (+0.37%) 
+diff sign__pictures__palette.png__mixed.pdf main 2758 branch 2769 (+0.40%) 
+diff sign__pictures__palette.png__multilingual.pdf main 38407 branch 38419 (+0.03%) 
+diff sign__pictures__palette.png__pages-500.pdf main 102683 branch 102697 (+0.01%) 
+diff sign__pictures__palette.png__restricted.pdf main 4730 branch 4739 (+0.19%) 
+diff sign__pictures__palette.png__rich.pdf main 2828 branch 2838 (+0.35%) 
+diff sign__pictures__palette.png__scanned.pdf main 7106 branch 7117 (+0.15%) 
+diff sign__pictures__palette.png__tagged.pdf main 3664 branch 3674 (+0.27%) 
+diff sign__pictures__palette.png__text.pdf main 4694 branch 4704 (+0.21%) 
+diff sign__pictures__palette.png__warning.pdf main 4694 branch 4704 (+0.21%) 
+diff sign__pictures__text-bomb.png__chinese-unembedded.pdf main 2045 branch 2120 (+3.67%) 
+diff sign__pictures__text-bomb.png__compress-bomb-attachment.pdf main 1045759 branch 1045834 (+0.01%) 
+diff sign__pictures__text-bomb.png__compress-flate-bomb.pdf main 103850 branch 103925 (+0.07%) 
+diff sign__pictures__text-bomb.png__compress-jpeg-mismatch.pdf main 15667 branch 15742 (+0.48%) 
+diff sign__pictures__text-bomb.png__compress-kinds.pdf main 40753 branch 40828 (+0.18%) 
+diff sign__pictures__text-bomb.png__compress-lossless.pdf main 17732 branch 17807 (+0.42%) 
+diff sign__pictures__text-bomb.png__compress-packed.pdf main 4351 branch 4425 (+1.70%) 
+diff sign__pictures__text-bomb.png__compress-scans.pdf main 635157 branch 635232 (+0.01%) 
+diff sign__pictures__text-bomb.png__compress-small-jpg.pdf main 9709 branch 9784 (+0.77%) 
+diff sign__pictures__text-bomb.png__compress-text.pdf main 3314 branch 3389 (+2.26%) 
+diff sign__pictures__text-bomb.png__extract-kinds.pdf main 33836 branch 33911 (+0.22%) 
+diff sign__pictures__text-bomb.png__fill-kinds.pdf main 16487 branch 16561 (+0.45%) 
+diff sign__pictures__text-bomb.png__fill-xfa.pdf main 2233 branch 2308 (+3.36%) 
+diff sign__pictures__text-bomb.png__flatten-cannot-draw.pdf main 2056 branch 2131 (+3.65%) 
+diff sign__pictures__text-bomb.png__flatten-kinds.pdf main 8843 branch 8918 (+0.85%) 
+diff sign__pictures__text-bomb.png__form.pdf main 3537 branch 3612 (+2.12%) 
+diff sign__pictures__text-bomb.png__grey-only.pdf main 3621 branch 3696 (+2.07%) 
+diff sign__pictures__text-bomb.png__images.pdf main 2441 branch 2516 (+3.07%) 
+diff sign__pictures__text-bomb.png__mixed.pdf main 2503 branch 2578 (+3.00%) 
+diff sign__pictures__text-bomb.png__multilingual.pdf main 38154 branch 38229 (+0.20%) 
+diff sign__pictures__text-bomb.png__pages-500.pdf main 102426 branch 102502 (+0.07%) 
+diff sign__pictures__text-bomb.png__restricted.pdf main 4475 branch 4550 (+1.68%) 
+diff sign__pictures__text-bomb.png__rich.pdf main 2574 branch 2649 (+2.91%) 
+diff sign__pictures__text-bomb.png__scanned.pdf main 6851 branch 6926 (+1.09%) 
+diff sign__pictures__text-bomb.png__tagged.pdf main 3406 branch 3481 (+2.20%) 
+diff sign__pictures__text-bomb.png__text.pdf main 4440 branch 4515 (+1.69%) 
+diff sign__pictures__text-bomb.png__warning.pdf main 4440 branch 4515 (+1.69%) 
+diff webp__extra__palette-escapes.png.pdf main 906 branch 1021 (+12.69%) 
+diff webp__pictures__animated.png.pdf main 836 branch 945 (+13.04%) 
+diff webp__pictures__grey-profile.png.pdf main 1851 branch 1380 (-25.45%) 
+diff webp__pictures__p3.jpg.pdf main 1876 branch 1879 (+0.16%) 
+diff webp__pictures__palette.png.pdf main 1064 branch 1075 (+1.03%) 
+diff webp__pictures__profile.png.pdf main 1741 branch 1745 (+0.23%) 
+diff webp__pictures__tall.jpg.pdf main 41634 branch 41638 (+0.01%) 
+diff webp__pictures__text-bomb.png.pdf main 818 branch 893 (+9.17%) 
+diff webp__pictures__wide.jpg.pdf main 51817 branch 51821 (+0.01%) 
+```
+
+### Compress PDF and Merge PDF on Image to PDF's outputs
+
+Compress PDF on each Image to PDF output of a PNG, and Merge PDF on that output followed by `text.pdf`, on the branch's outputs and on `main`'s (`Date.now` pinned). "no file" is Compress PDF's "could not be made smaller"; "kept" its kept note (`repack.ts` weighing predictors 32 times).
+
+| Picture | On `main`'s output | On the branch's output |
+| --- | --- | --- |
+| `extra/palette-escapes.png` | compress no file merge 6476 | compress no file merge 6608 |
+| `item-pictures/narrow.png` | compress no file merge 6470 | compress no file merge 6470 |
+| `pictures/alpha.png` | compress no file merge 9395 | compress no file merge 9395 |
+| `pictures/animated.png` | compress no file merge 6407 | compress 922 merge 6515 |
+| `pictures/bad-profile.png` | compress no file merge 6920 | compress no file merge 6920 |
+| `pictures/bomb-profile.png` | compress no file merge 7254 | compress no file merge 7254 |
+| `pictures/details.png` | compress no file merge 12630 | compress no file merge 12630 |
+| `pictures/grey-profile.png` | compress no file merge 7420 | compress no file merge 6949 |
+| `pictures/grey16.png` | compress no file merge 6933 | compress no file merge 6933 |
+| `pictures/huge.png` | not on main | compress no file kept merge 255315 |
+| `pictures/palette-escapes.png` | not on main | compress no file merge 6608 |
+| `pictures/palette.png` | compress no file merge 6634 | compress no file merge 6662 |
+| `pictures/profile.png` | compress no file merge 7329 | compress no file merge 7332 |
+| `pictures/screenshot.png` | compress no file merge 15461 | compress no file merge 15461 |
+| `pictures/small.png` | compress no file merge 14701 | compress no file merge 14701 |
+| `pictures/text-bomb.png` | compress no file merge 6388 | compress no file merge 6463 |
+| `pictures/turn-6.png` | compress no file merge 6718 | compress no file merge 6718 |
+
+What changes: Merge PDF's output follows its input (+3 to +132 B where the picture is passed through or its profile repacked, −471 B for `grey-profile.png`); Compress PDF now makes `animated.png`'s output smaller (945 → 922 B; on `main` it gave no file), since the passed-through data packed by the PNG's maker can be packed again by qpdf; on `huge.png` (which `main` cannot convert) Compress PDF gives no file and shows the kept note, because its passed-through data, weighed 32 times for its predictor, passes the `--recompress-flate` budget. No job failed.
 
 ## First build (task 4.1, not finished)
 

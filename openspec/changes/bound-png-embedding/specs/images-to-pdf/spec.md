@@ -52,7 +52,7 @@ A PNG that is not interlaced, has no alpha channel and no `tRNS` chunk, and has 
 #### Scenario: A palette holding string marks
 
 - **WHEN** a palette PNG whose palette bytes include `(`, `)`, `\`, CR and LF is converted
-- **THEN** the palette is written as a hex string, the PDF passes `qpdf --check`, and every pixel draws as pdf-lib decodes it
+- **THEN** the palette's lookup is written as a stream packed at level 1, never as text, the PDF passes `qpdf --check`, and every pixel draws as pdf-lib decodes it
 
 ### Requirement: A PNG is passed through only when it reads strictly
 
