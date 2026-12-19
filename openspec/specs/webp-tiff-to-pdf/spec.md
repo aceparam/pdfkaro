@@ -234,7 +234,7 @@ A picture SHALL be refused by name, with a way to leave it out or choose another
 
 ### Requirement: Very large pictures
 
-Sizes SHALL be read from headers before any decoding. A picture or TIFF page of more than 50 million pixels SHALL get no thumbnail and the large-picture notice, and the job SHALL still run. A WebP, or a JPEG-in-TIFF page that must be redrawn, of more than 100 million pixels SHALL be refused when read. (SPEC.md: States every tool handles, "Too large"; departs from Privacy, limits and security, "There is no fixed size limit", by CLAUDE.md: Owner decisions, 30 Nov 2026; owner question 2a)
+Sizes SHALL be read from headers before any decoding. A picture or TIFF page of over 50 million pixels SHALL get no thumbnail and the large-picture notice, and the job SHALL run unless the work budget refuses it; a JPG or PNG is refused only by that budget. A WebP, or a JPEG-in-TIFF page that must be redrawn, of over 100 million pixels SHALL be refused when read. (SPEC.md: States every tool handles, "Too large"; departs from "There is no fixed size limit" by the owner's 30 Nov 2026 decision)
 
 #### Scenario: A WebP of 50.3 million pixels
 
@@ -260,6 +260,11 @@ Sizes SHALL be read from headers before any decoding. A picture or TIFF page of 
 
 - **WHEN** a 64 by 64 TIFF holds a JPEG whose frame says 20,000 by 20,000 pixels
 - **THEN** it is refused as damaged when read, and its JPEG is never given to the browser's decoder, for a thumbnail or the job
+
+#### Scenario: A PNG that claims a huge picture
+
+- **WHEN** a small PNG whose zero-filled data sits under a header claiming 60,000 by 60,000 pixels is listed
+- **THEN** with nothing inflated, its row reads "Too large to convert" and the page gives the existing work-budget words
 
 ### Requirement: Bounds on TIFF size and work
 
@@ -444,3 +449,36 @@ A WebP SHALL be charged for packing exactly what its job packs: three bytes a dr
 
 - **WHEN** a lossy WebP with no alpha, a lossy WebP with alpha, and lossless WebPs with and without alpha are read
 - **THEN** each is charged for packing exactly the bytes its job pushes through our deflate
+
+### Requirement: JPG and PNG inputs are charged and packed within bounds
+
+A PNG or JPG listed in WebP and TIFF to PDF SHALL go into the file through the same shared step as Image to PDF. When read, before any of its data is inflated, it SHALL be charged against the job's decoding work budget from its header, as the change's design sets: a PNG its unpacked data, plus decoding and packing when it is decoded, and a colour profile its packing. A file past the budget SHALL be refused with the existing over-budget words. (CLAUDE.md entries 69 and 70)
+
+#### Scenario: Each input's cost
+
+- **WHEN** a PNG or JPG is read
+- **THEN** a passed-through PNG costs its unpacked data; a decoded PNG its unpacked data, 4 bytes a pixel and `packWeight` times the colour and alpha bytes it may pack; a colour profile `packWeight` times its most inflated size; a JPG nothing else; and a PNG of more than 64 MiB unpacked is not inflated at reading, its damage, if any, found in the job with the file named
+
+#### Scenario: A PNG that packs slowly
+
+- **WHEN** an RGB PNG of identical two-valued rows (120 KB, 6,000 by 6,000) is listed beside TIFF pages and converted
+- **THEN** it is passed through, and the job ends within its same-run reference bound and under 30 s in Node
+
+#### Scenario: One file past the budget in the job
+
+- **WHEN** one file is listed and the job finds it past the budget
+- **THEN** the failure names the file with the tool's over-budget words, whose advice speaks of a scanning app even when the file is a PNG; that advice is for the owner's text review (issue #7)
+
+#### Scenario: PNGs past the budget
+
+- **WHEN** crafted RGBA PNGs are listed until their cost passes the budget
+- **THEN** the files past it are refused when read, with the existing over-budget words
+
+### Requirement: PNG input palette and transparency chunks a PNG can hold
+
+A PNG listed in WebP and TIFF to PDF SHALL be damaged when its PLTE is over 768 bytes or not a whole number of 3-byte entries, its tRNS is over 256 bytes on colour type 3, not exactly 2 bytes on type 0 or not exactly 6 on type 2, or it has any tRNS on types 4 and 6, so pdf-lib never copies such a chunk outside the picture work count. (bound-png-embedding, Build decision 19; SPEC.md: Privacy, limits and security)
+
+#### Scenario: A 99 MB palette
+
+- **WHEN** a 1 by 1 palette PNG with a 99 MB PLTE, a palette PNG with 257 bytes of tRNS, or a grey-alpha PNG with a tRNS chunk is listed
+- **THEN** it is shown as damaged when read, and a job sent it stops with the file named
