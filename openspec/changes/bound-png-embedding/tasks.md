@@ -53,7 +53,7 @@
 
 ## 10. Review
 
-- [ ] 10.1 Run the review panel (stage 2) and settle its findings, recording each decision under the design's Build decisions.
+- [x] 10.1 Run the review panel (stage 2) and settle its findings, recording each decision under the design's Build decisions.
 
 ## Workflow follow-up
 
