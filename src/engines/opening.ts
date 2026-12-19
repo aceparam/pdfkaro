@@ -877,9 +877,17 @@ class Run {
  * Adler-32 and a fresh decompressor fed exactly the bytes before a place matching it, closing cleanly (security S-1).
  */
 async function unpackCounted(start: InflateStart, data: Uint8Array, take: (chunk: Uint8Array) => boolean): Promise<'done' | 'stopped' | { notAccepted: number }> {
+  // A stream that fails before giving any output is charged in full (Build decision 26): browsers differ on whether the
+  // write the decompressor fails on resolves first (Node's does, Chromium's does not), and data that is not a zlib
+  // stream at all (ciphertext, junk) must be charged its bound in every one of them.
   let accepted = 0;
+  let gave = false;
+  const counted = (chunk: Uint8Array) => {
+    gave = true;
+    return take(chunk);
+  };
   try {
-    return (await unpack(start, data, take, (bytes) => (accepted += bytes))) ? 'done' : 'stopped';
+    return (await unpack(start, data, counted, (bytes) => (accepted += bytes))) ? 'done' : 'stopped';
   } catch {
     // Junk after a clean end: the second pass gives the output's Adler-32, then at most two places are tried.
     const adler = new Adler();
@@ -899,7 +907,7 @@ async function unpackCounted(start: InflateStart, data: Uint8Array, take: (chunk
         // Not the end.
       }
     }
-    return { notAccepted: Math.max(0, data.length - accepted) };
+    return { notAccepted: gave ? Math.max(0, data.length - accepted) : data.length };
   }
 }
 
@@ -1334,14 +1342,19 @@ const wordType = 4;
  * included; never skipping ahead by a `/Length`) finds every stream that could be a cross-reference or object stream:
  * once a name spelled `N` and a name spelled `First` (any `#xx` spelling), or a name spelled `XRef` or `ObjStm`, have
  * been seen since the last stream found this way, the next `stream` keyword is one, whatever its dictionary says. Each
- * is counted as the walk counts a stream, largest bound first; one that does not unpack, or is ciphertext with no key
- * (an `Encrypt` name seen anywhere), is charged its bound. If they fit, qpdf decides as before (`unreadable`).
+ * is counted as the walk counts a stream, largest bound first; one that does not unpack is charged its bound. When an
+ * `Encrypt` name is seen anywhere in the file, every such stream but a cross-reference stream is ciphertext: one whose
+ * `N G obj` header and dictionary read is decrypted with the key qpdf gives (the reading's one key call, `needs-key`),
+ * as the walk decrypts its object streams, and with no key (no password, or a wrong one) qpdf opens none of the file's
+ * objects, so the count ends; one whose header or dictionary does not read is charged its bound (Build decision 26). If
+ * they fit, qpdf decides as before (`unreadable`).
  */
 async function doubtCount(file: Uint8Array, tools: OpeningTools, run: Run): Promise<OpeningAnswer> {
   let seen = 0;
   let encrypted = false;
   let lastHeaderEnd = -1;
   const candidates: Candidate[] = [];
+  const found: { dict: Map<string, Direct>; data: Uint8Array; steps: Steps; fits: boolean; isXref: boolean; head: [number, number] | undefined }[] = [];
   for (let at = 0; at < file.length; at++) {
     const byte = file[at]!;
     if (byte === 47) {
@@ -1375,12 +1388,43 @@ async function doubtCount(file: Uint8Array, tools: OpeningTools, run: Run): Prom
     const data = file.subarray(dataAt, end);
     const steps = stepsOf(dict);
     if (steps.over) return { kind: 'over', reason: 'doubt' };
-    const isXref = nameIn(dict.get('Type')) === 'XRef';
-    const doubt = !fits || (encrypted && !isXref);
-    candidates.push({ num: 0, gen: 0, dict, data, steps, bound: boundOf(data, steps, doubt, objectCount(dict)), doubt, encrypted: false });
+    const head = fits ? headerBefore(file, lastHeaderEnd - kwObj.length) : undefined;
+    found.push({ dict, data, steps, fits, isXref: nameIn(dict.get('Type')) === 'XRef', head });
     at = end - 1;
   }
-  const counted = await countCandidates(candidates, run, tools, undefined, null);
+  // Whether the file is encrypted is known only once the whole file is scanned: an `Encrypt` name after a stream makes
+  // that stream ciphertext as much as one before it.
+  for (const { dict, data, steps, fits, isXref, head } of found) {
+    const ciphertext = encrypted && !isXref;
+    const doubt = !fits || (ciphertext && head === undefined);
+    const [num, gen] = head ?? [0, 0];
+    candidates.push({ num, gen, dict, data, steps, bound: boundOf(data, steps, doubt, objectCount(dict)), doubt, encrypted: ciphertext && !doubt });
+  }
+  return asDoubt(await countCandidates(candidates, run, tools, undefined));
+}
+
+/** A count of streams found by the scan, as tiered doubt gives it: over by doubt, or `unreadable` when within. */
+function asDoubt(counted: OpeningAnswer): OpeningAnswer {
   if (counted.kind === 'over') return { kind: 'over', reason: 'doubt' };
-  return counted.kind === 'within' ? { kind: 'unreadable', units: counted.units } : counted;
+  if (counted.kind === 'within') return { kind: 'unreadable', units: counted.units };
+  if (counted.kind === 'needs-key') {
+    const { resume } = counted;
+    return { ...counted, resume: async (key, tools) => asDoubt(await resume(key, tools)) };
+  }
+  return counted;
+}
+
+/** The `N G obj` header ending with the `obj` keyword at `objAt`: [number, generation], or undefined. */
+function headerBefore(file: Uint8Array, objAt: number): [number, number] | undefined {
+  let at = objAt - 1;
+  if (file[at] !== 32) return undefined;
+  let digits = 0;
+  while (at - 1 >= 0 && file[at - 1]! >= 48 && file[at - 1]! <= 57 && digits < 11) (at--, digits++);
+  if (digits === 0 || file[at - 1] !== 32) return undefined;
+  at--;
+  digits = 0;
+  while (at - 1 >= 0 && file[at - 1]! >= 48 && file[at - 1]! <= 57 && digits < 11) (at--, digits++);
+  if (digits === 0 || (at > 0 && byteClass[file[at - 1]!] === 0)) return undefined;
+  const head = objHeaderAt(file, at);
+  return head && head[2] === objAt + kwObj.length ? [head[0], head[1]] : undefined;
 }

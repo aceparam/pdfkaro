@@ -33,7 +33,7 @@
 ## 4. Worker wiring
 
 - [x] 4.1 `src/workers/libraries.ts`: `decryptAesCbc` as `'always'`, fetching nothing; `src/workers/tool.worker.ts`: fill it with `crypto.subtle.importKey('raw', key, 'AES-CBC', false, ['decrypt'])` and `decrypt`, the key object never stored. `eslint.config.js`: refuse `crypto`, `crypto.subtle`, `globalThis.crypto` and `self.crypto` in engines. Verify: lint fails on a positive control of each spelling.
-- [ ] 4.2 `scripts/check-worker.mjs`: `opening.ts`'s marker sentence only in `inspect-*.js`; no `opening-*.js`, `xref-*.js` or `encrypt-json-*.js`; `crypto.subtle` only in the tool worker's own file. Then `npm run build`, `npm run build:all`, `npm run build:harness`, `npm run check:worker` and `npm run weigh`. Verify: no built file added; `inspect-*.js`'s gzip growth recorded against the 8 KB stop rule; pages before a pick unchanged; `weigh`'s most fetched after a pick recorded.
+- [x] 4.2 `scripts/check-worker.mjs`: `opening.ts`'s marker sentence only in `inspect-*.js`; no `opening-*.js`, `xref-*.js` or `encrypt-json-*.js`; `crypto.subtle` only in the tool worker's own file. Then `npm run build`, `npm run build:all`, `npm run build:harness`, `npm run check:worker` and `npm run weigh`. Verify: no built file added; `inspect-*.js`'s gzip growth recorded against the 8 KB stop rule; pages before a pick unchanged; `weigh`'s most fetched after a pick recorded.
 
 ## 5. Page and page text
 
@@ -49,7 +49,7 @@
 
 ## 8. Screenshots
 
-- [ ] 8.1 No page changes, so no screenshots are needed; record in the pull request that the too-many-parts notice is unchanged.
+- [x] 8.1 No page changes, so no screenshots are needed; record in the pull request that the too-many-parts notice is unchanged.
 
 ## 9. Fixtures and licences
 

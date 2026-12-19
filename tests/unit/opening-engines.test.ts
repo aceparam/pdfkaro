@@ -13,6 +13,8 @@ import { OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import type { EngineModule, EngineTools } from '../../src/engines/types';
 import { allTools, engineIds, options } from './engine-loads-helpers';
 import { a6, basePlain, buildPdf, dictShape, MiB, objstm, unitsOf } from './opening-helpers';
+import { inspect as repairInspect } from '../../src/engines/tools/repair-pdf';
+import { damagedCopy } from './repair-helpers';
 import { makeQpdf } from './stamp-helpers';
 
 const fixtureDir = join(__dirname, '../fixtures');
@@ -298,3 +300,52 @@ describe('Compress PDF past its openings', () => {
     expect(done.instances).toBeLessThan(1 + pictures / 200 + 1);
   }, 120_000);
 });
+
+describe('tiered doubt on a damaged file (Build decision 26)', () => {
+  // A one-page file whose plain dictionaries spell /N (a field's drawing) and /First (the bookmarks) before a small
+  // Flate stream, so the scan of a chain it cannot read takes that stream for an object stream. Damaged by pointing
+  // startxref into the first object, as Repair PDF's tests do.
+  const plainShape = () =>
+    buildPdf({
+      plain: [
+        [1, '<< /Type /Catalog /Pages 2 0 R /Outlines 6 0 R >>'],
+        [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+        [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>'],
+        [4, '<< /Type /Annot /Subtype /Widget /Rect [10 10 90 30] /AP << /N 5 0 R >> >>'],
+        [6, '<< /Type /Outlines /First 7 0 R /Last 7 0 R /Count 1 >>'],
+        [7, '<< /Title (One) /Parent 6 0 R /Dest [3 0 R /Fit] >>'],
+        [5, `<< /Type /XObject /Subtype /Form /BBox [0 0 80 20] /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`],
+      ],
+      streams: [],
+    });
+  const drawing = Array.from({ length: 40 }, (_, i) => `${i} ${i} m ${i + 5} ${i + 3} l S`).join('\n');
+
+  it('a stream that is not zlib data at all is charged its bound, in Node as in Chromium', async () => {
+    // 128 bytes of junk in place of Flate data, after /N and /First: no output, so nothing of it counts as accepted.
+    const junk = Array.from({ length: 128 }, (_, i) => String.fromCharCode(33 + ((i * 37) % 90))).join('');
+    const file = buildPdf({
+      plain: [
+        [1, '<< /Type /Catalog /Pages 2 0 R /Outlines << /First 3 0 R >> >>'],
+        [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 /AP << /N 1 >> >>'],
+        [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>'],
+        [5, `<< /Filter /FlateDecode /Length 128 >>\nstream\n${junk}\nendstream`],
+      ],
+      streams: [],
+    });
+    expect(await unitsOf(damagedCopy(file))).toBe('over');
+  });
+
+  for (const [kind, args] of [
+    ['AES-256', encryptions.aes_256],
+    ['RC4 128-bit', encryptions.rc4_128],
+    ['AES-128', encryptions.aes_128],
+  ] as const) {
+    it(`${kind}: a damaged protected file asks for its password, and with it Repair PDF reads it`, async () => {
+      const locked = damagedCopy(await qpdfWrite(await qpdfWrite(plainShape(), ['--object-streams=disable']), ['--object-streams=disable', ...args]));
+      expect((await readPdf(locked, undefined, allTools)).outcome.kind).not.toBe('unsupported');
+      expect(await repairInspect(locked, undefined, allTools)).toEqual({ kind: 'needs-password' });
+      for (const password of ['u', 'o']) expect((await repairInspect(locked, password, allTools)).kind).toBe('ready');
+    }, 60_000);
+  }
+});
+
