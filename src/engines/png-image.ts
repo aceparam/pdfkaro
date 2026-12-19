@@ -200,8 +200,6 @@ function joinedData(file: Uint8Array, walk: PngWalkOk, charged: number): Uint8Ar
   return out;
 }
 
-const hexDigits = '0123456789ABCDEF';
-
 /** The passed-through path, or undefined when any check fails (decision 2). Keeps no decoded output. */
 async function passedThrough(context: PdfLib.PDFContext, file: Uint8Array, walk: PngWalkOk, header: PngHeader, options: PngImageOptions): Promise<PngImage | undefined> {
   const { lib, start, read } = options;
@@ -249,8 +247,10 @@ async function passedThrough(context: PdfLib.PDFContext, file: Uint8Array, walk:
   }
   const stored = (((data[data.length - 4]! << 24) >>> 0) | (data[data.length - 3]! << 16) | (data[data.length - 2]! << 8) | data[data.length - 1]!) >>> 0;
   if (!ended || !filtersOk || count !== size || adler.value() !== stored) return undefined;
-  const colourSpace = palette
-    ? context.obj([lib.PDFName.of('Indexed'), lib.PDFName.of('DeviceRGB'), 2 ** depth - 1, lib.PDFHexString.of(hexOf(palette))])
+  // The lookup as its own stream, packed at level 1 with no grant (Build decision 18): at most 768 bytes before packing.
+  const lookup = palette ? context.register(lib.PDFRawStream.of(context.obj({ Filter: 'FlateDecode' }), zlibDeflate(palette, options.fflate))) : undefined;
+  const colourSpace = lookup
+    ? context.obj([lib.PDFName.of('Indexed'), lib.PDFName.of('DeviceRGB'), 2 ** depth - 1, lookup])
     : context.obj(colours === 3 ? 'DeviceRGB' : 'DeviceGray');
   const stream = lib.PDFRawStream.of(
     context.obj({
@@ -272,12 +272,6 @@ async function passedThrough(context: PdfLib.PDFContext, file: Uint8Array, walk:
   } else ref = context.register(stream);
   // A palette's colours are its RGB base's: a profile goes on that base (picture-pages.ts).
   return { ref, width, height, colours: palette ? 3 : (colours as 1 | 3), indexed: palette !== undefined };
-}
-
-function hexOf(bytes: Uint8Array): string {
-  let text = '';
-  for (const byte of bytes) text += hexDigits[byte >> 4]! + hexDigits[byte & 15]!;
-  return text;
 }
 
 // ---------------------------------------------------------------------------

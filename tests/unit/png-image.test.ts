@@ -263,13 +263,18 @@ describe('the passed-through path (task 2.3)', () => {
     expect(image.ref).toBe(ref);
   });
 
-  it('pads a palette to 2^depth entries in a hex string, and writes ( ) \\ CR and LF safely', async () => {
+  it('pads a palette to 2^depth entries in a lookup stream packed at level 1, holding ( ) \\ CR and LF as bytes (Build decision 18)', async () => {
     const entries = new Uint8Array([0x28, 0x29, 0x5c, 0x0d, 0x0a, 0x00]);
     const bytes = png({ width: 4, height: 2, colourType: 3, depth: 2, palette: entries, raw: rows(4, 2, 3, 2, (x) => x & 1) });
     const { doc, ref, image } = await embed(bytes);
     expect(image.indexed).toBe(true);
-    const space = streamOf(doc, ref).dict.get(PdfLib.PDFName.of('ColorSpace'))!.toString();
-    expect(space).toBe('[ /Indexed /DeviceRGB 3 <28295C0D0A00000000000000> ]');
+    const space = streamOf(doc, ref).dict.get(PdfLib.PDFName.of('ColorSpace')) as PdfLib.PDFArray;
+    expect(space.toString()).toMatch(/^\[ \/Indexed \/DeviceRGB 3 \d+ 0 R \]$/);
+    const lookup = doc.context.lookup(space.get(3)) as PdfLib.PDFRawStream;
+    expect(lookup).toBeInstanceOf(PdfLib.PDFRawStream);
+    expect(lookup.dict.get(PdfLib.PDFName.of('Filter'))).toBe(PdfLib.PDFName.of('FlateDecode'));
+    expect([...lookup.contents.subarray(0, 2)]).toEqual([0x78, 0x01]);
+    expect([...inflateSync(lookup.contents)]).toEqual([0x28, 0x29, 0x5c, 0x0d, 0x0a, 0x00, 0, 0, 0, 0, 0, 0]);
   });
 
   const fallbacks: [string, () => Uint8Array][] = [

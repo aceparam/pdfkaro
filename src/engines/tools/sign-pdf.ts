@@ -117,8 +117,11 @@ export function signaturePlace(
 /** A stream to register afresh in each run: its encoded data, exactly as the file will hold it, and its dictionary's entries with no reference in them. */
 type StreamPart = { bytes: Uint8Array; entries: [PdfLib.PDFName, PdfLib.PDFObject][] };
 
-/** A picture, read and compressed once per job. */
-export type PictureParts = { image: StreamPart; mask?: StreamPart; orientation: Orientation; width: number; height: number };
+/**
+ * A picture, read and compressed once per job. A passed-through palette PNG's `/Indexed` lookup is a stream of its own
+ * (bound-png-embedding, Build decision 18): its part is kept here, and the colour space is written again around it.
+ */
+export type PictureParts = { image: StreamPart; mask?: StreamPart; lookup?: { part: StreamPart; hival: number }; orientation: Orientation; width: number; height: number };
 
 /** What the signature is, checked: a name, a drawing, or a picture's parts. */
 export type Signature = { kind: 'text'; text: string } | { kind: 'lines'; drawing: Drawing } | { kind: 'picture'; parts: PictureParts };
@@ -207,8 +210,9 @@ function direct(lib: Lib, value: PdfLib.PDFObject): boolean {
 
 /**
  * A stream's dictionary entries, leaving out /Length and the one reference allowed (/SMask), refusing any other
- * reference: pdf-lib's and the shared PNG step's dictionaries hold names, numbers, a palette's hex string and direct
- * arrays and dictionaries of them (/Decode, an `/Indexed` colour space, `/DecodeParms`).
+ * reference: pdf-lib's and the shared PNG step's dictionaries hold names, numbers and direct arrays and dictionaries of
+ * them (/Decode, `/DecodeParms`). The shared step's `/Indexed` colour space, whose lookup is a stream, is taken out first
+ * (`lookupOf`).
  */
 function entriesOf(lib: Lib, dict: PdfLib.PDFDict): [PdfLib.PDFName, PdfLib.PDFObject][] {
   const kept: [PdfLib.PDFName, PdfLib.PDFObject][] = [];
@@ -282,20 +286,38 @@ export async function pictureParts(bytes: Uint8Array, lib: Lib, png: { fflate: F
   if (dropDecode) image.dict.delete(lib.PDFName.of('Decode'));
   const maskRef = image.dict.get(lib.PDFName.of('SMask'));
   const mask = maskRef instanceof lib.PDFRef ? encodedOf(lib, scratch.context.lookup(maskRef)) : undefined;
+  const lookup = lookupOf(lib, scratch.context, image.dict);
   return {
     image: { bytes: image.getContents(), entries: entriesOf(lib, image.dict) },
     ...(mask ? { mask: { bytes: mask.getContents(), entries: entriesOf(lib, mask.dict) } } : {}),
+    ...(lookup ? { lookup } : {}),
     orientation: picture.orientation,
     width: picture.width,
     height: picture.height,
   };
 }
 
+/**
+ * Takes a `[/Indexed /DeviceRGB hival <lookup stream>]` colour space out of a picture's dictionary, as the shared PNG
+ * step writes it for a passed-through palette, giving the lookup's part and the highest index. Any other colour space
+ * is left in place.
+ */
+function lookupOf(lib: Lib, context: PdfLib.PDFContext, dict: PdfLib.PDFDict): PictureParts['lookup'] {
+  const space = dict.get(lib.PDFName.of('ColorSpace'));
+  if (!(space instanceof lib.PDFArray) || space.size() !== 4 || !(space.get(3) instanceof lib.PDFRef)) return undefined;
+  const hival = space.get(2);
+  if (space.get(0) !== lib.PDFName.of('Indexed') || space.get(1) !== lib.PDFName.of('DeviceRGB') || !(hival instanceof lib.PDFNumber)) throw new Error('A picture gave a colour space that cannot be copied.');
+  const stream = encodedOf(lib, context.lookup(space.get(3)));
+  dict.delete(lib.PDFName.of('ColorSpace'));
+  return { part: { bytes: stream.getContents(), entries: entriesOf(lib, stream.dict) }, hival: hival.asNumber() };
+}
+
 /** Registers a kept stream in a run's document, over the same bytes, so nothing is compressed again. */
-function registerPart(lib: Lib, doc: PdfLib.PDFDocument, part: StreamPart, mask?: PdfLib.PDFRef): PdfLib.PDFRef {
+function registerPart(lib: Lib, doc: PdfLib.PDFDocument, part: StreamPart, mask?: PdfLib.PDFRef, lookup?: PictureParts['lookup']): PdfLib.PDFRef {
   const dict = doc.context.obj({});
   for (const [key, value] of part.entries) dict.set(key, value);
   if (mask) dict.set(lib.PDFName.of('SMask'), mask);
+  if (lookup) dict.set(lib.PDFName.of('ColorSpace'), doc.context.obj([lib.PDFName.of('Indexed'), lib.PDFName.of('DeviceRGB'), lookup.hival, registerPart(lib, doc, lookup.part)]));
   return doc.context.register(lib.PDFRawStream.of(dict, part.bytes));
 }
 
@@ -355,7 +377,7 @@ export async function signatureForm(doc: PdfLib.PDFDocument, lib: Lib, plan: Pla
   } else {
     form = plan.made;
     const maskRef = plan.parts.mask ? registerPart(lib, doc, plan.parts.mask) : undefined;
-    resources = context.obj({ XObject: { Im: registerPart(lib, doc, plan.parts.image, maskRef) } });
+    resources = context.obj({ XObject: { Im: registerPart(lib, doc, plan.parts.image, maskRef, plan.parts.lookup) } });
   }
   const { width, height, bytes } = form;
   const stream = lib.PDFRawStream.of(context.obj({ Type: 'XObject', Subtype: 'Form', BBox: [0, 0, width, height], Resources: resources }), bytes);
@@ -367,7 +389,7 @@ function sharedSize(plan: Planned): number {
   if (plan.kind === 'text') return 2048;
   const forms = plan.made.content.length + 1024;
   if (plan.kind === 'lines') return forms;
-  return forms + plan.parts.image.bytes.length + (plan.parts.mask?.bytes.length ?? 0);
+  return forms + plan.parts.image.bytes.length + (plan.parts.mask?.bytes.length ?? 0) + (plan.parts.lookup?.part.bytes.length ?? 0);
 }
 
 /** Places the form on a layer page: `q s 0 0 s x y cm /Sig Do Q`, rounded to a thousandth of a point. */
