@@ -2,7 +2,7 @@
 
 ### Requirement: The job's openings of the file are bounded
 
-The job SHALL count the file's object streams at its start and spend at most 8 budgets on qpdf calls that open the visitor's bytes, holding one opening back for its final write. When the next picture batch would pass that, it SHALL fetch no more, keep the remaining pictures as they were, and give the existing note that some parts were left as they were. (SPEC.md: Privacy, limits and security)
+The job SHALL count the file at its start and spend at most 8 budgets on qpdf calls that open the visitor's bytes, holding one opening back for its final write. When the next picture batch would pass that, it SHALL fetch no more, keep the remaining pictures as they were, and give the existing note that some parts were left as they were. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: Many pictures in a packed file
 

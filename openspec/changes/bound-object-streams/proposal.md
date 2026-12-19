@@ -13,28 +13,46 @@ Measured on `main`'s code in Node 22 (design, Context), one opening each:
 | one object stream of 64 MiB behind a 1-bit TIFF predictor | 66 KB | 7.9 s, then damaged | 7.7 s |
 | one object stream of 128 MiB | 131 KB | 0.6 s, ready | 0.4 s, 328 MB |
 | 100,000 small object streams | 15.1 MB | 4.7 s, ready | 2.3 s |
+| one dictionary of a repeated key, 4 MiB unpacked | 6.6 KB | 5.0 s | 6.0 s |
+| `/Encrypt` inside a 256 MiB object stream | 262 KB | 21.8 s (`--show-npages` 31.4 s) | |
 
 So a 5 MB file holds a PDF tool on "Getting ready" for over 20 s in Node (a phone is three to four times slower), and each job opening adds about 2 s per MB of file. The time grows with the file's packed size times deflate's ratio (up to about 1,032), times up to 28 for a 1-bit predictor; memory stays bounded, as qpdf lets each stream go once read.
 
-Ordinary files are far from this: unpacked object-stream and cross-reference data is at most 1.47 times the file's size in the test set and the five real forms, and 12.2 times in the most packed file we could make (qpdf's own object streams over the 120,000-page file).
+What qpdf parses matters as much as what it unpacks: a repeated dictionary key costs about 6.5 µs, against about 2 to 4 ns a byte for unpacking. The densest ordinary file, the 120,000-page file packed by qpdf, costs about 1.7 s per MB for one opening, and it must still be read.
 
 This keeps `SPEC.md` "Definition of done, Each tool" ("Progress is visible and Cancel works", "Handles a damaged file and a protected file with clear messages") true on crafted files, and follows "Privacy, limits and security". It is a shared fix, not a tool, so it has no catalogue position.
 
 ## What Changes
 
-- **An opening count before qpdf sees a file** (`src/engines/opening.ts`, built into the shared reading file `inspect-*.js`). Every PDF tool's reading runs it on the visitor's bytes before its first qpdf call on them. It walks the cross-reference chain as qpdf reads it (the last `startxref`, `/Prev`, `/XRefStm`), and charges every cross-reference stream and every object stream that a newest entry names:
-  - unpacked bytes, through the browser's decompressor (the existing `inflateStream` key, which fetches nothing) and the re-pack count's counters for LZW, ASCII85 and ASCIIHex;
-  - times a predictor weight measured per kind (PNG 6, TIFF of 8 bits or more 12, TIFF under 8 bits 32);
-  - plus 1 KiB a stream.
+- **A walk moved, with no change in behaviour (task 0.1).** The cross-reference chain reader moves out of `listing-estimate.ts` into `src/engines/xref.ts`: one walk that reads what qpdf reads, with qpdf's precedence. The early estimate keeps its own refusals and gives the same answers.
+- **An opening count before qpdf opens a file** (`src/engines/opening.ts`, a pure count with no qpdf and no password, built into `inspect-*.js`). It runs before the first qpdf call that opens the visitor's bytes, at every reading and at the start of every job. It charges, in units of about a nanosecond of qpdf's work in Node:
+  - every cross-reference stream: 16 a byte unpacked, times a predictor weight (PNG 6, TIFF 12, TIFF under 8 bits 32), plus 64 an entry;
+  - every object stream qpdf can unpack: the same per byte, plus 400 a token, 600 more a dictionary key, 7,000 more a repeated key, and 1,000 an object, counted by a small tokenizer on each unpacked piece;
+  - 20,000 a stream.
 
-  A stream whose packed size times 1,032 times its weight cannot pass what is left is charged that bound without being unpacked; the largest are unpacked first, and the count stops as soon as it passes the budget.
-- **The budget: 32 MiB + 16 × the file's size per opening.** Past it, the file is turned away with the existing too-many-parts words (TreeState `'packed'`, no Repair link), before qpdf opens it. The most packed ordinary shape found (12.2) passes with room.
-- **Doubt in the walk is read as qpdf reads it.** This qpdf build rebuilds no cross-reference table, so a cross-reference chain it cannot read fails at once with no stream unpacked. The walk is written to accept what qpdf accepts on the test set, the real forms and Repair PDF's damaged kinds; where it still cannot read the chain, the reading's outcome is damaged with the Repair link, as qpdf would give, without asking qpdf. A stream whose length, filter or data is in doubt is charged its bound.
-- **Encrypted files are counted too.** Cross-reference streams are never encrypted and are counted first. Then one call on the reading's own qpdf, `--json=2 --json-key=encrypt --show-encryption-key` with the visitor's password (measured at 24 ms on the 5 MB crafted file: it unpacks no object stream), gives the method and file key; our own code decrypts each object stream (RC4 and MD5 in our code, AES-CBC through a new `'always'` tools key backed by the browser's Web Crypto, which fetches nothing) and counts it. The key stays in the tool worker and is let go after the count; qpdf's `recovereduserpassword` is never read. A wrong or missing password, or a handler qpdf cannot open, leaves the count at the cross-reference streams, because qpdf then unpacks no object stream either.
-- **Openings are bounded across a reading and a job.** Each later qpdf call on the visitor's bytes costs the file's count again. A reading may spend 4 budgets in all; past that its re-pack raw reads stop and the file is judged as the re-pack count judges an unread stream (`'packed'`). Engines whose job opens the visitor's bytes more than 4 times (Compress PDF and Compress to a target size for certain; others found by the build) count the file again at job start and may spend 8 budgets; past that Compress PDF and Compress to a target size stop fetching picture batches and keep the rest as they were, with the existing kept note.
-- **Guards:** a capture test that no qpdf call on a visitor's bytes is made before the count in any reading or counted job; lint and `check:worker` keep the count and the crypto steps inside `inspect-*.js` and refuse Web Crypto used directly in engines; a scanner test that `recovereduserpassword` and the key are never put in a message, error or log.
-- **Timed tests** on the crafted shapes, failing first against `main`, judged against a same-run reference, with absolute ceilings in the `timed` Vitest project.
-- **No page words change.** The too-many-parts and damaged words exist already.
+  Filter chains of two unpacking steps and predictor rows past 4 MiB are over at once. A stream that fails part-way is charged exactly what zlib gives before the stop.
+- **The budget: 134,217,728 units + 2,560 units per byte of file, per opening.** Past it, the file is turned away with the existing too-many-parts words (no Repair link), and qpdf never opens it.
+  - The densest ordinary file, the 120,000-page file packed by qpdf, uses 65% of its budget.
+  - Every crafted shape the review found is turned away: dense arrays, repeated keys, large and many object streams, chained cross-reference streams, filter chains, predictors and many entries.
+  - At its bound, a crafted file costs qpdf at most about 0.13 s + 2.6 s per MB for one opening in Node, about what the densest ordinary file costs.
+- **The chain is read as qpdf reads it, with tiered doubt.** Sections are read newest first; within a section the first entry wins; a classic table comes before its `/XRefStm`. Every place any section gives for an object stream is charged. Where the walk cannot read the chain, every stream that could be a cross-reference or object stream is counted. When those fit, qpdf decides as today.
+- **`/Encrypt` or `/ID` inside an object stream** is turned away as too many parts before any qpdf call. ISO 32000 forbids it, and qpdf unpacks that stream before it checks the password: 31 s on a 262 KB file.
+- **Encrypted files are counted too.**
+  - Cross-reference streams are counted first.
+  - When bounds cannot settle the file, one call on the reading's own qpdf (`--json=2 --json-key=encrypt --show-encryption-key`) gives the method and key, read by one shared narrow reader that never reads `recovereduserpassword`.
+  - Each object stream is decrypted in turn: RC4 and MD5 in our code, AES-CBC through a new `'always'` tools key backed by Web Crypto with a non-extractable key.
+  - A missing or wrong password, or no Web Crypto, falls back as the design says.
+- **Openings are bounded.** One `OpeningAllowance` per reading or job, passed as a parameter. Every qpdf call that opens the visitor's bytes spends the file's count from it, including Flatten PDF's, Fill a form's and Repair PDF's openings at reading.
+  - A reading may spend 4 budgets, a job 8.
+  - Every job counts at its start and never relies on its reading.
+  - Compress PDF and Compress to a target size keep remaining pictures as they were past their allowance, with the existing kept note.
+  - Repair PDF's job takes its pdf-lib route when the chain cannot be read and a stream there is too large.
+- **Guards:**
+  - a capture of every opening in every engine's reading and job;
+  - behavioural tests that the key and recovered password reach no outcome, error, message or console;
+  - scanner tests, lint on every spelling of `crypto`, and `check:worker` rules.
+- **Timed tests** on every crafted shape, failing first against `main`, judged against a same-run reference, with ceilings, in the `timed` Vitest project.
+- **No page words change.**
 
 ## Capabilities
 
@@ -44,24 +62,26 @@ None.
 
 ### Modified Capabilities
 
-- `tool-engines`: every PDF tool counts the object streams and cross-reference streams qpdf would unpack when it opens a file, before qpdf opens it, and bounds how often a reading or a job opens it.
-- `compress-pdf`: the job counts its openings of the visitor's file and keeps the remaining pictures as they were past its allowance.
+- `tool-engines`: every PDF tool counts the work qpdf would do on a file's cross-reference and object streams before qpdf opens it, and bounds how often a reading or a job opens it.
+- `compress-pdf`: the job counts the file and keeps the remaining pictures as they were past its allowance.
 - `compress-to-target`: the same, for its plan's raw reads and its writes.
+- `repair-pdf`: the job counts the file first and chooses its route by the answer.
 
 ## Impact
 
 - **Code:**
-  - New: `src/engines/opening.ts` (the walk, the count, the decryption steps).
-  - `src/engines/listing-estimate.ts`: readers it already has exported for the walk (no behaviour change).
-  - `src/engines/inspect.ts` (`readPdf`): the count before the first qpdf call; the opening allowance passed to the re-pack raw reads.
-  - `src/engines/repack.ts` and `src/engines/qpdf-dicts.ts` (`readRawHere`): stop on the allowance.
-  - `src/engines/types.ts`, `src/workers/libraries.ts`, `src/workers/tool.worker.ts`: the `'always'` key for AES-CBC.
-  - `src/engines/tools/compress-pdf.ts`, `compress-to-target.ts`, and any engine the build finds opening the visitor's bytes more than 4 times.
-  - `eslint.config.js`, `scripts/check-worker.mjs`, `vitest.config.ts` (the `timed` project).
-  - Tests: new `opening.test.ts`, `opening-timed-*.test.ts`, the capture guard; updated inspect and compress tests.
-- **Tools:** every tool that reads PDFs (published and held). No tool's outcome changes on an ordinary file.
-- **Where files are processed:** in the browser, in the tool worker. No network request is added and no page's request list changes: the decompressor and Web Crypto are the browser's own, and the code is built into `inspect-*.js`, which every PDF page already fetches after a pick. No new qpdf instance is started.
-- **Page weight:** `inspect-*.js` grows, estimated 4 to 6 KB gzip, fetched after every pick on every PDF tool page. Pages before a pick are unchanged. No built file is added.
+  - New: `src/engines/xref.ts` (moved walk), `src/engines/opening.ts`, `src/engines/encrypt-json.ts`.
+  - `src/engines/listing-estimate.ts` (uses `xref.ts`, same answers).
+  - `src/engines/inspect.ts` (count, key call, allowance).
+  - `src/engines/repack.ts` and `src/engines/qpdf-dicts.ts` (raw reads spend the allowance).
+  - `src/engines/types.ts`, `src/workers/libraries.ts` and `src/workers/tool.worker.ts` (`decryptAesCbc`).
+  - Every engine that opens the visitor's bytes in its job or reading: the count at job start and spending the allowance, with Compress PDF, Compress to a target size, Repair PDF, Flatten PDF and Fill a form named.
+  - Unlock and Protect, if the narrow reader changes nothing for them.
+  - `eslint.config.js`, `scripts/check-worker.mjs`, `vitest.config.ts`.
+  - Tests: new `xref.test.ts`, `opening.test.ts`, `opening-timed-*.test.ts`, the capture guard, the key tests; updated inspect, compress and repair tests.
+- **Tools:** every tool that reads PDFs (published and held). No tool's outcome changes on an ordinary file, protected ones included.
+- **Where files are processed:** in the browser, in the tool worker. The site files fetched after a pick do not change on any page, and a reading starts the same qpdf instances as today. The decompressor and Web Crypto are the browser's own, and the code is built into `inspect-*.js`.
+- **Page weight:** `inspect-*.js` grows, estimated 5 to 7 KB gzip, fetched after every pick on every PDF tool page. Pages before a pick are unchanged. No built file is added.
 
 ## Out of scope
 
@@ -73,4 +93,4 @@ None.
 ## Owner decisions and open questions
 
 - No Open decision in `SPEC.md` is touched.
-- Every choice is the agent's under "The agent decides and ships" (11 Dec 2026), recorded in the design: the budget and weights, reading doubt in the chain as damaged, counting encrypted files with qpdf's file key, the opening allowances, and the departures from `SPEC.md` (a work limit against "There is no fixed size limit"; the too-many-parts words with no limit or size, as the owner accepted on 7 Dec 2026). No question is left for the owner.
+- Every choice is the agent's under "The agent decides and ships" (11 Dec 2026), or the coordinator's at stage 1 where the design marks it DECIDED. They are recorded in the design: the units and budget, tiered doubt, turning away encryption values in object streams, counting encrypted files with qpdf's file key, the opening allowances, and the departures from `SPEC.md` and earlier decisions (design decision 11). No question is left for the owner.

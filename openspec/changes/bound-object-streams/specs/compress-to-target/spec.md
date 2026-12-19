@@ -2,7 +2,7 @@
 
 ### Requirement: The job's openings of the file are bounded
 
-The job SHALL count the file's object streams at its start and spend at most 8 budgets on qpdf calls that open the visitor's bytes across its plan's raw reads and its writes, holding one opening back for each write it makes. Past that it SHALL read no more pictures, keep the rest as they were, and give the existing kept note. (SPEC.md: Privacy, limits and security)
+The job SHALL count the file at its start and spend at most 8 budgets on qpdf calls that open the visitor's bytes across its plan's raw reads and its writes, holding one opening back for each write it makes. Past that it SHALL read no more pictures, keep the rest as they were, and give the existing kept note. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: A packed file with many pictures
 
