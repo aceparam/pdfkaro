@@ -26,25 +26,27 @@ This keeps `SPEC.md` "Definition of done, Each tool" ("Progress is visible and C
 
 - **A walk moved, with no change in behaviour (task 0.1).** The cross-reference chain reader moves out of `listing-estimate.ts` into `src/engines/xref.ts`: one walk that reads what qpdf reads, with qpdf's precedence. The early estimate keeps its own refusals and gives the same answers.
 - **An opening count before qpdf opens a file** (`src/engines/opening.ts`, a pure count with no qpdf and no password, built into `inspect-*.js`). It runs before the first qpdf call that opens the visitor's bytes, at every reading and at the start of every job. It charges, in units of about a nanosecond of qpdf's work in Node:
-  - every cross-reference stream: 16 a byte unpacked, times a predictor weight (PNG 6, TIFF 12, TIFF under 8 bits 32), plus 64 an entry;
+  - every cross-reference stream: 16 a byte unpacked, times a predictor weight (PNG 6, TIFF 12, TIFF under 8 bits 32), plus 200 an entry, free ones included, with at most 1,048,576 + the file's size ÷ 2 entries in all;
   - every object stream qpdf can unpack: the same per byte, plus 400 a token, 600 more a dictionary key, 7,000 more a repeated key, and 1,000 an object, counted by a small tokenizer on each unpacked piece;
   - 20,000 a stream.
 
-  Filter chains of two unpacking steps and predictor rows past 4 MiB are over at once. A stream that fails part-way is charged exactly what zlib gives before the stop.
+  Filter chains of two unpacking steps and predictor rows past 4 MiB are over at once. A stream that fails part-way is charged the bound of what it did not accept, unless junk after a clean zlib end is proven by a clean close (fail closed).
 - **The budget: 134,217,728 units + 2,560 units per byte of file, per opening.** Past it, the file is turned away with the existing too-many-parts words (no Repair link), and qpdf never opens it.
-  - The densest ordinary file, the 120,000-page file packed by qpdf, uses 65% of its budget.
+  - The densest ordinary file, the 120,000-page file packed by qpdf, uses 66% of its budget.
   - Every crafted shape the review found is turned away: dense arrays, repeated keys, large and many object streams, chained cross-reference streams, filter chains, predictors and many entries.
   - At its bound, a crafted file costs qpdf at most about 0.13 s + 2.6 s per MB for one opening in Node, about what the densest ordinary file costs.
-- **The chain is read as qpdf reads it, with tiered doubt.** Sections are read newest first; within a section the first entry wins; a classic table comes before its `/XRefStm`. Every place any section gives for an object stream is charged. Where the walk cannot read the chain, every stream that could be a cross-reference or object stream is counted. When those fit, qpdf decides as today.
+- **The chain is read as qpdf reads it, with tiered doubt.** Sections are read newest first; within a section the first entry wins; a classic table comes before its `/XRefStm`. Every place any section gives for an object stream is charged. Where the walk cannot read the chain, a scan of the raw bytes everywhere counts every stream that could be a cross-reference or object stream, ciphertext with no key at its bound. When those fit, qpdf decides as today.
 - **`/Encrypt` or `/ID` inside an object stream** is turned away as too many parts before any qpdf call. ISO 32000 forbids it, and qpdf unpacks that stream before it checks the password: 31 s on a 262 KB file.
 - **Encrypted files are counted too.**
   - Cross-reference streams are counted first.
-  - When bounds cannot settle the file, one call on the reading's own qpdf (`--json=2 --json-key=encrypt --show-encryption-key`) gives the method and key, read by one shared narrow reader that never reads `recovereduserpassword`.
+  - Per-stream `/Crypt` filters are read as qpdf reads them.
+  - When bounds cannot settle the file, one call, through one shared helper `countOpening` in `inspect.ts`, on a qpdf instance the reading or job already starts (`--json=2 --json-key=encrypt --show-encryption-key`) gives the method and key, read by one shared narrow reader that never reads `recovereduserpassword`.
   - Each object stream is decrypted in turn: RC4 and MD5 in our code, AES-CBC through a new `'always'` tools key backed by Web Crypto with a non-extractable key.
   - A missing or wrong password, or no Web Crypto, falls back as the design says.
 - **Openings are bounded.** One `OpeningAllowance` per reading or job, passed as a parameter. Every qpdf call that opens the visitor's bytes spends the file's count from it, including Flatten PDF's, Fill a form's and Repair PDF's openings at reading.
   - A reading may spend 4 budgets, a job 8.
-  - Every job counts at its start and never relies on its reading.
+  - Every job counts at its start and never relies on its reading; one past its budget stops with the existing `output-limit` failure (Repair PDF as too damaged). PDF to JPG and PNG and PDF to text pass their job's allowance to `readPdf`, so they count once.
+  - The key call can now run in Protect's and Remove a password's jobs on large protected files, a named departure guarded so no write carries it.
   - Compress PDF and Compress to a target size keep remaining pictures as they were past their allowance, with the existing kept note.
   - Repair PDF's job takes its pdf-lib route when the chain cannot be read and a stream there is too large.
 - **Guards:**

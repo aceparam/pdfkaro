@@ -127,6 +127,23 @@ That works out to about 0.33 µs a token, about 0.85 µs more for each dictionar
 
 No ordinary file holds a repeated key. The densest, the packed 120,000-page file, costs about 1.7 s per MB of file for one opening on `main`, and it has to be read as it is today. So the bound this change can give is set by that file: no crafted file may cost more per MB to open than about the densest ordinary one, plus a small fixed part.
 
+### Measurements added at stage 1 (round 2)
+
+Security's round 2 files are in the scratchpad's `sec/` folder (`g12.mjs` to `g14.mjs`, `r17.tsv` to `r20.tsv`); the agent's runs are in `r2/` (`units2.py`, `rate.mjs`).
+
+| Shape | File | On `main` |
+| --- | --- | --- |
+| WT0: 40 cross-reference streams of 1 million free entries | 1.09 MB | `--show-npages` 3.66 s (2.3 × W40; about 92 ns an entry) |
+| WT2: the same with type-2 entries | 1.09 MB | 1.47 s |
+| WT3: entry type 3 | 1.09 MB | qpdf refuses it in 24 ms ("unknown xref stream entry type 3") |
+| KNAME, KHEX, KSTR, KREAL, KTRUE: one 8 MiB array of names, hex strings, strings, reals or `true` | 8.7 to 12.8 KB | plain 0.75 to 1.18 s, 253 to 349 MB |
+| KEA, KED: arrays of empty arrays and empty dictionaries | 8.7 KB | plain 1.79 s at 480 MB; 1.25 s at 293 MB |
+| OVL1, OVL64: overlapping object streams | 1.1 KB, 2.8 KB | read 0.12 s, ready |
+
+Every K shape is token-dense. Estimated from its token size, each is over its budget by about 5 times (KTRUE) to about 40 times (KEA) at 400 units a token, and qpdf's time on each is under 1 ns a unit (KTRUE, the slowest per token, about 0.45 µs a token and 0.93 ns a unit). So the token charge holds; the build records each shape's exact count.
+
+**The count's own speed** (`rate.mjs`, Node's `DecompressionStream` plus a byte loop like the tokenizer's): 1.9 ns a byte unpacked on zeros, 2.1 on spaces, 2.5 on `0 ` repeated. A file just under its budget can make the count unpack at most budget ÷ 16 bytes, so the count's own time is at most about **0.02 s + 0.4 s per MB of file in Node**, about a seventh of what qpdf would spend opening the same file at its bound.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -151,6 +168,8 @@ The count runs on the visitor's bytes before the first qpdf call that opens them
 - in `readPdf`, before `--show-npages`;
 - in every job that opens the visitor's bytes, at its start (decision 6).
 
+**One shared helper holds it** (architect, round 2 A1): `countOpening(qpdf, bytes, passwordArgs, tools, allowance?)`, exported from `inspect.ts`. It runs the count, makes the one `--show-encryption-key` call when the count answers `needs-key`, runs the resume step, and gives back the answer and the `OpeningAllowance`. `readPdf` and every job's start call it; nothing else counts or asks for the key, and the scanner rule names that one function (decision 8).
+
 It is our own code because no qpdf call that reads a file can stop before unpacking its cross-reference streams. qpdf's only calls that skip object streams (`--show-xref`, `--show-object`) still unpack every cross-reference stream first: X2 takes 10.6 s.
 
 The reading's qpdf instance is still started and given the file (`qpdfFrom`, `write`) before the count, exactly as today. The count withholds calls only, so the number of qpdf instances never depends on the file (privacy P-M1).
@@ -167,7 +186,9 @@ Alternatives considered:
 
 A unit is meant as about a nanosecond of qpdf's work in Node on the densest shapes measured. Each stream is charged at most once per walk, by object number and generation, however many entries name it. The walk charges:
 
-- **Each cross-reference stream:** 16 units per unpacked byte, times its predictor weight, plus 64 units for each entry it holds (security S4: W40).
+- **Each cross-reference stream:** 16 units per unpacked byte, times its predictor weight, plus **200 units for each entry it holds**, free entries included (security S4: W40; round 2 S-2: WT0, about 92 ns a free entry). Round 1's 64 units let WT0 through at 1.09 × its budget while it took 2.3 × W40's time.
+- **Entries across all sections:** at most **1,048,576 + the file's size ÷ 2**. Past it the count gives `over` at once (S-2). At the cap, qpdf's work on entries is at most about 0.1 s + 46 ms per MB of file. The busiest ordinary file uses 23% of it (P1, 1 million objects in 6.5 MB); the packed 120,000-page file 7%.
+- **An entry of type 3 or more** ends the walk: qpdf 12.2 refuses the file at once ("unknown xref stream entry type", WT3, 24 ms, pinned in task 3.2), so what has been read is charged and qpdf is left to refuse it as damaged.
 - **Each object stream that qpdf can unpack** (by the rules of decision 4):
   - 16 units per unpacked byte, times its predictor weight;
   - 400 a token;
@@ -200,26 +221,32 @@ A predictor row past 4 MiB (`maxPredictorRow`, the filter check's rule) is over 
 
 **Bounds first.** A stream's bound is its packed length × its filter ratio × the densest charge for an unpacked byte (2,200 units, a repeated key in its shortest form `/a/a`) × its weight, plus its fixed charges. If every stream's bound fits the budget together, nothing is unpacked. With the densest charge in the bound, this skips unpacking only for files with almost no packed object-stream data. Otherwise streams are unpacked largest bound first, a few KiB at a time with nothing kept. The count stops with `'over'` as soon as what it has charged passes the budget, or with `'within'` once what it has charged plus the bounds left fit.
 
-**A stream that fails to unpack** (security, low):
+**A stream that fails to unpack** (security S-1, round 2; replaces round 1's rule):
 
-- When the decompressor fails, the stream is unpacked a second time, its failing kilobyte one byte at a time. That counts exactly the output both decoders give before the error.
-- Junk after a clean end is the end, as qpdf treats it. Both decoders are zlib, so they stop at the same byte.
-- This costs one more pass over that one stream, only on error.
-- The planned "output plus the bound of what was not accepted" would have turned away ordinary files with a stray line end after their data.
+- **By default it fails closed.** When the decompressor fails, the stream is charged what it has counted plus the bound of the packed bytes not yet accepted (ratio × densest charge × weight). Round 1 charged only the output before the error, which can count less than the work qpdf does on the same bytes, so it broke failing closed.
+- **The one exception is junk after a clean zlib end,** which qpdf treats as the end, and only when it is proven:
+  1. The stream is unpacked a second time, computing the Adler-32 of its output as it goes, to the same failure.
+  2. Each place p in the packed data whose four bytes before p equal that Adler-32 is a candidate end; the first two, in order, are tried.
+  3. A candidate is tried by feeding a fresh decompressor exactly the bytes before p and closing it. A clean close means the stream ended at p: that run's output is charged, and the bytes after p are junk.
+  4. With no candidate that closes cleanly, the default applies.
+- So a stray line end after an ordinary stream's data costs nothing extra, and nothing else is charged less than its bound.
+- The Adler-32 is a private dozen lines in `opening.ts`: importing `zlib.ts`'s would add `zlib-*.js` to every PDF page's requests (decision 10).
+- Cost: up to three passes over the one failing stream, each held to the budget, only on error.
+- If a browser's decompressor does not hand over all its output before reporting the junk, the Adler-32 cannot match, and the stream is charged its bound: fail closed. Task 6.1 records what Chromium and Firefox do with an ordinary file that has a stray line end.
 
 ### 3. The budget: 128 Mi units + 2,560 units per byte of file, per opening
 
 Each opening of the visitor's bytes may charge **134,217,728 + 2,560 × the file's size** units. Past it, the reading's outcome is unsupported, too large inside to check (TreeState `'packed'`), with the existing too-many-parts words and no Repair link, and qpdf is not asked to open the file.
 
-**Ordinary files** (`units.py`; the hard stop is 75%):
+**Ordinary files** (`r2/units2.py`, with 200 units an entry; the hard stop is 75%; round 1's figures at 64 an entry were 65%, 39%, 16% and 6%, so no ordinary file moves by more than one point):
 
 | File | Units | Budget | Share | Plain | ns a unit |
 | --- | --- | --- | --- | --- | --- |
-| 120,000-page file, packed | 2,102 M | 3,234 M | **65%** | 2,091 ms | 0.99 |
-| the 585,000-dictionary file | 4,461 M | 11,579 M | 39% | 3,734 ms | 0.84 |
+| 120,000-page file, packed | 2,119 M | 3,234 M | **66%** | 2,091 ms | 0.99 |
+| the 585,000-dictionary file | 4,541 M | 11,579 M | 39% | 3,734 ms | 0.82 |
 | UDICT4 (ready on `main`) | 727 M | 2,841 M | 26% | 710 ms | 0.98 |
-| P1 (1 million tiny objects) | 2,669 M | 16,720 M | 16% | 2,140 ms | 0.80 |
-| B1 (100,000 small streams) | 2,446 M | 38,894 M | 6% | 2,255 ms | 0.92 |
+| P1 (1 million tiny objects) | 2,805 M | 16,720 M | 17% | 2,140 ms | 0.76 |
+| B1 (100,000 small streams) | 2,473 M | 38,894 M | 6% | 2,255 ms | 0.91 |
 | W-4, packed | 47 M | 690 M | 7% | 79 ms | |
 | SF 2809, packed | 115 M | 4,900 M | 2% | 178 ms | |
 | `pages-500.pdf`, packed | 15 M | 398 M | 4% | 66 ms | |
@@ -233,9 +260,10 @@ Each opening of the visitor's bytes may charge **134,217,728 + 2,560 × the file
 | ARR8 | 1,812 M | 156 M | 12 × |
 | A5 | 85,900 M | 13,512 M | 6.4 × |
 | E3 | 34,360 M | 303 M | 113 × |
-| W40 | 3,200 M | 2,937 M | 1.09 × |
+| W40 | 8,640 M | 2,937 M | 2.9 ×, and 25 × the entry cap |
+| WT0 | 8,640 M | 2,937 M | 2.9 ×, and 25 × the entry cap |
 
-The ns-per-unit column is at most about 1 on every dense shape. So at its budget a crafted file costs qpdf at most about **0.13 s + 2.6 s per MB of file for one opening in Node**, against 1.7 s per MB for the packed 120,000-page file on `main`. W40 is turned away only just; it is a timed test, and its entry charge is the first figure to move if the build finds it under.
+The ns-per-unit column is at most about 1 on every dense shape. So at its budget a crafted file costs qpdf at most about **0.13 s + 2.6 s per MB of file for one opening in Node**, against 1.7 s per MB for the packed 120,000-page file on `main`. W40 and WT0 are now turned away by both the entry charge and the entry cap. Built at the cap (1.6 M free entries in 1.09 MB), WT0 is within its budget and costs qpdf about 0.15 s; it is a timed test (decision 9).
 
 **Choosing the figures:**
 
@@ -269,7 +297,11 @@ The plan's first budget (32 MiB + 16 × size, unpacked bytes only) is dropped. I
 **Tiered doubt** (architect A3; this replaces the plan's "damaged" departure):
 
 1. When the walk reads the chain, it counts as above.
-2. When it cannot read the chain, one linear scan of the file finds every stream dictionary that could be a cross-reference or object stream: `/Type /XRef` or `/Type /ObjStm` in any spelling, or `/N` with `/First`, or a dictionary that does not itself read. Each is counted as the walk counts a stream, largest bound first, against the same budget.
+2. When it cannot read the chain, one linear scan of the file finds every stream dictionary that could be a cross-reference or object stream, and counts each as the walk counts a stream, largest bound first, against the same budget (security S-3, round 2):
+   - The scan reads the raw bytes everywhere, including inside other streams' data, strings and comments. It never skips ahead by a `/Length`, so a dictionary hidden in another stream's data is still found.
+   - Its net: a dictionary holding `/N` and `/First`, in any spelling (`#xx` escapes read), whatever their values, direct or indirect; or `/Type /XRef` or `/Type /ObjStm` in any spelling; or a dictionary that does not itself read.
+   - Fail closed applies to the scan as to the walk (decision 2): a candidate that fails to unpack is charged its bound unless junk after a clean end is proven.
+   - In an encrypted file (an `/Encrypt` key in any trailer dictionary the scan finds), every candidate but a cross-reference stream is ciphertext with no key known, and is charged its bound (S-1).
 3. If there are none, or they fit, qpdf is asked as on `main`, and gives the outcome it gives today (usually damaged, with the Repair link).
 4. Only if they pass the budget is the file turned away as too many parts.
 
@@ -296,7 +328,7 @@ Repair PDF is held at launch, so a damaged verdict from our walk alone would be 
 
 Cross-reference streams are never encrypted, so they are counted first; bounds settle many files without the key.
 
-**On `needs-key`**, `inspect.ts` (or a counting job) makes one call on the reading's own qpdf instance:
+**On `needs-key`**, the shared helper `countOpening` (decision 1) makes one call on a qpdf instance the reading or job already starts:
 
 - The call is `--json=2 --json-key=encrypt --show-encryption-key`, with the password through `passwordArgsFor`. It costs one opening of the allowance. It opens the file and unpacks no object stream (24 ms on A5), because decision 4 has refused a file whose `/Encrypt` or `/ID` sits in one.
 - Its answer is read by one shared narrow reader, `readEncryptAnswer` in `src/engines/encrypt-json.ts`:
@@ -325,14 +357,17 @@ MD5 and RC4 are short functions in `opening.ts`. AES-CBC goes through a new `'al
 
 **`/StmF /Identity` and `streammethod` `none`** count as not encrypted.
 
+**Per-stream crypt filters** (security S-1, round 2): an object stream whose `/Filter` names `/Crypt` is decrypted as qpdf 12.2 does. The crypt filter is the one its `/DecodeParms` `/Name` names (`/Identity` when there is none): `/Identity` means no decryption; any other name is looked up in `/Encrypt /CF`, and its `/CFM` chooses RC4 (`/V2`), AES-128 (`/AESV2`), AES-256 (`/AESV3`) or none (`/None`). Any other shape (`/Crypt` not first, two of them, a name missing from `/CF`, an unknown `/CFM`) is charged its bound: fail closed. qpdf's reading is pinned in task 3.2. An RC4 V 4 copy of A5 with `/Crypt /Identity` on every object stream is counted as plain data: over by its count, and within when built just under its budget (tasks 2.2 and 3.4), so a walk that decrypted it, or charged it as unreadable, fails the test.
+
 **With no `crypto.subtle`** (privacy P-S4), the key is not filled. A stream that must be decrypted is charged its bound, so an encrypted file that bounds cannot settle is turned away as too many parts. Every browser the site supports gives Web Crypto in a worker on an `https` page; Safari and iOS Safari are hand checks (issue #7, PM3). It is tested with the key left empty.
 
 ### 6. Openings are counted across a reading and a job (security S6, PM1, architect 2: DECIDED)
 
 **One `OpeningAllowance` per reading or job**, modelled on `PackAllowance` (`pack.ts`):
 
-- It is passed as a parameter and never put in `EngineTools`.
-- `readPdf` creates it from the count and returns it, so engine readings spend from the same allowance.
+- It is passed as a parameter and never put in `EngineTools`. The class and its type live in `opening.ts` (architect, round 2 A2), as `PackAllowance` lives in `pack.ts`.
+- `readPdf` creates it from the count (through `countOpening`) and returns it, so engine readings spend from the same allowance.
+- `readPdf` also accepts an existing allowance. PDF to JPG and PNG and PDF to text call `readPdf` inside their jobs; they count at the job's start and pass that allowance in, so the file is counted once per job, not twice (A2).
 - Each qpdf call that opens the visitor's bytes spends W, the file's count. A file with W = 0 (no cross-reference or object streams, such as the 110 MB file) spends nothing and is never limited.
 
 **A reading** may spend 4 budgets:
@@ -344,16 +379,21 @@ MD5 and RC4 are short functions in `opening.ts`. AES-CBC goes through a new `'al
 
 **Every job counts at its start.** Every job that opens the visitor's bytes runs the walk at its start (cheap: it reuses no reading state) and never relies on its reading.
 
-- On `over`, or on `unreadable` with tiered doubt over, the job stops with the shared too-many-parts failure before any qpdf call.
+- On `over`, or on `unreadable` with tiered doubt over, the job stops before any qpdf call on the file, with an existing failure kind and no new words (PM, round 2 P-A: too many parts is a reading outcome, not a failure kind):
+  - every job but Repair PDF's: `output-limit`, with its shared sentence and advice ("The file may be damaged. Try another copy of it.");
+  - Repair PDF: `RepairFailed`, which the page shows as `too-damaged`.
+- On `needs-key`, the job makes the one key call through `countOpening`, on the first qpdf instance it already starts. This now includes Protect with a password and Remove a password on large protected files whose bounds cannot settle them (privacy, round 2 N1; a departure, decision 11). On files bounds settle, those two jobs make no key call, as today.
 - Otherwise it gets an allowance of 8 budgets.
 - Compress PDF and Compress to a target size hold one opening back for each write they will make. Past the allowance they fetch no more picture batches or raw reads, keep the rest as they were, and give the existing kept note. Other jobs open the bytes at most a few times (the capture records each), so they never reach 8.
 
 **Repair PDF's job** (PM2):
 
-- `within`: qpdf is used as now.
+- `within`: qpdf is used as now. Its first qpdf call on the visitor's bytes, after a reading that found the file damaged, is given the reading's 384 MiB growth limit (security S-Low-b), so memory on a dense shape within the budget is bounded there as it is at reading.
 - `unreadable` with nothing large found: qpdf as now (it fails and Repair takes its pdf-lib route, as today).
 - `unreadable` with tiered doubt over: straight to the pdf-lib route, with no qpdf call on the bytes.
-- `over`: stops as too damaged.
+- `over`: stops with `RepairFailed` (too damaged).
+
+**Memory in jobs** (security S-Low-b): a job's openings have no growth limit of their own. On a dense shape within the budget, a job's memory is bounded because the reading opened the same bytes under the 384 MiB growth limit and qpdf parses them the same way each time. A job given a file it never read (the tests do this) is bounded by the count alone in time, not in memory; that is recorded as a risk.
 
 pdf-lib's saved bytes hold no object streams (Repair saves without them), so the bytes Repair hands to qpdf after the pre-pass are not counted again. The plan's claim that the pre-pass hands the visitor's own bytes to qpdf was wrong and is dropped.
 
@@ -364,7 +404,9 @@ pdf-lib's saved bytes hold no object streams (Repair saves without them), so the
 - **`src/engines/xref.ts`** (task 0.1): the chain walk, used by `listing-estimate.ts` and `opening.ts`.
 - **`src/engines/opening.ts`:** the charges, the tokenizer, the bound-first order, tiered doubt, MD5, RC4 and the resume step. It imports `xref.ts`, `listing-estimate.ts` (`unpack`, `undoPredictor`), `stream-filters.ts` (the filter rule) and `repack.ts`'s counters for LZW, ASCII85 and ASCIIHex.
 - **`src/engines/encrypt-json.ts`:** the narrow reader.
-- **`src/engines/types.ts`:** `decryptAesCbc` on `EngineTools`, and `OpeningAllowance` as a type.
+- **`src/engines/opening.ts`** also holds `OpeningAllowance` (the class and its type).
+- **`src/engines/inspect.ts`:** `countOpening`, the one helper that counts, makes the key call and resumes (decision 1).
+- **`src/engines/types.ts`:** `decryptAesCbc` on `EngineTools`.
 - **`src/workers/libraries.ts`:** `decryptAesCbc` as `'always'` beside `inflateStream`, fetching nothing.
 
 All of these are imported by `inspect.ts` and by engines that already import `inspect.ts`. So they should be inlined into `inspect-*.js`, and the build checks it. A new built file is a stop rule: if one splits, the code moves into `inspect.ts`.
@@ -377,16 +419,22 @@ No qpdf instance is started for any of this.
   - the first opening of the visitor's bytes comes after the count;
   - none comes after `'over'`;
   - every opening spends from the allowance;
-  - the number of reading instances on the crafted shapes and on an unreadable chain equals today's (1).
+  - the number of reading instances on the crafted shapes and on an unreadable chain equals today's (1);
+  - the count and the key call run on an instance the reading or job already starts, so job instance counts stay as today: Flatten PDF 7 or 4, and Fill a form 7, or 4 when refused before writing (privacy, round 2 S5).
 
   It records each engine's openings in `record.md`. It fails if an engine opens the visitor's bytes in a way the allowance does not see. Flatten PDF's and Fill a form's instance-count tests pass unchanged.
-- **Behavioural key tests** (privacy P-M2):
+- **Behavioural key tests** (privacy P-M2, extended in round 2 N1):
   - **Files:** RC4 R 3 and AESV2 R 4 copies opened with the owner password, and an AES-256 R 6 copy, each large enough that bounds cannot settle it.
-  - **Capture:** the key call ran.
-  - **Nowhere:** neither the recovered user password nor the key (hex or raw bytes) appears in the outcome, `readPdf`'s returned `printed`, any thrown error's message or stack, any worker post, or the console.
+  - **Where:** readings on every PDF tool, and the jobs of Protect with a password, Remove a password and Compress PDF.
+  - **Capture:** the key call ran, once per reading or job.
+  - **Nowhere:** neither the recovered user password nor the key (hex or raw bytes) appears in the outcome, `readPdf`'s returned `printed`, any thrown error's message or stack, any worker post, any failure, or the console; and neither is in Remove a password's output bytes.
+- **Large-file Protect and Remove a password guards** (N1): beside the existing small-file tests, which stay unchanged, a large-file variant runs each job on the three large encrypted copies. It checks that:
+  - the key call is the only call carrying `--show-encryption-key`, and it carries no other option of the job's write;
+  - no write, rewrite or `checkWritten` call carries any `--show-encryption` option;
+  - the job's qpdf instance count and call order on the large file match a pinned list.
 - **Scanner tests:**
   - `recovereduserpassword` appears nowhere under `src/` but `encrypt-json.ts`'s comment.
-  - `--show-encryption-key` appears only in `inspect.ts` and the counting jobs' calls.
+  - `--show-encryption-key` appears once under `src/`, in `countOpening` in `inspect.ts` (N1, A1).
   - `JSON.parse` of the key answer appears only in `encrypt-json.ts`.
   - The existing `--show-encryption` guards in Protect's and Remove a password's tests pass unchanged: they read those engines' files and arguments, which never carry it.
 - **Lint** (architect A6): engines may not name `crypto`, `crypto.subtle`, `globalThis.crypto` or `self.crypto`, with a positive control.
@@ -417,20 +465,21 @@ Each file's count, budget and share are recorded.
 
 **Timed tests**, each in its own `tests/unit/opening-timed-*.test.ts`. They run in the `timed` Vitest project, one file at a time, and are added to the unit project's `exclude` (PM5). Each fails first against `main`.
 
-- **Readings turned away:** A5, X2, E3, A6, DICT4, ARR8, F30, W40, T1p256 and the encrypted A5 (AES-256 and RC4, with the password).
+- **Readings turned away:** A5, X2, E3, A6, DICT4, ARR8, KEA, F30, W40, WT0, T1p256, the encrypted A5 (AES-256 and RC4, with the password) and the RC4 V 4 A5 with `/Crypt /Identity`.
   - Bound: 1.5 × a same-run reference + 0.2 s. The reference is the count alone on the same bytes plus `--show-npages` on `text.pdf`.
   - Ceiling: 3 s in Node.
 - **Readings that stay ready or ask for a password:** B1, P1, UDICT4 and the encrypted A5 without its password.
   - Bound: within 1.5 × `main`'s path timed in the same run + the count's reference.
   - Ceiling: 10 s.
-- **At the bound:** a crafted dense file (repeated keys) built to just under its budget, at 64 KB and at 1 MB.
+- **At the bound:** a crafted dense file (repeated keys) built to just under its budget, at 64 KB and at 1 MB; WT0 built at the entry cap (1.6 M free entries in 1.09 MB); and the RC4 V 4 `/Crypt /Identity` A5 built just under its budget.
   - Bound: one opening under 0.3 s + 3 s per MB in Node.
+- **The count's own time** (security S-Low-a): an A5-style file of 20 to 50 MB built just under its budget. Its count's own time is recorded per MB in Node, and in Chromium in task 6.1, against the stop rule below.
 - **Jobs:** Compress PDF and Compress to a target size on a near-budget file with 2,000 candidate pictures. Under 30 s, with the kept note.
 
 **Hard stops:**
 
 - An ordinary file turned away, given another outcome, or counting more than 75% of its budget. The budget may be raised; no ordinary file may ever be refused.
-- An ordinary protected file turned away (PM3).
+- An ordinary protected file turned away (PM3). Checked again in round 2 (S-1), because a damaged encrypted file holding object streams can now become too many parts: the protected set is not damaged, so the walk reads its chain and tiered doubt never runs on it. Each of Repair PDF's damaged kinds applied to Protect's output of `pages-500.pdf` is read too, and its outcome recorded against `main`'s; a change there is a recorded departure (decision 11), not a stop.
 - A file `main` reads as ready that tiered doubt turns away.
 
 **Stop and decide (recorded under Build decisions):**
@@ -439,7 +488,7 @@ Each file's count, budget and share are recorded.
   - The charges move, within the hard stops.
   - If no figures hold both, the change goes back to planning.
 - The count adding more than 50 ms to the reading of a fixture, a real form, the 110 MB file or the 120,000-page file, or more than 15% to the 585,000-dictionary file or the packed 120,000-page file. The passes then merge (decision 1).
-- The count's own time on any crafted shape over 1.5 s in Node.
+- The count's own time over 0.1 s + 0.5 s per MB of file in Node on any shape, or over a fifth of qpdf's own opening of the same file (S-Low-a; the measured ceiling is about 0.02 s + 0.4 s per MB). Round 1's fixed 1.5 s cannot hold: the count may unpack up to budget ÷ 16 bytes, which grows with the file.
 - Any engine output changing on a fixture.
 - A page's request list changing, a new built file, or a new qpdf instance.
 - `inspect-*.js` growing more than 8 KB gzip (the tokenizer and crypto make the plan's 7 KB tight).
@@ -462,7 +511,7 @@ The no-upload test now also covers:
 
 each on Compress PDF and Remove a password (P-M2).
 
-The file key never leaves the tool worker. The Privacy draft is unchanged: it already says passwords are used only in the page and its workers, and the key is derived from the password inside qpdf and handled the same way.
+The key is worked out by qpdf in the tool worker, used only by our count there, and dropped when the count ends (privacy, round 2). The Privacy draft is unchanged: it already says passwords are used only in the page and its workers, and the key is derived from the password inside qpdf and handled the same way.
 
 ### 11. Departures from `SPEC.md` and earlier decisions
 
@@ -476,6 +525,9 @@ The file key never leaves the tool worker. The Privacy draft is unchanged: it al
   - Here the key is asked for only to count, is read by one narrow reader, never leaves the count, and is covered by the behavioural tests of decision 8.
   - The Protect and Remove a password guards stay as they are.
   - `JSON.parse` holds `recovereduserpassword` briefly in memory (decision 5).
+- **The key call in jobs** (privacy, round 2 N1; a further departure from entries 18, 19 and 21). Every job that opens the visitor's bytes, Protect with a password and Remove a password included, makes the one key call when bounds cannot settle a large protected file, and only through `countOpening`. The large-file guards of decision 8 pin that no write carries it.
+- **The entry cap** (S-2): more than 1,048,576 + size ÷ 2 cross-reference entries across all sections is over, a limit on entries, not size.
+- **Damaged encrypted files** (S-1): one whose chain our walk cannot read and that holds object streams is charged their bounds, so it is turned away as too many parts where `main` said damaged. On the published build both notices have no Repair link (Repair PDF is held).
 - **Compress PDF** (`SPEC.md` catalogue: pictures scaled down): past the job's opening allowance, the remaining pictures are kept as they were, with the kept note, as entry 70 does past its work budget.
 
 All are the agent's calls under "The agent decides and ships" (11 Dec 2026), or the coordinator's where marked DECIDED.
@@ -491,7 +543,7 @@ The program manager, architect, security and privacy reviewers each asked for ch
 - **S3 (high), parse density:** charged per token, key and repeated key in `take` (option (a)), with the budget re-measured on the densest ordinary file (decisions 2 and 3; Context, stage 1 measurements). Option (b) alone cannot work: weighting object-stream bytes enough to stop DICT4 (about 1,700 units a byte) would put the packed 120,000-page file at about 25 times its budget. ARR8, DICT4, DICT10x3, UDICT4 and DEEP8 are in tasks 3.1 and 3.4.
   - Figures holding both exist: the ordinary set at 65% or less, and every crafted shape turned away. So no stop.
   - The bound it gives grows with size (about 2.6 s per MB an opening), recorded as a departure.
-- **S4 (medium), entries:** 64 units an entry, typed arrays, `/W` totalling 0 unreadable (decisions 2 and 4). W40 is timed.
+- **S4 (medium), entries:** 64 units an entry (raised to 200 in round 2), typed arrays, `/W` totalling 0 unreadable (decisions 2 and 4). W40 is timed.
 - **S5 (medium), precedence:** written into decision 4, with every place any type-1 entry gives charged. DUPb is pinned in task 3.2.
 - **S6 (medium), openings outside the allowance** (with PM1 and architect 2): the `OpeningAllowance`, reading openings counted, every job counting at its start, Repair's three routes, and the capture listing every opening (DECIDED; decisions 6 and 8).
 - **Low:**
@@ -531,11 +583,44 @@ The program manager, architect, security and privacy reviewers each asked for ch
 
 Nothing forced a stop: the new figures hold both the ordinary set (65% at most) and every crafted shape named.
 
+## Stage 1, round 2
+
+The architect approved with three notes; the program manager, privacy and security reviewers asked for changes. Each finding and how it was settled:
+
+**Architect:**
+
+- **A1:** one exported helper, `countOpening` in `inspect.ts`, holds the count, the `--show-encryption-key` call and the resume step; `readPdf` and every job's start call it, and the scanner rule names it (decisions 1, 5 and 8).
+- **A2:** `readPdf` accepts an existing allowance, so PDF to JPG and PNG and PDF to text count once per job; `OpeningAllowance` lives in `opening.ts` (decisions 6 and 7).
+- **A3:** one shared lexer under the estimate's `ObjectStreamScan` and the new tokenizer, under Left for later.
+
+**Program manager:**
+
+- **P-A:** a job past its budget stops with `output-limit` (Repair PDF with `RepairFailed`, shown as too damaged), not a too-many-parts failure, which does not exist; no page words added (decision 6, task 2.7, the `tool-engines` delta).
+- **P-B:** task 11.1 notes that a crafted 5 MB file just under its budget can hold a PDF page on "Getting ready" for about a minute or more on a phone: one opening about 13 s in Node, about 46 s at the × 3.5 phone estimate, and a reading may open it up to four times.
+
+**Privacy:**
+
+- **N1:** the key call in Protect's and Remove a password's jobs is a named departure (decision 11); large-file guards, key tests on those jobs and Compress PDF, and the scanner rule naming `countOpening` once (decision 8, task 3.6).
+- **S5:** Flatten PDF's and Fill a form's job instance counts pinned; the count and key call use an instance the job already starts (decision 8, task 3.5).
+- **Wording:** decision 10 reworded as asked.
+
+**Security:**
+
+- **S-1 (high):** fail closed by default; junk after a clean end only when proven by a clean close at an Adler-32 candidate (decision 2). Per-stream `/Crypt` read as qpdf reads it, pinned by an RC4 V 4 `/Identity` A5 over and within (decision 5). Ciphertext with no key under tiered doubt charged its bound (decision 4). The protected set checked again against the hard stop; damaged encrypted copies recorded (decision 9).
+- **S-2 (medium):** 200 units an entry, the entry cap of 1,048,576 + size ÷ 2, WT0 and WT0 at the cap in the timed tests, type 3 left for qpdf to refuse (decision 2). Ordinary shares re-computed: the packed 120,000-page file 66% (was 65%), the 585,000-dictionary file 39%, P1 17% (was 16%), B1 6%; entries use at most 23% of the cap (decision 3). 200 is the top of the suggested range, chosen because it leaves WT0 at 2.9 × its budget even before the cap, and every ordinary file moves by at most one point.
+- **S-3 (medium):** the tiered-doubt scan reads raw bytes everywhere, never skipping by `/Length`, with the `/N`-and-`/First` net in any spelling and fail closed (decision 4).
+- **S-Low-a:** the count's own time is about 0.02 s + 0.4 s per MB at most (measured rate); a 20 to 50 MB file just under its budget is timed in Node and Chromium, and the stop rule is now 0.1 s + 0.5 s per MB or a fifth of qpdf's opening (decision 9).
+- **S-Low-b:** job memory on dense shapes relies on the reading's growth limit, stated; Repair PDF's first qpdf call on the visitor's bytes in its `within` route gets the growth option (decision 6).
+
+Nothing forced a stop: with 200 units an entry and the entry cap, the ordinary set stays at 66% at most and every crafted shape, the round 2 ones included, is turned away.
+
 ## Risks / Trade-offs
 
 - **Our walk and qpdf's reader disagree.** This is mitigated by qpdf's precedence, by charging every place an object stream could be read from, by tiered doubt, and by the hard stops on every known file.
 - **Charges are calibrated in Node.** Chromium and phones are slower by about the same factor for qpdf and for our count, so shares hold. Absolute times are recorded for Chromium in task 6.1.
 - **More code after every pick** (estimated 5 to 7 KB gzip on every PDF page).
+- **The entry cap could refuse a real file** with very many incremental updates that each write a full cross-reference table. None is known; the hard stop covers every file in the ordinary set, and P1, at 1 million objects, uses 23% of the cap.
+- **A job given a file it never read** has no memory bound beyond the count's time bound (decision 6). Every visitor's job follows a reading, so this reaches tests only.
 - **Object-dense crafted files still cost time in line with their size,** as the densest ordinary files do.
 - **The tokenizer's charges are an approximation of qpdf.** A shape qpdf parses more slowly per token than measured (another kind of object) would exceed the bound. The timed tests cover the kinds measured, and new kinds found later move the charges.
 
@@ -548,7 +633,10 @@ Nothing forced a stop: the new figures hold both the ordinary set (65% at most) 
 - Dense arrays (ARR8, ARR10x3).
 - Repeated and unique keys (DICT4, DICT10x3, UDICT4).
 - Deep nesting (DEEP8).
-- Many entries (W1, W40) and widths totalling 0 (W0).
+- Many entries (W1, W40), many free entries (WT0), entry type 3 (WT3) and widths totalling 0 (W0).
+- Per-stream `/Crypt` filters, and ciphertext under tiered doubt.
+- Dictionaries hidden in other streams' data, found by the tiered-doubt scan.
+- Token-dense arrays of names, strings, reals, booleans, empty arrays and empty dictionaries (KNAME to KED).
 - Duplicate entries in one section (DUPb).
 - `/Encrypt` and `/ID` in object streams (T1b, T1p, T1id).
 - Large single streams (A6).
@@ -572,11 +660,15 @@ None. Every choice above is the agent's under "The agent decides and ships", or 
 ## Left for later
 
 - One unpacking pass shared by the early estimate and the opening count, if the stop rule does not already force it.
+- One shared lexer under the estimate's `ObjectStreamScan` and the new counting tokenizer (architect, round 2 A3).
+- One Adler-32 for `opening.ts` and `zlib.ts` once `zlib.ts` no longer splits into its own built file.
 - Counting output openings, if a later change makes outputs that hold object streams parsed from something other than a counted file.
 - The listing's own time on object-dense files (P1, B1), which is qpdf's parsing, not unpacking.
 - Known problems candidates for the owner:
   - crafted files with `/Encrypt` in an object stream are turned away;
-  - very object-dense files can take a few seconds a MB to read.
+  - very object-dense files can take a few seconds a MB to read;
+  - damaged encrypted files holding object streams are turned away as too many parts;
+  - more than 1,048,576 + size ÷ 2 cross-reference entries is too many.
 
 ## Build decisions
 

@@ -2,7 +2,7 @@
 
 ### Requirement: Repair PDF counts the file before qpdf opens it in its job
 
-Repair PDF's job SHALL count the visitor's file at its start: within the budget it SHALL use qpdf as before; with a chain the count cannot read and nothing large found, as before; with a chain it cannot read and streams past the budget, it SHALL go straight to its pdf-lib route with no qpdf call on those bytes; past the budget it SHALL stop as too damaged. (SPEC.md: Privacy, limits and security)
+Repair PDF's job SHALL count the visitor's file at its start: within the budget it SHALL use qpdf as before, its first qpdf call on those bytes held to the reading's 384 MiB growth limit; with a chain the count cannot read and nothing large found, as before; with a chain it cannot read and streams past the budget, it SHALL go straight to its pdf-lib route with no qpdf call on those bytes; past the budget it SHALL stop as too damaged. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: A file past the budget
 

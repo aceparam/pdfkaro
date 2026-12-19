@@ -36,7 +36,7 @@ Every tool that reads PDFs SHALL count, in its own code, the work qpdf would do 
 
 ### Requirement: What the opening count charges
 
-Each stream SHALL be charged once: 16 units per unpacked byte times its predictor weight (PNG 6, TIFF 12 at 8 bits or more, 32 under), 20,000 a stream, 64 a cross-reference entry, and for object streams 400 a token, 600 more a dictionary key, 7,000 more a repeated key and 1,000 an object. The count SHALL stop as soon as its answer is known. (SPEC.md: Privacy, limits and security)
+Each stream SHALL be charged once: 16 units per unpacked byte times its predictor weight (PNG 6, TIFF 12 at 8 bits or more, 32 under), 20,000 a stream, 200 a cross-reference entry (free entries included), and for object streams 400 a token, 600 more a dictionary key, 7,000 more a repeated key and 1,000 an object. The count SHALL stop as soon as its answer is known. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: Filter chains and rows
 
@@ -53,33 +53,60 @@ Each stream SHALL be charged once: 16 units per unpacked byte times its predicto
 - **WHEN** 2,000 entries name one object stream
 - **THEN** it is charged once
 
-#### Scenario: A stream that fails part-way
-
-- **WHEN** a stream's data stops unpacking cleanly, or has junk after a clean end
-- **THEN** exactly the output zlib gives before the stop is charged, and a stray line end after a clean end changes nothing
-
 #### Scenario: Deep nesting and many keys
 
 - **WHEN** an object nests past 64 levels, or a dictionary holds more than 4,096 keys
 - **THEN** the rest of that object is charged as one-byte tokens, and every further key as repeated
 
+### Requirement: A stream that fails to unpack is charged closed
+
+A stream that fails to unpack SHALL be charged what was counted plus the bound of the packed bytes it did not accept, unless a fresh decompressor given exactly the bytes before a place matching its output's Adler-32 closes cleanly there, which proves junk after a clean end. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: A stream that fails part-way
+
+- **WHEN** a stream's data stops unpacking part-way with no clean zlib end
+- **THEN** it is charged what was counted plus the bound of the packed bytes not accepted
+
+#### Scenario: Junk after a clean end
+
+- **WHEN** an object stream's data ends cleanly and is followed by a stray line end
+- **THEN** only the output before the clean end is charged, and the file reads as it did before this change
+
+### Requirement: Cross-reference entries are capped
+
+More than 1,048,576 cross-reference entries plus one for every two bytes of file, across all sections, SHALL be over, free entries included. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: Many free entries
+
+- **WHEN** a tool reads a 1.09 MB file of 40 cross-reference streams of a million free entries each
+- **THEN** the count gives over and the file is turned away as too large inside to check within the bound of the first requirement (3.7 s for `--show-npages` alone on `main`)
+
 ### Requirement: The cross-reference chain is read as qpdf reads it
 
-The count SHALL read sections newest first, the first entry for an object number in a section winning, a classic table before its `/XRefStm`, free entries deleting, at most 64 sections, and SHALL charge every place any section gives for an object stream. Where it cannot read the chain, it SHALL count every stream that could be a cross-reference or object stream, and let qpdf decide when they fit. (SPEC.md: States every tool handles, Damaged file)
+The count SHALL read sections newest first, the first entry for an object number in a section winning, a classic table before its `/XRefStm`, free entries deleting, at most 64 sections, and SHALL charge every place any section gives for an object stream. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: An object number placed twice in one section
 
 - **WHEN** a section places an object stream's number twice, the first at a 256 MiB stream
 - **THEN** the 256 MiB stream is charged and the file is turned away as too large inside to check
 
+### Requirement: A chain the count cannot read
+
+Where the count cannot read the chain, it SHALL scan the raw bytes everywhere, including other streams' data, for every dictionary that could be a cross-reference or object stream (`/N` with `/First` in any spelling, `/Type /XRef` or `/ObjStm`, or one that does not read), charging ciphertext with no key and anything that fails to unpack its bound, and SHALL let qpdf decide when they fit. (SPEC.md: States every tool handles, Damaged file)
+
 #### Scenario: Damaged files
 
 - **WHEN** every tool reads each of Repair PDF's damaged kinds and every damaged fixture
 - **THEN** each outcome is the one it gave before this change, with the Repair link where it had one
 
+#### Scenario: A damaged encrypted file holding object streams
+
+- **WHEN** a file's chain cannot be read, it is encrypted, and it holds object streams
+- **THEN** each object stream is charged its bound, as its data cannot be decrypted without a key, and the file is turned away as too large inside to check unless those bounds fit
+
 #### Scenario: A damaged file holding a large object stream
 
-- **WHEN** a file's chain cannot be read and it holds a stream with `/Type /ObjStm` that unpacks past the budget
+- **WHEN** a file's chain cannot be read and it holds a stream with `/Type /ObjStm` that unpacks past the budget, or a dictionary with `/N` and `/First` hidden inside another stream's data
 - **THEN** the reading outcome is unsupported, too large inside to check, and qpdf is not asked
 
 ### Requirement: Encryption values in object streams are turned away
@@ -115,6 +142,16 @@ For an encrypted file the count SHALL charge the cross-reference streams first; 
 - **WHEN** RC4 and AES-128 copies opened with the owner password and an AES-256 copy are read, each too large for bounds to settle
 - **THEN** the key call runs once, and neither the key (hex or bytes) nor the recovered password appears in the outcome, the printed text returned, any error, any worker message or the console
 
+#### Scenario: Per-stream crypt filters
+
+- **WHEN** a tool reads an RC4 copy of the 40-stream file whose object streams each carry `/Crypt` with `/Identity`
+- **THEN** each object stream is counted as plain data, as qpdf reads it, and the file is turned away as too large inside to check; built just under its budget, it reads as before this change
+
+#### Scenario: The key call in jobs
+
+- **WHEN** Protect with a password, Remove a password and Compress PDF are run on large protected copies that bounds cannot settle
+- **THEN** each job makes the key call once, through the one shared helper, on an instance it already starts; no write, rewrite or check carries any `--show-encryption` option; and neither the key nor the recovered password appears in any message, failure, the console or the output
+
 #### Scenario: No Web Crypto
 
 - **WHEN** the decryption key is left empty in the engine's tools
@@ -137,7 +174,12 @@ One opening allowance SHALL be made per reading or job and passed as a parameter
 #### Scenario: A job given a file that is over
 
 - **WHEN** any engine's job is given a file that charges past its budget, without reading it first
-- **THEN** the job stops as too large inside to check before any qpdf call on the file
+- **THEN** the job stops before any qpdf call on the file with the existing output-limit failure and its shared sentence (Repair PDF with its too-damaged failure), and no new words
+
+#### Scenario: Jobs that read the file inside them
+
+- **WHEN** PDF to JPG and PNG or PDF to text runs a job
+- **THEN** the file is counted once in that job, and the reading inside the job spends from the job's allowance
 
 #### Scenario: Every opening is listed
 
