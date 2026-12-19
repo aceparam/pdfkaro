@@ -511,7 +511,7 @@ The no-upload test now also covers:
 
 each on Compress PDF and Remove a password (P-M2).
 
-The key is worked out by qpdf in the tool worker, used only by our count there, and dropped when the count ends (privacy, round 2). The Privacy draft is unchanged: it already says passwords are used only in the page and its workers, and the key is derived from the password inside qpdf and handled the same way.
+The key is worked out by qpdf in the tool worker, used only by our count there, and dropped when the count ends (privacy, round 2). The Privacy draft is unchanged: it already says passwords are used only in the page and its workers.
 
 ### 11. Departures from `SPEC.md` and earlier decisions
 
