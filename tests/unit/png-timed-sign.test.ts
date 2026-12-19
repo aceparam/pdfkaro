@@ -4,6 +4,8 @@
 // MB of PNG data past 8 MiB. Failing first: `main` packed it with pdf-lib at level 6, about 26 s.
 // The PDF carries a 16 MB attachment of random bytes, so the signature's packed data (about 28 MB at level 1, 23 MB at
 // pdf-lib's level 6) and the whole new file fit their size limits (Build decision 16).
+import { readFileSync } from 'node:fs';
+import { join as joinPath } from 'node:path';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { pdfLibWorkOf } from '../../src/engines/picture-work';
@@ -33,5 +35,13 @@ describe('Sign PDF with an RGBA signature of two-valued rows', { timeout: 900_00
       expect(output!.length).toBeGreaterThan(0);
     };
     await judgedPng('Sign PDF, RGBA two-valued signature', job(crafted), job(reference), units, charged);
+  });
+
+  it('turns the same signature away as too large on a small PDF (Build decision 16)', async () => {
+    // Past pdf-lib's 16 MiB allowance the signature packs at level 1 (about 28 MB), more than text.pdf's size budget
+    // (2 × file + 2 KB × pages + 16 MiB) holds: the job stops with picture-too-large before any run is drawn.
+    const pdf = new Uint8Array(readFileSync(joinPath(__dirname, '../fixtures/text.pdf')));
+    const crafted = shapePng('two-valued RGBA', 6000);
+    await expect(run([pdf], { source: 'picture', picture: crafted, page: 'last', position: 'bottom-right', passwords: [] } as never, () => {}, allTools)).rejects.toMatchObject({ name: 'PictureTooLarge' });
   });
 });

@@ -542,7 +542,7 @@ describe('a picture', { timeout: 60_000 }, () => {
   });
 
   it('details.jpg and details.png: no camera, date, place or SECRET- marker anywhere in the new file', async () => {
-    for (const name of ['details.jpg', 'details.png', 'details-progressive.jpg']) {
+    for (const name of ['details.jpg', 'details.png', 'details-rgb.png', 'details-progressive.jpg']) {
       const { output } = await sign(fixture('text.pdf'), pictured(picture(name)));
       expect((await qpdfOn(output, ['--check'])).code).toBe(0);
       expect(Buffer.from(output).toString('latin1'), name).not.toMatch(/SECRET|Exif|xmpmeta|GPS/);
@@ -1172,6 +1172,7 @@ const outcomesBefore: Record<string, unknown> = {
   'cmyk.jpg': { kind: 'ready', pixels: 20_000 },
   'data-bomb.png': { kind: 'damaged' },
   'details-progressive.jpg': { kind: 'ready', pixels: 76_800 },
+  'details-rgb.png': { kind: 'ready', pixels: 60_000 }, // added with bound-png-embedding, not on main
   'details.jpg': { kind: 'ready', pixels: 120_000 },
   'details.png': { kind: 'ready', pixels: 30_000 },
   'grey-profile.png': { kind: 'ready', pixels: 4_800 },

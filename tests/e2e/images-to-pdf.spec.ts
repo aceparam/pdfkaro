@@ -432,8 +432,8 @@ test.describe('the picture work budget', () => {
   test('a job past the budget with one file listed names it, and going back keeps it', async ({ page }) => {
     test.setTimeout(180_000);
     // A plain RGB PNG of 15,000 × 15,000 pixels, one colour, with a byte after its zlib stream: listed as ready (counted as
-    // passed through, and too large to inflate at reading), then refused by the strict check in the job and counted again
-    // as decoded, past the budget.
+    // passed through, and too large to inflate at reading), then turned back from passing through in the job at `read.trailing !== 4`
+    // and counted again as decoded, past the budget.
     await open(page, '/png-to-pdf');
     await pick(page, [{ name: 'wall.png', mimeType: 'image/png', buffer: zerosRgbWithJunk(15000, 15000) }]);
     await expect(mainButton(page)).not.toHaveAttribute('aria-disabled', 'true');
@@ -499,13 +499,14 @@ test.describe('nothing is uploaded', () => {
     page.on('console', (message) => consoleText.push(message.text()));
     await open(page, '/image-to-pdf');
     const seen = watch(context, page);
-    await pick(page, [named('qz7holiday.jpg', 'details.jpg'), named('zx9scan.png', 'small.png')]);
+    // details-rgb.png is a plain RGB PNG past 128 KiB, passed through as stored (bound-png-embedding), with markers in its chunks.
+    await pick(page, [named('qz7holiday.jpg', 'details.jpg'), named('zx9scan.png', 'details-rgb.png')]);
     await expect(page.locator('astro-island ol img')).toHaveCount(2, { timeout: 20000 });
     await page.getByRole('button', { name: 'Move zx9scan.png up' }).click();
     const { name, bytes } = await convertAndDownload(page, () => expectNextSteps(page, ['Compress PDF', 'Merge PDF', 'Add page numbers']));
     expect(name).toBe('zx9scan.pdf');
 
-    const secrets = ['qz7holiday.jpg', 'qz7holiday', 'zx9scan.png', 'zx9scan', 'SECRET-CAMERA-MAKE', 'SECRET-CAMERA-MODEL', 'SECRET-GPS-PLACE'];
+    const secrets = ['qz7holiday.jpg', 'qz7holiday', 'zx9scan.png', 'zx9scan', 'SECRET-CAMERA-MAKE', 'SECRET-CAMERA-MODEL', 'SECRET-GPS-PLACE', 'SECRET-PNG-TEXT', 'SECRET-PNG-ITXT', 'SECRET-PNG-ZTXT', 'SECRET-PNG-CAMERA', 'SECRET-PNG-GPS'];
     await headersRead(seen);
     // The result's next steps, named, are plain addresses holding nothing of the file (add-next-steps).
     await expectNextStepAddresses(page, secrets, ['Compress PDF', 'Merge PDF', 'Add page numbers']);

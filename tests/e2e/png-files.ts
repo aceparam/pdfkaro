@@ -46,11 +46,12 @@ export function variedRgbPng(width: number, height: number, junkAfterStream = fa
   const raw = Buffer.alloc(rowBytes * height);
   for (let y = 0; y < height; y++) for (let x = 1; x < rowBytes; x++) raw[y * rowBytes + x] = (x * 7 + y * 13 + ((x * y) >> 3)) & 255;
   const zlib = deflateSync(raw);
-  // One byte after the zlib stream's checksum: fflate reads past it, a strict decompressor does not.
+  // One byte after the zlib stream's checksum: the data read counts it (`read.trailing !== 4`), so the passed-through
+  // path is not taken and the picture is decoded.
   return pngOf(width, height, 2, junkAfterStream ? Buffer.concat([zlib, Buffer.from([0x41])]) : zlib);
 }
 
-/** An RGB PNG of zeros with one byte after its zlib stream: a candidate to pass through that the strict check refuses. */
+/** An RGB PNG of zeros with one byte after its zlib stream: a candidate to pass through, turned back at `read.trailing !== 4` and decoded. */
 export function zerosRgbWithJunk(width: number, height: number): Buffer {
   const zlib = deflateSync(Buffer.alloc((width * 3 + 1) * height), { level: 9 });
   return pngOf(width, height, 2, Buffer.concat([zlib, Buffer.from([0x41])]));

@@ -27,6 +27,7 @@ import * as bombs from '../unit/pdfjs-bombs';
 import { drawingBombForm, edgeDrawingsForm } from '../unit/flatten-files';
 import { repeatedDrawing } from '../unit/bounded-check-helpers';
 import { flateArrayFile, predictorFile } from './repack-files';
+import { cutShort, pngOf } from './png-files';
 import { sizeTargets, type SizeTargetKey } from '../../src/widget/option-values';
 import { overHeading, pageTarget, underHeading } from '../../src/widget/target';
 
@@ -112,6 +113,8 @@ const fillTooMany = await madeFile('pdfkaro-fill-2001-fields-v1.pdf', () => many
  * drawing that unpacks to 1 GiB (asked to be drawn, with a value, for Flatten PDF's measured path), and one field per
  * edge shape of the change's design.
  */
+// A 20,000 × 20,000 RGBA PNG header over 1 MiB of zeros cut short: read as too large (bound-png-embedding), nothing inflated.
+const pngTooLarge = await madeFile('pdfkaro-png-header-400mp-v1.png', async () => pngOf(20_000, 20_000, 6, cutShort()));
 const drawingBomb = await madeFile('pdfkaro-field-drawing-1g-v1.pdf', async () => drawingBombForm());
 const drawingBombDrawn = await madeFile('pdfkaro-field-drawing-1g-drawn-v1.pdf', async () => drawingBombForm(1024 * 1024 * 1024, { need: true, value: true }));
 const edgeDrawings = await madeFile('pdfkaro-field-drawing-edges-v1.pdf', async () => edgeDrawingsForm());
@@ -375,6 +378,9 @@ function imageInputs(): Input[] {
     { label: 'details.jpg', files: ['pictures/details.jpg'], job: true },
     { label: 'small.png', files: ['pictures/small.png'], job: true },
     { label: 'details.jpg + small.png', files: ['pictures/details.jpg', 'pictures/small.png'], job: true },
+    // bound-png-embedding: a PNG read as too large for the picture work budget, and a plain PNG passed through as stored.
+    { label: 'a 400 MP PNG header (too large)', files: [pngTooLarge], job: false },
+    { label: 'details-rgb.png (passed through)', files: ['pictures/details-rgb.png'], job: true },
   ];
 }
 

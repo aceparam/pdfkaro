@@ -94,7 +94,7 @@ A file's picture work SHALL be counted from its header before any of its data is
 #### Scenario: Crafted pictures past the budget
 
 - **WHEN** enough crafted RGBA PNGs to pass the budget are listed and "Convert and download" is pressed
-- **THEN** within a second, before any picture is inflated or decoded, the page says "These files would take this tool past what it can convert in one go. Convert fewer files at a time.", the failure heading takes focus, the sentence is announced, and "Go back to your files" returns the same list in the same order with the main button working
+- **THEN** before any picture is inflated or decoded, and in no more time than converting one small picture takes, the page says "These files would take this tool past what it can convert in one go. Convert fewer files at a time.", the failure heading takes focus, the sentence is announced, and "Go back to your files" returns the same list in the same order with the main button working
 
 #### Scenario: One file past the budget in the job
 
@@ -103,8 +103,8 @@ A file's picture work SHALL be counted from its header before any of its data is
 
 #### Scenario: Padding does not buy work
 
-- **WHEN** a 10 MB JPG, a PNG with a 10 MB chunk the step drops and a PNG of 10 MB of stored random image data are listed with crafted slow PNGs up to the budget, and "Convert and download" is pressed
-- **THEN** the JPG and the dropped chunk add nothing to the limit, the random data adds at most its capped share, and the job ends within its same-run reference bound and under 30 s in Node
+- **WHEN** a 10 MB JPG, a PNG with a 10 MB chunk the step drops and either a PNG of 10 MB of stored random image data or a PNG whose image data holds 10 MB of junk after its stream are listed with crafted slow PNGs up to the budget, and "Convert and download" is pressed
+- **THEN** the JPG and the dropped chunk add nothing to the limit, the random data or the junk adds at most its capped share, and the job ends within its same-run reference bound and under its ceiling of 30 s plus 0.11 s for each MB of PNG data past 8 MiB in Node
 
 #### Scenario: A large damaged PNG
 

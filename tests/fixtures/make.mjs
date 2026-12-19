@@ -615,7 +615,8 @@ function rawPng(width, height, depth, colourType, rowBytes, pixel, extra = []) {
 }
 savePicture('palette.png', rawPng(120, 80, 8, 3, 120, (x, y) => (x < 60 ? 0 : 1) + (y < 40 ? 0 : 2), [['PLTE', Buffer.from([220, 30, 30, 30, 170, 60, 40, 60, 220, 240, 210, 40])]]));
 // A 2-bit palette whose colours' bytes are ( ) \ CR and LF, as a PDF string must escape them, with fewer colours than
-// 2-bit allows, so a passed-through palette is written in hex and padded (bound-png-embedding, task 3.5).
+// 2-bit allows, so a passed-through PNG is kept as its own data; its palette is a separate lookup stream packed at level 1, padded
+// with black to four colours (bound-png-embedding, task 3.5, Build decision 18).
 savePicture('palette-escapes.png', rawPng(64, 32, 2, 3, 16, (x, y) => ((x + y) % 2 === 0 ? 0b00011000 : 0b10010000), [['PLTE', Buffer.from([0x28, 0x29, 0x5c, 0x0d, 0x0a, 0x28, 0x5c, 0x29, 0x0a])]]));
 // 16-bit grey: a ramp from left to right; the low byte varies so 8 bits cannot hold it all.
 savePicture('grey16.png', rawPng(128, 64, 16, 0, 256, (x) => (x % 2 === 0 ? x : 255 - x)));
@@ -645,6 +646,17 @@ const plainPng = (width, height) => canvasPng(width, height, scene);
 savePicture(
   'details.png',
   pngWithChunks(plainPng(200, 150), [
+    ['tEXt', ascii('Comment\0SECRET-PNG-TEXT')],
+    ['iTXt', ascii('Description\0\0\0en\0Description\0SECRET-PNG-ITXT')],
+    ['zTXt', Buffer.concat([ascii('Author\0\0'), deflateSync(ascii('SECRET-PNG-ZTXT'))])],
+    ['eXIf', tiff({ make: 'SECRET-PNG-CAMERA', gps: { latitude: [[40, 1], [42, 1], [46, 1]], place: 'SECRET-PNG-GPS' } })],
+  ]),
+);
+// The same markers on a plain RGB PNG past 128 KiB unpacked, which Image to PDF passes through as stored
+// (bound-png-embedding): only its IDAT data is kept, so none of them reaches the new file.
+savePicture(
+  'details-rgb.png',
+  rawPng(300, 200, 8, 2, 900, (x, y) => (x * 5 + y * 3) & 0xff, [
     ['tEXt', ascii('Comment\0SECRET-PNG-TEXT')],
     ['iTXt', ascii('Description\0\0\0en\0Description\0SECRET-PNG-ITXT')],
     ['zTXt', Buffer.concat([ascii('Author\0\0'), deflateSync(ascii('SECRET-PNG-ZTXT'))])],

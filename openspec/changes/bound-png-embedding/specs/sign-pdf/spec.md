@@ -6,8 +6,13 @@ A signature PNG SHALL go into the file through the same shared step as Image to 
 
 #### Scenario: A signature that packs slowly
 
-- **WHEN** a 6,000 by 6,000 RGBA signature PNG of identical two-valued rows (153 KB, within the 512 MiB budget) is placed on a small PDF
-- **THEN** the job ends within its same-run reference bound and under 30 s in Node, where `main` took about 26 s, and the signature is drawn with its see-through parts
+- **WHEN** a 6,000 by 6,000 RGBA signature PNG of identical two-valued rows (153 KB, within the 512 MiB budget) is placed on a one-page PDF carrying a 16 MB attachment, so its size budget holds the signature packed at level 1
+- **THEN** the job ends within its same-run reference bound and under its ceiling of 30 s plus 0.11 s for each MB of PNG data past 8 MiB in Node, where `main` took about 26 s, and the signature is drawn with its see-through parts
+
+#### Scenario: A large decoded signature on a small PDF
+
+- **WHEN** the same signature, whose decoded colour and alpha pass pdf-lib's 16 MiB packing allowance, is placed on a small PDF such as `text.pdf`
+- **THEN** it is packed at level 1, larger than pdf-lib's level 6 would make it, and the job can stop with the existing `picture-too-large` failure where `main` signed some PDFs of about 3.3 to 5.5 MB
 
 #### Scenario: The largest signatures allowed
 

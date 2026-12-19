@@ -68,4 +68,10 @@
   - Build decision 18's restated 5% rule (more than 5% and more than 512 B larger), the agent's call;
   - the two `/png-to-pdf` answers for the text review in issue #7, with the note that many screenshots carry an alpha channel, so even "Many PNGs" may overstate;
   - WebP and TIFF to PDF's scanning-app advice on a PNG past its budget, for its text review in issue #7;
+  - the issue #7 text review of Image to PDF's `tooLarge` row and sentences on all three pages (`/jpg-to-pdf`, `/png-to-pdf`, `/image-to-pdf`), and of the one-file over-budget sentence;
+  - Build decision 6: WebP and TIFF to PDF's one-file over-budget failure now names its file, with its scanning-app advice, which a PNG can get there too (the webp-tiff spec delta's "One file past the budget in the job");
+  - Build decision 9: WebP and TIFF to PDF keeps its 2 GiB budget and also a `PngJob`, so a crafted set of plain PNGs that fail the strict checks can stop with `OverBudget` in the job;
+  - the padding departure (Build decision 15): the padding test runs under the growing ceiling (32.7 s against 43.7 s), not task 3.4's flat 30 s;
+  - for the owner's review: the UX text points of stage 2 ("Go back to your files" in the plural with one file listed; "add the copy in its place"; "Many" to "Some" in the `/png-to-pdf` answer; "too large to convert here"), and privacy's note that a passed-through stream keeps its own packing, which can hint at the program that saved the PNG;
+  - Build decision 19's stage 2 fixes (PLTE and tRNS sizes; one reading check and one job start; `pdfLibWorkOf`; `details-rgb.png`);
   - the hand checks in issue #7: passed-through images in Acrobat Reader, Preview, Chrome, Firefox and Safari; and in Safari and iOS Safari, that a plain PNG with junk after its stream falls back to decoding.

@@ -50,6 +50,11 @@ A PNG or JPG listed in WebP and TIFF to PDF SHALL go into the file through the s
 - **WHEN** an RGB PNG of identical two-valued rows (120 KB, 6,000 by 6,000) is listed beside TIFF pages and converted
 - **THEN** it is passed through, and the job ends within its same-run reference bound and under 30 s in Node
 
+#### Scenario: One file past the budget in the job
+
+- **WHEN** one file is listed and the job finds it past the budget
+- **THEN** the failure names the file with the tool's over-budget words, whose advice speaks of a scanning app even when the file is a PNG; that advice is for the owner's text review (issue #7)
+
 #### Scenario: PNGs past the budget
 
 - **WHEN** crafted RGBA PNGs are listed until their cost passes the budget

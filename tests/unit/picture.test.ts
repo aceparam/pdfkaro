@@ -624,6 +624,7 @@ describe('a picture chosen for an option (pictureOutcome)', () => {
     'cmyk.jpg': ready(20_000),
     'data-bomb.png': damaged,
     'details-progressive.jpg': ready(76_800),
+    'details-rgb.png': ready(60_000),
     'details.jpg': ready(120_000),
     'details.png': ready(30_000),
     'grey-profile.png': ready(4800),

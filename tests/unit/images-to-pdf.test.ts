@@ -23,6 +23,9 @@ const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
 const makeQpdf = () => createQpdf(async () => require('@neslinesli93/qpdf-wasm'), wasm);
 const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf };
+// As the worker gives it: the browser's decompressor, so plain PNGs past 128 KiB are passed through as stored.
+const nodeStart = () => new DecompressionStream('deflate');
+const streamTools: EngineTools = { ...tools, inflateStream: async () => ({ start: nodeStart }) };
 const picturesDir = join(__dirname, '../fixtures/pictures');
 const picture = (name: string) => new Uint8Array(readFileSync(join(picturesDir, name)));
 const pdfFixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, '../fixtures', name)));
@@ -236,6 +239,22 @@ describe('converting', () => {
     expect(image['/Filter']).toBe(read.picture.type === 'jpeg' ? '/DCTDecode' : '/FlateDecode');
     const text = await decodedText(output);
     expect(text).not.toMatch(/SECRET|\/Info|\/Metadata|xmpmeta|Exif|JFIF/);
+  });
+
+  // The same no-details check with the browser's decompressor given, as the worker gives it, so each plain PNG past
+  // 128 KiB is passed through as stored (bound-png-embedding); details-rgb.png is one.
+  it.each(convertible.filter((name) => name.endsWith('.png')))('%s, with the decompressor given, passes qpdf --check with no details', async (name) => {
+    const [output] = await run([picture(name)], {}, () => {}, streamTools);
+    const check = await qpdfOn(output!, ['--check']);
+    expect(check.code, check.printed).toBe(0);
+    expect(latin1(output!)).not.toMatch(/SECRET|Exif|GPS|xmpmeta/);
+    expect(await decodedText(output!)).not.toMatch(/SECRET|\/Info|\/Metadata|xmpmeta|Exif|JFIF/);
+  });
+
+  it('passes details-rgb.png through as stored when the decompressor is given', async () => {
+    const [output] = await run([picture('details-rgb.png')], {}, () => {}, streamTools);
+    const image = await imageOn(output!);
+    expect(image.dict.lookup(PDFName.of('DecodeParms'), PDFDict).get(PDFName.of('Predictor'))?.toString()).toBe('15');
   });
 
   it('keeps a JPG as its own compressed data, from the start to its first end of image', async () => {

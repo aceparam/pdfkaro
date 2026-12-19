@@ -109,6 +109,34 @@ describe('a job', () => {
     expect(counts).toEqual({ inflates: 0, starts: 0, pdflib: 0, decodes: 0 });
   });
 
+  it('stops a set past the budget in no more time than one small picture takes to convert, judged in the same run', async () => {
+    // Fifty 9,000 × 9,000 RGBA PNGs, far past the budget together: refused from their headers alone. The reference is the
+    // same engine converting small.png (300 × 200) in the same test; the refusal must take at most 1.5 times it plus 200 ms,
+    // shortest of two rounds each (Build decision 19: the "Crafted pictures past the budget" scenario's timing).
+    const one = claimed(9000, 9000, 6, cutShort(1024));
+    const set = Array.from({ length: 50 }, () => one.slice());
+    const small = picture('small.png');
+    const refusal = async () => {
+      await expect(run(set, {}, () => {}, watched().tools)).rejects.toMatchObject({ name: 'OverBudget' });
+    };
+    const reference = async () => {
+      const [output] = await run([small.slice()], {}, () => {}, watched().tools);
+      expect(output!.length).toBeGreaterThan(0);
+    };
+    const shortest = async (job: () => Promise<void>) => {
+      let best = Infinity;
+      for (let round = 0; round < 2; round++) {
+        const started = performance.now();
+        await job();
+        best = Math.min(best, performance.now() - started);
+      }
+      return best;
+    };
+    const refused = await shortest(refusal);
+    const referenced = await shortest(reference);
+    expect(refused).toBeLessThanOrEqual(1.5 * referenced + 200);
+  });
+
   it('counts JPG data and the chunks the step drops as nothing towards the limit', () => {
     expect(counted(picture('huge.jpg'))).toEqual({ units: 0, charged: 0 });
     const plain = png({ width: 8, height: 8, colourType: 2 });
