@@ -82,7 +82,9 @@ export function createPdfjsLoader(
               held.delete(port);
               throw new Error('PDF.js is unavailable in this worker.');
             }
+            // PDF.js holds it from here on, as its worker port, so the loader lets it go.
             pdfjs.GlobalWorkerOptions.workerPort = port;
+            held.delete(port);
             return pdfjs;
           },
           (error: unknown) => {

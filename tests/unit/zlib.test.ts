@@ -792,9 +792,9 @@ describe('one writer (spec scenario "One writer")', () => {
       if (deflate) problems.push(`${path}: uses fflate's Deflate`);
       const rest = path === 'tools/repair-pdf.ts' ? code.replace(repairEmpty, '') : code;
       if (/\b0x78\b/.test(rest)) problems.push(`${path}: writes a zlib header`);
-      // opening.ts counts an Adler-32 only to prove where a packed object stream ended (bound-object-streams,
-      // security S-1); it writes no Flate data, as checked below.
-      if (/\b65521\b/.test(rest) && path !== 'opening.ts') problems.push(`${path}: counts an Adler-32`);
+      // small-inflate.ts counts an Adler-32 only for the opening count, to prove where a packed object stream ended
+      // (bound-object-streams, security S-1, Build decisions 48 and 51); it writes no Flate data, as checked below.
+      if (/\b65521\b/.test(rest) && path !== 'small-inflate.ts') problems.push(`${path}: counts an Adler-32`);
       if (/new\s+Adler32\b/.test(rest) && path !== 'png.ts' && path !== 'png-image.ts') problems.push(`${path}: counts an Adler-32`);
     }
     expect(problems).toEqual([]);
@@ -807,10 +807,13 @@ describe('one writer (spec scenario "One writer")', () => {
     const step = engineSources().find(({ path }) => path === 'png-image.ts')!.code;
     expect(step.match(/new\s+Adler32\b/g)).toHaveLength(1);
     expect(step).not.toMatch(/\bZlibWriter\b|\.value\(\)\s*>>>?/);
-    // opening.ts: one private Adler-32, compared with the bytes after a stream's end, never written after data.
-    const opening = engineSources().find(({ path }) => path === 'opening.ts')!.code;
-    expect(opening.match(/\b65521\b/g)).toHaveLength(2);
-    expect(opening).not.toMatch(/\bZlibWriter\b|\bzlibDeflate\b|\bfflate\b|\bdeflate/i);
+    // small-inflate.ts: one Adler-32 for the opening count, compared with the bytes after a stream's end, never written
+    // after data; neither it nor opening.ts packs anything.
+    const small = engineSources().find(({ path }) => path === 'small-inflate.ts')!.code;
+    expect(small.match(/\b65521\b/g)).toHaveLength(2);
+    for (const path of ['small-inflate.ts', 'opening.ts']) {
+      expect(engineSources().find((each) => each.path === path)!.code).not.toMatch(/\bZlibWriter\b|\bzlibDeflate\b|\bfflate\b|\bdeflate/i);
+    }
   });
 
   it('is the way every tool that writes Flate data writes it', () => {

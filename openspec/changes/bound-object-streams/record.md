@@ -137,3 +137,7 @@ Units and shares after round 4 (same method as task 3.7, every file reading with
 Every other fixture is under 0.1%; `compress-json-bomb.pdf` is over, as on `main`'s too-many-parts answer.
 
 CI's Firefox run on 9d089bc failed `thumbnail-cap.spec.ts:104` (page 1's thumbnail missing). Cause and fix in Build decision 50: PDF.js's nested worker, held only through its own listener before "ready", was taken by garbage collection during the reading and closed silently in Firefox. Stressed Firefox probe (six busy processes): 5 of 12 rounds failed before, 10 of 10 passed after; page 1 drew 10 to 80 ms after the cells in every passing round.
+
+# Stage 2, round 5 (Build decisions 51 to 53)
+
+`densestUnits` 3,000 → 5,966, worked out from the charges. Shares and reading outcomes are the same as after round 4 for every file (table above). Timed readings alone after the change: B1 6,506 ms (`main`'s path 4,531, count 1,790; round 4 6,846 ms), dense 1 MB opening 1,990 ms against 3,447 (round 4 1,879), dense 64 KB 208 ms against 493, WT0 561 ms against 3,489; P1 6,241 ms against `main`'s 5,953. The full `timed` project: 13 files, 34 tests passed.

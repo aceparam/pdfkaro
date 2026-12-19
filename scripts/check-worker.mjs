@@ -3,7 +3,7 @@
 // file itself. Run after a build.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 
 // The built folder: dist by default, or the one named (dist-all for the full test build, hold-phase-2-tools).
 const builtDir = process.argv[2] ?? 'dist';
@@ -588,6 +588,17 @@ for (const id of engineIds) {
       if (typeof marker === 'string' ? text.includes(marker) : marker.test(text)) problems.push(`${name}, the shared reading, holds code from shrink.ts, fflate or the decoder ("${marker}").`);
     }
   }
+  // The opening count's small inflater (bound-object-streams, Build decisions 48 and 51): its own source file, imported
+  // only by opening.ts, importing nothing, and inlined into the shared reading's file, never a file of its own.
+  const smallPath = join(enginesDir, 'small-inflate.ts');
+  const smallImporters = importersOf(join(enginesDir, 'small-inflate')).map((name) => relative(enginesDir, name));
+  if (smallImporters.length !== 1 || smallImporters[0] !== 'opening.ts') problems.push(`src/engines/small-inflate.ts is imported by ${smallImporters.join(', ') || 'nothing'}; only opening.ts may import it.`);
+  if (importsOf(smallPath).length > 0) problems.push('src/engines/small-inflate.ts imports something; it imports nothing.');
+  if (files.some((name) => /^small-inflate-[A-Za-z0-9_-]{8}\.js$/.test(name))) problems.push('The small inflater was built as a file of its own; it stays inside the shared reading (inspect-[hash].js).');
+  const smallMarker = '[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]';
+  if (!readFileSync(smallPath, 'utf8').includes(smallMarker.slice(1, -1).split(',').join(', '))) problems.push('src/engines/small-inflate.ts no longer holds its code-length order table, so this check would find nothing.');
+  const smallHolders = files.filter((name) => /^inspect-[A-Za-z0-9_-]{8}\.js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(smallMarker));
+  if (smallHolders.length !== 1) problems.push(`Expected the small inflater inside the shared reading's file (inspect-[hash].js), found it in ${smallHolders.length} such files.`);
   if (!/inflateStream\s*:/.test(worker) || !worker.includes('DecompressionStream')) problems.push(`${workers[0]} does not give engines the browser's decompressor as inflateStream.`);
   for (const name of engineSources) {
     const source = readFileSync(name, 'utf8').replace(/\/\/.*$|\/\*[^]*?\*\//gm, '');
@@ -627,11 +638,11 @@ for (const id of engineIds) {
   const holders = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(sentence));
   if (holders.length !== 1 || !/^inspect-[A-Za-z0-9_-]{8}\.js$/.test(holders[0])) problems.push(`Expected the opening count's sentence in the shared reading's file (inspect-[hash].js) only, found it in ${holders.length === 0 ? 'none' : holders.join(', ')}.`);
   for (const name of files) if (/^(opening|xref|encrypt-json)-[A-Za-z0-9_-]{8}\.js$/.test(name)) problems.push(`${name} is a built file of its own; the opening count, the chain reader and the key reader belong in the shared reading's file.`);
-  const allowed = new Set(['xref', 'listing-estimate', 'stream-filters'].map((each) => join(enginesDir, each)));
+  const allowed = new Set(['xref', 'listing-estimate', 'stream-filters', 'small-inflate'].map((each) => join(enginesDir, each)));
   const runtime = [...readFileSync(path, 'utf8').matchAll(/^(?:import|export)\s+(?:(?!type\b)[^;'"]*?from\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1]);
   if (runtime.length === 0) problems.push('No run-time import was found in src/engines/opening.ts, so the rule on its imports found nothing to check.');
   for (const specifier of runtime) {
-    if (!specifier.startsWith('.') || !allowed.has(targetOf(path, specifier))) problems.push(`src/engines/opening.ts imports ${specifier} at run time; the opening count may bring only ./xref, ./listing-estimate and ./stream-filters.`);
+    if (!specifier.startsWith('.') || !allowed.has(targetOf(path, specifier))) problems.push(`src/engines/opening.ts imports ${specifier} at run time; the opening count may bring only ./xref, ./listing-estimate, ./stream-filters and ./small-inflate.`);
   }
   const subtle = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes('crypto.subtle'));
   const toolWorker = subtle.filter((name) => /^tool\.worker-[A-Za-z0-9_-]{8}\.js$/.test(name));

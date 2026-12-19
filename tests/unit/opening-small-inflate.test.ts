@@ -4,7 +4,8 @@
 
 import { deflateRawSync, deflateSync, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { smallInflate, smallPacked, unpackCounted } from '../../src/engines/opening';
+import { unpackCounted } from '../../src/engines/opening';
+import { smallInflate, smallPacked } from '../../src/engines/small-inflate';
 import { openingTools } from './opening-helpers';
 
 /** A seeded generator, so a failure can be repeated. */
