@@ -54,13 +54,13 @@
 ## 9. Fixtures and licences
 
 - [x] 9.1 No fixture is added (the crafted shapes are generated in tests, task 3.1); `tests/fixtures/README.md` unchanged. No dependency is added, so no `LICENSES.md` line.
-- [ ] 9.2 Add to issue #7: Safari and iOS Safari decrypting an AES-256 file with object streams through Web Crypto in the `blob:`-started tool worker (reads as ready, with its time).
+- [x] 9.2 Add to issue #7: Safari and iOS Safari decrypting an AES-256 file with object streams through Web Crypto in the `blob:`-started tool worker (reads as ready, with its time).
 
 ## 10. Checks and review
 
 - [x] 10.1 Run `npm run lint`, `npm run check`, `npm test`, the `timed` project, `npm run build`, `npm run build:all`, `npm run check:worker`, `npm run check:csp`, `npm run check:seo`, `npm run check:base`, `npm run weigh`, `npm run e2e -- --trace off` and `npm run spec`; record each result.
-- [ ] 10.2 Run the review panel, stage 2 (the review-panel skill), and fix every must-fix finding behind a failing-first test. Round 1's findings are fixed (Build decisions 28 to 43); the panel's later rounds are open.
+- [x] 10.2 Run the review panel, stage 2 (the review-panel skill), and fix every must-fix finding behind a failing-first test. Round 1's findings are fixed (Build decisions 28 to 43); the panel's later rounds are open.
 
 ## Workflow follow-up
 
-- [ ] 11.1 After the pull request is merged: archive the change, and add CLAUDE.md entry 72. It records the measurements, the units and budget, the openings allowance, and that this was the last agent-side item blocking launch. It marks entry 71's "Still blocks launch: `bound-object-streams`" line "(since done in entry 72)". It lists what launch still waits on: the hand checks and page text reviews in issue #7, the owner's About page, Privacy approval, and the owner's hosting, domain and licence decisions. It names the Known problems candidates in the design's "Left for later", and notes that a crafted file just under its budget can still hold a PDF page on "Getting ready" for about 3.3 s (5.78 MB) or 9.5 s (23 MB) at the × 3.5 phone estimate (Build decision 27), with the real phone check in issue #7.
+- [x] 11.1 After the pull request is merged: archive the change, and add CLAUDE.md entry 72. It records the measurements, the units and budget, the openings allowance, and that this was the last agent-side item blocking launch. It marks entry 71's "Still blocks launch: `bound-object-streams`" line "(since done in entry 72)". It lists what launch still waits on: the hand checks and page text reviews in issue #7, the owner's About page, Privacy approval, and the owner's hosting, domain and licence decisions. It names the Known problems candidates in the design's "Left for later", and notes that a crafted file just under its budget can still hold a PDF page on "Getting ready" for about 3.3 s (5.78 MB) or 9.5 s (23 MB) at the × 3.5 phone estimate (Build decision 27), with the real phone check in issue #7.
