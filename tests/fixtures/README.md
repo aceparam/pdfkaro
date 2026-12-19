@@ -115,7 +115,9 @@ b.save('scan-g4.tif', 'TIFF', compression='group4')
 | `grey-profile.png` | A greyscale PNG with a grey `iCCP` profile |
 | `alpha.png` | 8-bit RGBA with see-through and half see-through parts |
 | `palette.png`, `grey16.png`, `animated.png` | A palette PNG, 16-bit grey, and an animated PNG whose default picture is red and second frame blue |
+| `palette-escapes.png` | A 2-bit palette PNG of 64 by 32 with three colours whose bytes are `(`, `)`, `\`, CR and LF; Image to PDF keeps it as its own data; its palette is a separate lookup stream packed at level 1, padded with black to four colours |
 | `details.png` | Marker texts in `tEXt`, `iTXt`, `zTXt` and `eXIf` (camera and GPS) |
+| `details-rgb.png` | The same marker texts on a plain 300 by 200 RGB PNG (180,200 bytes unpacked, past 128 KiB), which Image to PDF passes through as stored (bound-png-embedding) |
 | `small.png` | 300 by 200 |
 | `huge.png` | Claims 16,000 by 16,000 pixels of grey, all zero; 243 KB |
 | `huge.jpg` | A JPG header that claims 16,000 by 16,000 pixels, with no real picture data |
@@ -460,20 +462,21 @@ Each picture was converted in Node with the same pdf-lib the browser gets (`test
 | `tall.jpg`, `wide.jpg` | One page, A4 upright and on its side; the picture touches two edges. The JPG's own data, from its start to its end, is the image (`/DCTDecode`); its sRGB profile's colour data is kept as `/ICCBased` |
 | `screenshot.png`, `small.png` | Pixels kept exactly. `small.png` is drawn 225 by 150 points, not enlarged |
 | `turn-1.jpg` to `turn-8.jpg`, `turn-6.png` | A4 on its side; drawn by PDF.js, each corner has the colour a browser shows there |
-| `details.jpg`, `details-progressive.jpg`, `details.png` | Converted; none of the marker texts, GPS values, thumbnails, the second picture or the trailing bytes is in the PDF |
+| `details.jpg`, `details-progressive.jpg`, `details.png`, `details-rgb.png` | Converted; `details-rgb.png` passed through as stored when the browser's decompressor is given; none of the marker texts, GPS values, thumbnails, the second picture or the trailing bytes is in the PDF |
 | `cmyk.jpg` | `/DeviceCMYK` with `/Decode [1 0 1 0 1 0 1 0]`; drawn by PDF.js with the same colours as the plain decoder, allowing for PDF.js's ink curve. Without its Adobe segment, the decode array is left out |
 | `progressive.jpg` | Converted, as its own data |
 | `p3.jpg`, `profile.png` | `/ICCBased` with `/N 3` and `/Alternate /DeviceRGB`, holding only the profile's colour tags, a plain description and an empty copyright; no profile text, date or device field |
 | `bad-profile.jpg`, `bad-profile.png`, `bomb-profile.png` | Converted, as `/DeviceRGB`, with no profile |
 | `grey-profile.png` | Stored as RGB with no profile; passes `qpdf --check` |
 | `alpha.png` | RGB and a `/DeviceGray` soft mask, both exact; see-through parts show the white page |
-| `palette.png` | Stored as RGB, exact |
+| `palette.png` | Kept as its own data, `/Indexed` on `/DeviceRGB` with PNG predictors, when the browser's decompressor is given (bound-png-embedding); stored as RGB, exact, without it, as the older tests run |
+| `palette-escapes.png` | Kept as its own data; its palette is a separate lookup stream packed at level 1, padded with black to four colours; every pixel the same as pdf-lib's decoding |
 | `grey16.png` | Stored as 8-bit RGB: the high byte of each value |
 | `animated.png` | Its default (red) picture only |
-| `huge.png` | Read as ready, one page, with its 256 million pixels for the notice; its image data is counted (it fits its header) but never decoded by the tests or for a thumbnail |
+| `huge.png` | Read as ready, one page, with its 256 million pixels for the notice; its image data (over 64 MiB unpacked) is not inflated at reading, only counted from its header against the picture work budget (64 M units). It converts by passing through, never decoded by the tests or for a thumbnail |
 | `huge.jpg` | Read as ready, one page, with no notice; never decoded for a thumbnail. Not converted in the tests, as it holds no real picture data |
 | `text-bomb.png` | Ready; converted, and pdf-lib is given the picture with no `zTXt` chunk |
-| `data-bomb.png` | Damaged before the job: its image data passes what its header allows after the first few kilobytes, and counting stops there. The job fails without pdf-lib being given it |
+| `data-bomb.png` | Damaged before the job: its image data passes what its header allows within the first 16 KiB piece, and counting stops there. The job fails with the file named, before any picture is decoded |
 | `arithmetic.jpg` | Unsupported before the job; the job fails if it is run |
 | `broken.jpg`, `broken.png`, `zero-size.png` | Damaged before the job; the job fails if it is run |
 | Every PDF in the test set | Damaged if read; on the page each is turned away by its first bytes before that ("… is not a JPG or PNG picture") |
@@ -523,10 +526,12 @@ What a tool's picture option (Sign PDF's uploaded signature, first) is told abou
 | `small.png` | Ready, 60,000 pixels |
 | `alpha.png` | Ready, 38,400 pixels |
 | `details.png` | Ready, 30,000 pixels |
+| `details-rgb.png` | Ready, 60,000 pixels |
 | `profile.png`, `bad-profile.png` | Ready, 20,000 pixels |
 | `palette.png` | Ready, 9,600 pixels |
 | `grey16.png` | Ready, 8,192 pixels |
 | `grey-profile.png` | Ready, 4,800 pixels |
+| `palette-escapes.png` | Ready, 2,048 pixels |
 | `animated.png`, `bomb-profile.png` | Ready, 2,400 pixels |
 | `text-bomb.png` | Ready, 1 pixel; its text chunk is never inflated |
 | `huge.jpg`, `huge.png` | Ready, 256,000,000 pixels, so over any notice size: a notice, not a refusal. `huge.png`'s image data is counted (it fits its header) |
@@ -813,7 +818,7 @@ Pictures, each on the last page of a white A4 page unless said (`tests/unit/sign
 | `alpha.png` | On a red page: its opaque blue rectangle is blue, its see-through corners show the red page, its half see-through red circle is red; the file holds the picture and its soft mask |
 | `turn-6.jpg`, `turn-3.jpg`, `turn-8.jpg`, `turn-6.png` | Upright, as a photo viewer shows them: red top left, green top right, blue bottom left, yellow bottom right, 160 by 100 as shown |
 | `cmyk.jpg` | Kept as its own JPG data with `/DeviceCMYK` and `/Decode [1 0 1 0 1 0 1 0]`, as it has an Adobe segment, and each block drawn on the same side of the middle in every channel as a browser draws it. The same picture with its Adobe segment taken out has its `/Decode` dropped, as Image to PDF does |
-| `details.jpg`, `details.png`, `details-progressive.jpg` | No `SECRET-` marker, `Exif`, `xmpmeta` or `GPS` anywhere in the new file, in its bytes or in any stream decoded |
+| `details.jpg`, `details.png`, `details-rgb.png`, `details-progressive.jpg` | No `SECRET-` marker, `Exif`, `xmpmeta` or `GPS` anywhere in the new file, in its bytes or in any stream decoded |
 | Every picture in `pictures/`, read before the job (`inspectPicture`) | Exactly `pictureOutcome` under the tool's rule (JPG and PNG, a notice over 8 MB or 16 million pixels), as the table for a picture chosen for an option gives; another key is damaged; fflate is asked for a JPG as for a PNG |
 | `broken.png`, `broken.jpg`, `arithmetic.jpg`, `data-bomb.png`, `p3.icc`, a PDF, no bytes, a string, an array | Refused with `PictureRefused` (`picture-refused`) before qpdf is asked for |
 

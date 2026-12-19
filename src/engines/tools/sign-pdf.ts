@@ -49,14 +49,14 @@ import {
   type Drawing,
 } from '../../widget/option-values';
 import { inspectPdf } from '../inspect';
-import { acceptedPicture, jpegForPdf, orientedMatrix, pictureOutcome, pngForPdf, readPicture, shownSize, type Orientation } from '../picture';
-import { pdfLibWork, workProblem } from '../picture-work';
+import { acceptedPicture, FileDamaged, inflateFrom, jpegForPdf, orientedMatrix, pictureOutcome, pngHeader, pngImage, readPicture, shownSize, startPngJob, type Orientation } from '../picture';
+import { pdfLibWorkOf, workProblem } from '../picture-work';
 import { PackAllowance } from '../pack';
 import { passwordFrom, plainCopy } from '../plain';
 import { pdfNumber } from '../pages';
 import { OutputLimit, stampPages } from '../stamp';
 import type { Engine, EngineModule, EngineTools, Inspector } from '../types';
-import type { InflateClass } from '../zlib';
+import type { Fflate } from '../zlib';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
 export const loads: EngineModule['loads'] = { read: ['qpdf', 'fflate'], job: ['qpdf', 'fflate', 'pdflib'] };
@@ -117,8 +117,11 @@ export function signaturePlace(
 /** A stream to register afresh in each run: its encoded data, exactly as the file will hold it, and its dictionary's entries with no reference in them. */
 type StreamPart = { bytes: Uint8Array; entries: [PdfLib.PDFName, PdfLib.PDFObject][] };
 
-/** A picture, read and compressed once per job. */
-export type PictureParts = { image: StreamPart; mask?: StreamPart; orientation: Orientation; width: number; height: number };
+/**
+ * A picture, read and compressed once per job. A passed-through palette PNG's `/Indexed` lookup is a stream of its own
+ * (bound-png-embedding, Build decision 18): its part is kept here, and the colour space is written again around it.
+ */
+export type PictureParts = { image: StreamPart; mask?: StreamPart; lookup?: { part: StreamPart; hival: number }; orientation: Orientation; width: number; height: number };
 
 /** What the signature is, checked: a name, a drawing, or a picture's parts. */
 export type Signature = { kind: 'text'; text: string } | { kind: 'lines'; drawing: Drawing } | { kind: 'picture'; parts: PictureParts };
@@ -191,16 +194,32 @@ export function drawingContent(drawing: Drawing): { content: string; width: numb
   return { content: `${parts.join('\n')}\n`, width, height, line: stroke };
 }
 
-/** A stream's dictionary entries, leaving out /Length and the one reference allowed (/SMask), refusing any other reference. */
+/** Whether a direct value holds no reference anywhere inside it, walked with a stack, never by recursion. */
+function direct(lib: Lib, value: PdfLib.PDFObject): boolean {
+  const stack: PdfLib.PDFObject[] = [value];
+  for (let seen = 0; stack.length > 0; seen++) {
+    // pdf-lib's own dictionaries for a picture hold a handful of values; anything larger is not one of them.
+    if (seen > 64) return false;
+    const item = stack.pop()!;
+    if (item instanceof lib.PDFRef) return false;
+    if (item instanceof lib.PDFArray) stack.push(...item.asArray());
+    else if (item instanceof lib.PDFDict) stack.push(...item.values());
+  }
+  return true;
+}
+
+/**
+ * A stream's dictionary entries, leaving out /Length and the one reference allowed (/SMask), refusing any other
+ * reference: pdf-lib's and the shared PNG step's dictionaries hold names, numbers and direct arrays and dictionaries of
+ * them (/Decode, `/DecodeParms`). The shared step's `/Indexed` colour space, whose lookup is a stream, is taken out first
+ * (`lookupOf`).
+ */
 function entriesOf(lib: Lib, dict: PdfLib.PDFDict): [PdfLib.PDFName, PdfLib.PDFObject][] {
   const kept: [PdfLib.PDFName, PdfLib.PDFObject][] = [];
   for (const [key, value] of dict.entries()) {
     const name = key.asString();
     if (name === '/Length' || name === '/SMask') continue;
-    if (value instanceof lib.PDFRef || value instanceof lib.PDFArray || value instanceof lib.PDFDict) {
-      // pdf-lib writes a picture's dictionary of names and numbers only (and /Decode, an array of numbers).
-      if (!(value instanceof lib.PDFArray && value.asArray().every((item) => item instanceof lib.PDFNumber))) throw new Error('A picture gave a dictionary that cannot be copied.');
-    }
+    if (!direct(lib, value)) throw new Error('A picture gave a dictionary that cannot be copied.');
     kept.push([key, value]);
   }
   return kept;
@@ -232,47 +251,73 @@ async function asPicture<T>(read: () => Promise<T>): Promise<T> {
  * (the picture, and a PNG's soft mask) are kept as bytes, and the decoded pixels and the scratch document let go.
  * A CMYK JPG with no Adobe segment has its /Decode dropped, as Image to PDF does. No colour profile is kept.
  */
-export async function pictureParts(bytes: Uint8Array, lib: Lib): Promise<PictureParts> {
+export async function pictureParts(bytes: Uint8Array, lib: Lib, png: { fflate: Fflate; start: Awaited<ReturnType<typeof inflateFrom>> }): Promise<PictureParts> {
   const read = readPicture(bytes);
   if (read.kind !== 'ok') throw new PictureRefused();
   const { picture } = read;
   const scratch = await lib.PDFDocument.create({ updateMetadata: false });
-  let embedder: { width: number; height: number; embedIntoContext(context: PdfLib.PDFContext): Promise<PdfLib.PDFRef> };
+  let ref: PdfLib.PDFRef;
   let dropDecode = false;
   if (picture.type === 'jpeg') {
     const cleaned = jpegForPdf(bytes);
     if (!cleaned) throw new PictureRefused();
-    embedder = await asPicture(() => lib.JpegEmbedder.for(cleaned.bytes));
+    const embedder = await asPicture(() => lib.JpegEmbedder.for(cleaned.bytes));
+    if (embedder.width !== picture.width || embedder.height !== picture.height) throw new PictureRefused();
+    ref = await asPicture(() => embedder.embedIntoContext(scratch.context));
     // pdf-lib writes inverted values for every CMYK JPG; without an Adobe segment its values are not inverted.
     dropDecode = picture.components === 4 && !cleaned.adobe;
   } else {
-    // pdf-lib holds the unpacked data and 8 bytes a pixel at once (an RGBA copy, then a colour and an alpha copy):
-    // chosenSignature has charged exactly that against the picture budget (pdfLibWork), and acceptedPicture has
-    // checked the data inflates to no more than its header says, so the decode holds no more than was charged.
-    const forPdf = pngForPdf(bytes);
-    if (!forPdf) throw new PictureRefused();
-    embedder = await asPicture(() => lib.PngEmbedder.for(forPdf));
+    // Through the shared PNG step (bound-png-embedding): passed through as stored when it reads strictly, else decoded by
+    // pdf-lib, which holds the unpacked data and 8 bytes a pixel at once (an RGBA copy, then a colour and an alpha copy):
+    // chosenSignature has charged exactly that against the picture budget (pdfLibWork), and acceptedPicture has checked
+    // the data inflates to no more than its header says, so the decode holds no more than was charged. Its picture work
+    // is within the job's budget for any picture pdfLibWork allows (design decision 4, a stop rule's test).
+    if (!pngHeader(bytes)) throw new PictureRefused();
+    const { job, reads } = await startPngJob([bytes], async () => png.fflate).catch((error: unknown) => {
+      throw error instanceof FileDamaged ? new PictureRefused() : error;
+    });
+    const data = reads[0];
+    if (!data) throw new PictureRefused();
+    const image = await asPicture(() => pngImage(scratch.context, bytes, { lib, fflate: png.fflate, start: png.start, job, read: data }));
+    if (image.width !== picture.width || image.height !== picture.height) throw new PictureRefused();
+    ref = image.ref;
   }
-  if (embedder.width !== picture.width || embedder.height !== picture.height) throw new PictureRefused();
-  const ref = await asPicture(() => embedder.embedIntoContext(scratch.context));
   const image = encodedOf(lib, scratch.context.lookup(ref));
   if (dropDecode) image.dict.delete(lib.PDFName.of('Decode'));
   const maskRef = image.dict.get(lib.PDFName.of('SMask'));
   const mask = maskRef instanceof lib.PDFRef ? encodedOf(lib, scratch.context.lookup(maskRef)) : undefined;
+  const lookup = lookupOf(lib, scratch.context, image.dict);
   return {
     image: { bytes: image.getContents(), entries: entriesOf(lib, image.dict) },
     ...(mask ? { mask: { bytes: mask.getContents(), entries: entriesOf(lib, mask.dict) } } : {}),
+    ...(lookup ? { lookup } : {}),
     orientation: picture.orientation,
     width: picture.width,
     height: picture.height,
   };
 }
 
+/**
+ * Takes a `[/Indexed /DeviceRGB hival <lookup stream>]` colour space out of a picture's dictionary, as the shared PNG
+ * step writes it for a passed-through palette, giving the lookup's part and the highest index. Any other colour space
+ * is left in place.
+ */
+function lookupOf(lib: Lib, context: PdfLib.PDFContext, dict: PdfLib.PDFDict): PictureParts['lookup'] {
+  const space = dict.get(lib.PDFName.of('ColorSpace'));
+  if (!(space instanceof lib.PDFArray) || space.size() !== 4 || !(space.get(3) instanceof lib.PDFRef)) return undefined;
+  const hival = space.get(2);
+  if (space.get(0) !== lib.PDFName.of('Indexed') || space.get(1) !== lib.PDFName.of('DeviceRGB') || !(hival instanceof lib.PDFNumber)) throw new Error('A picture gave a colour space that cannot be copied.');
+  const stream = encodedOf(lib, context.lookup(space.get(3)));
+  dict.delete(lib.PDFName.of('ColorSpace'));
+  return { part: { bytes: stream.getContents(), entries: entriesOf(lib, stream.dict) }, hival: hival.asNumber() };
+}
+
 /** Registers a kept stream in a run's document, over the same bytes, so nothing is compressed again. */
-function registerPart(lib: Lib, doc: PdfLib.PDFDocument, part: StreamPart, mask?: PdfLib.PDFRef): PdfLib.PDFRef {
+function registerPart(lib: Lib, doc: PdfLib.PDFDocument, part: StreamPart, mask?: PdfLib.PDFRef, lookup?: PictureParts['lookup']): PdfLib.PDFRef {
   const dict = doc.context.obj({});
   for (const [key, value] of part.entries) dict.set(key, value);
   if (mask) dict.set(lib.PDFName.of('SMask'), mask);
+  if (lookup) dict.set(lib.PDFName.of('ColorSpace'), doc.context.obj([lib.PDFName.of('Indexed'), lib.PDFName.of('DeviceRGB'), lookup.hival, registerPart(lib, doc, lookup.part)]));
   return doc.context.register(lib.PDFRawStream.of(dict, part.bytes));
 }
 
@@ -332,7 +377,7 @@ export async function signatureForm(doc: PdfLib.PDFDocument, lib: Lib, plan: Pla
   } else {
     form = plan.made;
     const maskRef = plan.parts.mask ? registerPart(lib, doc, plan.parts.mask) : undefined;
-    resources = context.obj({ XObject: { Im: registerPart(lib, doc, plan.parts.image, maskRef) } });
+    resources = context.obj({ XObject: { Im: registerPart(lib, doc, plan.parts.image, maskRef, plan.parts.lookup) } });
   }
   const { width, height, bytes } = form;
   const stream = lib.PDFRawStream.of(context.obj({ Type: 'XObject', Subtype: 'Form', BBox: [0, 0, width, height], Resources: resources }), bytes);
@@ -344,7 +389,7 @@ function sharedSize(plan: Planned): number {
   if (plan.kind === 'text') return 2048;
   const forms = plan.made.content.length + 1024;
   if (plan.kind === 'lines') return forms;
-  return forms + plan.parts.image.bytes.length + (plan.parts.mask?.bytes.length ?? 0);
+  return forms + plan.parts.image.bytes.length + (plan.parts.mask?.bytes.length ?? 0) + (plan.parts.lookup?.part.bytes.length ?? 0);
 }
 
 /** Places the form on a layer page: `q s 0 0 s x y cm /Sig Do Q`, rounded to a thousandth of a point. */
@@ -385,12 +430,12 @@ export async function chosenSignature(options: Options, tools: EngineTools): Pro
     return { kind: 'lines', drawing };
   }
   if (source === 'picture') {
-    const fflate = await need<{ Inflate: InflateClass }>(tools, 'fflate');
+    const fflate = await need<Fflate>(tools, 'fflate');
     // Its work counted from its header first, as pdf-lib will hold it, so nothing is inflated or decoded past the budget.
-    if (options.picture instanceof Uint8Array && workProblem(pdfLibWork(options.picture)) !== undefined) throw new PictureRefused();
+    if (options.picture instanceof Uint8Array && workProblem(pdfLibWorkOf(options.picture, pngHeader(options.picture))) !== undefined) throw new PictureRefused();
     const bytes = acceptedPicture('sign-pdf', 'picture', options.picture, fflate, optionPictures);
     if (bytes === undefined) throw new PictureRefused();
-    return { kind: 'picture', parts: await pictureParts(bytes, await need<Lib>(tools, 'pdflib')) };
+    return { kind: 'picture', parts: await pictureParts(bytes, await need<Lib>(tools, 'pdflib'), { fflate, start: await inflateFrom(tools) }) };
   }
   throw new Error('The way to make the signature is not valid.');
 }
@@ -431,12 +476,12 @@ export const inspect: Inspector = inspectPdf;
 
 /**
  * Reads the chosen picture before the job, under the tool's rule. fflate is asked for whatever the picture's type, so the
- * same files are fetched for a JPG and a PNG. Its work is counted from its header (pdfLibWork) before anything is
+ * same files are fetched for a JPG and a PNG. Its work is counted from its header (pdfLibWorkOf) before anything is
  * inflated: one that cannot be counted is damaged, one past the picture budget is over it.
  */
 export const inspectPicture: NonNullable<EngineModule['inspectPicture']> = async (key, bytes, tools) => {
   const rule = pictureRule('sign-pdf', key, optionPictures);
   if (rule === undefined) return { kind: 'damaged' };
-  const fflate = await need<{ Inflate: InflateClass }>(tools, 'fflate');
-  return workProblem(pdfLibWork(bytes)) ?? pictureOutcome(bytes, rule, fflate);
+  const fflate = await need<Fflate>(tools, 'fflate');
+  return workProblem(pdfLibWorkOf(bytes, pngHeader(bytes))) ?? pictureOutcome(bytes, rule, fflate);
 };

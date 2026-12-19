@@ -5,12 +5,13 @@ import { allToolsOrigin } from './src/site';
 // The Content Security Policy checks (csp.spec.ts) also run in Firefox. This project has no grepInvert, so
 // csp.spec.ts's @desktop tests (the tag on every page) run in it too, by intent. PDF.js's bounds (thumbnail-cap.spec.ts)
 // run in it as well, where PDF.js decodes pictures with its own decoders, and the early listing estimate
-// (listing-estimate.spec.ts), where the browser's own decompressor differs. CI installs Firefox; elsewhere it
+// (listing-estimate.spec.ts) and the shared PNG step (png-passthrough.spec.ts), where the browser's own decompressor
+// differs. CI installs Firefox; elsewhere it
 // runs only where it is installed, so a machine with Chromium alone still runs every other test.
 // WebKit is not run (owner, 22 Nov 2026): Playwright's WebKit does not report a worker started inside a worker
 // (CI run 44998603164), so the policy in PDF.js's worker is checked by hand in Safari instead (issue #7).
 const firefoxHere = Boolean(process.env.CI) || existsSync(firefox.executablePath());
-const firefoxMatch = /(csp|thumbnail-cap|listing-estimate)\.spec\.ts/;
+const firefoxMatch = /(csp|thumbnail-cap|listing-estimate|png-passthrough)\.spec\.ts/;
 
 // Two builds (hold-phase-2-tools): the published build in dist/, with no held tool, and the full test build in dist-all/,
 // every declared tool (npm run build:all). A test of a held tool's page carries the tag @held, read from the registry

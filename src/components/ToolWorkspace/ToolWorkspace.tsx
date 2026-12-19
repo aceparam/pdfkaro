@@ -1038,7 +1038,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         </Notice>
       ) : state.step === 'failed' && state.failure ? (
         <Notice heading={words.failedHeading} headingRef={failedRef}>
-          <p>{failureSentence(state.failure, words, state.choices, state.pictures, state.failedPage, state.failedLimit)}</p>
+          <p>{failureSentence(state.failure, words, state.choices, state.pictures, state.failedPage, state.failedLimit, state.files.map((file) => file.name))}</p>
           <div>
             {state.failure === 'too-damaged' ? (
               // Going back to a file too damaged to repair can only fail again: the file is removed, and the picker,

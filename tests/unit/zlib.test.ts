@@ -793,13 +793,18 @@ describe('one writer (spec scenario "One writer")', () => {
       const rest = path === 'tools/repair-pdf.ts' ? code.replace(repairEmpty, '') : code;
       if (/\b0x78\b/.test(rest)) problems.push(`${path}: writes a zlib header`);
       if (/\b65521\b/.test(rest)) problems.push(`${path}: counts an Adler-32`);
-      if (/new\s+Adler32\b/.test(rest) && path !== 'png.ts') problems.push(`${path}: counts an Adler-32`);
+      if (/new\s+Adler32\b/.test(rest) && path !== 'png.ts' && path !== 'png-image.ts') problems.push(`${path}: counts an Adler-32`);
     }
     expect(problems).toEqual([]);
     // png.ts keeps its Adler32 only to check data already stored (storedPng), never to write after deflated data.
     const png = engineSources().find(({ path }) => path === 'png.ts')!.code;
     expect(png.match(/new\s+Adler32\b/g)).toHaveLength(1);
     expect(png).toMatch(/new ZlibWriter\(fflate, undefined,/);
+    // png-image.ts keeps its Adler32 only to check a PNG's own stored stream before passing it through (bound-png-embedding
+    // decision 2); its only packing is zlibDeflate.
+    const step = engineSources().find(({ path }) => path === 'png-image.ts')!.code;
+    expect(step.match(/new\s+Adler32\b/g)).toHaveLength(1);
+    expect(step).not.toMatch(/\bZlibWriter\b|\.value\(\)\s*>>>?/);
   });
 
   it('is the way every tool that writes Flate data writes it', () => {

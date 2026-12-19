@@ -73,9 +73,9 @@ export type FailureKind =
   | 'page-too-large'
   /** The file is too damaged to repair: the repaired file would still fail qpdf's check (Repair PDF's `RepairFailed`). */
   | 'too-damaged'
-  /** A job's files together pass the shared decoding budget (WebP and TIFF to PDF's `OverBudget`): only a page out of step with its files sends such a job. */
+  /** A job's files together pass a picture tool's work budget (the shared `OverBudget` in png-image.ts, Image to PDF and WebP and TIFF to PDF). */
   | 'over-budget'
-  /** Damage inside a file's data found only while converting (WebP and TIFF to PDF's `FileDamaged`); the page marks that file damaged when it knows which. */
+  /** Damage inside a file's data found only while converting (the shared `FileDamaged` in png-image.ts, Image to PDF and WebP and TIFF to PDF); the page marks that file damaged when it knows which. */
   | 'file-damaged'
   /**
    * The job's output would pass what the tool makes at once, or its work count would (zip-limits.ts's `OutputTooLarge`,

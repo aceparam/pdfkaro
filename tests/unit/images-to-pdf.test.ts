@@ -18,11 +18,15 @@ import { a4, inspect, place, run, thumbnails } from '../../src/engines/tools/ima
 import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { looksAccepted, sniffLength } from '../../src/widget/accept';
 import { tools as drawingTools } from './thumbnail-helpers';
+import { png as pngOfShape, palette as paletteOf } from './png-image-helpers';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
 const makeQpdf = () => createQpdf(async () => require('@neslinesli93/qpdf-wasm'), wasm);
 const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf };
+// As the worker gives it: the browser's decompressor, so plain PNGs past 128 KiB are passed through as stored.
+const nodeStart = () => new DecompressionStream('deflate');
+const streamTools: EngineTools = { ...tools, inflateStream: async () => ({ start: nodeStart }) };
 const picturesDir = join(__dirname, '../fixtures/pictures');
 const picture = (name: string) => new Uint8Array(readFileSync(join(picturesDir, name)));
 const pdfFixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, '../fixtures', name)));
@@ -238,6 +242,22 @@ describe('converting', () => {
     expect(text).not.toMatch(/SECRET|\/Info|\/Metadata|xmpmeta|Exif|JFIF/);
   });
 
+  // The same no-details check with the browser's decompressor given, as the worker gives it, so each plain PNG past
+  // 128 KiB is passed through as stored (bound-png-embedding); details-rgb.png is one.
+  it.each(convertible.filter((name) => name.endsWith('.png')))('%s, with the decompressor given, passes qpdf --check with no details', async (name) => {
+    const [output] = await run([picture(name)], {}, () => {}, streamTools);
+    const check = await qpdfOn(output!, ['--check']);
+    expect(check.code, check.printed).toBe(0);
+    expect(latin1(output!)).not.toMatch(/SECRET|Exif|GPS|xmpmeta/);
+    expect(await decodedText(output!)).not.toMatch(/SECRET|\/Info|\/Metadata|xmpmeta|Exif|JFIF/);
+  });
+
+  it('passes details-rgb.png through as stored when the decompressor is given', async () => {
+    const [output] = await run([picture('details-rgb.png')], {}, () => {}, streamTools);
+    const image = await imageOn(output!);
+    expect(image.dict.lookup(PDFName.of('DecodeParms'), PDFDict).get(PDFName.of('Predictor'))?.toString()).toBe('15');
+  });
+
   it('keeps a JPG as its own compressed data, from the start to its first end of image', async () => {
     for (const name of ['tall.jpg', 'details.jpg', 'details-progressive.jpg', 'p3.jpg', 'cmyk.jpg']) {
       const { output } = await convert([name]);
@@ -367,24 +387,40 @@ describe('converting', () => {
     await expect(run([pdfFixture('text.pdf')], {}, () => {}, tools)).rejects.toThrow();
   });
 
+  it('fails before pdf-lib is given anything on a PNG whose PLTE or tRNS is past what the standard allows', async () => {
+    // bound-png-embedding, Build decision 19: such a PNG is uncounted and unread; the job fails before its decoder runs.
+    for (const [label, bad] of [
+      ['a PLTE over 768 bytes', pngOfShape({ width: 4, height: 4, colourType: 3, palette: paletteOf(257) })],
+      ['a tRNS on an RGBA PNG', pngOfShape({ width: 4, height: 4, colourType: 6, trns: new Uint8Array(6) })],
+    ] as const) {
+      const given: Uint8Array[] = [];
+      const watching: EngineTools = {
+        ...tools,
+        pdflib: async () => {
+          const pdflib = (await tools.pdflib!()) as typeof import('@cantoo/pdf-lib');
+          const decode = pdflib.PngEmbedder.for.bind(pdflib.PngEmbedder);
+          return { ...pdflib, PngEmbedder: { for: async (png: Uint8Array) => (given.push(png), decode(png)) } };
+        },
+      };
+      await expect(run([picture('tall.jpg'), bad], {}, () => {}, watching), label).rejects.toThrow('A picture cannot be read.');
+      expect(given, label).toHaveLength(0);
+    }
+  });
+
   it('gives pdf-lib no text chunk and no image data past its header: neither bomb reaches it', async () => {
     const given: Uint8Array[] = [];
     const watching: EngineTools = {
       ...tools,
       pdflib: async () => {
         const pdflib = (await tools.pdflib!()) as typeof import('@cantoo/pdf-lib');
-        const create = pdflib.PDFDocument.create.bind(pdflib.PDFDocument);
+        // Since bound-png-embedding, a PNG reaches pdf-lib only through PngEmbedder.for, watched here.
+        const decode = pdflib.PngEmbedder.for.bind(pdflib.PngEmbedder);
         return {
           ...pdflib,
-          PDFDocument: {
-            create: async (options: object) => {
-              const doc = await create(options);
-              const embedPng = doc.embedPng.bind(doc);
-              doc.embedPng = async (png: Uint8Array | ArrayBuffer | string) => {
-                given.push(png as Uint8Array);
-                return embedPng(png);
-              };
-              return doc;
+          PngEmbedder: {
+            for: async (png: Uint8Array) => {
+              given.push(png);
+              return decode(png);
             },
           },
         };

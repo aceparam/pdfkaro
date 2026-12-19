@@ -90,9 +90,9 @@ export function failureKind(error: unknown): FailureKind {
   if (error instanceof Error && error.name === 'PageTooLarge') return 'page-too-large';
   // A repaired file would still fail qpdf's check (Repair PDF's `RepairFailed`). Known by name, as above.
   if (error instanceof Error && error.name === 'RepairFailed') return 'too-damaged';
-  // A job's files together pass the shared decoding budget (WebP and TIFF to PDF's `OverBudget`). Known by name, as above.
+  // A job's files together pass a picture tool's work budget (the shared `OverBudget` in png-image.ts: Image to PDF, WebP and TIFF to PDF). Known by name, as above.
   if (error instanceof Error && error.name === 'OverBudget') return 'over-budget';
-  // Damage inside a file's data found only while converting (WebP and TIFF to PDF's `FileDamaged`). Known by name, as above.
+  // Damage inside a file's data found only while converting (the shared `FileDamaged` in png-image.ts: Image to PDF, WebP and TIFF to PDF). Known by name, as above.
   if (error instanceof Error && error.name === 'FileDamaged') return 'file-damaged';
   // A form engine refused the answers it was sent (form-answers.ts's `AnswerRefused`). Known by name, as above; its message holds nothing of them.
   if (error instanceof Error && error.name === 'AnswerRefused') return 'answer-refused';

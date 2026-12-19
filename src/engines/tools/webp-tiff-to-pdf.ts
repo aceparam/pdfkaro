@@ -12,7 +12,7 @@
 
 import type * as PdfLib from '@cantoo/pdf-lib';
 import { decodeBudget, fitsBudget, packWeight, workBudget } from '../../widget/budget';
-import { isHuge, jpegForPdf, orientedMatrix, pngDataFits, profileColourOnly, profileFits, readPicture, walkJpeg, type Decoded } from '../picture';
+import { checkedAtReading, FileDamaged, inflateFrom, isHuge, jpegForPdf, orientedMatrix, OverBudget, pngDataFits, pngHeader, profileColourOnly, profileFits, readPicture, startPngJob, walkJpeg, type Decoded, type PngHeader } from '../picture';
 import { addPicturePage, place } from '../picture-pages';
 import type { CanvasMaker, JpegCanvasMaker } from '../thumbnail';
 import { componentsOf, deflateFits, frameFits, jpegPiece, piecesOf, readTiff, storedBits, tiffBounds, TiffDamaged, unpackPage, type TiffPage } from '../tiff';
@@ -93,13 +93,39 @@ async function browserDecodesWebp(tools: EngineTools): Promise<boolean> {
   }
 }
 
+/**
+ * A PNG's own cost against the shared budget, from its header alone (bound-png-embedding, design decision 8): its
+ * unpacked data; when it is decoded, 4 bytes a pixel and `packWeight` times the colour and alpha pdf-lib may pack; and
+ * `packWeight` times its colour profile's most inflated size. No browser decode.
+ */
+export function pngCost(header: PngHeader): FileCost {
+  const decoded = header.path === 'decoded' ? 4 * header.pixels + packWeight * header.channels * header.pixels : 0;
+  return { work: header.size + decoded + packWeight * header.profile, decodes: 0 };
+}
+
+/** A JPG's own cost: its colour profile's packing, at `packWeight`; its data is copied, never decoded. */
+export function jpegCost(file: Uint8Array): FileCost {
+  return { work: packWeight * (jpegForPdf(file)?.profile?.length ?? 0), decodes: 0 };
+}
+
 export const inspect: Inspector = async (file, _password, tools) => {
   const kind = kindOf(file);
   if (kind === 'jpeg' || kind === 'png') {
     const read = readPicture(file);
     if (read.kind !== 'ok') return read;
-    if (read.picture.type === 'png' && !pngDataFits(file, await need<Fflate>(tools, 'fflate'))) return { kind: 'damaged' };
-    return isHuge(read.picture) ? { kind: 'ready', pages: 1, pixels: read.picture.width * read.picture.height } : { kind: 'ready', pages: 1 };
+    let cost: FileCost;
+    if (read.picture.type === 'png') {
+      const header = pngHeader(file);
+      if (!header) return { kind: 'damaged' };
+      cost = pngCost(header);
+      // Charged before anything is inflated: a file past the budget by itself is refused.
+      if (!fitsBudget(cost)) return { kind: 'too-large', reason: 'work' };
+      if (checkedAtReading(header) && !pngDataFits(file, await need<Fflate>(tools, 'fflate'))) return { kind: 'damaged' };
+    } else {
+      cost = jpegCost(file);
+      if (!fitsBudget(cost)) return { kind: 'too-large', reason: 'work' };
+    }
+    return { kind: 'ready', pages: 1, ...(isHuge(read.picture) ? { pixels: read.picture.width * read.picture.height } : {}), cost };
   }
   if (kind === 'webp') {
     const read = readWebp(file);
@@ -122,8 +148,19 @@ export const inspect: Inspector = async (file, _password, tools) => {
   return { kind: 'damaged' };
 };
 
-/** The cost a file adds to a job, from its headers alone, or none for a JPG or PNG. */
+/** The cost a file adds to a job, from its headers alone: a JPG's and a PNG's too (bound-png-embedding, design decision 8). */
 function costOf(file: Uint8Array): FileCost | undefined {
+  const kind = kindOf(file);
+  if (kind === 'png') {
+    const header = pngHeader(file);
+    return header ? pngCost(header) : undefined;
+  }
+  if (kind === 'jpeg') return readPicture(file).kind === 'ok' ? jpegCost(file) : undefined;
+  return webpTiffCost(file);
+}
+
+/** The cost of a WebP or a TIFF, or none for any other file. */
+function webpTiffCost(file: Uint8Array): FileCost | undefined {
   const kind = kindOf(file);
   if (kind === 'webp') {
     const read = readWebp(file);
@@ -136,28 +173,8 @@ function costOf(file: Uint8Array): FileCost | undefined {
   return undefined;
 }
 
-/**
- * Thrown when damage inside a file's data is found only while converting: `file` is its place in the job, from 1, so
- * the page can name it (stage 2, code C1). Its message carries nothing from the file.
- */
-class FileDamaged extends Error {
-  constructor(readonly file: number) {
-    super('A file is damaged.');
-    this.name = 'FileDamaged';
-  }
-}
-
 /** Damage found in a file's data: our readers' own errors, and a picture the browser could not decode. */
 const isDamage = (error: unknown) => error instanceof TiffDamaged || (error instanceof Error && (error.name === 'CcittDamaged' || error.message === 'A picture cannot be read.'));
-
-/** Thrown when a job's files together pass the shared budget: only a page out of step with its files could send such a job. */
-class OverBudget extends Error {
-  constructor() {
-    super('These files would pass the shared budget.');
-    this.name = 'OverBudget';
-  }
-}
-
 
 /** The size a canvas picture is drawn at: its own, or scaled down to fit `canvasPixels`, keeping its shape. */
 export function canvasSize(width: number, height: number): { width: number; height: number } {
@@ -518,7 +535,8 @@ export function outputLimit(files: readonly Uint8Array[]): number {
   let lossless = 0;
   for (const file of files) {
     total += file.length;
-    const cost = costOf(file);
+    // WebP and TIFF only, as before: a JPG's and a PNG's cost does not widen the limit (bound-png-embedding).
+    const cost = webpTiffCost(file);
     if (cost) lossless += cost.work;
   }
   return 2 * total + 16 * 1024 * 1024 + Math.ceil(lossless * 1.001);
@@ -543,8 +561,13 @@ export const run: Engine<Record<string, unknown>> = async (files, _options, onPr
     return { kind, tiff: tiff?.kind === 'ok' ? tiff : undefined };
   });
   if (work > workBudget || decodes > decodeBudget) throw new OverBudget();
+  // The JPGs and PNGs also against the shared picture work budget (bound-png-embedding, design decision 4): whichever
+  // comes first applies. Every PNG's data is read once before the first page, so a damaged one stops the job before any
+  // picture is decoded (startPngJob, Build decision 19).
+  const { job: pngJob, reads: dataReads } = await startPngJob(files, () => need<Fflate>(tools, 'fflate'));
   const pdflib = await need<typeof PdfLib>(tools, 'pdflib');
   const fflate = await need<Fflate>(tools, 'fflate');
+  const start = await inflateFrom(tools);
   // No Info dictionary and no XMP: nothing about the pictures or the tool.
   const doc = await pdflib.PDFDocument.create({ updateMetadata: false });
   const limit = outputLimit(files);
@@ -567,7 +590,8 @@ export const run: Engine<Record<string, unknown>> = async (files, _options, onPr
     try {
       if (read.kind === 'jpeg' || read.kind === 'png') {
         onProgress({ stage: 'working', unit: 'page', done: ++done, total });
-        await addPicturePage(doc, pdflib, fflate, file);
+        const data = dataReads[index];
+        await addPicturePage(doc, pdflib, fflate, file, data ? { job: pngJob, start, read: data } : undefined);
         writer.spend(file.length);
       } else if (read.kind === 'webp') {
         onProgress({ stage: 'working', unit: 'page', done: ++done, total });

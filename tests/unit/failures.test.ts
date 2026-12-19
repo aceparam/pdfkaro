@@ -568,3 +568,36 @@ describe("the placer's code failing to load (add-page-placement, stage 2 round 2
     expect(failureSentence('engine-load', { failedHeading: 'x' } as never)).toBe('The tool could not be loaded. Check your connection and try again.');
   });
 });
+
+describe('the picture work budget’s words (bound-png-embedding, task 2.9)', () => {
+  const imageWords = { tooLarge: { row: 'Too large to convert', work: 'would take this tool past what it can convert in one go.', workAloneAdvice: 'Save a copy with fewer pixels, and add the copy.' } };
+
+  it('names the one file listed, in its reading refusal’s words', () => {
+    expect(failureSentence('over-budget', imageWords, {}, {}, null, null, ['scan.png'])).toBe(
+      'scan.png would take this tool past what it can convert in one go. Save a copy with fewer pixels, and add the copy.',
+    );
+  });
+
+  it('keeps the shared sentence with several files listed, or with no too-large words', () => {
+    const shared = failureSentence('over-budget', {});
+    expect(failureSentence('over-budget', imageWords, {}, {}, null, null, ['a.png', 'b.png'])).toBe(shared);
+    expect(failureSentence('over-budget', {}, {}, {}, null, null, ['a.png'])).toBe(shared);
+    expect(failureSentence('over-budget', imageWords)).toBe(shared);
+  });
+
+  it('gives a lone file refused at reading its row and words', () => {
+    expect(tooLargeNotice('scan.png', { reason: 'work' }, imageWords)).toEqual({
+      heading: 'scan.png would take this tool past what it can convert in one go.',
+      advice: 'Save a copy with fewer pixels, and add the copy.',
+      row: 'Too large to convert',
+      announcement: 'scan.png would take this tool past what it can convert in one go. Save a copy with fewer pixels, and add the copy.',
+    });
+  });
+
+  it('falls back to the shared words for a reason the tool gives no words for', () => {
+    const fallback = { heading: 'scan.png is saved in a way this tool cannot read.', row: 'Saved in a way this tool cannot read', announcement: 'scan.png is saved in a way this tool cannot read.' };
+    expect(tooLargeNotice('scan.png', { reason: 'pixels', pixels: 200_000_000 }, imageWords)).toEqual(fallback);
+    expect(tooLargeNotice('scan.png', { reason: 'page', width: 70000, height: 1, limit: 'side' }, imageWords)).toEqual(fallback);
+    expect(tooLargeNotice('scan.png', { reason: 'shared' }, imageWords)).toEqual(fallback);
+  });
+});
