@@ -400,18 +400,20 @@ export type ToolWidgetWords = {
    * `pageMemory` follow "<name> has a page of <W> by <H> pixels." and "<name> has a page of <W> by <H> pixels, which would take
    * about <size> of memory." for a page over the side or the memory limit; `work` follows the name; `pixelsLimit` follows
    * "<name> has <N> million pixels.". Each reason has its own advice; the work budget's depends on whether other
-   * files take part of it (`workSharedAdvice`) or the file is over it by itself (`workAloneAdvice`).
+   * files take part of it (`workSharedAdvice`) or the file is over it by itself (`workAloneAdvice`). The page, pixel and
+   * shared-budget words are optional, for a tool whose engine gives only reason `work` (Image to PDF, bound-png-embedding);
+   * with `workAloneAdvice`, an over-budget job with one file listed names it in the same words.
    */
   tooLarge?: {
     row: string;
-    pageSide: string;
-    pageMemory: string;
-    pageAdvice: string;
+    pageSide?: string;
+    pageMemory?: string;
+    pageAdvice?: string;
     work: string;
-    workSharedAdvice: string;
+    workSharedAdvice?: string;
     workAloneAdvice: string;
-    pixelsLimit: string;
-    pixelsAdvice: string;
+    pixelsLimit?: string;
+    pixelsAdvice?: string;
   };
   /**
    * Words for a picture this browser cannot decode in its worker (`unsupported` with reason `browser`, WebP and TIFF to
@@ -1117,6 +1119,12 @@ export const tools: Tool[] = [
       refusedAdvice: 'To add a picture of another kind, save it as a JPG or PNG first.',
       unsupportedAdvice: 'Open it in a photo app, save a copy as a JPG, and add the copy.',
       damagedAdvice: 'Open it in a photo app, save a copy, and add the copy.',
+      // A file past the picture work budget by itself (bound-png-embedding): drafts for the owner's text review.
+      tooLarge: {
+        row: 'Too large to convert',
+        work: 'would take this tool past what it can convert in one go.',
+        workAloneAdvice: 'Save a copy with fewer pixels, and add the copy.',
+      },
       listNote: 'Each picture becomes one page, in this order.',
       listPages: false,
       actionLabel: 'Convert and download',

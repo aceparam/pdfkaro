@@ -489,8 +489,10 @@ describe("a PNG's image data, counted against its header", () => {
     const bomb = picture('data-bomb.png');
     expect(readPicture(bomb)).toMatchObject({ kind: 'ok', picture: { width: 1, height: 1 } });
     expect(pngDataFits(bomb, { Inflate: Counting })).toBe(false);
-    // It stopped after the first few kilobytes, not after reading all 20 KB of data (20 MB inflated).
-    expect(pushed).toBeLessThan(4096);
+    // It stopped after its first piece, not after reading all 20 KB of data (20 MB inflated). Pieces are 16 KiB since
+    // bound-png-embedding (design decision 2), so the first piece is the first 16 KiB.
+    expect(pushed).toBeLessThanOrEqual(16 * 1024);
+    expect(pushed).toBeLessThan(bomb.length - 1024);
   });
 
   it('refuses image data that is not zlib, or does not inflate', () => {

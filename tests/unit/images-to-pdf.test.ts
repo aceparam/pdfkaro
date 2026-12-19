@@ -373,18 +373,14 @@ describe('converting', () => {
       ...tools,
       pdflib: async () => {
         const pdflib = (await tools.pdflib!()) as typeof import('@cantoo/pdf-lib');
-        const create = pdflib.PDFDocument.create.bind(pdflib.PDFDocument);
+        // Since bound-png-embedding, a PNG reaches pdf-lib only through PngEmbedder.for, watched here.
+        const decode = pdflib.PngEmbedder.for.bind(pdflib.PngEmbedder);
         return {
           ...pdflib,
-          PDFDocument: {
-            create: async (options: object) => {
-              const doc = await create(options);
-              const embedPng = doc.embedPng.bind(doc);
-              doc.embedPng = async (png: Uint8Array | ArrayBuffer | string) => {
-                given.push(png as Uint8Array);
-                return embedPng(png);
-              };
-              return doc;
+          PngEmbedder: {
+            for: async (png: Uint8Array) => {
+              given.push(png);
+              return decode(png);
             },
           },
         };

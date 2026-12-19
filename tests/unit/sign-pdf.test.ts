@@ -11,7 +11,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import * as PdfLib from '@cantoo/pdf-lib';
 import { PDFDocument, PDFName, PDFOperator, StandardFonts } from '@cantoo/pdf-lib';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { Inflate, Zlib } from 'fflate';
+import { Deflate, Inflate, Zlib } from 'fflate';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { pictureOutcome, pngDataSize } from '../../src/engines/picture';
 import { pdfLibWork, pictureWork } from '../../src/engines/picture-work';
@@ -23,7 +23,9 @@ import { optionDrawings, optionPictures, pad, pictureRule } from '../../src/widg
 import { failureKind } from '../../src/workers/worker-core';
 import { changed, fixture, jsonOf, makeQpdf, open, password, pictures, qpdfOn, rawJsonOf, storedPlaces, streamText, texts, tools as stampTools, type Picture } from './stamp-helpers';
 
-const tools: EngineTools = { ...stampTools, fflate: async () => ({ Inflate }) };
+const tools: EngineTools = { ...stampTools, fflate: async () => ({ Inflate, Deflate }) };
+/** What `pictureParts` is given for a PNG: fflate, and no browser decompressor, so every PNG is decoded as before (bound-png-embedding). */
+const pngParts = { fflate: { Inflate, Deflate }, start: undefined };
 const picture = (name: string) => new Uint8Array(readFileSync(join(__dirname, '../fixtures/pictures', name)));
 const positions: Position[] = ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'];
 
@@ -438,27 +440,28 @@ describe('a picture', { timeout: 60_000 }, () => {
       const wrap = (real: { for(bytes: Uint8Array): Promise<{ width: number; height: number }> }) => ({
         for: async (bytes: Uint8Array) => {
           if (at === 'for') throw error;
-          const { width, height } = await real.for(bytes);
-          return { width, height, embedIntoContext: async () => { throw error; } };
+          // The decoded pixels kept where pdf-lib keeps them, which the shared PNG step reads (bound-png-embedding).
+          const { width, height, image } = (await real.for(bytes)) as { width: number; height: number; image?: unknown };
+          return { width, height, image, embedIntoContext: async () => { throw error; } };
         },
       });
       return { ...lib, PngEmbedder: wrap(lib.PngEmbedder), JpegEmbedder: wrap(lib.JpegEmbedder) } as unknown as typeof PdfLib;
     };
     for (const at of ['for', 'embed'] as const) {
       for (const bytes of [picture('alpha.png'), picture('turn-6.jpg')]) {
-        const refused = await failure(pictureParts(bytes, failing(new Error('Corrupt picture data.'), at)));
+        const refused = await failure(pictureParts(bytes, failing(new Error('Corrupt picture data.'), at), pngParts));
         expect(refused?.name, at).toBe('PictureRefused');
         expect(failureKind(refused), at).toBe('picture-refused');
         // A RangeError the worker would not call running out of memory is the picture's fault.
         const range = new RangeError('Offset is outside the bounds of the DataView');
         expect(failureKind(range)).toBe('engine');
-        expect((await failure(pictureParts(bytes, failing(range, at))))?.name, at).toBe('PictureRefused');
+        expect((await failure(pictureParts(bytes, failing(range, at), pngParts)))?.name, at).toBe('PictureRefused');
         const stack = new RangeError('Maximum call stack size exceeded');
-        expect((await failure(pictureParts(bytes, failing(stack, at))))?.name, at).toBe('PictureRefused');
+        expect((await failure(pictureParts(bytes, failing(stack, at), pngParts)))?.name, at).toBe('PictureRefused');
         // What the worker calls running out of memory goes through unchanged, so the page says so.
         for (const memory of [new Error('Array buffer allocation failed'), new RangeError('Invalid typed array length: 4294967296'), new RangeError('Array buffer allocation failed')]) {
           expect(failureKind(memory)).toBe('memory');
-          expect(await failure(pictureParts(bytes, failing(memory, at))), at).toBe(memory);
+          expect(await failure(pictureParts(bytes, failing(memory, at), pngParts)), at).toBe(memory);
         }
       }
     }
@@ -532,9 +535,9 @@ describe('a picture', { timeout: 60_000 }, () => {
       at += 2 + length;
     }
     const plain = new Uint8Array(parts);
-    const parts2 = await pictureParts(plain, PdfLib);
+    const parts2 = await pictureParts(plain, PdfLib, pngParts);
     expect(parts2.image.entries.map(([key]) => key.asString())).not.toContain('/Decode');
-    const withAdobe = await pictureParts(bytes, PdfLib);
+    const withAdobe = await pictureParts(bytes, PdfLib, pngParts);
     expect(withAdobe.image.entries.map(([key]) => key.asString())).toContain('/Decode');
   });
 
@@ -1093,20 +1096,29 @@ describe('content that tries to move the signature, long files and large picture
     const png = paperPng(4000, 4000);
     expect(pictureOutcome(png, pictureRule('sign-pdf', 'picture', optionPictures)!, { Inflate })).toEqual({ kind: 'ready', pixels: 16_000_000 });
     const lib = (await stampTools.pdflib!()) as typeof PdfLib;
-    const encoded = (await pictureParts(png, lib)).image.bytes.length;
+    const encoded = (await pictureParts(png, lib, pngParts)).image.bytes.length;
     for (const [what, input, page] of [
       ['the last page of text.pdf', fixture('text.pdf'), 'last'],
       ['every page of 2,100', await packed(handMade(2100)), 'every'],
     ] as const) {
       const decode = vi.fn(lib.PngEmbedder.for.bind(lib.PngEmbedder));
       const compress = vi.spyOn(lib.PDFContext.prototype, 'flateStream');
-      const counted: EngineTools = { ...tools, pdflib: async () => ({ ...lib, PngEmbedder: { for: decode } }) };
+      let packs = 0;
+      class CountedDeflate extends Deflate {
+        constructor(...given: ConstructorParameters<typeof Deflate>) {
+          super(...given);
+          packs += 1;
+        }
+      }
+      const counted: EngineTools = { ...tools, fflate: async () => ({ Inflate, Deflate: CountedDeflate }), pdflib: async () => ({ ...lib, PngEmbedder: { for: decode } }) };
       const started = Date.now();
       const { output } = await sign(input, pictured(png, { page }), counted);
       const seconds = (Date.now() - started) / 1000;
       expect(decode, what).toHaveBeenCalledTimes(1);
-      // The picture has no see-through part, so one stream is compressed: once per job, not once per run.
-      expect(compress, what).toHaveBeenCalledTimes(1);
+      // The picture has no see-through part, so one stream is compressed: once per job, not once per run. Its 48 MB of
+      // pixels pass pdf-lib's 16 MiB packing budget, so our level-1 writer packs it, never pdf-lib (bound-png-embedding).
+      expect(compress, what).toHaveBeenCalledTimes(0);
+      expect(packs, what).toBe(1);
       compress.mockRestore();
       expect((await qpdfOn(output, ['--check'])).code).toBe(0);
       const qpdf = await makeQpdf();
