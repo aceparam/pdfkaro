@@ -541,9 +541,22 @@ describe('a picture', { timeout: 60_000 }, () => {
     expect(withAdobe.image.entries.map(([key]) => key.asString())).toContain('/Decode');
   });
 
-  it('details.jpg and details.png: no camera, date, place or SECRET- marker anywhere in the new file', async () => {
+  it('details.jpg, details.png and details-rgb.png: no camera, date, place or SECRET- marker anywhere in the new file', async () => {
+    // The browser's decompressor given, as the worker gives it, so details-rgb.png goes in as stored (bound-png-embedding).
+    const start = () => new DecompressionStream('deflate');
+    const withStream: EngineTools = { ...tools, inflateStream: async () => ({ start }) };
     for (const name of ['details.jpg', 'details.png', 'details-rgb.png', 'details-progressive.jpg']) {
-      const { output } = await sign(fixture('text.pdf'), pictured(picture(name)));
+      const { output } = await sign(fixture('text.pdf'), pictured(picture(name)), withStream);
+      if (name === 'details-rgb.png') {
+        // Passed through: its own data with the PNG predictor, not decoded by pdf-lib.
+        const doc = await PDFDocument.load(output);
+        const predictors = doc.context
+          .enumerateIndirectObjects()
+          .map(([, object]) => object)
+          .filter((object): object is PdfLib.PDFRawStream => object instanceof PdfLib.PDFRawStream && object.dict.get(PDFName.of('Subtype'))?.toString() === '/Image')
+          .map((image) => image.dict.lookupMaybe(PDFName.of('DecodeParms'), PdfLib.PDFDict)?.get(PDFName.of('Predictor'))?.toString());
+        expect(predictors, name).toContain('15');
+      }
       expect((await qpdfOn(output, ['--check'])).code).toBe(0);
       expect(Buffer.from(output).toString('latin1'), name).not.toMatch(/SECRET|Exif|xmpmeta|GPS/);
       const qpdf = await makeQpdf();

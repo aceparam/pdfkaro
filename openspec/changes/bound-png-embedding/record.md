@@ -763,3 +763,14 @@ Taken from the published build at 360 and 1280 px wide, light and dark, 16 files
 - **Full unit suite:** 176 files, 4,958 tests passed in 1,375 s.
 - **Build** (gzip level 9, against the task 4.1 build): `picture-*.js` 6,205 → 6,525 B (4,106 on `main`: +2,419 B, under the 2.5 KB stop rule); `images-to-pdf-*.js` 1,024 → 807 B; `sign-pdf-*.js` 3,939 → 3,926 B; `picture-pages-*.js` 1,019 B and the tool worker 8,739 B unchanged; before a pick `/jpg-to-pdf` 80.4, `/png-to-pdf` 80.4, `/image-to-pdf` 80.3, `/sign-pdf` 81.1 KB; `weigh`'s most fetched after a pick 2,148.0 KB (57 files). `check:worker`, `check:csp`, `check:seo` and `check:base` pass; `lint`, `check` (0 errors, 5 hints) and `spec` (35 passed) pass.
 - **Browser tests:** `images-to-pdf.spec.ts` 56 passed (58 s), its no-upload test picking `details-rgb.png` with its markers as secrets; `sign-pdf.spec.ts` 74 passed (1.7 min); `no-upload.spec.ts` and `png-passthrough.spec.ts` 12 passed; `webp-tiff-to-pdf.spec.ts` 41 passed (40 s); `uniform-requests.spec.ts` for the three Image to PDF pages, `/sign-pdf`, `/webp-to-pdf` and `/tiff-to-pdf` 6 passed (1.7 min), the picture pages with the new too-large and passed-through inputs.
+
+## Stage 2, round 2 (Build decision 20)
+
+- **Spec deltas:** the PLTE and tRNS size rule is in images-to-pdf's reading requirement (469 characters) with a scenario, and in a requirement of its own with a scenario in the sign-pdf (417) and webp-tiff-to-pdf (446) deltas. `npm run spec`: 35 passed.
+- **Sign PDF's no-details test** now gives the browser's decompressor (`inflateStream`), as the worker does, and asserts that `details-rgb.png` goes in as stored (`/DecodeParms /Predictor 15` on its image).
+- **The unnamed flaky failure.** The nine changed unit files (`png-image`, `picture`, `images-to-pdf-budget`, `images-to-pdf`, `sign-png-step`, `png-image-guard`, `webp-tiff-png-cost`, `sign-pdf`, `png-timed-sign`) were run 5 times one after another with the verbose reporter: 391 of 391 passed each time (74 to 76 s a run), so the failure was not reproduced or named, and no test was changed for it. The checks in those files with fixed limits, with the times seen in the five runs:
+  - 99,000 one-byte IDAT chunks, best of 3 under 150 ms: 36 to 51 ms a read alone (the test 244 to 322 ms with its setup);
+  - the header bomb at reading under 100 ms: a few ms (the test 430 to 449 ms with its 256 MiB setup);
+  - Sign PDF's `bomb.png` read under 50 ms: the whole test 4 to 6 ms.
+
+  The same-run checks kept their margins: the timed signature 6.3 s against a bound of 13.5 s, and the refused set 52 to 74 ms in all against 1.5 × converting `small.png` + 200 ms. If the failure comes back, its name and output should be kept, and a fixed-limit check near its bound judged against a same-run reference, without loosening it.

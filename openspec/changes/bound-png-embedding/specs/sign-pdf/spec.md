@@ -28,3 +28,12 @@ A signature PNG SHALL go into the file through the same shared step as Image to 
 
 - **WHEN** the no-upload and uniform-requests tests run for `/sign-pdf`
 - **THEN** they pass with the same request lists as before
+
+### Requirement: Signature palette and transparency chunks a PNG can hold
+
+A signature PNG SHALL be damaged when its PLTE is over 768 bytes or not a whole number of 3-byte entries, its tRNS is over 256 bytes on colour type 3, not exactly 2 bytes on type 0 or not exactly 6 on type 2, or it has any tRNS on types 4 and 6, so pdf-lib never copies such a chunk outside the picture work count. (bound-png-embedding, Build decision 19; SPEC.md: Privacy, limits and security)
+
+#### Scenario: A 99 MB palette
+
+- **WHEN** a 1 by 1 palette PNG with a 99 MB PLTE, or an RGBA PNG with a tRNS chunk, is chosen as the signature
+- **THEN** it is refused as damaged when read, in well under a second, and a job sent it stops with `picture-refused`

@@ -73,5 +73,6 @@
   - Build decision 9: WebP and TIFF to PDF keeps its 2 GiB budget and also a `PngJob`, so a crafted set of plain PNGs that fail the strict checks can stop with `OverBudget` in the job;
   - the padding departure (Build decision 15): the padding test runs under the growing ceiling (32.7 s against 43.7 s), not task 3.4's flat 30 s;
   - for the owner's review: the UX text points of stage 2 ("Go back to your files" in the plural with one file listed; "add the copy in its place"; "Many" to "Some" in the `/png-to-pdf` answer; "too large to convert here"), and privacy's note that a passed-through stream keeps its own packing, which can hint at the program that saved the PNG;
+  - Build decision 20: an off-standard RGBA or grey-alpha PNG with a tRNS chunk, which browsers draw, is now called damaged in all three picture tools; a Known problems candidate for the owner;
   - Build decision 19's stage 2 fixes (PLTE and tRNS sizes; one reading check and one job start; `pdfLibWorkOf`; `details-rgb.png`);
   - the hand checks in issue #7: passed-through images in Acrobat Reader, Preview, Chrome, Firefox and Safari; and in Safari and iOS Safari, that a plain PNG with junk after its stream falls back to decoding.

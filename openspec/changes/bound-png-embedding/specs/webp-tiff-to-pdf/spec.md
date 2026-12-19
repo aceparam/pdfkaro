@@ -59,3 +59,12 @@ A PNG or JPG listed in WebP and TIFF to PDF SHALL go into the file through the s
 
 - **WHEN** crafted RGBA PNGs are listed until their cost passes the budget
 - **THEN** the files past it are refused when read, with the existing over-budget words
+
+### Requirement: PNG input palette and transparency chunks a PNG can hold
+
+A PNG listed in WebP and TIFF to PDF SHALL be damaged when its PLTE is over 768 bytes or not a whole number of 3-byte entries, its tRNS is over 256 bytes on colour type 3, not exactly 2 bytes on type 0 or not exactly 6 on type 2, or it has any tRNS on types 4 and 6, so pdf-lib never copies such a chunk outside the picture work count. (bound-png-embedding, Build decision 19; SPEC.md: Privacy, limits and security)
+
+#### Scenario: A 99 MB palette
+
+- **WHEN** a 1 by 1 palette PNG with a 99 MB PLTE, a palette PNG with 257 bytes of tRNS, or a grey-alpha PNG with a tRNS chunk is listed
+- **THEN** it is shown as damaged when read, and a job sent it stops with the file named

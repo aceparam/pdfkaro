@@ -2,7 +2,7 @@
 
 ### Requirement: Only what draws a PNG reaches pdf-lib
 
-A PNG SHALL reach pdf-lib's decoder only on the decode path of the shared PNG step, rebuilt from its IHDR, PLTE, tRNS, IDAT and IEND chunks only, so pdf-lib never reads a text chunk, an animation chunk or a colour profile. A PNG SHALL be damaged when, before IEND, it has a second IHDR, PLTE or tRNS, a PLTE or tRNS after the first IDAT, or IDAT chunks that are not consecutive. (SPEC.md: Privacy, limits and security; CLAUDE.md entry 60)
+A PNG SHALL reach pdf-lib's decoder only on the shared step's decode path, rebuilt from its IHDR, PLTE, tRNS, IDAT and IEND chunks only. A PNG SHALL be damaged when, before IEND, it repeats IHDR, PLTE or tRNS, has PLTE or tRNS after the first IDAT, or IDATs not consecutive; or when its PLTE is over 768 bytes or not whole entries, or its tRNS is over 256 bytes on type 3, not 2 on type 0, not 6 on type 2, or there at all on types 4 and 6. (SPEC.md: Privacy; entry 60)
 
 #### Scenario: A bomb in a text chunk
 
@@ -18,6 +18,11 @@ A PNG SHALL reach pdf-lib's decoder only on the decode path of the shared PNG st
 
 - **WHEN** a PNG with a second PLTE, a second tRNS, a PLTE or tRNS after its first IDAT, or an IDAT after another chunk that follows an IDAT, is listed
 - **THEN** it is shown as damaged, and no thumbnail or job decodes it
+
+#### Scenario: Palette and transparency chunks a PNG cannot hold
+
+- **WHEN** a 1 by 1 palette PNG with a 99 MB PLTE, a PNG with 257 palette entries or a 7-byte PLTE, a palette PNG with 257 bytes of tRNS, a grey PNG with 3 bytes of tRNS, an RGB PNG with 5, or an RGBA or grey-alpha PNG with any tRNS is listed
+- **THEN** it is shown as damaged when read, before pdf-lib copies any of its chunks, and a job sent it stops with the file named
 
 ### Requirement: Very large pictures
 
