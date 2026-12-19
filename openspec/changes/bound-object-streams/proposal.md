@@ -27,7 +27,7 @@ This keeps `SPEC.md` "Definition of done, Each tool" ("Progress is visible and C
 - **A walk moved, with no change in behaviour (task 0.1).** The cross-reference chain reader moves out of `listing-estimate.ts` into `src/engines/xref.ts`: one walk that reads what qpdf reads, with qpdf's precedence. The early estimate keeps its own refusals and gives the same answers.
 - **An opening count before qpdf opens a file** (`src/engines/opening.ts`, a pure count with no qpdf and no password, built into `inspect-*.js`). It runs before the first qpdf call that opens the visitor's bytes, at every reading and at the start of every job. It charges, in units of about a nanosecond of qpdf's work in Node:
   - every cross-reference stream: 16 a byte unpacked, times a predictor weight (PNG 6, TIFF 12, TIFF under 8 bits 32), plus 200 an entry, free ones included, with at most 1,048,576 + the file's size ÷ 2 entries in all;
-  - every object stream qpdf can unpack: the same per byte, plus 400 a token, 600 more a dictionary key, 7,000 more a repeated key, and 1,000 an object, counted by a small tokenizer on each unpacked piece;
+  - every object stream qpdf can unpack: the same per byte, plus 400 a token, 600 more a dictionary key, 10,500 more a repeated key (7,000 as first proposed; design Build decision 49), and 1,000 an object, counted by a small tokenizer on each unpacked piece;
   - 20,000 a stream.
 
   Filter chains of two unpacking steps and predictor rows past 4 MiB are over at once. A stream that fails part-way is charged the bound of what it did not accept, unless junk after a clean zlib end is proven by a clean close (fail closed).

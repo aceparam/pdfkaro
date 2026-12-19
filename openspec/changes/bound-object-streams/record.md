@@ -114,3 +114,26 @@ The e2e run covered the tools touched, with `--trace off`: `opening`, `repair-pd
 Reading times re-measured (Build decision 20): the 585,000-dictionary file 5,233–5,243 → 5,763–5,765 ms, the packed 120,000-page file 2,063–2,098 → 2,262–2,294 ms, and its AES-256 copy 1,883–1,958 → 2,373–2,436 ms.
 
 After the e2e run, the `timed` file of readings that stay ready, run alone, failed B1 again: reading 10,449 ms, `main`'s path 4,602 ms, count 6,040 ms. P1, UDICT4 and the encrypted file passed. The e2e run gave 495 passed and 2 skipped (Chromium-only timings in Firefox, by design) in 20.4 min, for `opening`, `compress-pdf`, `compress-to-target`, `rotate-pdf`, `repair-pdf`, `protect-pdf`, `unlock-pdf`, `flatten-pdf`, `fill-pdf-form`, `uniform-requests`, `no-upload` and `thumbnail-cap`.
+
+# Stage 2, round 4 (Build decisions 48 and 49)
+
+CI's run on b418bba failed two timed tests. B1 (`opening-timed-ready.test.ts`): 11,187 ms in CI against the fixed 10,000 ms ceiling; 10,449 ms alone here before; now 6,846 ms here (`main`'s path 4,583 ms, count 1,914 ms), all four tests in the file passing. The dense 1 MB opening (`opening-timed-bound.test.ts`): 3,502 ms in CI against 3,449 ms; 2,583 ms here before; now 1,879 ms against 3,447 ms (64 KB 266 → 201 ms).
+
+Units and shares after round 4 (same method as task 3.7, every file reading with `main`'s outcome):
+
+| File | Units | Share |
+| --- | ---: | ---: |
+| packed 120,000-page file | 2,022,805,304 | 62.545% |
+| 585,000-dictionary file | 4,073,109,224 | 35.178% |
+| real/fw4.pdf | 44,147,304 | 6.600% |
+| real/f1040.pdf | 32,654,600 | 3.840% |
+| real/fw9.pdf | 13,568,216 | 2.743% |
+| real/sf2809.pdf | 108,201,320 | 2.238% |
+| real/f8822.pdf | 6,500,120 | 1.907% |
+| compress-packed.pdf | 405,168 | 0.283% |
+| form.pdf | 187,624 | 0.132% |
+| compress-scans.pdf | 58,680 | 0.003% (was 20.8%, Build decision 49) |
+
+Every other fixture is under 0.1%; `compress-json-bomb.pdf` is over, as on `main`'s too-many-parts answer.
+
+CI's Firefox run on 9d089bc failed `thumbnail-cap.spec.ts:104` (page 1's thumbnail missing). Cause and fix in Build decision 50: PDF.js's nested worker, held only through its own listener before "ready", was taken by garbage collection during the reading and closed silently in Firefox. Stressed Firefox probe (six busy processes): 5 of 12 rounds failed before, 10 of 10 passed after; page 1 drew 10 to 80 ms after the cells in every passing round.

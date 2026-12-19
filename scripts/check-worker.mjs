@@ -107,8 +107,11 @@ for (const option of ['--json-stream-prefix=', '--recompress-flate', '--update-f
   if (worker.includes(option)) problems.push(`The worker file holds Compress PDF's steps ("${option}").`);
 }
 
-// Lookup tables from fflate's deflate code: present only if fflate itself is in the file.
-if (worker.includes('[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]')) problems.push("The worker file holds fflate's code.");
+// fflate's own error words, present only if fflate itself is in the file. (Its code-length order table, checked here
+// before, is the zlib standard's and is also in the opening count's own small inflater, Build decision 48.)
+const fflateMarker = 'invalid length/literal';
+if (!fflate.some((name) => readFileSync(join(assets, name), 'utf8').includes(fflateMarker))) problems.push(`fflate's file no longer holds "${fflateMarker}", so the checks for fflate's code would find nothing.`);
+if (worker.includes(fflateMarker)) problems.push("The worker file holds fflate's code.");
 
 // The native canvas package used by tests in Node must never be shipped. PDF.js names it,
 // for Node only, in its own script; nothing else may.
@@ -581,7 +584,7 @@ for (const id of engineIds) {
     for (const imported of staticImports(name)) {
       if (/^(zlib|decode|fflate|shrink)-[A-Za-z0-9_-]{8}\.js$/.test(imported)) problems.push(`${name}, the shared reading, imports ${imported}; the early listing estimate unpacks with the browser's own decompressor only.`);
     }
-    for (const marker of ['--recompress-flate', '--remove-unreferenced-resources=yes', '[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]', quotedDecodeMarker]) {
+    for (const marker of ['--recompress-flate', '--remove-unreferenced-resources=yes', fflateMarker, pdflibSentence, quotedDecodeMarker]) {
       if (typeof marker === 'string' ? text.includes(marker) : marker.test(text)) problems.push(`${name}, the shared reading, holds code from shrink.ts, fflate or the decoder ("${marker}").`);
     }
   }
@@ -651,7 +654,7 @@ else {
   for (const name of brought) {
     const text = readFileSync(join(assets, name), 'utf8');
     if (qpdfLibrary.includes(name)) problems.push(`${textEngine} imports the qpdf library (${name}); its job may reach qpdf only through tools.`);
-    if (fflate.includes(name) || text.includes('[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]')) problems.push(`${textEngine} brings fflate's code (${name}).`);
+    if (fflate.includes(name) || text.includes(fflateMarker)) problems.push(`${textEngine} brings fflate's code (${name}).`);
     if (pdflib.includes(name) || text.includes(pdflibSentence)) problems.push(`${textEngine} brings pdf-lib's code (${name}).`);
   }
 }
