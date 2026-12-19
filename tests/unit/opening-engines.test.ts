@@ -131,9 +131,9 @@ describe('encrypted object streams', () => {
     expect(clear.kind).toBe('within');
     for (const password of ['u', 'o']) {
       const { calls, tools } = capturing();
-      const qpdf = await tools.qpdf!();
+      const qpdf = (await tools.qpdf!()) as Qpdf;
       qpdf.write('/in.pdf', locked);
-      const answer = await countOpening(qpdf as Qpdf, locked, [`--password=${password}`], tools, { budgets: readingOpenings });
+      const answer = await countOpening(qpdf, locked, [`--password=${password}`], tools, { budgets: readingOpenings });
       expect(answer.kind).toBe('within');
       const units = answer.kind === 'over' ? 0 : answer.allowance.cost;
       // The /Encrypt dictionary adds one entry and a few bytes; the unpacked stream is the same.

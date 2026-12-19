@@ -821,8 +821,8 @@ type Chain = {
   /** Newest-first entries: for each object number, the first entry seen is the one that applies. */
   type: Map<number, number>;
   field: Map<number, number>;
-  /** Every in-use place any section gives for each number (object streams are charged at each). */
-  places: Map<number, Set<number>>;
+  /** Every in-use place any section gives for each number in use (object streams are charged at each). */
+  placesOf: (num: number) => number[];
   /** The newest trailer (or cross-reference stream) dictionary. */
   trailer: Map<string, Direct>;
   /** Where the newest trailer's dictionary starts in the file. */
@@ -937,7 +937,15 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
   if (first === undefined) return 'unreadable';
   const type = new Map<number, number>();
   const field = new Map<number, number>();
-  const places = new Map<number, Set<number>>();
+  // Every place an older section gives besides the applying entry's own (at most one a section, so at most 64): the
+  // applying entry's place is its field, so most numbers store nothing more (a set for every number made the walk of
+  // a file of 585,000 objects about 0.1 s slower).
+  const morePlaces = new Map<number, number[]>();
+  const placesOf = (num: number): number[] => {
+    if (type.get(num) !== 1) return [];
+    const own = field.get(num)!;
+    return [...(own < file.length ? [own] : []), ...(morePlaces.get(num) ?? [])];
+  };
   let trailer: Map<string, Direct> | undefined;
   const seen = new Set<number>();
   // A table's own `/XRefStm`: read for its entries only, as qpdf does (its `/Prev` and dictionary are not followed).
@@ -959,13 +967,17 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
       refused = true;
       return false;
     }
-    if (kind === 1 && a < file.length) {
-      let set = places.get(num);
-      if (!set) places.set(num, (set = new Set()));
-      set.add(a);
-    }
     // The first entry for a number wins, within a section and across sections (newest first), so one map does both.
-    if (type.has(num)) return true;
+    const applying = type.get(num);
+    if (applying !== undefined) {
+      // Only an in-use number's places are read back (`placesOf`).
+      if (kind === 1 && applying === 1 && a < file.length && a !== field.get(num)) {
+        const others = morePlaces.get(num);
+        if (!others) morePlaces.set(num, [a]);
+        else if (!others.includes(a)) others.push(a);
+      }
+      return true;
+    }
     type.set(num, kind);
     // Only entries in use are read back (an offset, or an object stream's number).
     if (kind !== 0) field.set(num, a);
@@ -1099,7 +1111,7 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
     // Every in-use entry must point at its own object's header, or qpdf may rebuild the table by scanning the file and
     // find objects (object streams among them) no section names: the chain then counts as unread (tiered doubt).
     for (const [num, kind] of type) if (kind === 1 && headerNumber(file, field.get(num)!) !== num) return 'unreadable';
-    return { type, field, places, trailer, entries: run.entries, refused };
+    return { type, field, placesOf, trailer, entries: run.entries, refused };
   }
 }
 
@@ -1174,7 +1186,7 @@ export async function countOpening(file: Uint8Array, tools: OpeningTools): Promi
   for (const num of named) {
     // A stream whose own entry is missing or free is never unpacked.
     if (chain.type.get(num) !== 1) continue;
-    for (const place of chain.places.get(num) ?? []) {
+    for (const place of chain.placesOf(num)) {
       const stream = streamHere(file, place);
       // A place that does not read as a stream here may still read in qpdf: every stream is then counted as in doubt.
       if (!stream) return doubtCount(file, tools, new Run(run.budget, run.cap));
