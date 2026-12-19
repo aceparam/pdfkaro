@@ -61,11 +61,6 @@ export function encryptedIn(reader: Qpdf, password: string | undefined): boolean
   return encrypted;
 }
 
-/** Whether qpdf reads these bytes as encrypted, on a fresh qpdf of its own. */
-export async function isEncrypted(tools: EngineTools, bytes: Uint8Array, password: string | undefined): Promise<boolean> {
-  return encryptedIn(await freshQpdf(tools, bytes), password);
-}
-
 /**
  * The file written with no encryption, capped at `limit` (twice the input and 16 MB unless given; decrypting removes
  * bytes), by the shared one-file rewrite, which lets the input go before the output is held.

@@ -13,7 +13,7 @@
 // file's cross-reference and object streams, and turns the file away as too many parts past its budget.
 
 import { readEncryptAnswer } from './encrypt-json';
-import { countOpening as count, decryptFrom, jobOpenings, OpeningAllowance, readingOpenings, type OpeningAnswer } from './opening';
+import { countFile as count, decryptFrom, jobOpenings, OpeningAllowance, readingOpenings, type OpeningAnswer } from './opening';
 import { pageTree } from './page-tree';
 import { finished, OutputLimit, qpdfFrom, saidInvalidPassword, type Qpdf } from './qpdf';
 import { listBounded, maxListingGrowth, readRawHere, type EarlyListing } from './qpdf-dicts';
@@ -160,8 +160,9 @@ export type OpeningCounted = { kind: 'over'; doubt: boolean } | { kind: 'within'
  * `bytes`, and when it needs the file key makes the one key call on `qpdf` (which must hold the same bytes at `path`)
  * and resumes. With an allowance given, it counts nothing and gives that allowance back. The key call spends one
  * opening; its `out` and `printed` stay here, read only by `readEncryptAnswer`, and nothing of either is returned. If
- * it fails (a password needed or wrong, or a certificate), qpdf cannot open the file's objects either, so the count
- * ends with the cross-reference streams.
+ * qpdf cannot open the file (a password needed or wrong, or a certificate), it cannot open the file's objects either,
+ * so the count ends with what needs no key; if qpdf says the file is not encrypted, its object streams are counted as
+ * plain data.
  */
 export async function countOpening(
   qpdf: Qpdf,
@@ -191,8 +192,15 @@ export async function countOpening(
     } finally {
       qpdf.remove(keyAnswer);
     }
-    const key = read?.encrypted === true && read.key !== undefined ? { method: read.streamMethod ?? read.method ?? '', V: read.V ?? 0, R: read.R ?? 0, bits: read.bits ?? 0, key: read.key } : undefined;
-    answer = await answer.resume(key, countTools);
+    // Three answers, told apart (stage 2, code review M3): qpdf could not open the file (no password, or a wrong one),
+    // so it opens none of its object streams either and the count ends; qpdf opened it and says it is not encrypted,
+    // so every stream is counted as plain data; or it gave the key. Anything else (more memory than allowed, an
+    // answer that does not read, an encrypted file with no key) is over: fail closed.
+    if (call.refusedGrowth) return { kind: 'over', doubt: false };
+    if (!finished(call.code)) answer = await answer.resume(undefined, countTools);
+    else if (read?.encrypted === false) answer = await answer.resume('plain', countTools);
+    else if (read?.encrypted === true && read.key !== undefined) answer = await answer.resume({ method: read.streamMethod ?? read.method ?? '', V: read.V ?? 0, R: read.R ?? 0, bits: read.bits ?? 0, key: read.key }, countTools);
+    else return { kind: 'over', doubt: false };
   }
   // Over by the scan of a chain the count could not read (tiered doubt): Repair PDF takes its own route then.
   if (answer.kind === 'over') return { kind: 'over', doubt: answer.reason === 'doubt' };

@@ -802,8 +802,8 @@ describe('hostile files', () => {
     expect(Date.now() - started).toBeLessThan(60_000);
     expect(inflated).toBeLessThan(64 * 1024 * 1024);
     // compress-json-bomb.pdf is over the opening count (bound-object-streams): the output-limit failure.
-    if (result instanceof Error) expect(result.message).toMatch(/^(qpdf could not write the new file \(exit \d+\)\.|The new file did not pass qpdf's check\.|The new file would pass its size limit\.)$/);
     if (name === 'compress-json-bomb.pdf') expect(result).toBeInstanceOf(OutputLimit);
+    else if (result instanceof Error) expect(result.message).toMatch(/^(qpdf could not write the new file \(exit \d+\)\.|The new file did not pass qpdf's check\.)$/);
   }, 120_000);
 });
 

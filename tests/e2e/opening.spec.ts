@@ -5,7 +5,7 @@
 // line end after its data (the junk proof in each browser's decompressor). On Remove a password, an encrypted file whose
 // object stream holds an array of a million numbers (over the count; qpdf drops A5's unnamed objects when it encrypts,
 // so A5 itself cannot be encrypted with qpdf) asks for its password and is then turned away, and Protect's output of the 120,000-page file, which must be decrypted to
-// be counted, reads as ready. Nothing of any file, its name or its password is sent, nothing is stored, and the page's
+// be counted, reads as ready; a job on Protect's output of pages-500.pdf runs with its password. Nothing of any file, its name or its password is sent, nothing is stored, and the page's
 // and worker's consoles say nothing.
 
 import { execFileSync } from 'node:child_process';
@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { createQpdf } from '../../src/engines/qpdf';
-import { countOpening, openingBudget } from '../../src/engines/opening';
+import { countFile, openingBudget } from '../../src/engines/opening';
 import { a5, basePlain, buildPdf, dictShape, MiB, objstm, openingTools, padding } from '../unit/opening-helpers';
 import { expect, test } from './fixtures';
 import { expectNothingStored, headersRead, violations, watch } from './no-upload';
@@ -67,7 +67,7 @@ const overArray = () =>
 const a5Style = (size: number, streams: number) =>
   buildPdf({ plain: [...basePlain, padding(size)], streams: Array.from({ length: streams }, (_, i) => objstm(10 + 2 * i, [[11 + 2 * i, 'null']], 128 * MiB, 0)) });
 const unitsIn = async (file: Uint8Array) => {
-  const answer = await countOpening(file, openingTools);
+  const answer = await countFile(file, openingTools);
   return answer.kind === 'over' ? Number.POSITIVE_INFINITY : 'units' in answer ? answer.units : Number.NaN;
 };
 /** The A5-style file of about `size` bytes with the most streams the count still lets through. */
@@ -172,6 +172,34 @@ test.describe('the opening count', () => {
 
     await headersRead(seen);
     expect(violations(seen, new URL(page.url()).origin, ['qz8locked', 'qz8many', secret, ...keys, ...keys.map((key) => Buffer.from(key, 'hex').toString('base64'))], toolFiles('unlock-pdf').all)).toEqual([]);
+    expect(lines).toEqual([]);
+    await expectNothingStored(page, context);
+  });
+
+  test('/unlock-pdf: a job on Protect\'s output of pages-500.pdf sends nothing of the file, its password or its key', async ({ page, context }) => {
+    // Stage 2 (privacy): the job's own count and key call, past the reading's, with the same no-upload checks.
+    test.setTimeout(300_000);
+    const lines = consoleOf(page);
+    const locked = await protect(new Uint8Array(readFileSync(join(here, '../fixtures', 'pages-500.pdf'))));
+    const key = await keyOf(locked);
+    await open(page, '/unlock-pdf');
+    const seen = watch(context, page);
+    await pick(page, 'qz8five.pdf', locked);
+    const passwordField = page.getByLabel(/^Password for /);
+    await expect(passwordField).toBeFocused({ timeout: 60_000 });
+    await passwordField.fill(secret);
+    await page.keyboard.press('Enter');
+    const mainButton = page.getByRole('button', { name: 'Remove protection and download' });
+    await expect(mainButton).toBeVisible({ timeout: 60_000 });
+    await mainButton.click();
+    await expect(page.getByRole('heading', { name: 'Your unprotected file is ready' })).toBeFocused({ timeout: 120_000 });
+    const download = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Download' }).click();
+    const bytes = new Uint8Array(readFileSync((await (await download).path())!));
+    expect(Buffer.from(bytes.subarray(0, 5)).toString('latin1')).toBe('%PDF-');
+
+    await headersRead(seen);
+    expect(violations(seen, new URL(page.url()).origin, ['qz8five', secret, key, Buffer.from(key, 'hex').toString('base64')], toolFiles('unlock-pdf').all)).toEqual([]);
     expect(lines).toEqual([]);
     await expectNothingStored(page, context);
   });

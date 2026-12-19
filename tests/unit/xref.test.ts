@@ -153,3 +153,29 @@ describe('precedence', () => {
     expect(ours?.get(1)?.[1]).not.toBe(9);
   });
 });
+
+describe('a key given twice (stage 2, security M1)', () => {
+  // Two older tables each give object 2 its own place; the newest trailer names both with `/Prev`, the one qpdf keeps
+  // (the last) second.
+  function doubledPrev(): Uint8Array {
+    let text = '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n';
+    const a = text.length;
+    text += '2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n';
+    const b = text.length;
+    text += '2 0 obj\n<< /Type /Pages /Kids [] /Count 0 /B 1 >>\nendobj\n';
+    const row = (offset: number) => `${String(offset).padStart(10, '0')} 00000 n \n`;
+    const t0 = text.length;
+    text += `xref\n0 3\n0000000000 65535 f \n${row(9)}${row(a)}trailer\n<< /Size 3 /Root 1 0 R >>\n`;
+    const t1 = text.length;
+    text += `xref\n0 3\n0000000000 65535 f \n${row(9)}${row(b)}trailer\n<< /Size 3 /Root 1 0 R >>\n`;
+    const t2 = text.length;
+    text += `xref\n0 2\n0000000000 65535 f \n${row(9)}trailer\n<< /Size 3 /Root 1 0 R /Prev ${t0} /Prev ${t1} >>\n`;
+    return latin1(`${text}startxref\n${t2}\n%%EOF\n`);
+  }
+
+  it('the walk follows the last /Prev, as qpdf does', async () => {
+    const file = doubledPrev();
+    await sameAsQpdf(file, 'doubled /Prev');
+    expect((await chainTable(file, start))?.get(2)?.[1]).toBe(Buffer.from(file).toString('latin1').indexOf('2 0 obj\n<< /Type /Pages /Kids [] /Count 0 /B 1'));
+  });
+});

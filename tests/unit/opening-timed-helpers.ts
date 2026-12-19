@@ -6,7 +6,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPdf } from '../../src/engines/inspect';
 import { estimateListing } from '../../src/engines/listing-estimate';
-import { countOpening, openingBudget } from '../../src/engines/opening';
+import { countFile, openingBudget } from '../../src/engines/opening';
 import { plainCopy } from '../../src/engines/plain';
 import type { EngineTools } from '../../src/engines/types';
 import { allTools } from './engine-loads-helpers';
@@ -39,7 +39,7 @@ export async function npagesOnText(): Promise<number> {
 }
 
 /** The count alone on `file`, with the worker's tools, best of two. */
-export const countAlone = async (file: Uint8Array) => (await best(() => countOpening(file, openingTools))).ms;
+export const countAlone = async (file: Uint8Array) => (await best(() => countFile(file, openingTools))).ms;
 
 /** A reading's time and outcome, best of two. */
 export const reading = (file: Uint8Array, password?: string, tools: EngineTools = allTools) => best(() => readPdf(file, password, tools));
@@ -78,7 +78,7 @@ export function record(name: string, figures: Record<string, number | string>): 
 
 /** The count's units for `file` and its share of one opening's budget. */
 export async function share(file: Uint8Array): Promise<{ units: number; budget: number; share: number }> {
-  const answer = await countOpening(file, openingTools);
+  const answer = await countFile(file, openingTools);
   const budget = openingBudget(file.length);
   const units = answer.kind === 'within' || answer.kind === 'unreadable' ? answer.units : Number.NaN;
   return { units, budget, share: units / budget };

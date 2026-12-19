@@ -10,12 +10,16 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { inspectPdf, readPdf } from '../../src/engines/inspect';
 import { createQpdf, finished, oneFileLimit as unprotectLimit, OutputLimit, type Qpdf } from '../../src/engines/qpdf';
-import { inspect, isEncrypted, run, unprotectArgs, unprotectedBytes } from '../../src/engines/tools/unlock-pdf';
+import { encryptedIn, inspect, run, unprotectArgs, unprotectedBytes } from '../../src/engines/tools/unlock-pdf';
+import { freshQpdf } from '../../src/engines/plain';
 import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { sharedStepCode, withSilentConsole } from './rewrite-helpers';
 import { nodeDecryptAesCbc } from './listing-estimate-helpers';
 import { certificatePdf } from './unlock-helpers';
 import { splitWalked } from '../../src/workers/worker-core';
+
+/** Whether qpdf reads these bytes as encrypted, on a fresh qpdf of the tools' own (the engine reads only its output). */
+const isEncrypted = async (tools: EngineTools, bytes: Uint8Array, password: string | undefined) => encryptedIn(await freshQpdf(tools, bytes), password);
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');

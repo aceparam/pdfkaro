@@ -677,11 +677,14 @@ async function pagesQpdfWrites(tools: EngineTools, file: Uint8Array, password: s
   const qpdf = await freshQpdf(tools, file);
   qpdf.capFile('/pages.json', maxPagesJson);
   // Each call opens the visitor's bytes, so each spends one opening of the reading's allowance (bound-object-streams).
+  // Each is held to the reading's memory budget, as the reading's own calls are: past it, too many parts to check.
   if (allowance && !allowance.spend()) return 'over';
-  const { code } = qpdf.call([...passwordArgsFor(password), '--json=2', '--json-key=pages', '/in.pdf', '/pages.json']);
+  const { code, refusedGrowth } = qpdf.call([...passwordArgsFor(password), '--json=2', '--json-key=pages', '/in.pdf', '/pages.json'], { growth: maxListingGrowth });
+  if (refusedGrowth) return 'over';
   if (qpdf.refused('/pages.json')) {
     if (allowance && !allowance.spend()) return 'over';
-    const counted = qpdf.call([...passwordArgsFor(password), '--show-npages', '/in.pdf']);
+    const counted = qpdf.call([...passwordArgsFor(password), '--show-npages', '/in.pdf'], { growth: maxListingGrowth });
+    if (counted.refusedGrowth) return 'over';
     const pages = Number(counted.out.split('\n').find((line) => /^\d+$/.test(line.trim())));
     return finished(counted.code) && Number.isInteger(pages) ? pages : undefined;
   }

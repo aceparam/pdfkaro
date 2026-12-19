@@ -6,8 +6,8 @@ The job SHALL count the file at its start and spend at most 8 budgets on qpdf ca
 
 #### Scenario: A packed file with many pictures
 
-- **WHEN** Compress to a target size is run on a crafted file that counts just under its budget and holds 2,000 candidate pictures
-- **THEN** no more than 8 budgets are spent, the job gives a file or no new file as its rules say, with the kept note, and ends within a same-run bound under 30 s
+- **WHEN** Compress to a target size is run on a crafted file that counts at 85% of its budget and holds 2,000 small pictures
+- **THEN** no more than 8 budgets are spent (its plan reads no picture under 4 KB, so it makes no raw read), it gives at most one file, which passes `qpdf --check`, and it ends in under 30 s in Node
 
 #### Scenario: Ordinary files
 

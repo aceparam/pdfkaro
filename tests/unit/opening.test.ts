@@ -8,7 +8,7 @@ import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   byteUnits,
-  countOpening,
+  countFile,
   entryCap,
   entryUnits,
   md5,
@@ -138,7 +138,8 @@ describe('charges and answers', () => {
     const units = (await unitsOf(buildPdf({ streams: [objstm(10, [[11, 'null']], pad)] }))) as number;
     const plain = (await unitsOf(buildPdf({}))) as number;
     const header = '11 0 \nnull '.length;
-    const expected = (pad + header) * byteUnits + streamUnits + objectUnits + 3 * tokenUnits;
+    // The header's two numbers are read as the header (stage 2, M4), not tokens: `null` is the one token.
+    const expected = (pad + header) * byteUnits + streamUnits + objectUnits + tokenUnits;
     // The cross-reference stream grows by rows 5 to 11, each an entry and nine bytes.
     expect(units - plain).toBe(expected + 7 * (entryUnits + 9 * byteUnits));
   });
@@ -295,7 +296,7 @@ describe('MD5, RC4 and the per-object key', () => {
 
   it('charges every stream it must decrypt its bound when no AES step is given', async () => {
     const file = fixture('compress-password.pdf');
-    const answer = await countOpening(file, { start: openingTools.start });
+    const answer = await countFile(file, { start: openingTools.start });
     expect(answer.kind).toBe('needs-key');
   });
 });

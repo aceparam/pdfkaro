@@ -45,6 +45,7 @@ import { strictPdf } from './strict-flate';
 import { jpegCanvasMaker, pictureDecoder, tools as drawingTools } from './thumbnail-helpers';
 import { splitWalked } from '../../src/workers/worker-core';
 import { decryptAesCbcKey as decryptAesCbc, inflateStreamKey as inflateStream } from './listing-estimate-helpers';
+import { buildPdf } from './opening-helpers';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
@@ -741,5 +742,29 @@ describe('hostile files', () => {
     await expect(run([file], { passwords: [] }, (step) => progress.push(step), tools)).rejects.toBeInstanceOf(OutputLimit);
     expect(inflated.calls).toBe(0);
     expect(progress.some((step) => 'stage' in step && step.stage === 'working')).toBe(false);
+  }, 180_000);
+
+  it('a file whose listing passes 64 MB, from a plain string, skips the pictures step and keeps its picture', async () => {
+    // The coverage compress-json-bomb.pdf gave before the opening count turned it away (stage 2): a plain dictionary
+    // holds 34 MiB of control bytes, each written as two hex digits in the listing, which the count charges nothing,
+    // and the page draws a 400 by 400 grey picture the pictures step would otherwise scale down.
+    const picture = deflateSync(Buffer.from(Array.from({ length: 400 * 400 }, (_, index) => (index * 7) & 0xff)));
+    const file = buildPdf({
+      plain: [
+        [1, '<< /Type /Catalog /Pages 2 0 R /X 6 0 R >>'],
+        [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+        [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Resources << /XObject << /Im 5 0 R >> >> /Contents 4 0 R >>'],
+        [4, '<< /Length 27 >>\nstream\nq 72 0 0 72 0 0 cm /Im Do Q\nendstream'],
+        [5, `<< /Type /XObject /Subtype /Image /Width 400 /Height 400 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${picture.length} >>\nstream\n${picture.toString('latin1')}\nendstream`],
+        [6, `<< /S (${'\x01'.repeat(34 * 1024 * 1024)}) >>`],
+      ],
+    });
+    inflated.calls = 0;
+    const { outputs, progress } = await compress(file);
+    expect(inflated.calls).toBe(0);
+    expect(progress.some((step) => 'stage' in step && step.stage === 'working')).toBe(false);
+    // Its picture is left at 400 by 400; the rest is written again losslessly (here smaller, so a file is given).
+    expect(outputs.length).toBeLessThanOrEqual(1);
+    for (const output of outputs) expect(Buffer.from(output).toString('latin1')).toMatch(/\/Width 400\b/);
   }, 180_000);
 });

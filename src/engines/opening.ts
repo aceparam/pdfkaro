@@ -56,7 +56,7 @@ export const ratios: Record<string, number> = { Flate: 1032, LZW: 4096, RunLengt
 export const openingBudget = (size: number) => 134_217_728 + 2_560 * size;
 /** The most cross-reference entries read across all sections: 1,048,576 and one for every two bytes of the file. */
 export const entryCap = (size: number) => 1_048_576 + Math.floor(size / 2);
-/** Packed bytes handed to the decompressor at a time (the unpacking step writes 4 KiB at a time). */
+/** The fixed sentence for an empty RC4 key (never shown: the key call gives none). */
 const keyLimitSentence = 'The opening count was given a key it cannot use.';
 
 /** The predictor weights, measured against plain Flate. */
@@ -71,7 +71,7 @@ export type OpeningAnswer =
   | { kind: 'within'; units: number }
   | { kind: 'over'; reason: OverReason }
   | { kind: 'unreadable'; units: number }
-  | { kind: 'needs-key'; units: number; resume: (key: OpeningKey | undefined, tools: OpeningTools) => Promise<OpeningAnswer> };
+  | { kind: 'needs-key'; units: number; resume: (key: OpeningKey | 'plain' | undefined, tools: OpeningTools) => Promise<OpeningAnswer> };
 
 /** Why a file is over (for tests and records only; never shown). */
 export type OverReason = 'units' | 'entries' | 'filters' | 'predictor-row' | 'encrypt-in-object-stream' | 'doubt';
@@ -208,7 +208,8 @@ function hexAt(file: Uint8Array, at: number): [Uint8Array, number] | undefined {
 /**
  * Reads the direct value at `at`, without recursion, at most 32 levels deep and 65,536 items: [value, end], or
  * undefined when it does not read. In a dictionary or array, two whole numbers and `R` are one reference; a key given
- * twice keeps its first value, as qpdf does.
+ * twice keeps its last value, as qpdf 12.2 does ("last occurrence overrides earlier ones"; pinned against qpdf for
+ * `/Length`, `/Filter` and `/Prev` in opening-bypass.test.ts and xref.test.ts).
  */
 export function directAt(file: Uint8Array, at: number): [Direct, number] | undefined {
   type Open = { kind: 'dict'; map: Map<string, Direct>; key: string | undefined } | { kind: 'array'; items: Direct[] };
@@ -229,11 +230,11 @@ export function directAt(file: Uint8Array, at: number): [Direct, number] | undef
       return true;
     }
     if (top.key === undefined) return false;
-    if (!top.map.has(top.key)) top.map.set(top.key, value);
+    // The last value given for a key is the one qpdf keeps (stage 2, security M1).
+    top.map.set(top.key, value);
     top.key = undefined;
     return true;
   };
-  // A dictionary value of two whole numbers then R is held as its first number until the next token shows it.
   while (pos < file.length) {
     pos = skipSpace(file, pos);
     const byte = file[pos];
@@ -319,15 +320,17 @@ function referencesIn(value: Direct): [number, number][] {
   return found;
 }
 
-/** A stream object at `at`: its number, dictionary and where its data starts, with its data when its length reads. */
-type StreamHere = { num: number; gen: number; dict: Map<string, Direct>; dataAt: number; data: Uint8Array | undefined; doubt: boolean };
+/** A stream object at `at`: its number, dictionary and where its data starts, with its data as the count reads it. */
+type StreamHere = { num: number; gen: number; dict: Map<string, Direct>; dataAt: number; data: Uint8Array; doubt: boolean };
 
 /**
- * The stream at `at`, read as qpdf reads it: its header, dictionary and data. When the stated `/Length` is not a
- * direct whole number followed by `endstream`, the data runs to the next `endstream` keyword, or the file's end (a
- * stream in doubt, charged so). Undefined when there is no object or no `stream` keyword there.
+ * The stream at `at`, read as qpdf reads it: its header, dictionary and data. Its `/Length` is a direct whole number, or
+ * a reference `lengthOf` resolves as qpdf does; either must be followed by `endstream`. Otherwise qpdf finds the data's
+ * end by its own recovery, which a crafted file can steer past any `endstream` inside the data (an indirect length
+ * pointing beyond one, stage 2 security M2): the data then runs to the file's end, a stream in doubt, charged so.
+ * Undefined when there is no object or no `stream` keyword there.
  */
-function streamHere(file: Uint8Array, at: number): StreamHere | undefined {
+function streamHere(file: Uint8Array, at: number, lengthOf?: (ref: [number, number]) => number | undefined): StreamHere | undefined {
   const head = objHeaderAt(file, at);
   if (!head) return undefined;
   const read = dictionaryAt(file, skipSpace(file, head[2]));
@@ -338,13 +341,22 @@ function streamHere(file: Uint8Array, at: number): StreamHere | undefined {
   pos += kwStream.length;
   if (file[pos] === 13 && file[pos + 1] === 10) pos += 2;
   else if (file[pos] === 10 || file[pos] === 13) pos += 1;
-  const length = dict.get('Length');
-  if (isNumber(length) && Number.isInteger(length) && length >= 0 && pos + length <= file.length) {
-    let end = pos + length;
-    while (end < file.length && byteClass[file[end]!] === 1 && end < pos + length + 4) end++;
-    if (holds(file, end, kwEndstream)) return { num: head[0], gen: head[1], dict, dataAt: pos, data: file.subarray(pos, pos + length), doubt: false };
-  }
-  return { num: head[0], gen: head[1], dict, dataAt: pos, data: file.subarray(pos, endstreamFrom(file, pos)), doubt: true };
+  const length = verifiedLength(file, pos, dict.get('Length'), lengthOf);
+  if (length !== undefined) return { num: head[0], gen: head[1], dict, dataAt: pos, data: file.subarray(pos, pos + length), doubt: false };
+  return { num: head[0], gen: head[1], dict, dataAt: pos, data: file.subarray(pos), doubt: true };
+}
+
+/**
+ * A stream's length when it is a direct whole number, or a reference `lengthOf` resolves, and `endstream` follows the
+ * data it gives (after at most 4 bytes of white space); undefined otherwise.
+ */
+function verifiedLength(file: Uint8Array, dataAt: number, stated: Direct | undefined, lengthOf?: (ref: [number, number]) => number | undefined): number | undefined {
+  const ref = refIn(stated);
+  const length = ref ? lengthOf?.(ref) : isNumber(stated) && Number.isInteger(stated) && stated >= 0 ? stated : undefined;
+  if (length === undefined || dataAt + length > file.length) return undefined;
+  let end = dataAt + length;
+  while (end < file.length && byteClass[file[end]!] === 1 && end < dataAt + length + 4) end++;
+  return holds(file, end, kwEndstream) ? length : undefined;
 }
 
 /** The offset of the next `endstream` keyword at or after `at`, or the file's end: one linear search. */
@@ -372,7 +384,6 @@ const unpackingNames: Record<string, string> = {
   AHx: 'ASCIIHex',
 };
 const multiplying = new Set(['Flate', 'LZW', 'RunLength']);
-const notForObjects = new Set(['DCTDecode', 'DCT', 'JPXDecode', 'JBIG2Decode', 'CCITTFaxDecode', 'CCF']);
 
 /** How a stream's filters read: the steps, a crypt step's filter name, ratio, weight, and whether it is over at once. */
 type Steps = {
@@ -417,8 +428,8 @@ function stepsOf(dict: Map<string, Direct>): Steps {
     }
     const step = unpackingNames[name];
     if (!step) {
-      if (notForObjects.has(name)) result.notUnpacked = true;
-      else result.notUnpacked = true;
+      // A picture filter, or one qpdf does not know: qpdf reads no objects from such a stream.
+      result.notUnpacked = true;
       return;
     }
     result.steps.push(step);
@@ -513,6 +524,32 @@ export class TokenCounter {
   end(): void {
     this.#endToken();
     this.#state = 0;
+  }
+
+  /**
+   * Whether what was fed since the last `reset` ends as one or more whole objects before a byte `next` (stage 2, code
+   * review M4): no string, hex string or comment open, no lone `<` or `>` waiting, nothing left open, and a token in
+   * progress ended by `next`. qpdf parses each object of an object stream from its own offset, so an object that runs
+   * on past the next one's offset would be parsed again from there.
+   */
+  endsCleanBefore(next: number | undefined, tokensBefore: number): boolean {
+    if (this.#pendingAngle !== 0 || this.#state >= 3) return false;
+    if (this.#state !== 0) {
+      if (next !== undefined && byteClass[next] === 0) return false;
+      this.#endToken();
+    }
+    return this.#stack.length === 0 && this.#deep === 0 && this.tokens > tokensBefore;
+  }
+
+  /** Starts a new object: nothing open, nothing waiting; the units, tokens and keys counted so far are kept. */
+  reset(): void {
+    this.#state = 0;
+    this.#stringDepth = 0;
+    this.#escape = false;
+    this.#hashLeft = 0;
+    this.#pendingAngle = 0;
+    this.#stack = [];
+    this.#deep = 0;
   }
 
   #charge(units: number) {
@@ -697,6 +734,146 @@ export class TokenCounter {
   }
 }
 
+/** The most objects one object stream's header is read for: no file can number more (`maxObjectNumber`). */
+const maxStreamObjects = 8_388_608;
+
+/**
+ * Counts an object stream's unpacked data as qpdf parses it (stage 2, code review M4): its header of `n` pairs of whole
+ * numbers before `first`, read strictly (white space and digits only, offsets strictly increasing), then each object
+ * from `first` plus its own offset, the tokenizer started afresh there, and each object but the last ending cleanly
+ * before the next one's offset (`TokenCounter.endsCleanBefore`). Anything else is doubt: the caller charges the
+ * stream's bound. Bytes before the first object's offset are charged as bytes only. One forward pass; the offsets are
+ * held in a typed array that grows with the header actually read.
+ */
+export class ObjectStreamCounter {
+  readonly counter = new TokenCounter();
+  doubt = false;
+  #n: number;
+  #first: number;
+  #pos = 0;
+  // Header: the number being read (-1 when none), and how many numbers were read.
+  #number = -1;
+  #digits = 0;
+  #read = 0;
+  #offsets = new Uint32Array(16);
+  #next = 0;
+  #tokensBefore = 0;
+  #headerDone = false;
+
+  constructor(n: number, first: Direct | undefined) {
+    this.#n = n;
+    this.#first = isNumber(first) && Number.isInteger(first) && first >= 0 ? first : -1;
+    if (this.#first < 0 || n > maxStreamObjects) this.doubt = true;
+  }
+
+  /** Feeds the next piece of unpacked data: false once in doubt. */
+  feed(chunk: Uint8Array): boolean {
+    let i = 0;
+    while (i < chunk.length && !this.doubt) {
+      if (this.#pos < this.#first) {
+        const take = Math.min(chunk.length - i, this.#first - this.#pos);
+        this.#header(chunk, i, i + take);
+        i += take;
+        this.#pos += take;
+        continue;
+      }
+      // The header's end is judged with the byte after it in hand, which may be in the next piece.
+      if (!this.#headerDone) {
+        if (i >= chunk.length) break;
+        this.#headerDone = true;
+        this.#headerEnd(chunk[i]);
+        continue;
+      }
+      if (this.#next >= this.#n) {
+        this.counter.feed(chunk.subarray(i));
+        this.#pos += chunk.length - i;
+        break;
+      }
+      const boundary = this.#first + this.#offsets[this.#next]!;
+      if (this.#pos < boundary) {
+        const take = Math.min(chunk.length - i, boundary - this.#pos);
+        // Bytes before the first object are not parsed by qpdf.
+        if (this.#next > 0) this.counter.feed(chunk.subarray(i, i + take));
+        i += take;
+        this.#pos += take;
+        continue;
+      }
+      // At an object's offset: the one before must have ended cleanly; the tokenizer starts afresh.
+      if (this.#next > 0 && !this.counter.endsCleanBefore(chunk[i], this.#tokensBefore)) {
+        this.doubt = true;
+        break;
+      }
+      this.counter.reset();
+      this.#tokensBefore = this.counter.tokens;
+      this.#next++;
+    }
+    return !this.doubt;
+  }
+
+  /** Ends the data: false when in doubt, or when an object's offset (or the header) lies past the data's end. */
+  end(): boolean {
+    if (!this.#headerDone && this.#pos === this.#first) {
+      this.#headerDone = true;
+      this.#headerEnd(undefined);
+    }
+    if (this.doubt) return false;
+    // The header, or an object's offset, at or past the data's end: an object qpdf cannot read whole.
+    if (this.#pos < this.#first || this.#next < this.#n) {
+      this.doubt = true;
+      return false;
+    }
+    this.counter.end();
+    return true;
+  }
+
+  #header(chunk: Uint8Array, from: number, to: number) {
+    for (let k = from; k < to; k++) {
+      const byte = chunk[k]!;
+      if (byte >= 48 && byte <= 57) {
+        if (this.#read >= 2 * this.#n) continue;
+        if (this.#number < 0) {
+          this.#number = 0;
+          this.#digits = 0;
+        }
+        if (++this.#digits > 10) return void (this.doubt = true);
+        this.#number = this.#number * 10 + byte - 48;
+      } else if (byteClass[byte] === 1) {
+        this.#endNumber();
+        if (this.doubt) return;
+      } else if (this.#read < 2 * this.#n) {
+        // Only white space and digits before the last pair (qpdf's tokenizer would read comments too).
+        return void (this.doubt = true);
+      }
+    }
+  }
+
+  #endNumber() {
+    if (this.#number < 0) return;
+    const value = this.#number;
+    this.#number = -1;
+    const index = this.#read++;
+    if (index >= 2 * this.#n) return;
+    if (index % 2 === 0) return;
+    const k = (index - 1) / 2;
+    if (value > 0xffff_ffff || (k > 0 && value <= this.#offsets[k - 1]!)) return void (this.doubt = true);
+    if (k >= this.#offsets.length) {
+      const grown = new Uint32Array(Math.min(this.#offsets.length * 2, maxStreamObjects));
+      grown.set(this.#offsets);
+      this.#offsets = grown;
+    }
+    this.#offsets[k] = value;
+  }
+
+  /** At `first`: a number still being read must end there (the byte after it is not part of a token). */
+  #headerEnd(next: number | undefined) {
+    if (this.#number >= 0) {
+      if (next !== undefined && byteClass[next] === 0) return void (this.doubt = true);
+      this.#endNumber();
+    }
+    if (this.#read < 2 * this.#n) this.doubt = true;
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // MD5 and RC4, for RC4 and AES-128 object keys (ISO 32000, algorithm 1).
 
@@ -816,16 +993,54 @@ class Adler {
 // ---------------------------------------------------------------------------------------------------------------------
 // The cross-reference chain, read as qpdf reads it.
 
-/** One section's entries: the object numbers, types and two fields, in the order they apply. */
+/** Object numbers the walk reads: 0 to 8,388,607, the most ISO 32000 allows; an entry past them is over (stage 2, M5). */
+export const maxObjectNumber = 8_388_608;
+
+/**
+ * The applying entry for each object number, held in typed arrays by number (8 MiB and 32 MiB at `maxObjectNumber`),
+ * grown by doubling: a `Map` refuses its 16,777,217th entry, which a crafted chain of free entries reached (stage 2,
+ * architect M5). A field is an offset or an object stream's number; the file is under 4 GiB (`readChain`).
+ */
+class EntryTable {
+  /** Each number's applying kind plus one (0: no entry yet). */
+  #kinds = new Uint8Array(1024);
+  #fields = new Uint32Array(1024);
+  /** One past the highest number given an entry. */
+  size = 0;
+  kindOf(num: number): number {
+    return num < this.size ? this.#kinds[num]! - 1 : -1;
+  }
+  fieldOf(num: number): number {
+    return num < this.size ? this.#fields[num]! : 0;
+  }
+  /** Sets `num`'s entry; the caller has checked `num < maxObjectNumber`. */
+  set(num: number, kind: number, field: number): void {
+    if (num >= this.#kinds.length) {
+      let length = this.#kinds.length;
+      while (length <= num) length *= 2;
+      length = Math.min(length, maxObjectNumber);
+      const kinds = new Uint8Array(length);
+      kinds.set(this.#kinds);
+      const fields = new Uint32Array(length);
+      fields.set(this.#fields);
+      this.#kinds = kinds;
+      this.#fields = fields;
+    }
+    this.#kinds[num] = kind + 1;
+    this.#fields[num] = Math.min(field, 0xffff_ffff);
+    if (num >= this.size) this.size = num + 1;
+  }
+}
+
+/** The chain as read: the applying entry for each object number, newest first, and the newest trailer. */
 type Chain = {
   /** Newest-first entries: for each object number, the first entry seen is the one that applies. */
-  type: Map<number, number>;
-  field: Map<number, number>;
+  table: EntryTable;
   /** Every in-use place any section gives for each number in use (object streams are charged at each). */
   placesOf: (num: number) => number[];
   /** The newest trailer (or cross-reference stream) dictionary. */
   trailer: Map<string, Direct>;
-  /** Where the newest trailer's dictionary starts in the file. */
+  /** How many cross-reference entries were read, across every section. */
   entries: number;
   /** An entry of type 3 or more: qpdf refuses the file at once, so nothing after it is counted. */
   refused: boolean;
@@ -876,19 +1091,28 @@ class Run {
  * failed with no proven clean end. A failure past a clean zlib end is proven by a second pass computing the output's
  * Adler-32 and a fresh decompressor fed exactly the bytes before a place matching it, closing cleanly (security S-1).
  */
-async function unpackCounted(start: InflateStart, data: Uint8Array, take: (chunk: Uint8Array) => boolean): Promise<'done' | 'stopped' | { notAccepted: number }> {
+export async function unpackCounted(start: InflateStart, data: Uint8Array, take: (chunk: Uint8Array) => boolean): Promise<'done' | 'stopped' | { notAccepted: number }> {
   // A stream that fails before giving any output is charged in full (Build decision 26): browsers differ on whether the
   // write the decompressor fails on resolves first (Node's does, Chromium's does not), and data that is not a zlib
   // stream at all (ciphertext, junk) must be charged its bound in every one of them.
   let accepted = 0;
   let gave = false;
+  // A throw from `take` (the count's own code: out of memory, a table refusing an entry) is never a decompressor
+  // failure: it is thrown on, so the junk proof below judges only the decompressor (stage 2, architect M5).
+  let thrown: { error: unknown } | undefined;
   const counted = (chunk: Uint8Array) => {
     gave = true;
-    return take(chunk);
+    try {
+      return take(chunk);
+    } catch (error) {
+      thrown = { error };
+      throw error;
+    }
   };
   try {
     return (await unpack(start, data, counted, (bytes) => (accepted += bytes))) ? 'done' : 'stopped';
   } catch {
+    if (thrown) throw thrown.error;
     // Junk after a clean end: the second pass gives the output's Adler-32, then at most two places are tried.
     const adler = new Adler();
     try {
@@ -942,16 +1166,16 @@ function tableAt(file: Uint8Array, at: number): { rows: [number, number, number]
  */
 async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promise<Chain | 'unreadable' | 'over'> {
   const first = startxrefOf(file);
-  if (first === undefined) return 'unreadable';
-  const type = new Map<number, number>();
-  const field = new Map<number, number>();
+  // Offsets are held in 32 bits: a file of 4 GiB or more is left to tiered doubt.
+  if (first === undefined || file.length >= 0xffff_ffff) return 'unreadable';
+  const table = new EntryTable();
   // Every place an older section gives besides the applying entry's own (at most one a section, so at most 64): the
   // applying entry's place is its field, so most numbers store nothing more (a set for every number made the walk of
   // a file of 585,000 objects about 0.1 s slower).
   const morePlaces = new Map<number, number[]>();
   const placesOf = (num: number): number[] => {
-    if (type.get(num) !== 1) return [];
-    const own = field.get(num)!;
+    if (table.kindOf(num) !== 1) return [];
+    const own = table.fieldOf(num);
     return [...(own < file.length ? [own] : []), ...(morePlaces.get(num) ?? [])];
   };
   let trailer: Map<string, Direct> | undefined;
@@ -975,20 +1199,23 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
       refused = true;
       return false;
     }
-    // The first entry for a number wins, within a section and across sections (newest first), so one map does both.
-    const applying = type.get(num);
-    if (applying !== undefined) {
+    if (num >= maxObjectNumber) {
+      run.over = 'entries';
+      return false;
+    }
+    // The first entry for a number wins, within a section and across sections (newest first), so one table does both.
+    const applying = table.kindOf(num);
+    if (applying !== -1) {
       // Only an in-use number's places are read back (`placesOf`).
-      if (kind === 1 && applying === 1 && a < file.length && a !== field.get(num)) {
+      if (kind === 1 && applying === 1 && a < file.length && a !== table.fieldOf(num)) {
         const others = morePlaces.get(num);
         if (!others) morePlaces.set(num, [a]);
         else if (!others.includes(a)) others.push(a);
       }
       return true;
     }
-    type.set(num, kind);
     // Only entries in use are read back (an offset, or an object stream's number).
-    if (kind !== 0) field.set(num, a);
+    table.set(num, kind, kind !== 0 ? a : 0);
     return true;
   };
 
@@ -1052,11 +1279,13 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
       let left = index[1] ?? 0;
       let num = index[0] ?? 0;
       let stop = false;
+      let listed = false;
       const readRow = (row: Uint8Array): boolean => {
         while (left === 0) {
           pair += 2;
           if (pair >= index.length) {
-            // More rows than /Index lists: qpdf ignores them.
+            // More rows than /Index lists: qpdf ignores them (and so does `rows` from here on; they are still charged).
+            listed = true;
             return true;
           }
           num = index[pair]!;
@@ -1076,6 +1305,7 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
       const undo = steps.columns > 0 ? new RowUndo(steps.columns) : undefined;
       if (steps.columns > 0 && steps.columns !== rowWidth) return 'unreadable';
       const rows = (chunk: Uint8Array): boolean => {
+        if (listed) return true;
         if (undo) return undo.feed(chunk, readRow);
         for (let i = 0; i < chunk.length; ) {
           const takeBytes = Math.min(rowWidth - pending, chunk.length - i);
@@ -1089,7 +1319,7 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
         }
         return true;
       };
-      const data = stream.data!;
+      const data = stream.data;
       if (steps.steps.length === 0) {
         if (!run.charge(data.length * byteUnits)) return 'over';
         rows(data);
@@ -1118,8 +1348,8 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
     if (!trailer) return 'unreadable';
     // Every in-use entry must point at its own object's header, or qpdf may rebuild the table by scanning the file and
     // find objects (object streams among them) no section names: the chain then counts as unread (tiered doubt).
-    for (const [num, kind] of type) if (kind === 1 && headerNumber(file, field.get(num)!) !== num) return 'unreadable';
-    return { type, field, placesOf, trailer, entries: run.entries, refused };
+    for (let num = 0; num < table.size; num++) if (table.kindOf(num) === 1 && headerNumber(file, table.fieldOf(num)) !== num) return 'unreadable';
+    return { table, placesOf, trailer, entries: run.entries, refused };
   }
 }
 
@@ -1131,7 +1361,10 @@ export async function chainTable(file: Uint8Array, start: InflateStart): Promise
   const chain = await readChain(file, start, new Run(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY));
   if (typeof chain === 'string') return undefined;
   const table = new Map<number, [number, number]>();
-  for (const [num, kind] of chain.type) if (kind === 1 || kind === 2) table.set(num, [kind, chain.field.get(num)!]);
+  for (let num = 0; num < chain.table.size; num++) {
+    const kind = chain.table.kindOf(num);
+    if (kind === 1 || kind === 2) table.set(num, [kind, chain.table.fieldOf(num)]);
+  }
   return table;
 }
 
@@ -1159,20 +1392,21 @@ const objectCount = (dict: Map<string, Direct>) => {
 };
 
 /**
- * Counts the work qpdf would do opening `file` (bound-object-streams, design decisions 1 to 5). `encrypted` is the
- * resume step's key, given only by `countOpening` after its one key call.
+ * Counts the work qpdf would do opening `file` (bound-object-streams, design decisions 1 to 5): the pure count, with no
+ * qpdf and no password. An encrypted file whose bounds cannot settle it answers `needs-key`, and `countOpening` in
+ * inspect.ts resumes it after its one key call.
  */
-export async function countOpening(file: Uint8Array, tools: OpeningTools): Promise<OpeningAnswer> {
+export async function countFile(file: Uint8Array, tools: OpeningTools): Promise<OpeningAnswer> {
   const run = new Run(openingBudget(file.length), entryCap(file.length));
   const chain = await readChain(file, tools.start, run);
   if (chain === 'over') return { kind: 'over', reason: run.over ?? 'units' };
   if (chain === 'unreadable') return doubtCount(file, tools, run);
   if (chain.refused) return { kind: 'within', units: run.units };
+  const { table } = chain;
 
   // /Encrypt or /ID, or anything inside /Encrypt, in an object stream: over, with no qpdf call (security S1).
   const encryptValue = chain.trailer.get('Encrypt');
-  const encrypted = encryptValue !== undefined;
-  const inObjectStream = (ref: [number, number] | undefined) => ref !== undefined && chain.type.get(ref[0]) === 2;
+  const inObjectStream = (ref: [number, number] | undefined) => ref !== undefined && table.kindOf(ref[0]) === 2;
   const idValue = chain.trailer.get('ID');
   const encryptRef = refIn(encryptValue);
   if (inObjectStream(encryptRef) || inObjectStream(refIn(idValue))) return { kind: 'over', reason: 'encrypt-in-object-stream' };
@@ -1180,28 +1414,41 @@ export async function countOpening(file: Uint8Array, tools: OpeningTools): Promi
   let encryptDict: Map<string, Direct> | undefined;
   if (encryptValue instanceof Map) encryptDict = encryptValue;
   else if (encryptRef) {
-    const place = chain.type.get(encryptRef[0]) === 1 ? chain.field.get(encryptRef[0]) : undefined;
+    const place = table.kindOf(encryptRef[0]) === 1 ? table.fieldOf(encryptRef[0]) : undefined;
     const head = place === undefined ? undefined : objHeaderAt(file, place);
     const read = head ? dictionaryAt(file, skipSpace(file, head[2])) : undefined;
     encryptDict = read?.[0];
   }
   if (encryptDict && referencesIn(encryptDict).some(inObjectStream)) return { kind: 'over', reason: 'encrypt-in-object-stream' };
+  // qpdf treats a file as encrypted only when its trailer's /Encrypt is a dictionary: `null`, a reference to a free,
+  // missing or null object, or any other value is no encryption (stage 2, code review M3). A dictionary the walk cannot
+  // read here counts as none too: its ciphertext is then counted as plain data, and fails closed.
+  const encrypted = encryptDict !== undefined;
+
+  // A stream's indirect /Length, read as qpdf reads it: the whole number its own in-use entry's object holds.
+  const lengthOf = (ref: [number, number]): number | undefined => {
+    if (table.kindOf(ref[0]) !== 1) return undefined;
+    const head = objHeaderAt(file, table.fieldOf(ref[0]));
+    if (!head || head[0] !== ref[0] || head[1] !== ref[1]) return undefined;
+    const value = wholeAt(file, skipSpace(file, head[2]));
+    return value && byteClass[file[value[1]] ?? 32] !== 0 ? value[0] : undefined;
+  };
 
   // Every object stream qpdf can unpack: each number an applying type-2 entry names, at every place any section gives.
   const named = new Set<number>();
-  for (const [num, kind] of chain.type) if (kind === 2) named.add(chain.field.get(num)!);
+  for (let num = 0; num < table.size; num++) if (table.kindOf(num) === 2) named.add(table.fieldOf(num));
   const candidates: Candidate[] = [];
   for (const num of named) {
     // A stream whose own entry is missing or free is never unpacked.
-    if (chain.type.get(num) !== 1) continue;
+    if (table.kindOf(num) !== 1) continue;
     for (const place of chain.placesOf(num)) {
-      const stream = streamHere(file, place);
+      const stream = streamHere(file, place, lengthOf);
       // A place that does not read as a stream here may still read in qpdf: every stream is then counted as in doubt.
       if (!stream) return doubtCount(file, tools, new Run(run.budget, run.cap));
       const steps = stepsOf(stream.dict);
       if (steps.over) return { kind: 'over', reason: steps.over };
       const objects = objectCount(stream.dict);
-      candidates.push({ num: stream.num, gen: stream.gen, dict: stream.dict, data: stream.data!, steps, bound: boundOf(stream.data!, steps, stream.doubt, objects), doubt: stream.doubt, encrypted });
+      candidates.push({ num: stream.num, gen: stream.gen, dict: stream.dict, data: stream.data, steps, bound: boundOf(stream.data, steps, stream.doubt, objects), doubt: stream.doubt, encrypted });
     }
   }
   return countCandidates(candidates, run, tools, encryptDict);
@@ -1235,21 +1482,60 @@ async function decrypted(candidate: Candidate, method: 'none' | 'RC4' | 'AESv2' 
 }
 
 /**
+ * Whether a candidate must be decrypted with the file's key before it is counted: an encrypted file's object stream
+ * that is read (not in doubt, not behind a filter qpdf reads no objects from) and does not name `/Crypt /Identity`.
+ */
+const needsKey = (candidate: Candidate) => candidate.encrypted && !candidate.steps.notUnpacked && !candidate.doubt && !candidate.steps.doubt && candidate.steps.crypt !== 'Identity';
+
+/**
  * Bounds first: when every object stream's bound fits with what is charged, nothing is unpacked. Otherwise streams are
  * counted largest bound first, until what is charged passes the budget (`over`) or it plus the bounds left fit
- * (`within`). An encrypted file stops with `needs-key` before the first stream that must be decrypted.
+ * (`within`). With no key yet, every stream that needs none is counted first; then, if the rest still need counting,
+ * the answer is `needs-key` with those streams, and its `resume` counts them with the key, as plain data when qpdf
+ * says the file is not encrypted (`'plain'`), or ends the count when qpdf could not open the file (no key).
  */
-async function countCandidates(candidates: Candidate[], run: Run, tools: OpeningTools, encryptDict: Map<string, Direct> | undefined, key?: OpeningKey | null): Promise<OpeningAnswer> {
+async function countCandidates(candidates: Candidate[], run: Run, tools: OpeningTools, encryptDict: Map<string, Direct> | undefined, key?: OpeningKey): Promise<OpeningAnswer> {
+  if (key !== undefined || !candidates.some(needsKey)) return answerOf(await countList(candidates, run, tools, encryptDict, key, 0));
+  const keyed = candidates.filter(needsKey);
+  const keyless = candidates.filter((each) => !needsKey(each));
+  const keyedBounds = keyed.reduce((sum, each) => sum + each.bound, 0);
+  // The streams that need no key, counted first with the keyed ones' bounds still owed (stage 2, code review M3).
+  const first = await countList(keyless, run, tools, encryptDict, undefined, keyedBounds);
+  if (first.kind === 'over' || first.settled) return answerOf(first);
+  if (run.units + keyedBounds <= run.budget / 4) return { kind: 'within', units: run.units + keyedBounds };
+  const units = run.units;
+  return {
+    kind: 'needs-key',
+    units,
+    resume: (given, resumed) => {
+      // qpdf could not open the file (no password, or a wrong one): it opens none of its object streams either.
+      if (given === undefined) return Promise.resolve({ kind: 'within', units });
+      const again = new Run(run.budget, run.cap);
+      again.units = units;
+      // qpdf opened it and says it is not encrypted: every stream is counted as plain data, never left uncounted.
+      const list = given === 'plain' ? keyed.map((each) => ({ ...each, encrypted: false })) : keyed;
+      return countList(list, again, resumed, encryptDict, given === 'plain' ? undefined : given, 0).then(answerOf);
+    },
+  };
+}
+
+/** A list's count as the count's answer (the `settled` mark is the list's own). */
+const answerOf = (counted: Awaited<ReturnType<typeof countList>>): OpeningAnswer => (counted.kind === 'within' ? { kind: 'within', units: counted.units } : counted);
+
+/**
+ * Counts `candidates` largest bound first, `owed` units of other streams' bounds still to come: `within` with
+ * `settled` when the bounds settle it, `within` when every stream is counted, or `over`.
+ */
+async function countList(candidates: Candidate[], run: Run, tools: OpeningTools, encryptDict: Map<string, Direct> | undefined, key: OpeningKey | undefined, owed: number): Promise<{ kind: 'within'; units: number; settled?: boolean } | { kind: 'over'; reason: OverReason }> {
   candidates.sort((a, b) => b.bound - a.bound);
   let boundsLeft = candidates.reduce((sum, each) => sum + each.bound, 0);
-  const over = (): OpeningAnswer => ({ kind: 'over', reason: run.over ?? 'units' });
-  /** Whether a candidate must be decrypted with the file's key before it is counted. */
-  const needsKey = (candidate: Candidate) => candidate.encrypted && !candidate.steps.notUnpacked && !candidate.doubt && !candidate.steps.doubt;
+  const over = () => ({ kind: 'over' as const, reason: run.over ?? 'units' });
   /** One candidate counted, decrypted first when it must be: false once the budget is passed. */
   const counted = async (candidate: Candidate): Promise<boolean> => {
     let data: Uint8Array | undefined = candidate.data;
     if (needsKey(candidate)) {
-      const method = cryptFor(candidate, encryptDict, key!);
+      // Never reached with no key (`countCandidates` asks for it first); fail closed if it were.
+      const method = key === undefined ? undefined : cryptFor(candidate, encryptDict, key);
       data = method === undefined ? undefined : await decrypted(candidate, method, key!, tools);
     }
     if (data === undefined || candidate.doubt || candidate.steps.doubt || candidate.steps.notUnpacked) return run.charge(candidate.bound);
@@ -1259,34 +1545,15 @@ async function countCandidates(candidates: Candidate[], run: Run, tools: Opening
   while (index < candidates.length) {
     // Settled by bounds (Build decision 3): what is charged and every bound left, an upper bound of qpdf's work, is the
     // file's count, which each opening spends; only when it is within a quarter of the budget, so four openings fit.
-    if (run.units + boundsLeft <= run.budget / 4) return { kind: 'within', units: run.units + boundsLeft };
-    const candidate = candidates[index]!;
-    if (needsKey(candidate)) {
-      if (key === undefined) {
-        const rest = candidates.slice(index);
-        const units = run.units;
-        return {
-          kind: 'needs-key',
-          units,
-          resume: (given, resumed) => {
-            // No key (the call failed): qpdf cannot open the file's objects either, so the count ends here.
-            if (!given) return Promise.resolve({ kind: 'within', units });
-            const again = new Run(run.budget, run.cap);
-            again.units = units;
-            return countCandidates(rest, again, resumed, encryptDict, given);
-          },
-        };
-      }
-      if (key === null) return { kind: 'within', units: run.units };
-    }
+    if (run.units + boundsLeft + owed <= run.budget / 4) return { kind: 'within', units: run.units + boundsLeft + owed, settled: true };
     // Small streams are counted several at a time (Build decision 12): each unpacking is asynchronous, and one at a
     // time a file of 100,000 small object streams spent most of its count waiting. A large stream is counted alone, so
     // at most one large decrypted copy is held at a time.
-    const group: Candidate[] = [candidate];
-    if (candidate.data.length <= smallStream)
+    const group: Candidate[] = [candidates[index]!];
+    if (group[0]!.data.length <= smallStream)
       while (group.length < smallGroup && index + group.length < candidates.length) {
         const next = candidates[index + group.length]!;
-        if (next.data.length > smallStream || (needsKey(next) && key === undefined)) break;
+        if (next.data.length > smallStream) break;
         group.push(next);
       }
     index += group.length;
@@ -1301,32 +1568,42 @@ async function countCandidates(candidates: Candidate[], run: Run, tools: Opening
 async function countOne(candidate: Candidate, data: Uint8Array, run: Run, tools: OpeningTools): Promise<boolean> {
   const { steps } = candidate;
   if (!run.charge(streamUnits + objectUnits * objectCount(candidate.dict))) return false;
-  const counter = new TokenCounter();
+  // A stream qpdf reads objects from (`/Type /ObjStm` with whole numbers for `/N` and `/First`) is counted object by
+  // object; any other (a cross-reference stream the scan found, or one qpdf refuses as an object stream) is counted
+  // as one run of tokens, which charges at least what qpdf does with it.
+  const { dict } = candidate;
+  const objectStream = nameIn(dict.get('Type')) === 'ObjStm' && isNumber(dict.get('N')) && Number.isInteger(dict.get('N')) && (dict.get('N') as number) >= 0 && isNumber(dict.get('First')) && Number.isInteger(dict.get('First'));
+  const reader = objectStream ? new ObjectStreamCounter(objectCount(dict), dict.get('First')) : new ObjectStreamCounter(0, 0);
+  const { counter } = reader;
   let charged = 0;
   const settle = () => {
     const units = counter.units - charged;
     charged = counter.units;
     return run.charge(units);
   };
+  // A header or object that does not read as qpdf parses it: the stream's bound in doubt (stage 2, code review M4).
+  const inDoubt = () => run.charge(boundOf(candidate.data, steps, true, objectCount(candidate.dict)));
   const undo = steps.columns > 0 ? new RowUndo(steps.columns) : undefined;
   const take = (chunk: Uint8Array): boolean => {
     if (!run.charge(chunk.length * byteUnits * steps.weight)) return false;
     if (undo) {
-      if (!undo.feed(chunk, (row) => (counter.feed(row), true))) return false;
-    } else counter.feed(chunk);
+      if (!undo.feed(chunk, (row) => reader.feed(row))) return false;
+    } else if (!reader.feed(chunk)) return false;
     return settle();
   };
+  if (reader.doubt) return inDoubt();
   if (steps.steps.length === 0) {
-    if (!take(data)) return false;
+    if (!take(data)) return reader.doubt ? inDoubt() : false;
   } else if (steps.steps.length === 1 && steps.steps[0] === 'Flate') {
     const unpacked = await unpackCounted(tools.start, data, take);
+    if (reader.doubt) return inDoubt();
     if (typeof unpacked === 'object') return run.charge(unpacked.notAccepted * steps.ratio * densestUnits * steps.weight);
     if (unpacked === 'stopped') return run.over === undefined;
   } else {
     // Other unpacking steps are not unpacked here: charged their bound (fail closed).
     return run.charge(candidate.bound);
   }
-  counter.end();
+  if (!reader.end()) return inDoubt();
   return settle();
 }
 
@@ -1342,12 +1619,16 @@ const wordType = 4;
  * included; never skipping ahead by a `/Length`) finds every stream that could be a cross-reference or object stream:
  * once a name spelled `N` and a name spelled `First` (any `#xx` spelling), or a name spelled `XRef` or `ObjStm`, have
  * been seen since the last stream found this way, the next `stream` keyword is one, whatever its dictionary says. Each
- * is counted as the walk counts a stream, largest bound first; one that does not unpack is charged its bound. When an
- * `Encrypt` name is seen anywhere in the file, every such stream but a cross-reference stream is ciphertext: one whose
- * `N G obj` header and dictionary read is decrypted with the key qpdf gives (the reading's one key call, `needs-key`),
- * as the walk decrypts its object streams, and with no key (no password, or a wrong one) qpdf opens none of the file's
- * objects, so the count ends; one whose header or dictionary does not read is charged its bound (Build decision 26). If
- * they fit, qpdf decides as before (`unreadable`).
+ * is counted as the walk counts a stream, largest bound first; one that does not unpack is charged its bound. A
+ * stream's data ends at its direct `/Length` only when `endstream` follows it; any other length (indirect, wrong or
+ * missing) runs the data to the file's end, in doubt (stage 2, M2). When an `Encrypt` name is seen anywhere in the
+ * file, every such stream but a cross-reference stream may be ciphertext: the streams that need no key are counted
+ * first, and the rest wait for the reading's one key call (`needs-key`). If qpdf gives a key, one whose `N G obj`
+ * header and dictionary read is decrypted with it, as the walk decrypts its object streams; if qpdf opened the file
+ * and says it is not encrypted (an `Encrypt` name with no encryption behind it), each is counted as plain data (stage
+ * 2, M3); with no key (no password, or a wrong one) qpdf opens none of the file's objects, so the count ends. One whose
+ * header or dictionary does not read is charged its bound (Build decision 26). If they fit, qpdf decides as before
+ * (`unreadable`).
  */
 async function doubtCount(file: Uint8Array, tools: OpeningTools, run: Run): Promise<OpeningAnswer> {
   let seen = 0;
@@ -1383,14 +1664,16 @@ async function doubtCount(file: Uint8Array, tools: OpeningTools, run: Run): Prom
     const read = lastHeaderEnd >= 0 ? dictionaryAt(file, skipSpace(file, lastHeaderEnd)) : undefined;
     const fits = read !== undefined && skipSpace(file, read[1]) === at;
     const dict = fits ? read[0] : new Map<string, Direct>();
-    const length = dict.get('Length');
-    const end = isNumber(length) && Number.isInteger(length) && length >= 0 && dataAt + length <= file.length && holds(file, skipSpace(file, dataAt + length), kwEndstream) ? dataAt + length : endstreamFrom(file, dataAt);
-    const data = file.subarray(dataAt, end);
+    // A direct length followed by `endstream`; anything else (an indirect length qpdf resolves through the table it
+    // rebuilds, a wrong one) runs to the file's end, in doubt (stage 2, security M2). The scan itself goes on from the
+    // next `endstream` either way.
+    const length = verifiedLength(file, dataAt, dict.get('Length'));
+    const data = file.subarray(dataAt, length === undefined ? file.length : dataAt + length);
     const steps = stepsOf(dict);
     if (steps.over) return { kind: 'over', reason: 'doubt' };
     const head = fits ? headerBefore(file, lastHeaderEnd - kwObj.length) : undefined;
-    found.push({ dict, data, steps, fits, isXref: nameIn(dict.get('Type')) === 'XRef', head });
-    at = end - 1;
+    found.push({ dict, data, steps, fits: fits && length !== undefined, isXref: nameIn(dict.get('Type')) === 'XRef', head });
+    at = (length === undefined ? endstreamFrom(file, dataAt) : dataAt + length) - 1;
   }
   // Whether the file is encrypted is known only once the whole file is scanned: an `Encrypt` name after a stream makes
   // that stream ciphertext as much as one before it.

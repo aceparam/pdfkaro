@@ -5,14 +5,15 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { deflateSync } from 'node:zlib';
+import { describe, expect, it, vi } from 'vitest';
 import { readEncryptAnswer } from '../../src/engines/encrypt-json';
 import { countOpening, readPdf } from '../../src/engines/inspect';
-import { openingBudget, readingOpenings } from '../../src/engines/opening';
+import { OpeningAllowance, openingBudget, readingOpenings } from '../../src/engines/opening';
 import { OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import type { EngineModule, EngineTools } from '../../src/engines/types';
 import { allTools, engineIds, options } from './engine-loads-helpers';
-import { a6, basePlain, buildPdf, dictShape, MiB, objstm, unitsOf } from './opening-helpers';
+import { a6, basePlain, buildPdf, dictShape, MiB, objstm, rc4V4A5, unitsOf } from './opening-helpers';
 import { inspect as repairInspect } from '../../src/engines/tools/repair-pdf';
 import { damagedCopy } from './repair-helpers';
 import { makeQpdf } from './stamp-helpers';
@@ -39,8 +40,10 @@ function capturing(base: EngineTools = allTools, visitor?: Uint8Array): { tools:
         if (key === 'write') return (path: string, data: Uint8Array) => ((holdsVisitor ||= same(data)), target.write(path, data));
         if (key === 'call')
           return (args: string[], ...rest: unknown[]) => {
-            calls.push([...args]);
-            if (holdsVisitor) onVisitor.push([...args]);
+            // An argument file (`@/args`, as `callWithArgumentFile` writes) is recorded by its arguments.
+            const all = args.flatMap((arg) => (arg.startsWith('@') ? new TextDecoder().decode(target.read(arg.slice(1))).trim().split('\n') : [arg]));
+            calls.push(all);
+            if (holdsVisitor) onVisitor.push(all);
             return (target.call as (...all: unknown[]) => unknown)(args, ...rest);
           };
         const value = Reflect.get(target, key, receiver) as unknown;
@@ -167,6 +170,57 @@ describe('encrypted object streams', () => {
   }, 60_000);
 });
 
+/** The most zeros in one `/Crypt /Identity` object stream whose count stays within one opening's budget, by halving. */
+async function identityJustUnder(): Promise<{ file: Uint8Array; pad: number }> {
+  let low = MiB;
+  let high = 16 * MiB;
+  while (high - low > low >> 6) {
+    const mid = (low + high) >> 1;
+    const file = rc4V4A5(1, mid, 'Identity');
+    const answer = await unitsWith(file, undefined);
+    if (answer.kind === 'within' && answer.units <= openingBudget(file.length)) low = mid;
+    else high = mid;
+  }
+  return { file: rc4V4A5(1, low, 'Identity'), pad: low };
+}
+
+describe('an RC4 V 4 file whose object streams carry /Crypt /Identity (stage 2, security S-1)', () => {
+  it('qpdf 12.2 decrypts each object stream by its /DecodeParms /Name: /Identity not at all, /StdCF with RC4, none with the file\'s RC4', async () => {
+    for (const [crypt, reads] of [['Identity', true], ['StdCF', true], ['none', false]] as const) {
+      const qpdf = await makeQpdf();
+      qpdf.write('/in.pdf', rc4V4A5(2, 1000, crypt, '<< /Marker 42 >>'));
+      const shown = qpdf.call(['--show-object=11', '/in.pdf']);
+      // `none` stores the data unencrypted, so the file's RC4 garbles it and qpdf cannot read the object.
+      expect(shown.code === 0 && shown.out.trim() === '<< /Marker 42 >>', crypt).toBe(reads);
+      expect(qpdf.call(['--check', '/in.pdf']).code === 0, crypt).toBe(reads);
+    }
+  });
+
+  it('is over by its count with 40 streams of 128 MiB, with no key call (no stream needs the key)', async () => {
+    const { calls, tools } = capturing();
+    const file = rc4V4A5(40, 128 * MiB, 'Identity');
+    const qpdf = (await tools.qpdf!()) as Qpdf;
+    qpdf.write('/in.pdf', file);
+    expect((await countOpening(qpdf, file, [], tools, { budgets: readingOpenings })).kind).toBe('over');
+    expect(calls).toEqual([]);
+    expect((await readPdf(file, undefined, allTools)).outcome).toEqual({ kind: 'unsupported', reason: 'too-many-parts' });
+  }, 120_000);
+
+  it('is within when built just under its budget, counted as plain; /StdCF gives the same units', async () => {
+    const { file, pad } = await identityJustUnder();
+    const identity = (await unitsWith(file, undefined)) as { kind: string; units: number };
+    expect(identity.kind).toBe('within');
+    expect(identity.units).toBeGreaterThan(0.95 * openingBudget(file.length));
+    expect((await readPdf(file, undefined, allTools)).outcome.kind).toBe('ready');
+    const stdcf = (await unitsWith(rc4V4A5(1, pad, 'StdCF'), undefined)) as { kind: string; units: number };
+    expect(stdcf.kind).toBe('within');
+    expect(Math.abs(stdcf.units - identity.units)).toBeLessThan(10_000);
+    // Failing first: a walk that applies the file's RC4 to every object stream (the `none` file is what it would read)
+    // garbles the data, and the stream is charged its bound: over.
+    expect((await unitsWith(rc4V4A5(1, pad, 'none'), undefined)).kind).toBe('over');
+  }, 300_000);
+});
+
 describe('the reading', () => {
   it.each([['A6', a6], ['DICT', () => dictShape(200_000)]])('%s: too many parts, with no qpdf call', async (_, make) => {
     const { tools, calls } = capturing();
@@ -276,12 +330,18 @@ describe('Compress PDF past its openings', () => {
     }
     return file;
   }
-  async function job(file: Uint8Array) {
-    const engine = (await import('../../src/engines/tools/compress-pdf.ts')) as EngineModule;
+  async function job(file: Uint8Array, id: 'compress-pdf' | 'compress-to-target' = 'compress-pdf') {
+    const engine = (await import(`../../src/engines/tools/${id}.ts`)) as EngineModule;
     const { tools, instances } = capturing();
     const stages: string[] = [];
-    await engine.run([file], { ...options['compress-pdf']!(1), passwords: [] }, (progress) => stages.push((progress as { stage: string }).stage), tools);
-    return { instances: instances(), kept: stages.includes('kept') };
+    const started = performance.now();
+    const outputs = await engine.run([file], { ...options[id]!(1), passwords: [] }, (progress) => stages.push((progress as { stage: string }).stage), tools);
+    return { instances: instances(), kept: stages.includes('kept'), outputs, ms: performance.now() - started };
+  }
+  async function checked(output: Uint8Array): Promise<number> {
+    const qpdf = await makeQpdf();
+    qpdf.write('/out.pdf', output);
+    return qpdf.call(['--check', '/out.pdf']).code;
   }
 
   it('reads every batch of a file that costs little to open (the positive control)', async () => {
@@ -298,7 +358,103 @@ describe('Compress PDF past its openings', () => {
     expect(done.kept).toBe(true);
     // The listing, at most 8 openings in all, and the final write.
     expect(done.instances).toBeLessThan(1 + pictures / 200 + 1);
+    // The file is written, passes qpdf's check, and the job ends under 30 s (about 5 s in Node).
+    for (const output of done.outputs) expect(await checked(output)).toBe(0);
+    expect(done.ms).toBeLessThan(30_000);
   }, 120_000);
+
+  it('Compress to a target size on the same file: no more than 8 budgets, a file or none as its rules say, under 30 s', async () => {
+    const file = await nearBudget(0.85);
+    const spend = vi.spyOn(OpeningAllowance.prototype, 'spend');
+    try {
+      const done = await job(file, 'compress-to-target');
+      const spent = spend.mock.results.filter((result) => result.type === 'return' && result.value === true).length;
+      // One opening costs about 0.85 of a budget: at most 8 budgets is at most 9 openings.
+      expect(spent).toBeLessThanOrEqual(9);
+      expect(done.outputs.length).toBeLessThanOrEqual(1);
+      for (const output of done.outputs) expect(await checked(output)).toBe(0);
+      expect(done.ms).toBeLessThan(30_000);
+    } finally {
+      spend.mockRestore();
+    }
+  }, 120_000);
+});
+
+describe('a reading near its budget that must read raw data in several calls (stage 2, PM and code review)', () => {
+  // `streams` drawings of 100 bytes that do not pack, each behind `[/FlateDecode]`: their dictionary bound passes the
+  // re-pack budget, so their raw data is read in calls of 2,000 ids, each an opening of the visitor's bytes; each
+  // opening is made to cost `share` of one budget.
+  const noise = (seed: number) => {
+    const bytes = Buffer.alloc(100);
+    let state = seed >>> 0;
+    for (let i = 0; i < bytes.length; i++) {
+      state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+      bytes[i] = state >>> 24;
+    }
+    return deflateSync(bytes);
+  };
+  // The cost comes from a dictionary of one repeated key (about 1,700 units a byte, kept as one entry by qpdf), so
+  // qpdf's memory stays small while each opening costs near its budget.
+  const shape = (streams: number, keys: number) =>
+    buildPdf({
+      plain: [
+        [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+        [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+        [3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [${Array.from({ length: streams }, (_, i) => `${100 + i} 0 R`).join(' ')}] >>`],
+        ...Array.from({ length: streams }, (_, i): [number, string] => {
+          const data = noise(i + 1);
+          return [100 + i, `<< /Filter [/FlateDecode] /Length ${data.length} >>\nstream\n${data.toString('latin1')}\nendstream`];
+        }),
+      ],
+      streams: [objstm(10, [[11, `<< ${'/a 1 '.repeat(keys)}>>`]])],
+    });
+  /** The shape with the most keys whose count stays within `share` of one opening's budget, by halving. */
+  async function costing(streams: number, share: number): Promise<Uint8Array> {
+    const fits = async (keys: number) => {
+      const file = shape(streams, keys);
+      const units = await unitsOf(file);
+      return typeof units === 'number' && units <= share * openingBudget(file.length);
+    };
+    let low = 0;
+    let high = 1 << 22;
+    while (high - low > Math.max(1, low >> 8)) {
+      const mid = (low + high) >> 1;
+      if (await fits(mid)) low = mid;
+      else high = mid;
+    }
+    return shape(streams, low);
+  }
+  const rawReads = (calls: string[][]) => calls.filter((args) => args.includes('--json-stream-data=file')).length;
+  const packed = { kind: 'unsupported', reason: 'too-many-parts' };
+
+  it('reads raw data within 4 budgets, and is turned away when one more call would pass them', async () => {
+    // 3,000 drawings: the page count, the listing and 2 raw reads (4 openings, each 0.9 of a budget).
+    const two = await costing(3_000, 0.9);
+    expect(await unitsOf(two)).toBeGreaterThan(0.85 * openingBudget(two.length));
+    const fits = capturing();
+    expect((await readPdf(two, undefined, fits.tools)).outcome.kind).toBe('ready');
+    expect(rawReads(fits.calls)).toBe(2);
+    // 5,000 drawings: a third raw read would be a fifth opening, past 4 budgets: too many parts, no third call.
+    const three = await costing(5_000, 0.9);
+    const past = capturing();
+    expect((await readPdf(three, undefined, past.tools)).outcome).toEqual(packed);
+    expect(rawReads(past.calls)).toBe(2);
+    // Positive control: costing little, the same 5,000 drawings are read in 3 calls and are ready.
+    const cheap = capturing();
+    expect((await readPdf(await costing(5_000, 0), undefined, cheap.tools)).outcome.kind).toBe('ready');
+    expect(rawReads(cheap.calls)).toBe(3);
+  }, 300_000);
+
+  it.each(['flatten-pdf', 'fill-pdf-form', 'repair-pdf'])('%s: its own opening at reading spends from the same allowance', async (id) => {
+    const engine = (await import(`../../src/engines/tools/${id}.ts`)) as EngineModule;
+    // The plain reading's 4 openings fit; the engine's own fifth does not: too many parts.
+    const near = await costing(3_000, 0.9);
+    expect((await readPdf(near, undefined, allTools)).outcome.kind).toBe('ready');
+    expect(await engine.inspect!(near, undefined, allTools)).toEqual(packed);
+    // Positive control: costing less, the engine's own opening fits.
+    const control = await engine.inspect!(await costing(3_000, 0.5), undefined, allTools);
+    expect(control).not.toEqual(packed);
+  }, 300_000);
 });
 
 describe('tiered doubt on a damaged file (Build decision 26)', () => {

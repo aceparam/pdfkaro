@@ -6,8 +6,8 @@ The job SHALL count the file at its start and spend at most 8 budgets on qpdf ca
 
 #### Scenario: Many pictures in a packed file
 
-- **WHEN** Compress PDF is run on a crafted file that counts just under its budget and holds 2,000 candidate pictures
-- **THEN** the job stops fetching batches at 8 budgets, writes the file, shows the kept note first, ends within a same-run bound under 30 s, and the output passes `qpdf --check`
+- **WHEN** Compress PDF is run on a crafted file that counts at 85% of its budget and holds 2,000 candidate pictures
+- **THEN** the job stops fetching batches within 8 budgets, writes the file, gives the kept note, ends in under 30 s in Node, and every output passes `qpdf --check`; with a cheap count it reads every batch
 
 #### Scenario: Ordinary files
 

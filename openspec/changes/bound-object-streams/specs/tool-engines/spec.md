@@ -17,7 +17,7 @@ Every tool that reads PDFs SHALL count, in its own code, the work qpdf would do 
 #### Scenario: Chained cross-reference streams and many entries
 
 - **WHEN** a tool reads a 5.2 MB file whose 40 cross-reference streams each unpack to 128 MiB, or a 1.1 MB file of 40 cross-reference streams of a million entries each
-- **THEN** the reading outcome is unsupported, too large inside to check, within the same bound (21.2 s and 6.4 s on `main`)
+- **THEN** the reading outcome is unsupported, too large inside to check, within the same bound (21.2 s and 6.4 s on `main`); a file of 40 cross-reference sections that each hold 17 million free entries is over the entry cap
 
 #### Scenario: A predictor or a filter chain behind an object stream
 
@@ -26,8 +26,8 @@ Every tool that reads PDFs SHALL count, in its own code, the work qpdf would do 
 
 #### Scenario: Ordinary files
 
-- **WHEN** every tool reads every file in `tests/fixtures/`, the five real forms and their packed copies, the 110 MB file, the 120,000-page file and its packed copy, the 585,000-dictionary file, and the protected copies named in the design
-- **THEN** every outcome and page count is what it was before this change, each file charges no more than 75% of its budget, and every engine on every fixture gives the output it gave before (trailer `/ID` aside, `Date.now` fixed)
+- **WHEN** every tool reads every file in `tests/fixtures/` except `compress-json-bomb.pdf` (a crafted file, now turned away), the five real forms and their packed copies, the 110 MB file, the 120,000-page file and its packed copy, the 585,000-dictionary file, and the protected copies named in the design
+- **THEN** every outcome and page count is what it was before this change, each file charges no more than 75% of its budget, and every engine on every fixture except `compress-json-bomb.pdf` gives the output it gave before (trailer `/ID` aside, `Date.now` fixed; Compress PDF's encrypted outputs compared once decrypted)
 
 #### Scenario: The reading's qpdf instance
 
@@ -101,8 +101,8 @@ Where the count cannot read the chain, it SHALL scan the raw bytes everywhere, i
 
 #### Scenario: A damaged encrypted file holding object streams
 
-- **WHEN** a file's chain cannot be read, it is encrypted, and it holds object streams
-- **THEN** each object stream is charged its bound, as its data cannot be decrypted without a key, and the file is turned away as too large inside to check unless those bounds fit
+- **WHEN** a file's chain cannot be read, it is encrypted, it holds object streams, and no key is known (no password, or a wrong one)
+- **THEN** the streams that need no key are counted first; the rest wait for the reading's one key call, and with no key qpdf opens none of the file's objects, so the reading asks for the password as before; with the password each such stream whose header and dictionary read is decrypted and counted, and one that does not read is charged its bound
 
 #### Scenario: A damaged file holding a large object stream
 
@@ -124,8 +124,8 @@ For an encrypted file the count SHALL charge the cross-reference streams first; 
 
 #### Scenario: With the password
 
-- **WHEN** a tool reads encrypted copies of the 40-stream file (AES-256 and RC4) with their password
-- **THEN** each is turned away as too large inside to check within the bound of the first requirement
+- **WHEN** a tool reads AES-256 and RC4 copies, written by qpdf, of a file over its count (the catalog names an array of a million numbers in an object stream) with their password
+- **THEN** each is turned away as too large inside to check, within 1.5 times a same-run reference plus 0.2 s, under 3 s in Node
 
 #### Scenario: Without the password
 
@@ -144,8 +144,13 @@ For an encrypted file the count SHALL charge the cross-reference streams first; 
 
 #### Scenario: Per-stream crypt filters
 
-- **WHEN** a tool reads an RC4 copy of the 40-stream file whose object streams each carry `/Crypt` with `/Identity`
-- **THEN** each object stream is counted as plain data, as qpdf reads it, and the file is turned away as too large inside to check; built just under its budget, it reads as before this change
+- **WHEN** a tool reads an RC4 V 4 copy of the 40-stream file whose object streams each carry `/Crypt` with `/DecodeParms /Name /Identity`
+- **THEN** each object stream is counted as plain data, as qpdf 12.2 reads it (pinned: `/Identity` is not decrypted, `/StdCF` is), and the file is turned away as too large inside to check with no qpdf call, within the bound of the first requirement; built just under its budget, it reads as ready
+
+#### Scenario: An encryption dictionary that is not one
+
+- **WHEN** a file's trailer gives `/Encrypt null`, or an `Encrypt` name appears where qpdf finds no encryption
+- **THEN** the count does not switch off: the file is counted as a plain file, and a file over its count is turned away as too large inside to check
 
 #### Scenario: The key call in jobs
 
@@ -163,13 +168,13 @@ One opening allowance SHALL be made per reading or job and passed as a parameter
 
 #### Scenario: A reading near its budget
 
-- **WHEN** a file charges just under its budget and the re-pack count would read raw data in many calls
-- **THEN** no more than 4 budgets are spent, and the file is turned away as too large inside to check if more reads were needed
+- **WHEN** a file charges about 90% of its budget and the re-pack count needs raw data from more than two calls
+- **THEN** the reading makes two raw reads, no more than 4 budgets are spent, and the file is turned away as too large inside to check; the same file with a cheap count makes every raw read it needs and reads as ready
 
 #### Scenario: Engines that open the file at reading
 
-- **WHEN** Flatten PDF, Fill a form and Repair PDF read a file
-- **THEN** their own openings spend from the same allowance
+- **WHEN** Flatten PDF, Fill a form and Repair PDF read a file that charges about 90% of its budget, which a plain reading accepts
+- **THEN** their own openings spend from the same allowance, and the file is turned away as too large inside to check; at about 50% it is not
 
 #### Scenario: A job given a file that is over
 
@@ -183,8 +188,8 @@ One opening allowance SHALL be made per reading or job and passed as a parameter
 
 #### Scenario: Every opening is listed
 
-- **WHEN** the capture test runs every engine's reading and job on every fixture and crafted shape
-- **THEN** it lists every opening of the visitor's bytes and of each output, and fails if any opening of the visitor's bytes does not spend from the allowance
+- **WHEN** the capture test runs every PDF engine's reading and job on `text.pdf`, `pages-500.pdf`, `fill-kinds.pdf`, `compress-password.pdf` with its password and `damaged-xref.pdf`
+- **THEN** every qpdf call naming a path that holds the visitor's bytes spends one opening from the allowance, and a stand-in job that opens the file once more without spending is caught
 
 #### Scenario: Files with nothing to count
 
@@ -197,8 +202,8 @@ The count SHALL run in the tool worker with the browser's own decompressor and W
 
 #### Scenario: The no-upload and uniform-requests tests
 
-- **WHEN** the tests pick the 40-stream file, its encrypted copy, Protect's output of `pages-500.pdf` and a ready file on every PDF tool page
-- **THEN** the site files fetched after each pick are the same as before this change, nothing is stored, and no request carries the file, its name, its password or its key
+- **WHEN** the browser tests pick the 40-stream file, a dense file and two ready files on Rotate PDF and Compress PDF, and on Remove a password an encrypted file over its count and Protect's outputs of the 120,000-page file and of `pages-500.pdf`, each with its password, the last run through to its download
+- **THEN** nothing is stored, the page and worker consoles are empty, and no request carries the file, its name, its password or its key (hex or base64); the uniform-requests test, unchanged, still passes on every PDF tool page
 
 #### Scenario: Engines do not use Web Crypto themselves
 
