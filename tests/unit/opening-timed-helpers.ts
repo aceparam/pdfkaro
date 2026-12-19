@@ -5,7 +5,9 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPdf } from '../../src/engines/inspect';
+import { estimateListing } from '../../src/engines/listing-estimate';
 import { countOpening, openingBudget } from '../../src/engines/opening';
+import { plainCopy } from '../../src/engines/plain';
 import type { EngineTools } from '../../src/engines/types';
 import { allTools } from './engine-loads-helpers';
 import { openingTools } from './opening-helpers';
@@ -46,9 +48,26 @@ export const reading = (file: Uint8Array, password?: string, tools: EngineTools 
 export const withoutCount: EngineTools = (() => {
   // With no `inflateStream` the opening count makes no count (Build decision 2); the estimate and the re-pack count
   // then make none either, so this is `main`'s path less those two, which only make it quicker.
-  const { inflateStream: _inflate, decryptAesCbc: _decrypt, ...rest } = allTools;
+  const rest: EngineTools = { ...allTools };
+  delete rest.inflateStream;
+  delete rest.decryptAesCbc;
   return rest;
 })();
+
+/**
+ * `main`'s reading of `file`, timed in this run: the reading with no opening count (`withoutCount`) plus the early
+ * estimate it then skips (which `main` ran on files read with no password), best of two.
+ */
+export async function mainPath(file: Uint8Array, password?: string): Promise<{ ms: number; kind: string }> {
+  const read = await reading(file, password, withoutCount);
+  const estimate = password === undefined ? (await best(() => estimateListing(file, 64 * 1024 * 1024, openingTools.start))).ms : 0;
+  return { ms: read.ms + estimate, kind: read.result.outcome.kind };
+}
+
+/** qpdf's own opening of `file`: a plain copy with no opening count (`withoutCount`), once. */
+export async function qpdfOpening(file: Uint8Array): Promise<number> {
+  return (await best(() => plainCopy(withoutCount, file, undefined), 1)).ms;
+}
 
 /** One line of figures, written to OPENING_TIMED_LOG when it is set. */
 export function record(name: string, figures: Record<string, number | string>): void {

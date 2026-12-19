@@ -5,8 +5,6 @@
 // written without the option too. Imports nothing from repack.ts, so it runs against main to fail first.
 
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
 import { run as compressRun } from '../../src/engines/tools/compress-pdf';

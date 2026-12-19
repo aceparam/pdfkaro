@@ -147,7 +147,8 @@ describe('encrypted object streams', () => {
   it('turns a large encrypted object stream away with no AES step (charged its bound)', async () => {
     const plain = await qpdfWrite(counted(), ['--object-streams=preserve']);
     const locked = await qpdfWrite(plain, ['--object-streams=preserve', ...encryptions.aes_256]);
-    const { decryptAesCbc: _, ...without } = allTools;
+    const without: EngineTools = { ...allTools };
+    delete without.decryptAesCbc;
     expect(await unitsWith(locked, 'u', without)).toMatchObject({ kind: 'over' });
   });
 

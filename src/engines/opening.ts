@@ -24,7 +24,13 @@
 import { unpack } from './listing-estimate';
 import { maxPredictorRow } from './stream-filters';
 import type { EngineTools, InflateStart } from './types';
-import { byteClass, hexValue, holds, kwEndstream, kwObj, kwStartxref, kwStream, kwTrailer, kwXref, maxSections, objHeaderAt, RowUndo, skipSpace, wholeAt } from './xref';
+import { byteClass as sharedByteClass, hexValue as sharedHexValue, holds, kwEndstream, kwObj, kwStartxref, kwStream, kwTrailer, kwXref, maxSections, objHeaderAt, RowUndo, skipSpace, wholeAt } from './xref';
+
+// Local names for the two tables every byte is looked up in: Vitest's module runner reads an imported name through a
+// getter on each use, which made the count's byte loops about seven times slower in Node tests than in the built
+// worker, where the bundler binds them directly.
+const byteClass: Uint8Array = sharedByteClass;
+const hexValue: Int8Array = sharedHexValue;
 
 /** Units charged for each unpacked byte, before its predictor weight. */
 export const byteUnits = 16;
@@ -474,7 +480,33 @@ export class TokenCounter {
   #deep = 0;
 
   feed(chunk: Uint8Array): void {
-    for (let i = 0; i < chunk.length; i++) this.#byte(chunk[i]!);
+    const length = chunk.length;
+    let i = 0;
+    while (i < length) {
+      // Runs that change nothing are skipped in tight loops (whitespace between tokens, the rest of a regular token,
+      // a string's, a hex string's or a comment's plain bytes): what `#byte` does with each such byte is return.
+      if (this.#deep === 0 && this.#pendingAngle === 0) {
+        const state = this.#state;
+        if (state === 0) while (i < length && byteClass[chunk[i]!] === 1) i++;
+        else if (state === 1) while (i < length && byteClass[chunk[i]!] === 0) i++;
+        else if (state === 3 && !this.#escape)
+          while (i < length) {
+            const byte = chunk[i]!;
+            if (byte === 92 || byte === 40 || byte === 41) break;
+            i++;
+          }
+        else if (state === 4) while (i < length && chunk[i] !== 62) i++;
+        else if (state === 5)
+          while (i < length) {
+            const byte = chunk[i]!;
+            if (byte === 10 || byte === 13) break;
+            i++;
+          }
+        if (i >= length) break;
+      }
+      this.#byte(chunk[i]!);
+      i++;
+    }
   }
 
   /** Ends the data: a token in progress is counted. */
@@ -916,7 +948,7 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
 
   // A cross-reference stream's entries are charged (qpdf decodes each from its rows); a classic table's only count
   // towards the cap (design decision 2: a file of classic tables alone is charged nothing).
-  const add = (num: number, kind: number, a: number, inSection: Set<number>, charged: boolean): boolean => {
+  const add = (num: number, kind: number, a: number, charged: boolean): boolean => {
     run.entries++;
     if (run.entries > run.cap) {
       run.over = 'entries';
@@ -932,10 +964,11 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
       if (!set) places.set(num, (set = new Set()));
       set.add(a);
     }
-    if (inSection.has(num) || type.has(num)) return true;
-    inSection.add(num);
+    // The first entry for a number wins, within a section and across sections (newest first), so one map does both.
+    if (type.has(num)) return true;
     type.set(num, kind);
-    field.set(num, a);
+    // Only entries in use are read back (an offset, or an object stream's number).
+    if (kind !== 0) field.set(num, a);
     return true;
   };
 
@@ -944,7 +977,6 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
     if (seen.has(at) || sections >= maxSections) return 'unreadable';
     seen.add(at);
     sections++;
-    const inSection = new Set<number>();
     let dict: Map<string, Direct>;
     if (holds(file, at, kwXref)) {
       const table = tableAt(file, at);
@@ -964,7 +996,7 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
           }
           const kind = file[e + 17];
           if (kind !== 110 && kind !== 102) return 'unreadable';
-          if (!add(from + k, kind === 110 ? 1 : 0, offset, inSection, false)) return refused ? done() : 'over';
+          if (!add(from + k, kind === 110 ? 1 : 0, offset, false)) return refused ? done() : 'over';
         }
       }
       const stm = dict.get('XRefStm');
@@ -1014,7 +1046,7 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
         let a = 0;
         for (let i = 0; i < w0; i++) kind = kind * 256 + row[i]!;
         for (let i = w0; i < w0 + w1; i++) a = a * 256 + row[i]!;
-        if (!add(num, kind, a, inSection, true)) return (stop = true), false;
+        if (!add(num, kind, a, true)) return (stop = true), false;
         num++;
         left--;
         return true;
@@ -1085,6 +1117,10 @@ export async function chainTable(file: Uint8Array, start: InflateStart): Promise
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The count.
+
+/** A stream of at most this many packed bytes is small: counted in groups of up to `smallGroup` at a time. */
+const smallStream = 64 * 1024;
+const smallGroup = 32;
 
 /** One object stream to count: where it is, its dictionary, data and steps, and its bound. */
 type Candidate = { num: number; gen: number; dict: Map<string, Direct>; data: Uint8Array; steps: Steps; bound: number; doubt: boolean; encrypted: boolean };
@@ -1186,14 +1222,26 @@ async function decrypted(candidate: Candidate, method: 'none' | 'RC4' | 'AESv2' 
 async function countCandidates(candidates: Candidate[], run: Run, tools: OpeningTools, encryptDict: Map<string, Direct> | undefined, key?: OpeningKey | null): Promise<OpeningAnswer> {
   candidates.sort((a, b) => b.bound - a.bound);
   let boundsLeft = candidates.reduce((sum, each) => sum + each.bound, 0);
-  for (let index = 0; index < candidates.length; index++) {
+  const over = (): OpeningAnswer => ({ kind: 'over', reason: run.over ?? 'units' });
+  /** Whether a candidate must be decrypted with the file's key before it is counted. */
+  const needsKey = (candidate: Candidate) => candidate.encrypted && !candidate.steps.notUnpacked && !candidate.doubt && !candidate.steps.doubt;
+  /** One candidate counted, decrypted first when it must be: false once the budget is passed. */
+  const counted = async (candidate: Candidate): Promise<boolean> => {
+    let data: Uint8Array | undefined = candidate.data;
+    if (needsKey(candidate)) {
+      const method = cryptFor(candidate, encryptDict, key!);
+      data = method === undefined ? undefined : await decrypted(candidate, method, key!, tools);
+    }
+    if (data === undefined || candidate.doubt || candidate.steps.doubt || candidate.steps.notUnpacked) return run.charge(candidate.bound);
+    return countOne(candidate, data, run, tools);
+  };
+  let index = 0;
+  while (index < candidates.length) {
     // Settled by bounds (Build decision 3): what is charged and every bound left, an upper bound of qpdf's work, is the
     // file's count, which each opening spends; only when it is within a quarter of the budget, so four openings fit.
     if (run.units + boundsLeft <= run.budget / 4) return { kind: 'within', units: run.units + boundsLeft };
     const candidate = candidates[index]!;
-    boundsLeft -= candidate.bound;
-    let data: Uint8Array | undefined = candidate.data;
-    if (candidate.encrypted && !candidate.steps.notUnpacked && !candidate.doubt && !candidate.steps.doubt) {
+    if (needsKey(candidate)) {
       if (key === undefined) {
         const rest = candidates.slice(index);
         const units = run.units;
@@ -1210,16 +1258,23 @@ async function countCandidates(candidates: Candidate[], run: Run, tools: Opening
         };
       }
       if (key === null) return { kind: 'within', units: run.units };
-      const method = cryptFor(candidate, encryptDict, key);
-      data = method === undefined ? undefined : await decrypted(candidate, method, key, tools);
     }
-    if (data === undefined || candidate.doubt || candidate.steps.doubt || candidate.steps.notUnpacked) {
-      if (!run.charge(candidate.bound)) return { kind: 'over', reason: run.over ?? 'units' };
-      continue;
-    }
-    if (!(await countOne(candidate, data, run, tools))) return { kind: 'over', reason: run.over ?? 'units' };
+    // Small streams are counted several at a time (Build decision 12): each unpacking is asynchronous, and one at a
+    // time a file of 100,000 small object streams spent most of its count waiting. A large stream is counted alone, so
+    // at most one large decrypted copy is held at a time.
+    const group: Candidate[] = [candidate];
+    if (candidate.data.length <= smallStream)
+      while (group.length < smallGroup && index + group.length < candidates.length) {
+        const next = candidates[index + group.length]!;
+        if (next.data.length > smallStream || (needsKey(next) && key === undefined)) break;
+        group.push(next);
+      }
+    index += group.length;
+    for (const each of group) boundsLeft -= each.bound;
+    const results = await Promise.all(group.map(counted));
+    if (results.includes(false) || run.over !== undefined) return over();
   }
-  return run.units <= run.budget ? { kind: 'within', units: run.units } : { kind: 'over', reason: run.over ?? 'units' };
+  return run.units <= run.budget ? { kind: 'within', units: run.units } : over();
 }
 
 /** Counts one object stream's unpacked data with the tokenizer: true while within the budget. */
