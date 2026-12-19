@@ -250,7 +250,8 @@ describe('pdf-lib’s decoded picture, as the decode path reads it (decision 1)'
         expect(image.alphaChannel).toBeInstanceOf(Uint8Array);
         expect((image.alphaChannel as Uint8Array).length).toBe(embedder.width * embedder.height);
       }
-    });
+      // huge.png is decoded in full by pdf-lib: about 2 s alone, past Vitest's 5 s default under CI's parallel load.
+    }, 30_000);
   }
 });
 
