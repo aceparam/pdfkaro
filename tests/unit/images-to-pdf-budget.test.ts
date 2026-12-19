@@ -35,7 +35,7 @@ function watched() {
   }
   const start: InflateStart = () => {
     counts.starts += 1;
-    return new DecompressionStream('deflate');
+    return new DecompressionStream('deflate') as unknown as ReturnType<InflateStart>;
   };
   const decode = PdfLib.PngEmbedder.for.bind(PdfLib.PngEmbedder);
   const tools: EngineTools = {

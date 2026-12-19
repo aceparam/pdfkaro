@@ -130,7 +130,7 @@ export function countedTools(): { tools: EngineTools; starts: () => number; infl
   }
   const start: InflateStart = () => {
     starts += 1;
-    return new DecompressionStream('deflate');
+    return new DecompressionStream('deflate') as unknown as ReturnType<InflateStart>;
   };
   return {
     tools: { ...allTools, fflate: async () => ({ Inflate: CountedInflate, Deflate }), inflateStream: async () => ({ start }) },
@@ -140,7 +140,7 @@ export function countedTools(): { tools: EngineTools; starts: () => number; infl
 }
 
 /** Node's decompressor as `start`. */
-export const nodeStart: InflateStart = () => new DecompressionStream('deflate');
+export const nodeStart: InflateStart = () => new DecompressionStream('deflate') as unknown as ReturnType<InflateStart>;
 
 /** Reads a big-endian Adler-32 of `data`. */
 export function adler32(data: Uint8Array): number {

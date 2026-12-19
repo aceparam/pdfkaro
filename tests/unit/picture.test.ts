@@ -599,6 +599,7 @@ describe('a picture chosen for an option (pictureOutcome)', () => {
     'huge.png': ready(256_000_000),
     'p3.icc': damaged,
     'p3.jpg': ready(20_000),
+    'palette-escapes.png': ready(2048),
     'palette.png': ready(9600),
     'profile.png': ready(20_000),
     'progressive.jpg': ready(76_800),

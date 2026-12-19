@@ -305,7 +305,7 @@ describe('the passed-through path (task 2.3)', () => {
       const job = new PngJob(header.charged);
       const charged = pngUnits(header);
       const decoded = embed(bytes, nodeStart, job);
-      const result = await decoded.catch((error: unknown) => error);
+      const result: Error | Awaited<typeof decoded> = await decoded.catch((error: unknown) => error as Error);
       // The decode path ran (pdf-lib may still refuse a picture with a bad row), and the job was charged the difference.
       if (result instanceof Error) expect(result.message).not.toMatch(/budget/);
       else expect(result.decode).toHaveBeenCalledTimes(1);

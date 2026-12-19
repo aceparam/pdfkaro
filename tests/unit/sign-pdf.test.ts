@@ -1181,6 +1181,7 @@ const outcomesBefore: Record<string, unknown> = {
   'huge.png': { kind: 'ready', pixels: 256_000_000 },
   'p3.icc': { kind: 'damaged' },
   'p3.jpg': { kind: 'ready', pixels: 20_000 },
+  'palette-escapes.png': { kind: 'ready', pixels: 2_048 }, // added by bound-png-embedding, not on main
   'palette.png': { kind: 'ready', pixels: 9_600 },
   'profile.png': { kind: 'ready', pixels: 20_000 },
   'progressive.jpg': { kind: 'ready', pixels: 76_800 },

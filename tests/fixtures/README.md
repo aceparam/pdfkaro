@@ -115,6 +115,7 @@ b.save('scan-g4.tif', 'TIFF', compression='group4')
 | `grey-profile.png` | A greyscale PNG with a grey `iCCP` profile |
 | `alpha.png` | 8-bit RGBA with see-through and half see-through parts |
 | `palette.png`, `grey16.png`, `animated.png` | A palette PNG, 16-bit grey, and an animated PNG whose default picture is red and second frame blue |
+| `palette-escapes.png` | A 2-bit palette PNG of 64 by 32 with three colours whose bytes are `(`, `)`, `\`, CR and LF; Image to PDF keeps its own data and writes the palette in hex, padded to four colours |
 | `details.png` | Marker texts in `tEXt`, `iTXt`, `zTXt` and `eXIf` (camera and GPS) |
 | `small.png` | 300 by 200 |
 | `huge.png` | Claims 16,000 by 16,000 pixels of grey, all zero; 243 KB |
@@ -467,13 +468,14 @@ Each picture was converted in Node with the same pdf-lib the browser gets (`test
 | `bad-profile.jpg`, `bad-profile.png`, `bomb-profile.png` | Converted, as `/DeviceRGB`, with no profile |
 | `grey-profile.png` | Stored as RGB with no profile; passes `qpdf --check` |
 | `alpha.png` | RGB and a `/DeviceGray` soft mask, both exact; see-through parts show the white page |
-| `palette.png` | Stored as RGB, exact |
+| `palette.png` | Kept as its own data, `/Indexed` on `/DeviceRGB` with PNG predictors, when the browser's decompressor is given (bound-png-embedding); stored as RGB, exact, without it, as the older tests run |
+| `palette-escapes.png` | Kept as its own data, its palette written in hex and padded with black to four colours; every pixel the same as pdf-lib's decoding |
 | `grey16.png` | Stored as 8-bit RGB: the high byte of each value |
 | `animated.png` | Its default (red) picture only |
-| `huge.png` | Read as ready, one page, with its 256 million pixels for the notice; its image data is counted (it fits its header) but never decoded by the tests or for a thumbnail |
+| `huge.png` | Read as ready, one page, with its 256 million pixels for the notice; its image data (over 64 MiB unpacked) is not inflated at reading, only counted from its header against the picture work budget (64 M units). It converts by passing through, never decoded by the tests or for a thumbnail |
 | `huge.jpg` | Read as ready, one page, with no notice; never decoded for a thumbnail. Not converted in the tests, as it holds no real picture data |
 | `text-bomb.png` | Ready; converted, and pdf-lib is given the picture with no `zTXt` chunk |
-| `data-bomb.png` | Damaged before the job: its image data passes what its header allows after the first few kilobytes, and counting stops there. The job fails without pdf-lib being given it |
+| `data-bomb.png` | Damaged before the job: its image data passes what its header allows within the first 16 KiB piece, and counting stops there. The job fails with the file named, before any picture is decoded |
 | `arithmetic.jpg` | Unsupported before the job; the job fails if it is run |
 | `broken.jpg`, `broken.png`, `zero-size.png` | Damaged before the job; the job fails if it is run |
 | Every PDF in the test set | Damaged if read; on the page each is turned away by its first bytes before that ("… is not a JPG or PNG picture") |
@@ -527,6 +529,7 @@ What a tool's picture option (Sign PDF's uploaded signature, first) is told abou
 | `palette.png` | Ready, 9,600 pixels |
 | `grey16.png` | Ready, 8,192 pixels |
 | `grey-profile.png` | Ready, 4,800 pixels |
+| `palette-escapes.png` | Ready, 2,048 pixels |
 | `animated.png`, `bomb-profile.png` | Ready, 2,400 pixels |
 | `text-bomb.png` | Ready, 1 pixel; its text chunk is never inflated |
 | `huge.jpg`, `huge.png` | Ready, 256,000,000 pixels, so over any notice size: a notice, not a refusal. `huge.png`'s image data is counted (it fits its header) |

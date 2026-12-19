@@ -419,6 +419,28 @@ for (const [what, pattern, markers] of [
   }
 }
 
+// The shared PNG step (png-image.ts, bound-png-embedding, design decision 9) is imported by the picture reader alone,
+// so it is built into picture-*.js, which every tool that puts a PNG into a PDF already fetches: a second importer would
+// split it into a file of its own, one more request on three tools. picture-*.js brings only the zlib steps with it:
+// never pdf-lib's file, fflate's chunk, the qpdf wrapper's file or the packing allowance.
+{
+  const pngImageUsers = importersOf(join(enginesDir, 'png-image'));
+  if (pngImageUsers.length === 0) problems.push('No engine imports the shared PNG step (png-image.ts), so the rule on who may import it found nothing to check.');
+  for (const name of pngImageUsers) if (name !== join(enginesDir, 'picture.ts')) problems.push(`${name} imports the shared PNG step (png-image.ts); only src/engines/picture.ts may.`);
+  if (files.some((name) => /^png-image-[A-Za-z0-9_-]{8}\.js$/.test(name))) problems.push('The shared PNG step (png-image.ts) was built as a file of its own; it belongs inside picture-*.js.');
+  const pngImageMarker = 'These files would pass the picture work budget.';
+  const holders = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(pngImageMarker));
+  const pictureFiles = holders.filter((name) => /^picture-[A-Za-z0-9_-]{8}\.js$/.test(name));
+  if (pictureFiles.length !== 1 || holders.length !== 1) problems.push(`The shared PNG step's sentence ("${pngImageMarker}") should be in picture-*.js only; found in ${holders.join(', ') || 'no file'}.`);
+  if (worker.includes(pngImageMarker)) problems.push('The worker file holds the shared PNG step (png-image.ts).');
+  const pictureFile = files.find((name) => /^picture-[A-Za-z0-9_-]{8}\.js$/.test(name));
+  if (pictureFile) {
+    const imported = [...readFileSync(join(assets, pictureFile), 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["']\.\/([^"']+)["']/g)].map((match) => match[1]);
+    if (imported.length === 0) problems.push(`${pictureFile} imports nothing, so the rule that it imports only the zlib steps found nothing to check.`);
+    for (const name of imported) if (!/^zlib-[A-Za-z0-9_-]{8}\.js$/.test(name)) problems.push(`${pictureFile} imports ${name}; the picture reader may bring only the zlib steps (zlib-*.js).`);
+  }
+}
+
 // Every worker starts from a blob: address that imports the real file, so it runs under the page's
 // Content Security Policy (src/workers/start-worker.ts); one started straight from a file would run
 // with none, and the policy's worker-src 'self' cannot stop that. So each `new Worker(` in the built

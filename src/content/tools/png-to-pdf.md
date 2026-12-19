@@ -25,7 +25,7 @@ They show the white of the page. A logo or a cut-out with a see-through backgrou
 
 ### Why is the PDF bigger than my PNG files?
 
-A PNG can store a picture with few colours, such as a screenshot of a page, in a very compact way. In the PDF each pixel is stored in full colour, which can make a page larger than the PNG it came from, sometimes about three times as large. If the PDF is too big to send, compress it afterwards.
+Many PNGs keep their own compressed data in the PDF, so their pages are about the size of the files. Some, such as PNGs with see-through parts, are stored in full colour instead, which can make a page several times larger. If the PDF is too big to send, compress it afterwards.
 
 ### Can I use an animated PNG?
 
@@ -41,4 +41,4 @@ No. Each page is a picture of the screen. You can read it, but you cannot select
 
 ### Is there a limit on size?
 
-There is no fixed limit, as the work happens on your device. A picture of very many pixels can be slow, and a phone may run out of memory. The page warns you about a picture of more than 50 million pixels, or files that add up to more than 100 MB.
+There is no limit on file size, as the work happens on your device. A very large picture, or a set of them, can be too much to convert at once; the page then says what to do. A picture of very many pixels can be slow, and a phone may run out of memory. The page warns you about a picture of more than 50 million pixels, or files that add up to more than 100 MB.
