@@ -1419,11 +1419,17 @@ function headerBefore(file: Uint8Array, objAt: number): [number, number] | undef
   let at = objAt - 1;
   if (file[at] !== 32) return undefined;
   let digits = 0;
-  while (at - 1 >= 0 && file[at - 1]! >= 48 && file[at - 1]! <= 57 && digits < 11) (at--, digits++);
+  while (at - 1 >= 0 && file[at - 1]! >= 48 && file[at - 1]! <= 57 && digits < 11) {
+    at--;
+    digits++;
+  }
   if (digits === 0 || file[at - 1] !== 32) return undefined;
   at--;
   digits = 0;
-  while (at - 1 >= 0 && file[at - 1]! >= 48 && file[at - 1]! <= 57 && digits < 11) (at--, digits++);
+  while (at - 1 >= 0 && file[at - 1]! >= 48 && file[at - 1]! <= 57 && digits < 11) {
+    at--;
+    digits++;
+  }
   if (digits === 0 || (at > 0 && byteClass[file[at - 1]!] === 0)) return undefined;
   const head = objHeaderAt(file, at);
   return head && head[2] === objAt + kwObj.length ? [head[0], head[1]] : undefined;
