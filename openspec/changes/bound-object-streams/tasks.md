@@ -41,11 +41,11 @@
 
 ## 6. End-to-end tests
 
-- [ ] 6.1 On Rotate PDF and Compress PDF, in Chromium and Firefox: picking A5 and DICT4 shows the shared too-many-parts notice with no Repair link and the main button stays unavailable, within 5 s; an ordinary file picked in its place reads as ready. On Remove a password: the encrypted A5 asks for its password, then shows the too-many-parts notice; a mid-size protected file sized so that it must be decrypted to be counted (Protect's output of the 120,000-page file) reads as ready, with Chromium's time recorded. In Chromium, the A5-style 20 to 50 MB file's count's own time per MB is recorded, and an ordinary file with a stray line end after an object stream's data reads as ready in Chromium and Firefox (the junk proof works in each browser's decompressor). Run the published and `all-*` projects with `-- --trace off`.
+- [x] 6.1 On Rotate PDF and Compress PDF, in Chromium and Firefox: picking A5 and DICT4 shows the shared too-many-parts notice with no Repair link and the main button stays unavailable, within 5 s; an ordinary file picked in its place reads as ready. On Remove a password: the encrypted A5 asks for its password, then shows the too-many-parts notice; a mid-size protected file sized so that it must be decrypted to be counted (Protect's output of the 120,000-page file) reads as ready, with Chromium's time recorded. In Chromium, the A5-style 20 to 50 MB file's count's own time per MB is recorded, and an ordinary file with a stray line end after an object stream's data reads as ready in Chromium and Firefox (the junk proof works in each browser's decompressor). Run the published and `all-*` projects with `-- --trace off`.
 
 ## 7. No-upload and requests
 
-- [ ] 7.1 The no-upload test on Compress PDF and Remove a password with A5, its encrypted copy with its password, Protect's output of `pages-500.pdf` and a ready file: no request carries the file, its name, its password or its key; `expectNothingStored` passes; the worker's console is empty. The uniform-requests test on every PDF tool page with the same files: the site files fetched after each pick are as before.
+- [x] 7.1 The no-upload test on Compress PDF and Remove a password with A5, its encrypted copy with its password, Protect's output of `pages-500.pdf` and a ready file: no request carries the file, its name, its password or its key; `expectNothingStored` passes; the worker's console is empty. The uniform-requests test on every PDF tool page with the same files: the site files fetched after each pick are as before.
 
 ## 8. Screenshots
 
