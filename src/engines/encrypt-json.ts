@@ -6,7 +6,7 @@
 // never carried, so nothing of the answer can reach an error, a log or a message. Running out of memory goes through
 // unchanged, so the page says so.
 
-import { outOfMemory } from '../widget/memory';
+import { outOfMemoryHere as outOfMemory } from './qpdf-dicts';
 
 /** What is kept of the answer: `key` only when qpdf was asked for it, as bytes. */
 export type EncryptAnswer = {
