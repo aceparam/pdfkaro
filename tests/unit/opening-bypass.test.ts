@@ -311,3 +311,50 @@ describe('older sections that place the same numbers elsewhere (stage 2 round 2,
     expect(shape).toBeLessThan(10_000);
   }, 180_000);
 });
+
+describe('one number placed many times by older sections (stage 2 round 3, code review)', () => {
+  // An object stream numbered 10, then classic sections each listing number 10 at its true offset and then `repeats`
+  // more times at distinct other offsets. Repeats were dropped with `includes`, quadratic in the places of one number:
+  // 64,000 places 1.1 s, 256,000 18.9 s on round 2's code. The places come back sorted, so repeats are dropped by
+  // comparing neighbours (Build decision 47).
+  function shape(tables: number, repeats: number): Uint8Array {
+    const base = Buffer.from(buildPdf({ streams: [objstm(10, [[11, 'null']])] }));
+    const text = base.toString('latin1');
+    let prev = Number(/startxref\n(\d+)/.exec(text)![1]);
+    const objAt = text.indexOf('10 0 obj');
+    const parts: Buffer[] = [base];
+    let at = base.length;
+    const row = (n: number) => `${String(n).padStart(10, '0')} 00000 n\r\n`;
+    let place = 1;
+    for (let t = 0; t < tables; t++) {
+      const lines: string[] = ['xref\n', `10 1\n${row(objAt)}`];
+      for (let r = 0; r < repeats; r++) lines.push(`10 1\n${row(place++)}`);
+      lines.push(`trailer\n<< /Size 13 /Root 1 0 R /Prev ${prev} >>\n`);
+      const section = latin1(lines.join(''));
+      parts.push(section);
+      prev = at;
+      at += section.length;
+    }
+    parts.push(latin1(`startxref\n${prev}\n%%EOF\n`));
+    return new Uint8Array(Buffer.concat(parts));
+  }
+  const timed = async (file: Uint8Array) => {
+    const started = performance.now();
+    await count(file);
+    return performance.now() - started;
+  };
+
+  it('takes time linear in the places given', async () => {
+    const small = shape(1, 32_000);
+    const large = shape(4, 32_000);
+    let smallMs = Infinity;
+    let largeMs = Infinity;
+    for (let round = 0; round < 2; round++) {
+      smallMs = Math.min(smallMs, await timed(small));
+      largeMs = Math.min(largeMs, await timed(large));
+    }
+    // Four times the places: linear work is about 4 times; the quadratic scan was about 14 times.
+    expect(largeMs).toBeLessThan(6 * smallMs + 300);
+    expect(largeMs).toBeLessThan(10_000);
+  }, 180_000);
+});

@@ -1230,7 +1230,13 @@ async function readChain(file: Uint8Array, start: InflateStart, run: Run): Promi
     if (table.kindOf(num) !== 1) return [];
     const own = table.fieldOf(num);
     const places = own < file.length ? [own] : [];
-    for (const place of extra.of(num)) if (!places.includes(place)) places.push(place);
+    // `of` gives the places sorted, so a repeat is its neighbour; only the own place needs its own comparison (an
+    // `includes` here was quadratic in one number's places, stage 2 round 3, Build decision 47).
+    let last = -1;
+    for (const place of extra.of(num)) {
+      if (place !== last && place !== own) places.push(place);
+      last = place;
+    }
     return places;
   };
   let trailer: Map<string, Direct> | undefined;
