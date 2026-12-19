@@ -1,6 +1,7 @@
 // bound-object-streams, task 3.4 (design decision 9), readings that stay ready or ask for a password: B1 and P1 read as
 // before (UDICT4 is turned away, recorded), and an encrypted copy over its count asks for its password, each within
-// 1.5 × `main`'s path timed in the same run + the count's reference (the count alone, and the key call), under 10 s.
+// 1.5 × `main`'s path timed in the same run + the count's reference (the count alone, and the key call), under 10 s,
+// each the shortest of three rounds run back to back.
 
 import { describe, expect, it } from 'vitest';
 import { makeQpdf } from './stamp-helpers';
@@ -34,14 +35,25 @@ const shapes: [string, () => Uint8Array | Promise<Uint8Array>, string][] = [
 describe('readings that stay ready or ask for a password', { timeout: 600_000 }, () => {
   it.each(shapes)('%s: as before, within the same-run bound', async (name, make, kind) => {
     const file = await make();
-    const before = await mainPath(file);
-    // The count's reference: the count alone, and for an encrypted file the key call qpdf answers.
-    const reference = (await countAlone(file)) + (kind === 'needs-password' ? await keyCall(file) : 0);
-    const { ms, result } = await reading(file);
+    // `main`'s path, the count's reference (the count alone, and for an encrypted file the key call qpdf answers) and
+    // the reading, timed back to back in three rounds, the shortest of each kept: the encrypted copy reads in about
+    // 20 ms, where one slow run of one of the three is the whole margin.
+    let before = { ms: Number.POSITIVE_INFINITY, kind: '' };
+    let reference = Number.POSITIVE_INFINITY;
+    let ms = Number.POSITIVE_INFINITY;
+    let result: Awaited<ReturnType<typeof reading>>['result'] | undefined;
+    for (let round = 0; round < 3; round++) {
+      const main = await mainPath(file);
+      if (main.ms < before.ms) before = main;
+      reference = Math.min(reference, (await countAlone(file)) + (kind === 'needs-password' ? await keyCall(file) : 0));
+      const read = await reading(file);
+      ms = Math.min(ms, read.ms);
+      result = read.result;
+    }
     const counted = await share(file);
     record(`ready ${name}`, { bytes: file.length, read: ms, main: before.ms, count: reference, share: (counted.share * 1000) / 10 });
     expect(before.kind).toBe(kind === 'unsupported' ? 'ready' : kind);
-    expect(result.outcome.kind).toBe(kind);
+    expect(result!.outcome.kind).toBe(kind);
     expect(ms).toBeLessThan(1.5 * before.ms + reference);
     expect(ms).toBeLessThan(10_000);
   });
