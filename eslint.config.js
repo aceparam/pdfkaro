@@ -21,7 +21,7 @@ const workerStarts = [
 }));
 
 export default defineConfig(
-  { ignores: ['dist/', 'dist-base/', 'dist-harness/', 'dist-all/', 'dist-base-all/', '.astro/', 'node_modules/', 'design/', 'test-results/', 'playwright-report/'] },
+  { ignores: ['dist/', 'dist-base/', 'dist-harness/', 'dist-all/', 'dist-base-all/', 'dist-cloudflare/', '.astro/', 'node_modules/', 'design/', 'test-results/', 'playwright-report/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...astro.configs.recommended,

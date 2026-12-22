@@ -2,11 +2,12 @@ import { readdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page } from '@playwright/test';
+import { builtOrigin } from '../../scripts/check-live.mjs';
 import { expect, test } from './fixtures';
 import { expectNothingStored } from './no-upload';
 import { draftSentence } from '../../src/site';
 import { privacyPhrases } from '../unit/privacy-phrases';
-import { allPages, allPagesIn, bannedWords, buildFolder, buildOf, heldPages, heldTagFor, hubPages, hubsIn, notFoundPage, sitePages, staticPages, toolPagesIn, toolsOf, unwrittenPages, type Build } from './pages';
+import { allPages, allPagesIn, bannedWords, buildFolder, buildOf, heldPages, heldTagFor, hubPages, hubsIn, notFoundPage, onCloudflare, sitePages, staticPages, toolPagesIn, toolsOf, unwrittenPages, type Build } from './pages';
 
 /** Every file in a build, as the address path a browser asks for at the root (hold-phase-2-tools: dist/ or dist-all/). */
 const builtPathsCache = new Map<string, Set<string>>();
@@ -182,11 +183,11 @@ test.describe('tool page', () => {
 });
 
 test.describe('canonical tags', () => {
-  test('equal the address the browser shows on the home page, a hub page and a tool page; the 404 page has none', async ({ page }) => {
+  test('equal the address the browser shows on the home page, a hub page and a tool page; the 404 page has none', async ({ page, baseURL }) => {
     for (const path of ['/', '/organise-pages', '/merge-pdf']) {
       await page.goto(path);
       await expect(page.locator('link[rel="canonical"]')).toHaveCount(1);
-      expect(await page.locator('link[rel="canonical"]').getAttribute('href'), path).toBe(page.url());
+      expect(await page.locator('link[rel="canonical"]').getAttribute('href'), path).toBe(page.url().replace(new URL(baseURL!).origin, writtenOrigin(baseURL!)));
     }
     await page.goto(notFoundPage);
     await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
@@ -337,10 +338,15 @@ async function homeToolLinks(page: import('@playwright/test').Page): Promise<str
   return page.locator('main li a').evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
 }
 
+/** The origin the build writes: the address it is served at here, or for the upload the one it was built for. */
+function writtenOrigin(baseURL: string): string {
+  return onCloudflare ? builtOrigin('dist-cloudflare')! : new URL(baseURL).origin;
+}
+
 /** The sitemap's addresses as paths from the site root. */
 async function sitemapPaths(request: import('@playwright/test').APIRequestContext, baseURL: string): Promise<string[]> {
   const xml = await (await request.get('/sitemap.xml')).text();
-  const origin = new URL(baseURL).origin;
+  const origin = writtenOrigin(baseURL);
   return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!.replace(origin, ''));
 }
 

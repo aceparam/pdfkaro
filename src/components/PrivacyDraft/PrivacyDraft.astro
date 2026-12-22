@@ -10,8 +10,11 @@ import type { Tool } from '../../tools/registry';
 import { joinNames, showsTool } from '../../tools/queries';
 import { draftSentence } from '../../site';
 
-type Props = { published: Tool[] };
-const { published } = Astro.props;
+import type { HostWords } from './hosts';
+
+// `host` holds what the page says of the company serving this build (hosts.ts, add-cloudflare-pages-target).
+type Props = { published: Tool[]; host: HostWords };
+const { published, host } = Astro.props;
 const shows = (id: string) => showsTool(published, id);
 const nameOf = (id: string) => published.find((tool) => tool.id === id)?.pages[0]?.name ?? id;
 // The tools that give a new file only when there was something to change, in the order the sentence has always named
@@ -25,7 +28,7 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 <h2>In short</h2>
 <ul>
   <li>Every tool on this site does its work inside your browser, on your device. Your files are not uploaded, and neither is any password, text, {shows('fill-pdf-form') && 'form answer, '}drawing or picture you give a tool{shows('edit-pdf') && ', or where you place things on a page'}.</li>
-  <li>There are no accounts. The site sets no cookies and writes nothing to your browser’s storage.</li>
+  <li>There are no accounts. The site sets no cookies and writes nothing to your browser’s storage.{host.cookies}</li>
   <li>There are no adverts, and no analytics or tracking scripts.</li>
 </ul>
 
@@ -233,69 +236,70 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 <p>In Chrome and Firefox, the site’s tests check that the same rule also holds in workers started the same way as those that read your file. It has not yet been checked in Safari.</p>
 <p>
   The rule does not stop following a link, opening another page, a direct connection of the kind used for video calls (WebRTC), or looking up another site’s address in advance (DNS prefetch). It
-  does not limit requests to this site’s own address, which on GitHub Pages is shared by every site of the same GitHub account. The site’s tests check that no request carries your file, its name or a
+  does not limit requests to this site’s own address{host.sharedAddress}. The site’s tests check that no request carries your file, its name or a
   password.
 </p>
 
 <h2>Who serves the site</h2>
 <p>
-  This site is served by GitHub Pages, a service run by GitHub. Each time your browser asks for a page or one of the site’s programs, GitHub receives your IP address, the address of each page it asks
-  for and the details your browser sends with the request, and may record them. Your files are not sent to GitHub.
+  This site is served by {host.service}, a service run by {host.name}. Each time your browser asks for a page or one of the site’s programs, {host.name} receives your IP address, the address of each page it asks
+  for and the details your browser sends with the request, and may record them. Your files are not sent to {host.name}.
 </p>
+{host.ownDoings.map((words) => <p>{words}</p>)}
 {/* Draft words for the owner (add-uniform-requests). The last two sentences are its open question 1; the cases they cover are named in its design. */}
 <p>
-  From your browser’s requests, GitHub can tell which tool page you opened and when you chose a file: in practice your first file, and later ones once your browser’s copies of
-  the programs are about 10 minutes old, or if your browser keeps no copies. It may be able to tell when you started a job. GitHub does not receive your file, its name or a password. Your
-  browser may ask for a program more than once, and in a few cases how often it asks can depend on your file. If a page of your file is slow to show, asking again can tell GitHub that.
+  From your browser’s requests, {host.name} can tell which tool page you opened and when you chose a file: in practice your first file, and later ones once your browser’s copies of
+  the programs are {host.copiesAge}, or if your browser keeps no copies. It may be able to tell when you started a job. {host.name} does not receive your file, its name or a password. Your
+  browser may ask for a program more than once, and in a few cases how often it asks can depend on your file. If a page of your file is slow to show, asking again can tell {host.name} that.
 </p>
 {/* Draft words for the owner (hold-phase-2-tools, design decision 7; add-heic-webp-tiff-to-pdf question 11's default, "one site-wide Privacy sentence"): the widget starts no job for a file read as damaged, unsupported, too large or waiting for its password, and tests/e2e/uniform-requests.spec.ts shows job requests come only after the main button. */}
 <p>
-  On every tool page, a file that cannot be used when you choose it starts no job, so when a job’s programs are fetched, GitHub can tell that your file was not turned away. Nothing of the file’s
+  On every tool page, a file that cannot be used when you choose it starts no job, so when a job’s programs are fetched, {host.name} can tell that your file was not turned away. Nothing of the file’s
   contents, name or size goes with them.
 </p>
 {/* Draft words for the owner (add-repair-pdf, design section 13; reworded by add-next-steps, design decision 7, after the owner's "Keep, say so" of 7 Dec 2026, which answers its question 11): tied to the link test in tests/e2e/merge-pdf.spec.ts and the Repair PDF guard in tests/unit/privacy-page.test.ts. */}
 {shows('repair-pdf') && (
   <p>
-    When a tool cannot read a PDF because it is damaged, it shows a link to Repair PDF. Following it asks GitHub for the Repair PDF page, which can tell GitHub that a damaged file was chosen and,
-    for example through the address your browser sends with the request, on which tool page. Your browser could leave out the address it sends, but GitHub could still link the requests by your IP
+    When a tool cannot read a PDF because it is damaged, it shows a link to Repair PDF. Following it asks {host.name} for the Repair PDF page, which can tell {host.name} that a damaged file was chosen and,
+    for example through the address your browser sends with the request, on which tool page. Your browser could leave out the address it sends, but {host.name} could still link the requests by your IP
     address and their timing. Nothing of your file goes with it: not its contents, not its name and not a password. You choose the file again on the Repair PDF page.
   </p>
 )}
 {/* Draft words for the owner (add-next-steps, design decision 7, the owner's "Keep, say so" and "Link Image to PDF" of 7 Dec 2026): tied to nextStepsFor in src/widget/next-steps.ts, the following test in tests/e2e/merge-pdf.spec.ts and the next-steps guard in tests/unit/privacy-page.test.ts. */}
 <p>
-  Under the result of a job that gave one file, some tools link to other tools. No link is shown for a zip{shows('pdf-to-text') && ', a text file'} or a job that gave no new file. Following one asks GitHub for that tool’s
-  page, like any link. GitHub can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file, and from the time of the request, roughly
+  Under the result of a job that gave one file, some tools link to other tools. No link is shown for a zip{shows('pdf-to-text') && ', a text file'} or a job that gave no new file. Following one asks {host.name} for that tool’s
+  page, like any link. {host.name} can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file, and from the time of the request, roughly
   when the job finished. On Split PDF, one file means your file had one page. On PDF to JPG and PNG, one picture means your file had one page.{shows('extract-images') && ' On Extract images, it means your file held exactly one picture this tool copies; the link is the same for a JPG and a PNG.'}{shows('compress-to-target') &&
     ' On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that size, so following one says nothing about that.'} On {changeNames}, a job gives a new
-  file only when there was something to change, so following a link there can tell GitHub that your file had something to change; on Remove a password, that it had a password or restrictions.
-  Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing. Nothing of your
+  file only when there was something to change, so following a link there can tell {host.name} that your file had something to change; on Remove a password, that it had a password or restrictions.
+  Your browser could leave out the address it sends, but {host.name} could still link the requests by your IP address and their timing. Nothing of your
   file goes with it: not its contents, not its name and not a password. You choose the downloaded file again on the new page.
 </p>
 {/* Draft words for the owner (add-repair-pdf, design section 13): the qpdf instance count, under the uniform-requests question. */}
 {shows('repair-pdf') && (
   <p>
-    On the Repair PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file could be read in the usual way, and roughly how many parts it holds.
+    On the Repair PDF page, how many times your browser asks for the program that writes PDFs can tell {host.name} whether your file could be read in the usual way, and roughly how many parts it holds.
   </p>
 )}
 {/* Draft words for the owner (add-flatten-pdf, design decision 13 and "As built: stage 2, round 3", owner question 10): the qpdf instance count at read time (five for every file read as ready, also one Flatten's own bounds turn away; one for a file the shared reading calls damaged, waiting for its password or too large inside to check, fix-page-tree-counts, tests/unit/flatten-pdf.test.ts "qpdf instances at read time") and in a job (seven, or four with nothing to flatten), and starting a job. */}
 {shows('flatten-pdf') && (
   <p>
-    On the Flatten PDF page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file was damaged, waiting for its password or too large to check when you
-    chose it, and whether a job’s file had anything to flatten. It does not depend on how many form fields or comments your file has. Starting a job tells GitHub that your file was not turned away.
+    On the Flatten PDF page, how many times your browser asks for the program that writes PDFs can tell {host.name} whether your file was damaged, waiting for its password or too large to check when you
+    chose it, and whether a job’s file had anything to flatten. It does not depend on how many form fields or comments your file has. Starting a job tells {host.name} that your file was not turned away.
     Nothing of your file is sent.
   </p>
 )}
 {/* Draft words for the owner (add-fill-pdf-form, design decisions 10 and 13, proposal question 9): five qpdf instances at read time for every file qpdf opens (one to three for a damaged file or one waiting for its password; one for a file too large inside to check, fix-page-tree-counts), seven in every job that writes, four in one refused before writing (tests/unit/fill-pdf-form.test.ts, "qpdf instances", and "qpdf's copies of a shared font list, counted before qpdf draws" for a job refused at the copy bound, fix-field-drawing-reads), and starting a job. */}
 {shows('fill-pdf-form') && (
   <p>
-    On the Fill a form page, how many times your browser asks for the program that writes PDFs can tell GitHub whether your file was damaged, waiting for its password or too large inside to check when you chose it. It does not
-    depend on how many form fields your file has. Starting a job tells GitHub that your file had a field to fill and that you changed one. During a job, the number of requests can also tell GitHub whether the file was turned away before the new file was written. Nothing of your file or your answers is sent.
+    On the Fill a form page, how many times your browser asks for the program that writes PDFs can tell {host.name} whether your file was damaged, waiting for its password or too large inside to check when you chose it. It does not
+    depend on how many form fields your file has. Starting a job tells {host.name} that your file had a field to fill and that you changed one. During a job, the number of requests can also tell {host.name} whether the file was turned away before the new file was written. Nothing of your file or your answers is sent.
   </p>
 )}
 {/* Draft words for the owner (add-extract-images, design decision 10 and proposal question N11): the qpdf instance count in a job (drawing batches cut at 32 MiB or 20,000 streams for each level of forms, read even when there are no pictures; palette batches only for pictures whose colour table is a stream; picture batches cut the same way). */}
 {shows('extract-images') && (
   <p>
-    On the Extract images page, how many times your browser asks for the program that reads PDFs during a job can tell GitHub whether your file had pictures this tool copies, roughly how much
+    On the Extract images page, how many times your browser asks for the program that reads PDFs during a job can tell {host.name} whether your file had pictures this tool copies, roughly how much
     picture data and how many pictures it holds, whether some of the pictures it copies keep their colours in a separate table, and whether a limit stopped the job. It can also tell roughly how
     much drawing its pages hold and how deeply its drawings nest, even when it has no pictures. Nothing of your file is sent.
   </p>
@@ -303,14 +307,14 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 {/* Draft words for the owner (add-heic-webp-tiff-to-pdf, stage 2 round 2, proposal question 11): starting a job, and damage found during it (FileDamaged, found in the worker; tests/e2e/webp-tiff-to-pdf.spec.ts watches the network through it). */}
 {shows('webp-tiff-to-pdf') && (
   <p>
-    On the WebP to PDF and TIFF to PDF pages, starting a job can tell GitHub that the pictures you chose were not turned away when you chose them. It says nothing about which files were left
+    On the WebP to PDF and TIFF to PDF pages, starting a job can tell {host.name} that the pictures you chose were not turned away when you chose them. It says nothing about which files were left
     out, or about your pictures’ contents, names or sizes. If a picture turns out to be damaged during the job, that is found in your browser, and nothing is sent about it.
   </p>
 )}
 {/* Draft words for the owner (add-compress-to-target, design decision 11): whether a job's programs are fetched on those pages depends on the file's size. */}
 {shows('compress-to-target') && (
   <p>
-    On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages, when the programs a job needs are fetched, GitHub can tell that your file was larger than that page’s size. It cannot tell the
+    On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages, when the programs a job needs are fetched, {host.name} can tell that your file was larger than that page’s size. It cannot tell the
     file’s contents, its name or its exact size.
   </p>
 )}

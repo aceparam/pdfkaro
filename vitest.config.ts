@@ -12,7 +12,7 @@ export default defineConfig({
         // check:harness, never by Vitest. The full test build's flag (hold-phase-2-tools), false here: unit tests pass
         // toolsInBuild either value themselves. Set on this project only, so the Astro project's config, which reads
         // the real environment, never sees them.
-        define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false' },
+        define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false', __PDFKARO_HOST__: '"github"' },
         test: {
           name: 'unit',
           environment: 'node',
@@ -30,7 +30,7 @@ export default defineConfig({
       // engine's time. The ceilings are unchanged.
       {
         extends: true,
-        define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false' },
+        define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false', __PDFKARO_HOST__: '"github"' },
         test: {
           name: 'timed',
           environment: 'node',

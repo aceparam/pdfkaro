@@ -11,7 +11,7 @@ import { allToolsOrigin } from './src/site';
 // WebKit is not run (owner, 22 Nov 2026): Playwright's WebKit does not report a worker started inside a worker
 // (CI run 44998603164), so the policy in PDF.js's worker is checked by hand in Safari instead (issue #7).
 const firefoxHere = Boolean(process.env.CI) || existsSync(firefox.executablePath());
-const firefoxMatch = /(csp|thumbnail-cap|listing-estimate|png-passthrough|opening)\.spec\.ts/;
+const firefoxMatch = /(csp|thumbnail-cap|listing-estimate|png-passthrough|opening|cloudflare)\.spec\.ts/;
 
 // Two builds (hold-phase-2-tools): the published build in dist/, with no held tool, and the full test build in dist-all/,
 // every declared tool (npm run build:all). A test of a held tool's page carries the tag @held, read from the registry
@@ -22,16 +22,23 @@ const published = { build: 'published' };
 const full = { build: 'all' };
 const allPort = process.env.ALL_PORT ?? new URL(allToolsOrigin).port;
 const allOrigin = `http://localhost:${allPort}`;
-const allHere = Boolean(process.env.CI) || existsSync('dist-all');
+
+// E2E_HOST=cloudflare tests the upload for Cloudflare Pages itself (npm run build:cloudflare, dist-cloudflare/), served by
+// scripts/serve-pages.mjs in the published build's place, with every published test; the full and harness builds are not
+// uploaded, so their projects stay out. cloudflare.spec.ts runs only then.
+if (process.env.E2E_HOST !== undefined && process.env.E2E_HOST !== 'cloudflare') throw new Error(`E2E_HOST must be unset or "cloudflare", not "${process.env.E2E_HOST}".`);
+const onCloudflare = process.env.E2E_HOST === 'cloudflare';
+const hostOnly = onCloudflare ? [] : [/cloudflare\.spec\.ts/];
+const allHere = !onCloudflare && (Boolean(process.env.CI) || existsSync('dist-all'));
 
 const otherEngines = [{ name: 'firefox', browser: firefox, device: devices['Desktop Firefox'] }]
   .filter(() => firefoxHere)
-  .map(({ name, device }) => ({ name, use: { ...device, viewport: { width: 1280, height: 800 } }, testMatch: firefoxMatch, grepInvert: /@held/, metadata: published }));
+  .map(({ name, device }) => ({ name, use: { ...device, viewport: { width: 1280, height: 800 } }, testMatch: firefoxMatch, testIgnore: hostOnly, grepInvert: /@held/, metadata: published }));
 
 const allProjects = allHere
   ? [
-      { name: 'all-phone', use: { baseURL: allOrigin, viewport: { width: 360, height: 740 } }, grep: /@held/, grepInvert: /@desktop/, testIgnore: [/performance\.spec\.ts/, /harness\//], metadata: full },
-      { name: 'all-desktop', use: { baseURL: allOrigin, viewport: { width: 1280, height: 800 } }, grep: /@held/, testIgnore: [/performance\.spec\.ts/, /harness\//], metadata: full },
+      { name: 'all-phone', use: { baseURL: allOrigin, viewport: { width: 360, height: 740 } }, grep: /@held/, grepInvert: /@desktop/, testIgnore: [/performance\.spec\.ts/, /harness\//, ...hostOnly], metadata: full },
+      { name: 'all-desktop', use: { baseURL: allOrigin, viewport: { width: 1280, height: 800 } }, grep: /@held/, testIgnore: [/performance\.spec\.ts/, /harness\//, ...hostOnly], metadata: full },
       ...(firefoxHere
         ? [{ name: 'all-firefox', use: { ...devices['Desktop Firefox'], baseURL: allOrigin, viewport: { width: 1280, height: 800 } }, testMatch: firefoxMatch, grep: /@held/, metadata: full }]
         : []),
@@ -56,7 +63,7 @@ const origin = `http://localhost:${port}`;
 // elsewhere its projects and server run only where dist-harness/ has been built.
 const harnessPort = process.env.HARNESS_PORT ?? '4392';
 const harnessOrigin = `http://localhost:${harnessPort}`;
-const harnessHere = Boolean(process.env.CI) || existsSync('dist-harness');
+const harnessHere = !onCloudflare && (Boolean(process.env.CI) || existsSync('dist-harness'));
 const harnessProjects = harnessHere
   ? [
       // Phone with touch, desktop with a mouse and keyboard, in Chromium.
@@ -83,8 +90,8 @@ export default defineConfig({
   },
   projects: [
     // Tests tagged @desktop need a mouse or need to run only once.
-    { name: 'phone', use: { viewport: { width: 360, height: 740 } }, grepInvert: /@desktop|@held/, testIgnore: [/performance\.spec\.ts/, /harness\//], metadata: published },
-    { name: 'desktop', use: { viewport: { width: 1280, height: 800 } }, grepInvert: /@held/, testIgnore: [/performance\.spec\.ts/, /harness\//], metadata: published },
+    { name: 'phone', use: { viewport: { width: 360, height: 740 } }, grepInvert: /@desktop|@held/, testIgnore: [...hostOnly, /performance\.spec\.ts/, /harness\//], metadata: published },
+    { name: 'desktop', use: { viewport: { width: 1280, height: 800 } }, grepInvert: /@held/, testIgnore: [...hostOnly, /performance\.spec\.ts/, /harness\//], metadata: published },
     // Timing checks run last, at phone size, once the other projects are done, so no other browser competes for the machine.
     { name: 'performance', use: { viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, grepInvert: /@held/, dependencies: beforeTiming, metadata: published },
     ...otherEngines,
@@ -98,7 +105,7 @@ export default defineConfig({
   // end-to-end run at a time per checkout and port.
   webServer: [
     {
-      command: `npm run preview -- --port ${port} --ignore-lock`,
+      command: onCloudflare ? `node scripts/serve-pages.mjs dist-cloudflare ${port}` : `npm run preview -- --port ${port} --ignore-lock`,
       url: origin,
       reuseExistingServer: false,
       env: { ASTRO_TELEMETRY_DISABLED: '1' },

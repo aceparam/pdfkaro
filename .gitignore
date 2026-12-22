@@ -7,3 +7,5 @@ dist-base/
 dist-harness/
 dist-all/
 dist-base-all/
+dist-cloudflare/
+pdfkaro-cloudflare.zip*

@@ -1,8 +1,9 @@
 ---
 // The Privacy page: its body is src/components/PrivacyDraft/PrivacyDraft.astro, given this build's tools
-// (hold-phase-2-tools), so it names only the tools the build publishes.
+// (hold-phase-2-tools), so it names only the tools the build publishes, and the words for the company that serves it.
 import Base from '../layouts/Base.astro';
 import PrivacyDraft from '../components/PrivacyDraft/PrivacyDraft.astro';
+import { buildHost } from '../components/PrivacyDraft/hosts';
 import { publishedTools } from '../tools/published';
 import { footerPage, siteName } from '../site';
 ---
@@ -12,5 +13,5 @@ import { footerPage, siteName } from '../site';
   title={`Privacy - ${siteName}`}
   description="What happens to your files, passwords and anything you type or draw when you use a tool on this site."
 >
-  <PrivacyDraft published={publishedTools} />
+  <PrivacyDraft published={publishedTools} host={buildHost()} />
 </Base>

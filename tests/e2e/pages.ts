@@ -14,9 +14,16 @@ export function buildOf(testInfo: Pick<TestInfo, 'project'>): Build {
   return testInfo.project.metadata?.build === 'all' ? 'all' : 'published';
 }
 
-/** The folder of a test's build: dist/ or dist-all/. */
-export function buildFolder(testInfo: Pick<TestInfo, 'project'>): 'dist' | 'dist-all' {
-  return buildOf(testInfo) === 'all' ? 'dist-all' : 'dist';
+/** Whether the run tests the upload for Cloudflare Pages, dist-cloudflare/, in the published build's place (E2E_HOST=cloudflare, add-cloudflare-pages-target). */
+export const onCloudflare = process.env.E2E_HOST === 'cloudflare';
+
+/** The folders a test can read. */
+export type BuildFolder = 'dist' | 'dist-all' | 'dist-cloudflare';
+
+/** The folder of a test's build: dist/ (dist-cloudflare/ when testing the upload) or dist-all/. */
+export function buildFolder(testInfo: Pick<TestInfo, 'project'>): BuildFolder {
+  if (buildOf(testInfo) === 'all') return 'dist-all';
+  return onCloudflare ? 'dist-cloudflare' : 'dist';
 }
 
 /** The tools a build publishes, by the site's own rule. */

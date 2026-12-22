@@ -32,6 +32,11 @@ if (!isSiteBase(base)) {
   throw new Error(`SITE_BASE must be "/" or a plain path such as "/pdfkaro", not "${base}".`);
 }
 
+// Who serves the build (npm run build:cloudflare, add-cloudflare-pages-target): it changes what the Privacy page says of
+// the host, and nothing else. A build for Cloudflare is the published build at the root of its address, never the
+// preview or a test build.
+const host = checkedHost(process.env.PDFKARO_HOST, { allTools, harness, base });
+
 // The origin goes in front of every absolute address the site writes: canonical tags,
 // social tags, the JSON-LD, the sitemap and robots.txt. With no setting it is the local
 // preview address, so no build names a domain the owner has not given.
@@ -42,10 +47,21 @@ if (!isSiteOrigin(origin)) {
   );
 }
 
-/** The build flags as Vite defines them: each a boolean written as JSON, under a name outside import.meta.env. */
-export function buildFlags(harness, allTools) {
+/** The host from PDFKARO_HOST: GitHub Pages when unset, or "cloudflare" for a published build at the root. Anything else stops the build. */
+export function checkedHost(value, { allTools, harness, base }) {
+  if (value === undefined) return 'github';
+  if (value !== 'cloudflare') throw new Error(`PDFKARO_HOST must be unset or "cloudflare", not "${value}".`);
+  if (allTools || harness || base !== '/') {
+    throw new Error('PDFKARO_HOST=cloudflare builds the published site at the root of its address: unset PDFKARO_ALL_TOOLS, PDFKARO_HARNESS and SITE_BASE.');
+  }
+  return value;
+}
+
+/** The build flags as Vite defines them: two booleans and the checked host, written as JSON, under names outside import.meta.env. */
+export function buildFlags(harness, allTools, host = 'github') {
   if (typeof harness !== 'boolean' || typeof allTools !== 'boolean') throw new Error('The build flags must be booleans.');
-  return { __PDFKARO_HARNESS__: JSON.stringify(harness), __PDFKARO_ALL_TOOLS__: JSON.stringify(allTools) };
+  if (host !== 'github' && host !== 'cloudflare') throw new Error('The host must be one of the two the site has words for.');
+  return { __PDFKARO_HARNESS__: JSON.stringify(harness), __PDFKARO_ALL_TOOLS__: JSON.stringify(allTools), __PDFKARO_HOST__: JSON.stringify(host) };
 }
 
 // Every built page gets its Content Security Policy as a meta tag, straight
@@ -120,7 +136,7 @@ export default defineConfig({
     // The full test build's flag (hold-phase-2-tools), a constant too; read only by src/tools/published.ts at build time.
     // Both named outside import.meta.env, so Astro's env plugin can never put a .env file's text in their place past the
     // checks above (stage 2 security); tests/unit/build-flags.test.ts holds them to booleans.
-    define: buildFlags(harness, allTools),
+    define: buildFlags(harness, allTools, host),
     // Workers are ES modules, so each tool's engine stays its own file and is
     // fetched only when that tool runs.
     // PDF.js's worker is shipped with PDFkaro's bounds added (scripts/pdfjs-guard-plugin.mjs). The tool worker imports it,
@@ -182,4 +198,6 @@ export default defineConfig({
   ...(harness ? { outDir: './dist-harness' } : {}),
   // The full test build writes to its own folder too.
   ...(allTools ? { outDir: './dist-all' } : {}),
+  // And the build for Cloudflare.
+  ...(host === 'cloudflare' ? { outDir: './dist-cloudflare' } : {}),
 });

@@ -1,0 +1,17 @@
+# Headers Cloudflare Pages adds to its answers (add-cloudflare-pages-target). Copied as it is into the upload by
+# npm run build:cloudflare; DEPLOY.md explains each. Every page also carries its own policy in a meta tag, with hashes
+# that differ from page to page, and the browser applies both.
+
+/*
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+
+/_astro/*
+  Cache-Control: public, max-age=86400
+
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex
+
+https://:version.:project.pages.dev/*
+  X-Robots-Tag: noindex

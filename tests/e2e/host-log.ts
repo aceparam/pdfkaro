@@ -5,6 +5,9 @@
 // nothing of them. It is test code, never shipped: it binds to 127.0.0.1 only, answers GET and HEAD only,
 // sends no CORS headers, and refuses NUL and any path whose real path leaves dist/.
 //
+// For the upload in dist-cloudflare/ it answers as we read Cloudflare Pages' rules instead (scripts/serve-pages.mjs),
+// so the request tests judge that host's cache headers (add-cloudflare-pages-target).
+//
 // A slow mode holds back PDF.js's files (PDF.js, its worker, its data and the thumbnail step) for longer than
 // the page's 10-second thumbnail limit. Holding them at the server keeps the browser's cache on, where
 // Playwright's `route` would turn it off.
@@ -13,10 +16,11 @@ import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { currentBuildFolder } from './build-folder';
+import { pagesAnswerer } from '../../scripts/serve-pages.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '../..');
 
@@ -88,6 +92,7 @@ async function fileFor(root: string, decoded: string): Promise<string | null> {
 /** Starts the server on a free port of 127.0.0.1, for the running test's build (dist/ or dist-all/, hold-phase-2-tools) or another build folder (dist-harness/, add-placement-pictures). */
 export async function startHostLog(folder: string = join(repoRoot, currentBuildFolder())): Promise<HostLog> {
   const root = await realpath(folder);
+  const pages = basename(root) === 'dist-cloudflare' ? pagesAnswerer(root, 'https://example.org') : null;
   const requests: Logged[] = [];
   let open = 0;
   let slow = false;
@@ -107,6 +112,11 @@ export async function startHostLog(folder: string = join(repoRoot, currentBuildF
       return send(400);
     }
     if (decoded.includes('\0') || !decoded.startsWith('/')) return send(400);
+    if (pages) {
+      const { status, headers, body } = pages(request.method, raw, request.headers);
+      if (slow && slowFiles.test(decoded)) await new Promise((done) => setTimeout(done, slowMs));
+      return send(status, headers, body ?? undefined);
+    }
     const file = await fileFor(root, decoded);
     if (!file) {
       const page = await readFile(join(root, '404.html'));

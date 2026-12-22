@@ -17,6 +17,7 @@
     "dist-harness",
     "dist-all",
     "dist-base-all",
+    "dist-cloudflare",
     "node_modules",
     "design"
   ]
