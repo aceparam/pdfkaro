@@ -50,6 +50,17 @@ Then use one tool in a real browser and save its result.
 
 It cannot show that no visitor is ever given a robot check or a cookie. The Privacy draft kept for this host says that Cloudflare may do that.
 
+## The site's own domain: pdfkaro.org
+
+The owner registered it in Cloudflare on 22 December 2026. Build for it with `SITE_ORIGIN=https://pdfkaro.org`. The same upload also answers on the project's `pages.dev` addresses, which stay out of search; on `pdfkaro.org` nothing asks search engines to stay away.
+
+1. Switch off what the next section lists, for the domain. Cloudflare's own pages say Speed Brain is on by default on the Free plan and that Web Analytics sets itself up on domains it proxies.
+2. In the Pages project, upload the zip as a new production deployment.
+3. Under **Custom domains**, choose **Set up a custom domain** and enter `pdfkaro.org`. For a domain already on Cloudflare it makes the DNS record itself; do not make one by hand first.
+4. When it shows as active, run `npm run check:live -- https://pdfkaro.org`. It fails if any of those switches is still on.
+
+`www.pdfkaro.org` does not work unless it is added too. If it is, redirect it to `pdfkaro.org`.
+
 ## Leave these off
 
 Each of these adds something to the pages or to what visitors send, and would make the Privacy draft untrue. Most exist only on your own domain.
@@ -57,6 +68,7 @@ Each of these adds something to the pages or to what visitors send, and would ma
 - Web Analytics, and Zaraz
 - Rocket Loader, Email Obfuscation and Automatic HTTPS Rewrites
 - Speed Brain and Early Hints
+- The managed `robots.txt` (Bot Preference Sync), which adds lines to the site's own
 - Bot Fight Mode and JavaScript detections, and Under Attack mode unless the site is being attacked
 - Network error logging. On a `pages.dev` address there is probably no switch for it, and the Privacy draft says it may happen. Turn it off on your own domain; `check:live` fails there until you do.
 
@@ -75,7 +87,7 @@ A working upload is not a launch. Still open:
 - About, Privacy, Changes, Known problems and Contact are not in the upload and nothing links to them, so the site has no footer yet. Four are not written; Privacy is a full draft the owner has not approved. To show one, drop the `_` from its file name in `src/pages/` and set `hidden: false` and `written: true` for it in `src/site.ts`.
 - The Privacy draft is in `src/components/PrivacyDraft/PrivacyDraft.astro`, for the owner to check, correct and approve. A site that handles people's files should not launch without it.
 - The hand checks in issue #7: PDF readers, Safari, Firefox, Edge, phones and a screen reader.
-- The domain and the licence.
+- The licence.
 
 ## Old deployments
 
