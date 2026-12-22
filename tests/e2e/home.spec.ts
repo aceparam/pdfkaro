@@ -73,6 +73,27 @@ test.describe('home page', () => {
     if (sitePages.length > 0) await expect(page.locator('footer a').first()).toBeFocused();
   });
 
+  test('finds a tool by words that are not side by side', async ({ page }) => {
+    await page.goto('/');
+    const box = page.getByLabel(filterBox);
+    const status = page.getByRole('status');
+
+    // One key at a time, as a visitor types.
+    await box.pressSequentially('remove password');
+    await expect(status).toHaveText('1 tool matches.');
+    await expect(page.getByRole('link', { name: 'Remove a password' })).toBeVisible();
+    await expect(page.locator('main li:visible')).toHaveCount(1);
+    await expect(page.locator('main h2:visible')).toHaveText(['Protect']);
+
+    // A phrase found as typed finds no more than it did.
+    await box.fill('pdf to jpg');
+    await expect(status).toHaveText('1 tool matches.');
+    await expect(page.locator('main li:visible a')).toHaveText(['PDF to JPG']);
+
+    await box.fill('');
+    await expect(page.locator('main li:visible')).toHaveCount(await page.locator('main li').count());
+  });
+
   test('ignores Enter', async ({ page }) => {
     await page.goto('/');
     const box = page.getByLabel(filterBox);

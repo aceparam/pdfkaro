@@ -29,6 +29,20 @@ export function matchesPhrase(item: Filterable, phrase: string): boolean {
   return spaceless(name).includes(squeezed) || spaceless(summary).includes(squeezed);
 }
 
+/** The words in a text: runs of letters, marks and digits, in small letters. */
+const wordsOf = (text: string) => normalise(text).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+
+/**
+ * True when every word of the phrase begins a word of the item's name or
+ * summary, in any order, so "remove password" finds "Remove a password".
+ * A phrase with no letter or digit matches nothing.
+ */
+export function matchesWords(item: Filterable, phrase: string): boolean {
+  const wanted = wordsOf(phrase);
+  const found = wordsOf(`${item.name} ${item.summary}`);
+  return wanted.length > 0 && wanted.every((word) => found.some((other) => other.startsWith(word)));
+}
+
 export type FilteredGroup<Group extends { items: Filterable[] }> = Omit<Group, 'items'> & {
   /** Every item, each marked hidden when it does not match. */
   items: (Group['items'][number] & { hidden: boolean })[];
@@ -38,6 +52,9 @@ export type FilteredGroup<Group extends { items: Filterable[] }> = Omit<Group, '
 
 /**
  * Marks which items match the phrase, group by group, and counts the matches.
+ * The phrase is looked for as typed first. Only when no item in any group holds
+ * it are its words looked for one by one, so a phrase that finds something as
+ * typed finds that and nothing more.
  * Nothing is removed: an item that does not match is marked hidden, so the
  * list keeps its shape and the page can hide it.
  */
@@ -45,11 +62,13 @@ export function filterGroups<Group extends { items: Filterable[] }>(
   groups: Group[],
   phrase: string,
 ): { groups: FilteredGroup<Group>[]; count: number } {
+  const asTyped = groups.some((group) => group.items.some((item) => matchesPhrase(item, phrase)));
+  const matches = asTyped ? matchesPhrase : matchesWords;
   let count = 0;
   const filtered = groups.map((group) => {
     const items = group.items.map((item: Group['items'][number]) => ({
       ...item,
-      hidden: !matchesPhrase(item, phrase),
+      hidden: !matches(item, phrase),
     }));
     const shown = items.filter((item) => !item.hidden).length;
     count += shown;
