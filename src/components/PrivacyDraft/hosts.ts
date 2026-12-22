@@ -1,6 +1,7 @@
 // What the Privacy page says about the company that serves a build (add-cloudflare-pages-target, design decision 5).
 // Draft words for the owner. The build names its host with PDFKARO_HOST, checked in astro.config.mjs; with none it is
-// GitHub Pages, which serves the preview. A page must differ between hosts only in what is written here.
+// GitHub Pages, which serves the preview. While the page is hidden (src/site.ts), nothing here is published.
+// A page must differ between hosts only in what is written here.
 
 export type HostWords = {
   /** The company, as the page names it. */

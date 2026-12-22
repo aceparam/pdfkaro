@@ -43,9 +43,3 @@ test('an address with .html or a slash at the end leads to the page @desktop', a
     expect(new URL(page.url()).pathname, path).toBe('/merge-pdf');
   }
 });
-
-test('the Privacy page names Cloudflare as the host, and no other @desktop', async ({ page }) => {
-  await page.goto('/privacy');
-  await expect(page.locator('main')).toContainText('This site is served by Cloudflare Pages, a service run by Cloudflare.');
-  await expect(page.locator('main')).not.toContainText('GitHub');
-});

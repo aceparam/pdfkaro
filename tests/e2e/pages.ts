@@ -1,5 +1,5 @@
 import type { TestInfo } from '@playwright/test';
-import { footerLinks } from '../../src/site';
+import { footerLinks, shownFooterLinks } from '../../src/site';
 import { hubPages as registryHubs, allPages as registryPages, toolsInBuild } from '../../src/tools/queries';
 import { groups, tools } from '../../src/tools/registry';
 
@@ -57,10 +57,13 @@ export const toolPagesIn = (build: Build) => registryPages(toolsOf(build)).map((
 export const registryDescriptions = registryPages(tools).map(({ page }) => page.description);
 
 /** The site pages linked from the footer. */
-export const sitePages = footerLinks.map((link) => link.href);
+export const sitePages = shownFooterLinks.map((link) => link.href);
+
+/** The site pages not written yet, so not built and not linked: each address answers with the 404 page. */
+export const hiddenSitePages = footerLinks.filter((link) => link.hidden).map((link) => link.href);
 
 /** The footer pages that still show an owner placeholder or an agent's draft, and so carry noindex. */
-export const unwrittenPages = footerLinks.filter((link) => !link.written).map((link) => link.href);
+export const unwrittenPages = shownFooterLinks.filter((link) => !link.written).map((link) => link.href);
 
 /** Each group's hub page in a build, for the groups with a tool published there, with its words and what it lists. */
 export const hubsIn = (build: Build) => registryHubs(groups, toolsOf(build), tools, '/');

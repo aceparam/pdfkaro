@@ -4,17 +4,17 @@
 
 ### Requirement: The Privacy page names the host it is served by
 
-The Privacy page SHALL name the company that serves the build it is in, how long that host lets a browser keep its copies, and what that host may add on its own, such as reports of failed requests or a check for robots. Builds for different hosts SHALL differ only in sentences about the host. (SPEC.md: Whole site)
+The Privacy page SHALL name the company that serves the build it is in, how long that host lets a browser keep its copies, and what that host may add on its own, such as reports of failed requests or a check for robots. Builds for different hosts SHALL differ only in sentences about the host. Until the owner approves the page it SHALL NOT be built or linked. (SPEC.md: Whole site)
 
 #### Scenario: The Cloudflare build
 
-- **WHEN** the Cloudflare build's pages are read
-- **THEN** Privacy says Cloudflare serves the site and receives the visitor's IP address, that it may ask for reports of failed requests and may set a cookie when it checks for robots, and no page names GitHub
+- **WHEN** the Privacy page is rendered for the Cloudflare build
+- **THEN** it says Cloudflare serves the site and receives the visitor's IP address, that it may ask for reports of failed requests and may set a cookie when it checks for robots, and it does not name GitHub
 
 #### Scenario: The preview
 
-- **WHEN** the GitHub Pages preview is built
-- **THEN** its Privacy words are unchanged
+- **WHEN** the Privacy page is rendered for the GitHub Pages preview
+- **THEN** its words are unchanged
 
 #### Scenario: An unknown host
 

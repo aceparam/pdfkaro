@@ -93,8 +93,11 @@ function main() {
 
   console.log(`\n${zipName}: ${files.size} files, ${bytes.length} bytes, for ${origin}`);
   console.log(`SHA-256: ${createHash('sha256').update(bytes).digest('hex')}`);
-  const waiting = footerLinks.filter((link) => !link.written).map((link) => link.label);
-  if (waiting.length > 0) console.log(`Not ready for launch, still a placeholder or a draft: ${waiting.join(', ')}.`);
+  const names = (links) => links.map((link) => link.label).join(', ');
+  const hidden = footerLinks.filter((link) => link.hidden);
+  const drafts = footerLinks.filter((link) => !link.hidden && !link.written);
+  if (hidden.length > 0) console.log(`Not written yet, so not in the upload and not linked: ${names(hidden)}.`);
+  if (drafts.length > 0) console.log(`In the upload as a draft the owner has not approved: ${names(drafts)}.`);
   if (isPagesDev(origin)) {
     console.log('This is a trial upload: search engines are asked to leave out every pages.dev address. Launch needs your own domain and a new build for it.');
   }

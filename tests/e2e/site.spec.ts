@@ -7,7 +7,14 @@ import { expect, test } from './fixtures';
 import { expectNothingStored } from './no-upload';
 import { draftSentence } from '../../src/site';
 import { privacyPhrases } from '../unit/privacy-phrases';
-import { allPages, allPagesIn, bannedWords, buildFolder, buildOf, heldPages, heldTagFor, hubPages, hubsIn, notFoundPage, onCloudflare, sitePages, staticPages, toolPagesIn, toolsOf, unwrittenPages, type Build } from './pages';
+import { allPages, allPagesIn, bannedWords, buildFolder, buildOf, heldPages, heldTagFor, hubPages, hiddenSitePages, hubsIn, notFoundPage, onCloudflare, sitePages, staticPages, toolPagesIn, toolsOf, unwrittenPages, type Build } from './pages';
+
+/**
+ * A test of the built Privacy page, registered only while the page is built (`hidden` in src/site.ts). While it is
+ * hidden the test above it checks the address answers with the 404 page, and tests/unit/privacy-page.test.ts still
+ * guards the draft's words for every build and host.
+ */
+const whenPrivacyShows = sitePages.includes('/privacy') ? test : ((() => undefined) as unknown as typeof test);
 
 /** Every file in a build, as the address path a browser asks for at the root (hold-phase-2-tools: dist/ or dist-all/). */
 const builtPathsCache = new Map<string, Set<string>>();
@@ -51,10 +58,10 @@ async function keepsTheRules(page: Page, context: BrowserContext, baseURL: strin
   for (const word of bannedWords) expect(text, `banned word "${word}"`).not.toContain(word);
   expect(text).not.toContain('!');
 
-  // 17px text, a header that scrolls away, five footer links.
+  // 17px text, a header that scrolls away, a footer link for each written or drafted site page.
   expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('17px');
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('header')!).position)).toBe('static');
-  await expect(page.locator('footer a')).toHaveCount(5);
+  await expect(page.locator('footer a')).toHaveCount(sitePages.length);
 
   // The real site, at the root of its address, asks search engines to stay away only from a page
   // that still shows an owner placeholder or an agent's draft.
@@ -92,7 +99,7 @@ test.describe('every page', () => {
 
   // The full test build's own words (hold-phase-2-tools, stage 2): its home page, hubs and Privacy page differ from the
   // published build's, so they are checked there too; its held tool pages are checked by the loop above.
-  for (const path of ['/', ...hubsIn('all').map((hub) => `/${hub.slug}`), '/privacy']) {
+  for (const path of ['/', ...hubsIn('all').map((hub) => `/${hub.slug}`), ...sitePages]) {
     test(`${path} keeps to the look and the rules, in the full test build`, { tag: '@held' }, async ({ page, context, baseURL }) => {
       await keepsTheRules(page, context, baseURL, path);
     });
@@ -295,15 +302,23 @@ test.describe('page not found', () => {
   });
 });
 
-test.describe('placeholder and draft pages', () => {
-  test('the contact page shows no address', async ({ page }) => {
-    await page.goto('/contact');
-    await expect(page.locator('main')).toContainText('No contact address has been added yet.');
-    expect(await page.locator('main').innerText()).not.toContain('@');
-    await expect(page.locator('main a')).toHaveCount(0);
+test.describe('hidden and draft pages', () => {
+  test('the site pages not written or not approved are hidden: no link, and the 404 page', async ({ page }) => {
+    expect(hiddenSitePages).toEqual(['/about', '/privacy', '/changes', '/known-problems', '/contact']);
+    for (const path of ['/', '/merge-pdf', '/organise-pages', notFoundPage]) {
+      await page.goto(path);
+      const linked = await page.locator('a').evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
+      for (const hidden of hiddenSitePages) expect(linked, path).not.toContain(hidden);
+      await expect(page.locator('footer'), path).toHaveCount(0);
+    }
+    for (const hidden of hiddenSitePages) {
+      const response = await page.goto(hidden);
+      expect(response?.status(), hidden).toBe(404);
+      await expect(page.getByRole('heading', { level: 1 }), hidden).toHaveText('Page not found');
+    }
   });
 
-  test('the privacy page is a marked draft', async ({ page }) => {
+  whenPrivacyShows('the privacy page is a marked draft', async ({ page }) => {
     await page.goto('/privacy');
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('h1')).toHaveText('Privacy');
@@ -388,7 +403,7 @@ test.describe('the published build (hold-phase-2-tools)', () => {
     expect(hubsIn('published').find((hub) => hub.id === 'smaller')?.sentence).toBe('A tool that makes a PDF file smaller.');
   });
 
-  test('the Privacy page names no held tool, and holds the site-wide sentence', async ({ page }) => {
+  whenPrivacyShows('the Privacy page names no held tool, and holds the site-wide sentence', async ({ page }) => {
     await page.goto('/privacy');
     const text = await page.locator('main').innerText();
     for (const [id, phrases] of Object.entries(privacyPhrases)) {
@@ -421,7 +436,7 @@ test.describe('the full test build (hold-phase-2-tools)', { tag: '@held' }, () =
     await expect(page.getByRole('link', { name: 'Go to Repair PDF' })).toBeVisible();
   });
 
-  test('the Privacy page shows every paragraph: every held tool\'s phrases and the site-wide sentence', async ({ page }) => {
+  whenPrivacyShows('the Privacy page shows every paragraph: every held tool\'s phrases and the site-wide sentence', async ({ page }) => {
     await page.goto('/privacy');
     const text = await page.locator('main').innerText();
     for (const [id, phrases] of Object.entries(privacyPhrases)) for (const phrase of phrases) expect(text, `${id}: ${phrase}`).toContain(phrase);

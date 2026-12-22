@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkSite, checkSocialImage, decode, pathOfFile, settings } from '../../scripts/check-seo.mjs';
+import { checkHidden, checkSite, checkSocialImage, decode, pathOfFile, settings } from '../../scripts/check-seo.mjs';
 import { draftSentence, type FooterLink } from '../../src/site';
 import type { Group, Tool } from '../../src/tools/registry';
 
@@ -36,8 +36,8 @@ const tools = [
 ] as unknown as Tool[];
 
 const footer: FooterLink[] = [
-  { label: 'About', href: '/about', written: false },
-  { label: 'Contact', href: '/contact', written: true },
+  { label: 'About', href: '/about', written: false, hidden: false },
+  { label: 'Contact', href: '/contact', written: true, hidden: false },
 ];
 
 function png(width = 1200, height = 630, extra: string[] = []): Uint8Array {
@@ -340,6 +340,19 @@ describe('the search check', () => {
       expect(problemsWith('robots.txt', (text) => text.replace(/Sitemap: .*/, 'Sitemap: https://example.com/sitemap.xml'))).toContain(
         `robots.txt does not name the sitemap at ${origin}/sitemap.xml`,
       );
+    });
+  });
+
+  describe('hidden site pages', () => {
+    const footerWith = (hidden: boolean) => footer.map((link) => (link.href === '/about' ? { ...link, hidden } : link));
+
+    it('fail when one is built or linked, under a sub-path too, and pass once it is neither', () => {
+      const problems = checkSite(goodSite(), { ...options, footer: footerWith(true) });
+      expect(problems).toContain('/about: is hidden in src/site.ts, but was built');
+      expect(problems).toContain('/merge-pdf: links to /about, which is hidden');
+      expect(checkHidden(new Map([['/', '<a href="/pdfkaro/about">About</a>']]), { footer: footerWith(true), base: '/pdfkaro/' })).toEqual(['/: links to /about, which is hidden']);
+      expect(checkHidden(new Map([['/', '<a href="/about-us">Other</a>']]), { footer: footerWith(true), base: '/' })).toEqual([]);
+      expect(checkHidden(new Map([['/', '<a href="/about">About</a>']]), { footer: footerWith(false), base: '/' })).toEqual([]);
     });
   });
 

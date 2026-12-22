@@ -5,8 +5,9 @@ type Props = {
   links: SiteLink[];
 };
 
-/** A row of plain text links. */
+/** A row of plain text links, or nothing while no site page is ready to be linked. */
 export function SiteFooter({ links }: Props) {
+  if (links.length === 0) return null;
   return (
     <footer className={styles.footer}>
       {links.map((link) => (

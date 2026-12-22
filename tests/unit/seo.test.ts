@@ -132,7 +132,7 @@ describe('sitemapPaths', () => {
   });
 
   it('lists a footer page once it is written', () => {
-    const written: FooterLink[] = footerLinks.map((link) => (link.href === '/about' ? { ...link, written: true } : link));
+    const written: FooterLink[] = footerLinks.map((link) => (link.href === '/about' ? { ...link, written: true, hidden: false } : link));
     const withAbout = sitemapPaths(hubs, tools, written);
     expect(withAbout.at(-1)).toBe('/about');
     expect(withAbout).not.toContain('/privacy');

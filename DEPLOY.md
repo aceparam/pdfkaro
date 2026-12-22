@@ -48,17 +48,17 @@ npm run check:live -- https://<deployment>.<name>.pages.dev https://<name>.pages
 
 Then use one tool in a real browser and save its result.
 
-It cannot show that no visitor is ever given a robot check or a cookie. The Privacy page of this build says that Cloudflare may do that.
+It cannot show that no visitor is ever given a robot check or a cookie. The Privacy draft kept for this host says that Cloudflare may do that.
 
 ## Leave these off
 
-Each of these adds something to the pages or to what visitors send, and would make the Privacy page untrue. Most exist only on your own domain.
+Each of these adds something to the pages or to what visitors send, and would make the Privacy draft untrue. Most exist only on your own domain.
 
 - Web Analytics, and Zaraz
 - Rocket Loader, Email Obfuscation and Automatic HTTPS Rewrites
 - Speed Brain and Early Hints
 - Bot Fight Mode and JavaScript detections, and Under Attack mode unless the site is being attacked
-- Network error logging. On a `pages.dev` address there is probably no switch for it, and the Privacy page says it may happen. Turn it off on your own domain; `check:live` fails there until you do.
+- Network error logging. On a `pages.dev` address there is probably no switch for it, and the Privacy draft says it may happen. Turn it off on your own domain; `check:live` fails there until you do.
 
 Also leave out `_worker.js`, a `functions` folder, `_redirects` and `_routes.json`. The build refuses them.
 
@@ -72,8 +72,8 @@ Turn on an HTTPS-only (HSTS) rule only once the domain has worked for a while. I
 
 A working upload is not a launch. Still open:
 
-- About, Changes, Known problems and Contact are placeholders for the owner to write.
-- The Privacy page is a draft for the owner to check and approve.
+- About, Privacy, Changes, Known problems and Contact are not in the upload and nothing links to them, so the site has no footer yet. Four are not written; Privacy is a full draft the owner has not approved. To show one, drop the `_` from its file name in `src/pages/` and set `hidden: false` and `written: true` for it in `src/site.ts`.
+- The Privacy draft is in `src/components/PrivacyDraft/PrivacyDraft.astro`, for the owner to check, correct and approve. A site that handles people's files should not launch without it.
 - The hand checks in issue #7: PDF readers, Safari, Firefox, Edge, phones and a screen reader.
 - The domain and the licence.
 

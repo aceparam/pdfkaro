@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { absoluteUrl, defaultOrigin, footerLinks, footerPage, isSiteBase, isSiteOrigin, tagline, withBase } from '../../src/site';
+import { absoluteUrl, defaultOrigin, footerLinks, footerPage, isSiteBase, isSiteOrigin, shownFooterLinks, tagline, withBase } from '../../src/site';
 import { tools as registryTools, type Group, type Tool } from '../../src/tools/registry';
 import { groupsWithItems, relatedItems, toListItem } from '../../src/tools/queries';
 import { serverTools } from './server-tools';
@@ -144,13 +145,22 @@ describe('footer pages', () => {
   });
 
   it('each say whether the owner has written them; none is written yet', () => {
-    expect(footerLinks.map((link) => [link.href, link.written])).toEqual([
-      ['/about', false],
-      ['/privacy', false],
-      ['/changes', false],
-      ['/known-problems', false],
-      ['/contact', false],
+    expect(footerLinks.map((link) => [link.href, link.written, link.hidden])).toEqual([
+      ['/about', false, true],
+      ['/privacy', false, true],
+      ['/changes', false, true],
+      ['/known-problems', false, true],
+      ['/contact', false, true],
     ]);
+  });
+
+  it('are linked and built only when not hidden, and a page marked written is never hidden', () => {
+    expect(shownFooterLinks.map((link) => link.href)).toEqual([]);
+    for (const link of footerLinks) {
+      expect(existsSync(`src/pages${link.href}.astro`), link.href).toBe(!link.hidden);
+      expect(existsSync(`src/pages/_${link.href.slice(1)}.astro`), link.href).toBe(link.hidden);
+      expect(link.written && link.hidden, link.href).toBe(false);
+    }
   });
 });
 

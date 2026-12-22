@@ -54,12 +54,12 @@ export async function checkLive(address, { folder = 'dist-cloudflare', expected 
       if (given !== value) problems.add(`${path} has ${name} "${given ?? 'none'}", not "${value}".`);
     }
     if (!isPagesDev(at) && headers.get('x-robots-tag')) problems.add(`${path} asks search engines to leave it out (x-robots-tag "${headers.get('x-robots-tag')}").`);
-    if (headers.get('set-cookie') !== null) problems.add(`${path} sets a cookie. The Privacy page says the site sets none.`);
+    if (headers.get('set-cookie') !== null) problems.add(`${path} sets a cookie. The site sets none of its own.`);
     if (headers.get('speculation-rules') !== null) problems.add('A Speculation-Rules header is added. Turn Speed Brain off.');
     if (headers.get('link') !== null) problems.add(`${path} has an added Link header. Turn Early Hints off.`);
     if (headers.get('nel') !== null || headers.get('report-to') !== null) {
       const words = 'Cloudflare asks browsers to report failed requests (network error logging).';
-      if (isPagesDev(at)) notes.add(`${words} The Privacy page says so. On your own domain, turn it off before launch.`);
+      if (isPagesDev(at)) notes.add(`${words} On your own domain, turn it off before launch.`);
       else problems.add(`${words} Turn it off for the domain.`);
     }
   };

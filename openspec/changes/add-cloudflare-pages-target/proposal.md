@@ -20,6 +20,7 @@ The site is published only as a GitHub Pages preview. On 22 Dec 2026 the owner a
 
 ### Modified Capabilities
 
+- `look-and-feel`: the footer links only the site pages that have been written or drafted.
 - `privacy`: three requirements that name GitHub, or its cache lifetime, now name the host the build is for.
 
 ## Impact
@@ -27,6 +28,7 @@ The site is published only as a GitHub Pages preview. On 22 Dec 2026 the owner a
 - No tool, page layout, script, engine or dependency changes. No request is added. Every file is still processed in the browser.
 - Page text: the Privacy draft's sentences about the host, in the Cloudflare build only (listed in `design.md`). The draft still waits for the owner.
 - The work stays local. A push to a `claude/` branch publishes the GitHub preview and makes CI install packages, so nothing is pushed until the owner says so, and the CI edit is recorded as not run. Only packages and browsers already on the machine are used; a missing one is reported, not installed.
+- The site pages nobody has written (About, Changes, Known problems, Contact) and the Privacy draft, which the owner has not approved, are hidden in every build: not linked and not built (owner, 22 Dec 2026).
 - An upload to a `pages.dev` address is a trial. It is `noindex` there. Being found in search needs the owner's own domain and a new build for it.
 - Out of scope: deploying, a Cloudflare account setting, a domain, a workflow that deploys, Wrangler or any other package, the About, Changes, Known problems and Contact pages.
 - Owner questions touched: hosting (settled by the request), domain (not bought; the owner gave `https://pdfkaro-cen.pages.dev` on 22 Dec 2026 as the target), the Privacy draft (still a draft).
