@@ -23,6 +23,7 @@ const loadedLaterList = [
   { name: 'tool.worker', type: 'js', why: 'the one tool worker, started after a pick' },
   { name: 'plain', type: 'js', why: 'the plain copy, outline and write steps (keepPages, writePages, writeTurned) the page engines share; the bundler gives them a file of their own' },
   { name: 'inspect', type: 'js', why: 'reads one PDF before a job; shared by the engines, so the bundler gives it a file of its own' },
+  { name: 'page-resources', type: 'js', why: "whether qpdf may drop unused resources when it selects pages (page-resources.ts, bound-final-check), which the Split PDF, Extract pages and Delete pages engines import, so it is fetched with any of them at every pick on their pages, whatever the file; the bundler gives it a file of its own since three engines import it" },
   { name: 'qpdf', type: 'js', why: 'the qpdf wrapper, and qpdf compiled to WebAssembly, which the worker loads' },
   { name: 'thumbnail', type: 'js', why: "draws a page thumbnail, started with PDF.js after every pick on a PDF tool's page, whatever the file, whole pages for PDF to JPG and PNG, measures pages for Crop PDF and reads a page's text for PDF to text" },
   { name: 'pdf', type: 'js', why: "PDF.js, which the worker starts after every pick on a PDF tool's page, damaged, protected and wrong-kind files included, once the reading libraries have loaded" },

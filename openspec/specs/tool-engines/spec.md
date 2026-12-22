@@ -1667,7 +1667,7 @@ A file whose page objects are listed, in all, more than 1,000 times beyond the n
 
 ### Requirement: PDF.js finds pages as qpdf does
 
-The shipped PDF.js worker SHALL ignore a file's linearization dictionary. When PDF.js is ready at reading, its page count and first and last pages SHALL be the walked ones, and every page PDF.js draws in the worker that read the file, or in a job, SHALL be the walked page of its number; a difference SHALL make the file damaged, or stop a job with "The pages could not be read.". (SPEC.md: Privacy, limits and security; CLAUDE.md: Owner decisions, 2 and 7 Dec 2026)
+The shipped PDF.js worker SHALL ignore a file's linearization dictionary. A reading SHALL never wait for PDF.js or be changed by it once posted. Before a file is first drawn in the worker that read it, PDF.js's page count and end pages SHALL be checked against the walk, and each page PDF.js draws there or in a job SHALL be the walked page of its number, else no picture and the damaged notice, or a failed job. (SPEC.md: Privacy, limits and security; CLAUDE.md: 7 and 11 Dec 2026)
 
 #### Scenario: A linearization dictionary that lies
 
@@ -1676,13 +1676,18 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. When P
 
 #### Scenario: PDF.js counts other pages at reading
 
-- **WHEN** PDF.js is ready at reading and a stand-in PDF.js document reports a page count, or a first or last page object, other than the walk's
-- **THEN** the reading outcome is damaged, and the walked ids never reach the page
+- **WHEN** a stand-in PDF.js document reports a page count, or a first or last page object, other than the walk's
+- **THEN** the reading outcome is ready, posted at once with nothing opened in PDF.js, and the walked ids never reach the page; the file's first drawing, of any page, gives no picture and shows the damaged notice
 
 #### Scenario: PDF.js not yet ready at reading
 
-- **WHEN** a file is read before PDF.js has settled (a first pick over a slow link)
-- **THEN** the reading does not wait for it and is decided by the qpdf check, and each page drawn later in that worker is compared
+- **WHEN** a file is read before PDF.js has settled (a first pick over a slow link), or after
+- **THEN** the reading does not wait for it and is decided by the qpdf check, the same way in both cases; the count and the first and last pages are compared before the file's first drawing in that worker
+
+#### Scenario: The ends are compared once
+
+- **WHEN** a file is drawn several times in the worker that read it
+- **THEN** its count and first and last pages are compared once, on the document the first drawing opened, and each later drawing compares only its own page; a new reading of the file compares them again
 
 #### Scenario: A page drawn differently
 
@@ -1692,7 +1697,7 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. When P
 #### Scenario: A reading worker started afresh
 
 - **WHEN** a reading worker is started again (after a job, a thumbnail's time limit or Cancel) and draws a file another worker read
-- **THEN** it has no walk for that file and its drawings are not compared; the comparison at reading has already been made for that file
+- **THEN** it has no walk for that file and its drawings are not compared (a known limit, wider than before: a file first drawn there has had no comparison at all)
 
 #### Scenario: Jobs that draw with PDF.js
 
@@ -1703,6 +1708,20 @@ The shipped PDF.js worker SHALL ignore a file's linearization dictionary. When P
 
 - **WHEN** the thumbnail cap refuses to open a file whose tree passes
 - **THEN** the reading outcome is decided by the qpdf check alone, as no preview is shown
+
+#### Scenario: No request changes
+
+- **WHEN** every tool page's no-upload test and the uniform-requests test run on every fixture
+- **THEN** they pass unchanged, and no request carries file contents, file names or passwords
+
+### Requirement: One hold for reading failures
+
+A reading failure SHALL wait for the pick set at most one hold per worker, started at the first wait, so later failures in that worker are posted at once. (SPEC.md: States every tool handles; CLAUDE.md: Owner decisions, 22 Nov and 11 Dec 2026)
+
+#### Scenario: One hold for reading failures
+
+- **WHEN** several files fail to read in one worker whose PDF.js set never settles
+- **THEN** the first failure waits the hold once and later failures in that worker are posted at once
 
 ### Requirement: qpdf lets go before PDF.js opens
 
@@ -1781,7 +1800,7 @@ When the qpdf call before a reading's listing read the file with no warning and 
 
 #### Scenario: Where the estimate runs
 
-- **WHEN** a file is listed by every PDF tool's reading, by the PDF to JPG and PNG and PDF to text jobs through it, or by Repair PDF after a clean check of the file
+- **WHEN** a file is listed by every PDF tool's reading, by the PDF to JPG and PNG and PDF to text jobs through it, or by Repair PDF's job before its check of the file (since fix-filter-chains, before `--check` rather than after a clean one)
 - **THEN** the estimate is made before the listing, and the listing is not asked for when the estimate gives the too-large outcome
 
 #### Scenario: The crafted listing file is turned away at once
@@ -1797,7 +1816,7 @@ When the qpdf call before a reading's listing read the file with no warning and 
 #### Scenario: Repair PDF
 
 - **WHEN** Repair PDF reads and is given `compress-json-bomb.pdf`, and is given every other fixture
-- **THEN** each outcome is the one it gave before this change; for the crafted file qpdf's check still runs, and qpdf is not asked for the listing
+- **THEN** each outcome is the one it gave before this change; for the crafted file the job stops before qpdf's check runs (fix-filter-chains), and qpdf is not asked for the listing
 
 #### Scenario: A reading that was not clean
 
@@ -1890,3 +1909,543 @@ The estimate SHALL run in the tool worker on the file already held, with the bro
 
 - **WHEN** the lint and the built-worker check run
 - **THEN** they fail if any engine uses the browser's decompressor or compressor directly instead of through `tools`, or if the estimate's code is in any built file but the shared reading file
+
+### Requirement: Streams qpdf would unpack without bound are turned away at reading
+
+Every tool that reads PDFs SHALL check every stream dictionary in the reading's listing before the page-tree walk, and SHALL turn the file away as too large inside to check, with no Repair link and before any job, when a stream holds layered unpacking steps or a predictor row past the bound. No qpdf instance, request or page word SHALL be added. (SPEC.md: Privacy, limits and security; States every tool handles, Too large; CLAUDE.md: Owner decisions, 11 Dec 2026)
+
+#### Scenario: Two unpacking steps in one stream
+
+- **WHEN** a tool reads a file of about 1 KB whose page drawing is `/Filter [/FlateDecode /FlateDecode]` over 256 MiB of zeros
+- **THEN** the reading outcome is unsupported, too large inside to check; no job starts; and qpdf never writes the file or checks it
+
+#### Scenario: A huge predictor row
+
+- **WHEN** a tool reads a file of about 500 bytes whose stream has `/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 500000000 >>`
+- **THEN** the reading outcome is unsupported, too large inside to check, and qpdf is asked only to count the pages and list the dictionaries
+
+#### Scenario: Repair PDF
+
+- **WHEN** Repair PDF reads either crafted file, or a file holding either stream beside a page tree that fails the check
+- **THEN** the reading outcome is unsupported, too large inside to check, with no repair attempted
+
+#### Scenario: Repair PDF on a file qpdf cannot list
+
+- **WHEN** Repair PDF reads, or is given in a job, a damaged copy of either crafted file that qpdf cannot read, so pdf-lib reads it
+- **THEN** the same rules are run on what pdf-lib read before its bytes reach qpdf: the reading outcome is unsupported, too large inside to check, and the job stops as too damaged, each within 5 s
+
+#### Scenario: Repair PDF's job on a file the reading could not list
+
+- **WHEN** Repair PDF's job is given a file holding either stream that qpdf counts but the reading could not list
+- **THEN** qpdf's own view is listed and judged before qpdf checks or rewrites the file: the job stops as too damaged within 5 s, and qpdf is never asked to rewrite the file itself
+
+#### Scenario: Repair PDF's job judges before its first check
+
+- **WHEN** Repair PDF's job is given either crafted file straight, which qpdf reads whole
+- **THEN** the job stops as too damaged with no `--check` and no rewrite asked of qpdf
+
+#### Scenario: Jobs that read the file again
+
+- **WHEN** the PDF to JPG and PNG or PDF to text engine is run on either crafted file without reading it first
+- **THEN** the job stops with "The pages could not be read." before PDF.js opens the file
+
+#### Scenario: Ordinary files
+
+- **WHEN** every tool reads every file in `tests/fixtures/`, and every engine runs on every fixture
+- **THEN** every reading outcome and page count is what it was before this change, and every job gives the outcome it gave; Repair PDF's job changes only for a file the reading could not list, which no fixture is
+
+#### Scenario: On the page
+
+- **WHEN** a visitor picks the two-step crafted file on Compress PDF, a one-file tool, in Chromium and in Firefox, then an ordinary file in its place
+- **THEN** the crafted file shows the shared too-many-parts notice with no Repair link and the main button stays unavailable; the ordinary file reads as ready and the main button becomes available; and no request carries either file, its name or a password
+
+### Requirement: Which streams the filter check turns away
+
+A stream SHALL be turned away when its `/Filter`, resolved, names two or more of `/FlateDecode`, `/LZWDecode`, `/RunLengthDecode`, `/Fl`, `/LZW`, `/RL`; or names one of `/FlateDecode`, `/LZWDecode`, `/Fl`, `/LZW` and any dictionary in its `/DecodeParms`, a dictionary or an array entry in any place, has a `/Predictor` of 2 or more whose row passes 4 MiB, or a predictor value that is not a whole number of at least 1. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: The row and its defaults
+
+- **WHEN** a parameters dictionary with `/Predictor` 2 or more is read
+- **THEN** its row is `Columns × Colors × BitsPerComponent / 8` rounded up, with 1, 1 and 8 for a missing value, and a row of 4,194,304 bytes or less (65,535 columns × 32 colours × 16 bits) passes
+
+#### Scenario: Shapes qpdf applies loosely
+
+- **WHEN** a lone filter name comes with a parameters array, a filter array comes with a parameters dictionary, a step's parameters sit at another place in the array, or a filter or parameter value is an indirect reference
+- **THEN** each parameters dictionary is still judged, and each reference is followed as qpdf follows it: a loop, a missing object or a stream counts as null, and a chain of more than 32 references turns the file away
+
+#### Scenario: What passes
+
+- **WHEN** a stream has no filter, one unpacking step with or without other steps such as `/ASCII85Decode` or `/DCTDecode`, `/Predictor` 1 or none, `/DP` instead of `/DecodeParms`, or a filter value that is not a name or an array of names
+- **THEN** the filter check does not turn the file away
+
+#### Scenario: Bounded on hostile listings
+
+- **WHEN** the listing holds many streams whose own references all lead to one shared filter or parameters array of hundreds of thousands of entries, or each stream behind a 32-long reference chain
+- **THEN** the check takes time in line with the listing's size, each reference is followed once and each resolved array judged once, and no recursion is used
+
+### Requirement: No file contents leave the page while filters are checked
+
+The filter check SHALL run in the tool worker on the reading's listing; it SHALL send nothing, store nothing, log nothing and put nothing of the file in an error. (SPEC.md: Privacy, limits and security, Browser tools)
+
+#### Scenario: The no-upload test
+
+- **WHEN** the no-upload test picks the two-step crafted file and then a ready file on Compress PDF
+- **THEN** no request carries the file, its name or a password, nothing is stored, and the worker's console is empty
+
+### Requirement: Jobs check their files without unpacking them
+
+No engine SHALL run `qpdf --check` in a job. Where a job checks a file it wrote or was given, it SHALL use the shared structural check (`checkWritten`), which reads every object, the cross-reference table, the trailer and the encryption with no stream unpacked and no drawing parsed, and SHALL judge its exit as `qpdf --check`'s was judged. Tests SHALL keep running real `qpdf --check` on every tool's output. (CLAUDE.md: entry 66; SPEC.md: Privacy, limits and security)
+
+#### Scenario: One stream named many times
+
+- **WHEN** every engine that checked its result with `qpdf --check` before this change runs in Node on a file of 4 pages whose `/Contents` name one 4 MiB stream ten times each (160 MiB of drawing)
+- **THEN** each job finishes in under 5 s, where `main` took over a minute in its final check, and its output opens in qpdf
+
+#### Scenario: Same exits on every fixture
+
+- **WHEN** the structural check and `qpdf --check` run on every fixture, with and without its password
+- **THEN** both give the same exit code
+
+#### Scenario: JPG data is not decoded
+
+- **WHEN** the structural check runs on a file whose `/DCTDecode` stream holds corrupt data that `qpdf --check` refuses
+- **THEN** it finishes with exit 0
+
+#### Scenario: No engine calls the check
+
+- **WHEN** the engine sources are scanned
+- **THEN** no call passes `'--check'` to qpdf
+
+### Requirement: Page selection parses drawings only within a bound
+
+Merge PDF and Reorder pages SHALL write pages with `--remove-unreferenced-resources=no`. Split PDF, Extract pages and Delete pages SHALL let qpdf drop unused resources only when qpdf's own sharing test finds nothing shared, or when the drawing it would parse, counted once per reference or naming key, is within 24 MiB; otherwise, or on any doubt, they SHALL keep the shared resources as they are. Each job SHALL start the same qpdf instances for every file. (CLAUDE.md: entry 66)
+
+#### Scenario: A shared drawing named many times
+
+- **WHEN** Merge PDF, Reorder pages, Split PDF, Extract pages and Delete pages run in Node on a file of 4 pages sharing one `/Resources` whose `/Contents` name one 4 MiB stream ten times each, and on a file whose root `/Pages` holds `/Resources`
+- **THEN** each job finishes in under 5 s, where `main` took over 15 s in page selection, and gives files that open in qpdf
+
+#### Scenario: Shared resources within the bound
+
+- **WHEN** Split PDF splits a 4-page file whose pages share one `/Resources` naming four fonts, each page using one
+- **THEN** each part holds only the font its page uses, as before this change
+
+#### Scenario: Every fixture as before
+
+- **WHEN** every page tool runs on every fixture
+- **THEN** each output is byte for byte what it was before this change (trailer `/ID` aside, `Date.now` fixed), except Merge PDF on `page-tree-lies.pdf`, whose output is 23 bytes larger under `no`
+
+#### Scenario: Doubt keeps the shared resources
+
+- **WHEN** a form is named by ten keys of one shared `/XObject` dictionary past the budget, a form's `/Subtype` is given by reference, a `/Contents` array is shared by 20,000 pages, or the browser's decompressor fails after giving output
+- **THEN** the answer is to keep the shared resources, and a part can keep pictures, fonts and drawings only left-out pages showed, which the Split, Extract and Delete pages and the Privacy draft say
+
+#### Scenario: Same instances for every file
+
+- **WHEN** Split PDF, Extract pages and Delete pages run on `text.pdf`, a file with shared resources and the crafted file
+- **THEN** each job starts the same number of qpdf instances
+
+### Requirement: Streams qpdf packs again are counted at reading
+
+Every tool that reads PDFs SHALL, after the filter check, count the weighted work qpdf's default write would spend unpacking the counted streams, and the catalog's metadata, and SHALL turn the file away as too large inside to check, with no Repair link and before any job, when either passes its budget. No qpdf instance, request or page word SHALL be added. (SPEC.md: Privacy, limits and security; States every tool handles, Too large; CLAUDE.md entries 66, 67)
+
+#### Scenario: A one-step Flate array
+
+- **WHEN** a tool reads a file of about 300 KB whose page drawing is `/Filter [/FlateDecode]` over 256 MiB of zeros
+- **THEN** the reading outcome is unsupported, too large inside to check; no job starts; and qpdf never writes the file
+
+#### Scenario: Chains, LZW, predictors and a crypt step
+
+- **WHEN** a tool reads a file whose stream is `[/ASCIIHexDecode /FlateDecode]`, `[/FlateDecode /ASCII85Decode]`, LZW with clear codes, `[/FlateDecode]` with `/Predictor 2` at 1 bit, or, in a protected file opened with its password, `[/Crypt /FlateDecode]`, each past the budget
+- **THEN** each reading outcome is unsupported, too large inside to check
+
+#### Scenario: Large metadata
+
+- **WHEN** a tool reads a file of about 500 KB whose catalog `/Metadata` is `/FlateDecode` over 512 MiB, plain or encrypted
+- **THEN** the reading outcome is unsupported, too large inside to check, and qpdf never writes the file
+
+#### Scenario: Within the budget
+
+- **WHEN** a tool reads a file whose counted streams fall within the budget, then any engine runs on it
+- **THEN** the reading is ready, and the job gives the outcome it gave before this change
+
+#### Scenario: Scans and real producers
+
+- **WHEN** every tool reads a mostly white 1-bit scan and a grey scan stored as `[/FlateDecode]`, a ReportLab-shaped file with `[/ASCII85Decode /FlateDecode]` streams, and the 110 MB file rewritten with `[/FlateDecode]` arrays
+- **THEN** each reads as ready, within the qpdf instance's growth budget
+- **AND** a clean scan whose PNG predictor sits inside a Flate array may still be turned away as too many parts, as the predictor's weight counts it
+
+#### Scenario: Ordinary files
+
+- **WHEN** every tool reads every file in `tests/fixtures/`, and every engine runs on every fixture
+- **THEN** every reading outcome and page count is what it was before this change, and every output is byte for byte what it was, apart from the trailer `/ID`
+
+#### Scenario: No raw data read when the dictionaries settle it
+
+- **WHEN** a tool reads a file whose listing finished cleanly and whose counted streams' dictionary bound is within the budget
+- **THEN** no stream data is read for the count
+
+#### Scenario: On the page
+
+- **WHEN** a visitor picks the one-step Flate array file on Rotate PDF in Chromium and in Firefox, then an ordinary file in its place
+- **THEN** the crafted file shows the shared too-many-parts notice with no Repair link; the ordinary file reads as ready; and no request carries either file, its name or a password
+
+### Requirement: Streams that overlap are turned away at reading
+
+Every tool that reads PDFs SHALL, before any stream data is read, add up the stated `/Length` of every stream in the listing, counted or not, and SHALL turn the file away as too large inside to check, with no Repair link, when the total passes the file's size plus 4 KiB, or when a length is not a whole number. Repair PDF SHALL do the same on qpdf's view in its job. (SPEC.md: Privacy, limits and security; stage 2 security review)
+
+#### Scenario: Objects placed inside one another
+
+- **WHEN** a tool reads a file whose cross-reference table places hundreds of stream objects each inside the previous one's data, every `/Length` right, plain Flate, unfiltered or ASCIIHex
+- **THEN** the reading outcome is unsupported, too large inside to check, before any raw read and within a same-run reference bound, and Repair PDF's job stops before any check or rewrite
+
+#### Scenario: The edge
+
+- **WHEN** a file's stated lengths pass its size by exactly 4 KiB, and another's by one byte more
+- **THEN** the first reads as ready and the second is turned away
+
+### Requirement: Which streams count, and the budgets
+
+The counted streams SHALL be exactly those a pin test finds qpdf's default write unpacks, and the catalog's metadata whenever its filter holds a counted step. Work SHALL be each step's output weighted 32 for predictors and 3 for ASCII85, plus 4 KiB a stream, against 32 MiB plus 64 times the file's size; the metadata against 16 MiB plus the file's size. A failed step SHALL count its output plus 1,032 times the raw bytes left. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: The dictionary bound
+
+- **WHEN** the counted streams are found
+- **THEN** each is first bounded as its raw length times its steps' largest ratios (Flate 1,032, LZW 4,096, ASCII85 4, ASCIIHex 1/2) with the weights, and raw data is read only when the listing finished cleanly and a bound passes its budget
+
+#### Scenario: Counting by our own code
+
+- **WHEN** raw data is read for the count
+- **THEN** it is read on the reading's own qpdf after the listing is let go, under that instance's growth budget, largest bound first, through every step in turn, and the count stops once it passes the budget or the rest is known to fit
+
+#### Scenario: The set matches qpdf
+
+- **WHEN** the pin test writes each tested shape with `plainCopy`'s arguments
+- **THEN** a shape counts exactly when qpdf's output holds it unpacked
+
+#### Scenario: Counters match qpdf
+
+- **WHEN** the LZW, ASCII85 and ASCIIHex counters and the decompressor failure rule are run on random and crafted data beside qpdf
+- **THEN** the count is never below the bytes qpdf unpacks
+
+### Requirement: Repair PDF counts what qpdf would pack again
+
+Repair PDF SHALL run the re-pack count on qpdf's own view in its job, before qpdf checks or rewrites the file, and on what pdf-lib read from a file qpdf cannot list, before pdf-lib's bytes reach qpdf, as the filter check does. Past a budget, the reading SHALL be unsupported and the job SHALL stop as too damaged. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: A damaged file with a Flate array
+
+- **WHEN** Repair PDF reads, or is given in a job, a damaged copy of the one-step Flate array file that qpdf cannot read
+- **THEN** the reading outcome is unsupported, too large inside to check, and the job stops as too damaged, each within a same-run reference bound, with no qpdf write of pdf-lib's bytes
+
+### Requirement: Merge PDF's unpacking is bounded across files
+
+Merge PDF's write SHALL spend at most the sum, over its files, of each file's budgets, so its work is linear in the files' total size plus 32 MiB per file. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: Many crafted files
+
+- **WHEN** Merge PDF is given 20 files each holding Flate arrays just within its budget
+- **THEN** each reads as ready, and the job takes at most 20 times one file's job, plus a same-run reference margin
+
+### Requirement: qpdf packs at level 1 unless granted
+
+Every qpdf call SHALL start with `--compression-level=1` (`quickPack`), put there by the qpdf wrapper, or with `--compression-level=6` (`grantedPack`) when it holds a grant from the job's packing allowance (`pack.ts`: 32 MiB plus 8 times the job's input size). A grant SHALL be asked only by a write that can count what it packs. No engine SHALL ask qpdf for level 9. (SPEC.md: Definition of done; CLAUDE.md entry 68)
+
+#### Scenario: A plain copy of data that packs slowly
+
+- **WHEN** a page tool copies a file of about 3.2 MB holding 200 MiB of two letters repeating every 2,000 bytes behind `[/FlateDecode]`
+- **THEN** the copy packs at level 1 and the job ends within its same-run reference bound and under 30 s in Node
+
+#### Scenario: Object text that packs slowly
+
+- **WHEN** Rotate PDF runs on a file of about 46 KB holding an 8 MiB string inside an object stream
+- **THEN** each write packs at level 6 only within the allowance and at level 1 past it, and the job ends within its same-run bound (1.5 × a same-run reference that packs fast, plus the granted level-6 time, plus the level-1 time, plus 2 s; see the design's timed tests and build decisions) and under 30 s in Node
+
+#### Scenario: Ordinary files
+
+- **WHEN** every engine runs on every file in `tests/fixtures/`
+- **THEN** outputs are byte for byte as before except those listed in the change's record, and every output passes `qpdf --check`
+
+### Requirement: The packing guard
+
+A guard test SHALL scan every `.ts` file under `src/engines/` and `src/workers/`, comments aside. It SHALL fail on a quoted `--compression-level` outside `quickPack` and `grantedPack` in `qpdf.ts`, on `compressionLevel`, and on a grant made or cast outside `pack.ts`, each with a positive control. An argument-capture test below the wrapper SHALL check that every qpdf call of every engine carries exactly one of the two, `grantedPack` only with a grant. (CLAUDE.md entry 68)
+
+#### Scenario: The guard runs
+
+- **WHEN** the unit tests run
+- **THEN** every forbidden form is absent, each positive control is found, and every captured write is at level 1 or granted
+
+### Requirement: Our deflate packs at level 1 unless granted
+
+Every zlib stream an engine writes through fflate SHALL go through `ZlibWriter` in `zlib.ts`, at level 1, or at level 6 when it holds a deflate grant with a use left from the job's packing allowance (`pack.ts`, the allowance qpdf's writes also take from). A deflate grant SHALL be asked for the bytes it will push, and a push past them SHALL fail with a fixed sentence. No engine SHALL deflate at level 9. (SPEC.md: Definition of done; CLAUDE.md entries 68 and 69)
+
+#### Scenario: A drawing stream that packs slowly
+
+- **WHEN** Grayscale PDF edits a crafted drawing stream of two-valued string text larger than the job's allowance
+- **THEN** the stream packs at level 1, and the job ends within its same-run reference bound and under 30 s in Node
+
+#### Scenario: Ordinary files
+
+- **WHEN** every engine runs on every file in `tests/fixtures/`
+- **THEN** outputs are byte for byte as before except those listed in the change's record, and every PDF output passes `qpdf --check`
+
+### Requirement: Grants keep to their packer
+
+qpdf SHALL accept only an unused single-use grant, and `ZlibWriter` only a deflate grant, whose uses SHALL be a safe integer of at least 1. Only `qpdf.ts` and `zlib.ts` SHALL spend grants. `zlib.ts` SHALL import grants as a type only, so no built file is added and no page's requests change. (CLAUDE.md entry 69)
+
+#### Scenario: A grant given to the other packer
+
+- **WHEN** a deflate grant reaches qpdf, or a single-use grant reaches `ZlibWriter`
+- **THEN** that call packs at level 1
+
+#### Scenario: Requests stay as they were
+
+- **WHEN** the no-upload and uniform-requests tests run for Compress PDF, Compress to a target size, Grayscale PDF, WebP and TIFF to PDF, Extract images, Image to PDF and Sign PDF
+- **THEN** they pass with the same request lists as before
+
+### Requirement: The deflate guard
+
+A guard test SHALL scan every `.ts` file under `src/engines/` and `src/workers/`, comments aside, and fail on a `level` given to fflate's `Deflate` outside `zlib.ts`, a numeric level given to `ZlibWriter`, any fflate level other than 0 outside `zlib.ts`, and a grant spent outside `qpdf.ts` and `zlib.ts`, each with a positive control. (CLAUDE.md entry 69)
+
+#### Scenario: The guard runs
+
+- **WHEN** the unit tests run
+- **THEN** every forbidden form is absent and each positive control is found
+
+### Requirement: PNG pictures reach a PDF through one bounded step
+
+Every PNG an engine puts into a PDF SHALL go through the shared PNG step. No engine SHALL call pdf-lib's `embedPng`, only the shared step SHALL use `PngEmbedder`, and no picture engine SHALL pack with pdf-lib's `flateStream` itself. The step SHALL hand pdf-lib's own packing at most 16 MiB a job, SHALL import pdf-lib as types only, and SHALL fetch no file of its own. (CLAUDE.md entries 68 to 70)
+
+#### Scenario: The guard runs
+
+- **WHEN** the unit tests run
+- **THEN** a scanner over every `.ts` file under `src/engines/` and `src/workers/`, comments aside, finds no `embedPng`, no `PngEmbedder` outside the shared step, no `flateStream(` in the step or `picture-pages.ts`, and no value import of pdf-lib in the step, each with a positive control
+
+#### Scenario: The capture test runs
+
+- **WHEN** every picture engine runs on every picture fixture and the crafted shapes, with pdf-lib's decoder, its packing and `flateStream` wrapped for the whole job
+- **THEN** at most 16 MiB a job is packed by pdf-lib, every `flateStream` call is inside its packing of a decoded picture, no colour profile is packed by it, and no passed-through PNG is given to pdf-lib's decoder
+
+#### Scenario: The built files
+
+- **WHEN** `npm run check:worker` runs after a build
+- **THEN** the step is inside `picture-*.js`, no file of its own exists, `picture-*.js` imports only `zlib-*.js`, and no page's request list changes
+
+### Requirement: Object streams are counted before qpdf opens a file
+
+Every tool that reads PDFs SHALL count, in its own code, the work qpdf would do unpacking and parsing the visitor's cross-reference and object streams, before its first qpdf call that opens those bytes. Past 134,217,728 units plus 2,560 units per byte of file, the file SHALL be turned away as too large inside to check, with no Repair link, and qpdf SHALL not open it. (SPEC.md: Privacy, limits and security; Definition of done, Each tool)
+
+#### Scenario: Many large object streams
+
+- **WHEN** a tool reads a 5.2 MB file of 40 object streams that each unpack to 128 MiB
+- **THEN** the reading outcome is unsupported, too large inside to check, with the shared too-many-parts words; qpdf is never asked to open the file; and the reading ends within 1.5 times a same-run reference plus 0.2 s, under 3 s in Node (11.2 s on `main`)
+
+#### Scenario: Dense parsing
+
+- **WHEN** a tool reads an 8.7 KB file whose object stream is one array of 4 million numbers, or a 6.6 KB file whose object stream is one dictionary of a repeated key
+- **THEN** the reading outcome is unsupported, too large inside to check, within the same bound (on `main` 1.4 s ready, and 6.0 s per job opening)
+
+#### Scenario: Chained cross-reference streams and many entries
+
+- **WHEN** a tool reads a 5.2 MB file whose 40 cross-reference streams each unpack to 128 MiB, or a 1.1 MB file of 40 cross-reference streams of a million entries each
+- **THEN** the reading outcome is unsupported, too large inside to check, within the same bound (21.2 s and 6.4 s on `main`); a file of 40 cross-reference sections that each hold 17 million free entries is over the entry cap
+
+#### Scenario: A predictor or a filter chain behind an object stream
+
+- **WHEN** a tool reads a 66 KB file whose object stream unpacks to 64 MiB behind a 1-bit TIFF predictor, or a 15 KB file whose object streams carry a chain of two unpacking steps
+- **THEN** the reading outcome is unsupported, too large inside to check, within the same bound
+
+#### Scenario: Ordinary files
+
+- **WHEN** every tool reads every file in `tests/fixtures/` except `compress-json-bomb.pdf` (a crafted file, now turned away), the five real forms and their packed copies, the 110 MB file, the 120,000-page file and its packed copy, the 585,000-dictionary file, and the protected copies named in the design
+- **THEN** every outcome and page count is what it was before this change, each file charges no more than 75% of its budget, and every engine on every fixture except `compress-json-bomb.pdf` gives the output it gave before (trailer `/ID` aside, `Date.now` fixed; Compress PDF's encrypted outputs compared once decrypted)
+
+#### Scenario: The reading's qpdf instance
+
+- **WHEN** a tool reads any crafted shape, or a file whose chain the count cannot read
+- **THEN** the reading starts the same number of qpdf instances as before this change, and only qpdf calls are withheld
+
+### Requirement: What the opening count charges
+
+Each stream SHALL be charged once: 16 units per unpacked byte times its predictor weight (PNG 6, TIFF 12 at 8 bits or more, 32 under), 20,000 a stream, 200 a cross-reference entry (free entries included), and for object streams 400 a token, 600 more a dictionary key, 10,500 more a repeated key and 1,000 an object. The count SHALL stop as soon as its answer is known. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: Filter chains and rows
+
+- **WHEN** an object or cross-reference stream names two or more of the six unpacking filter names, or has a predictor row past 4 MiB
+- **THEN** the count gives over at once
+
+#### Scenario: Streams qpdf never unpacks
+
+- **WHEN** an object stream is named by no newest entry, or its own place is missing or free
+- **THEN** it costs nothing
+
+#### Scenario: A stream named many times
+
+- **WHEN** 2,000 entries name one object stream
+- **THEN** it is charged once
+
+#### Scenario: Deep nesting and many keys
+
+- **WHEN** an object nests past 64 levels, or a dictionary holds more than 4,096 keys
+- **THEN** the rest of that object is charged as one-byte tokens, and every further key as repeated
+
+#### Scenario: An object stream described by reference
+
+- **WHEN** an object stream's `/Type`, `/N` or `/First` is given by reference, and its first object opens a comment or a string
+- **THEN** the stream is charged its bound in doubt, and a file whose hidden objects pass the budget is turned away as too large inside to check
+
+### Requirement: A stream that fails to unpack is charged closed
+
+A stream that fails to unpack SHALL be charged what was counted plus the bound of the packed bytes it did not accept, unless a fresh decompressor given exactly the bytes before a place matching its output's Adler-32 closes cleanly there, which proves junk after a clean end. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: A stream that fails part-way
+
+- **WHEN** a stream's data stops unpacking part-way with no clean zlib end
+- **THEN** it is charged what was counted plus the bound of the packed bytes not accepted
+
+#### Scenario: Junk after a clean end
+
+- **WHEN** an object stream's data ends cleanly and is followed by a stray line end
+- **THEN** only the output before the clean end is charged, and the file reads as it did before this change
+
+### Requirement: Cross-reference entries are capped
+
+More than 1,048,576 cross-reference entries plus one for every two bytes of file, across all sections, SHALL be over, free entries included. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: Many free entries
+
+- **WHEN** a tool reads a 1.09 MB file of 40 cross-reference streams of a million free entries each
+- **THEN** the count gives over and the file is turned away as too large inside to check within the bound of the first requirement (3.7 s for `--show-npages` alone on `main`)
+
+### Requirement: The cross-reference chain is read as qpdf reads it
+
+The count SHALL read sections newest first, the first entry for an object number in a section winning, a classic table before its `/XRefStm`, free entries deleting, at most 64 sections, and SHALL charge every place any section gives for an object stream. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: An object number placed twice in one section
+
+- **WHEN** a section places an object stream's number twice, the first at a 256 MiB stream
+- **THEN** the 256 MiB stream is charged and the file is turned away as too large inside to check
+
+#### Scenario: Older sections that place many numbers elsewhere
+
+- **WHEN** two cross-reference streams list the same 8,000,000 numbers as in use at different offsets
+- **THEN** at most 1,048,576 extra places are held, the chain past that is read by the raw-byte scan, and the count takes no longer than the same file with one place for each number
+
+### Requirement: A chain the count cannot read
+
+Where the count cannot read the chain, it SHALL scan the raw bytes everywhere, including other streams' data, for every dictionary that could be a cross-reference or object stream (`/N` with `/First` in any spelling, `/Type /XRef` or `/ObjStm`, or one that does not read), charging ciphertext with no key and anything that fails to unpack its bound, and SHALL let qpdf decide when they fit. (SPEC.md: States every tool handles, Damaged file)
+
+#### Scenario: Damaged files
+
+- **WHEN** every tool reads each of Repair PDF's damaged kinds and every damaged fixture
+- **THEN** each outcome is the one it gave before this change, with the Repair link where it had one
+
+#### Scenario: A damaged encrypted file holding object streams
+
+- **WHEN** a file's chain cannot be read, it is encrypted, it holds object streams, and no key is known (no password, or a wrong one)
+- **THEN** the streams that need no key are counted first; the rest wait for the reading's one key call, and with no key qpdf opens none of the file's objects, so the reading asks for the password as before; with the password each such stream whose header and dictionary read is decrypted and counted, and one that does not read is charged its bound
+
+#### Scenario: A damaged file holding a large object stream
+
+- **WHEN** a file's chain cannot be read and it holds a stream with `/Type /ObjStm` that unpacks past the budget, or a dictionary with `/N` and `/First` hidden inside another stream's data
+- **THEN** the reading outcome is unsupported, too large inside to check, and qpdf is not asked
+
+### Requirement: Encryption values in object streams are turned away
+
+When the trailer's `/Encrypt` or `/ID`, or any value inside `/Encrypt`, resolves to an object inside an object stream, the file SHALL be turned away as too large inside to check before any qpdf call, as ISO 32000 forbids both and qpdf unpacks that stream before it checks a password. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: `/Encrypt` inside a large object stream
+
+- **WHEN** a tool reads a 262 KB file whose `/Encrypt` sits in a 256 MiB object stream, with and without a password
+- **THEN** the reading outcome is unsupported, too large inside to check, within the bound of the first requirement (31 s on `main`)
+
+### Requirement: Encrypted files are counted with qpdf's file key
+
+For an encrypted file the count SHALL charge the cross-reference streams first; when bounds cannot settle it, the reading SHALL ask its own qpdf once for the method and file key through one narrow reader, and the count SHALL decrypt and count each object stream in turn. qpdf's recovered password SHALL never be read, and the key SHALL never leave the count. (SPEC.md: Privacy, limits and security, Browser tools)
+
+#### Scenario: With the password
+
+- **WHEN** a tool reads AES-256 and RC4 copies, written by qpdf, of a file over its count (the catalog names an array of a million numbers in an object stream) with their password
+- **THEN** each is turned away as too large inside to check, within 1.5 times a same-run reference plus 0.2 s, under 3 s in Node
+
+#### Scenario: Without the password
+
+- **WHEN** a tool reads the same files with no password or a wrong one
+- **THEN** the reading asks for the password, as before this change, in under 1 s in Node
+
+#### Scenario: Ordinary protected files
+
+- **WHEN** every tool reads `password.pdf`, `restricted.pdf`, `compress-password.pdf` and the protected ordinary copies, with the opening and the owner password
+- **THEN** every outcome is the one it gave before this change; any turned away stops the build
+
+#### Scenario: The key leaves nothing behind
+
+- **WHEN** RC4 and AES-128 copies opened with the owner password and an AES-256 copy are read, each too large for bounds to settle
+- **THEN** the key call runs once, and neither the key (hex or bytes) nor the recovered password appears in the outcome, the printed text returned, any error, any worker message or the console
+
+#### Scenario: Per-stream crypt filters
+
+- **WHEN** a tool reads an RC4 V 4 copy of the 40-stream file whose object streams each carry `/Crypt` with `/DecodeParms /Name /Identity`
+- **THEN** each object stream is counted as plain data, as qpdf 12.2 reads it (pinned: `/Identity` is not decrypted, `/StdCF` is), and the file is turned away as too large inside to check with no qpdf call, within the bound of the first requirement; built just under its budget, it reads as ready
+
+#### Scenario: An encryption dictionary that is not one
+
+- **WHEN** a file's trailer gives `/Encrypt null`, or an `Encrypt` name appears where qpdf finds no encryption
+- **THEN** the count does not switch off: the file is counted as a plain file, and a file over its count is turned away as too large inside to check
+
+#### Scenario: The key call in jobs
+
+- **WHEN** Protect with a password, Remove a password and Compress PDF are run on large protected copies that bounds cannot settle
+- **THEN** each job makes the key call once, through the one shared helper, on an instance it already starts; no write, rewrite or check carries any `--show-encryption` option; and neither the key nor the recovered password appears in any message, failure, the console or the output
+
+#### Scenario: No Web Crypto
+
+- **WHEN** the decryption key is left empty in the engine's tools
+- **THEN** a stream that must be decrypted is charged its bound, and the file is turned away as too large inside to check if bounds cannot settle it
+
+### Requirement: Openings of a file are bounded across a reading and a job
+
+One opening allowance SHALL be made per reading or job and passed as a parameter; each qpdf call that opens the visitor's bytes, at reading or in a job, SHALL spend the file's count from it. A reading SHALL spend at most 4 budgets and a job at most 8; every job that opens the visitor's bytes SHALL count the file at its start. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: A reading near its budget
+
+- **WHEN** a file charges about 90% of its budget and the re-pack count needs raw data from more than two calls
+- **THEN** the reading makes two raw reads, no more than 4 budgets are spent, and the file is turned away as too large inside to check; the same file with a cheap count makes every raw read it needs and reads as ready
+
+#### Scenario: Engines that open the file at reading
+
+- **WHEN** Flatten PDF, Fill a form and Repair PDF read a file that charges about 90% of its budget, which a plain reading accepts
+- **THEN** their own openings spend from the same allowance, and the file is turned away as too large inside to check; at about 50% it is not
+
+#### Scenario: A job given a file that is over
+
+- **WHEN** any engine's job is given a file that charges past its budget, without reading it first
+- **THEN** the job stops before any qpdf call on the file with the existing output-limit failure and its shared sentence (Repair PDF with its too-damaged failure), and no new words
+
+#### Scenario: Jobs that read the file inside them
+
+- **WHEN** PDF to JPG and PNG or PDF to text runs a job
+- **THEN** the file is counted once in that job, and the reading inside the job spends from the job's allowance
+
+#### Scenario: Every opening is listed
+
+- **WHEN** the capture test runs every PDF engine's reading and job on `text.pdf`, `pages-500.pdf`, `fill-kinds.pdf`, `compress-password.pdf` with its password and `damaged-xref.pdf`
+- **THEN** every qpdf call naming a path that holds the visitor's bytes spends one opening from the allowance, and a stand-in job that opens the file once more without spending is caught
+
+#### Scenario: Files with nothing to count
+
+- **WHEN** a file charges nothing, such as the 110 MB file
+- **THEN** its reading and jobs open it as before
+
+### Requirement: The opening count adds no request and sends nothing
+
+The count SHALL run in the tool worker with the browser's own decompressor and Web Crypto handed to the engine by the worker, inside the shared reading file, with no new qpdf instance; it SHALL send, store, log or put in an error nothing of the file, its password or its key. (SPEC.md: Privacy, limits and security, Browser tools; CLAUDE.md: Owner decisions, 22 Nov 2026)
+
+#### Scenario: The no-upload and uniform-requests tests
+
+- **WHEN** the browser tests pick the 40-stream file, a dense file and two ready files on Rotate PDF and Compress PDF, and on Remove a password an encrypted file over its count and Protect's outputs of the 120,000-page file and of `pages-500.pdf`, each with its password, the last run through to its download
+- **THEN** nothing is stored, the page and worker consoles are empty, and no request carries the file, its name, its password or its key (hex or base64); the uniform-requests test, unchanged, still passes on every PDF tool page
+
+#### Scenario: Engines do not use Web Crypto themselves
+
+- **WHEN** lint and the built-worker check run
+- **THEN** they fail if an engine names `crypto` in any spelling, if `crypto.subtle` is used outside the tool worker's own file, or if the count's code is in any built file but the shared reading file

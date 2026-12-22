@@ -8,12 +8,16 @@
 // the file again without loss. Pure functions: no page, no network; the
 // decoder, the canvas and fflate come from `tools`.
 
+import { inflateFrom } from './inspect';
 import { outlineDepthLimit } from './outline';
 import { cannotRedo, encodeJpeg, jpegForPdf, walkJpeg, type Decoded, type DecodedJpeg } from './picture';
-import { isDict, isRef, type Dict, type ObjectEntry, type StreamReplacement } from './qpdf-json';
+import type { Qpdf } from './qpdf';
+import { isDict, isRef, readRawHere, type Dict, type Dictionaries, type ObjectEntry, type StreamReplacement } from './qpdf-json';
+import { boundOf, countedStreams, countStream, countWork, listingSource, overlapProblem, recompressBudget, type Counted } from './repack';
 import { fittedSize, scaleDown, unpredict } from './resample';
 import type { JpegCanvasMaker } from './thumbnail';
-import type { EngineTools } from './types';
+import type { EngineTools, InflateStart } from './types';
+import type { PackAllowance, PackGrant } from './pack';
 import { inflateLimited, isZlib, zlibDeflate, type Fflate, type InflateClass } from './zlib';
 
 /** How sharp a picture may be, in pixels to the inch across the file's largest page. */
@@ -27,8 +31,109 @@ export const keepBelow = 0.99;
 /** The most pixels a candidate picture may have. */
 export const maxPixels = 50_000_000;
 
-/** qpdf's options for writing the file again without loss. No --decrypt: a protected file keeps its password. */
-export const losslessOptions = ['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--compression-level=9', '--remove-unreferenced-resources=yes'];
+/**
+ * qpdf's options for writing the file again without loss. No --decrypt: a protected file keeps its password. No
+ * packing level: the qpdf wrapper sets it, level 6 under a grant from the job's packing allowance and level 1 past it
+ * (`compressPackCharge`, bound-qpdf-packing; level 9 took up to 8.3 s per MiB packed).
+ */
+export const losslessOptions = ['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--remove-unreferenced-resources=yes'];
+
+/**
+ * qpdf's options for writing the file again without loss, with `--recompress-flate` left out when the count passed its
+ * budget (bound-stream-unpacking, design decision 7): pictures are still made smaller, uncompressed streams compressed,
+ * and Flate streams kept as packed.
+ */
+export const losslessOptionsFor = (over: boolean): string[] => (over ? losslessOptions.filter((option) => option !== '--recompress-flate') : losslessOptions);
+
+/**
+ * The work `--recompress-flate` would do on a file (design decision 7), counted with the re-pack counters against
+ * `recompressBudget` of its size: `over` once it passed the budget, or on any doubt. `held` gives the streams whose raw
+ * data the tool reads itself (its picture candidates), which the listing's count leaves out: the tool adds each one it
+ * keeps as it was with `countHeld`, from the raw data in hand, and every other one it did not replace with
+ * `chargeKept`, at its dictionary bound (stage 2, task 7.3). `charged` names the held streams already added.
+ */
+export type RecompressCount = {
+  over: boolean;
+  work: number;
+  readonly budget: number;
+  readonly held: ReadonlyMap<string, Counted>;
+  readonly charged: Set<string>;
+  start?: InflateStart | null;
+};
+
+/**
+ * Counts, on the qpdf that listed the file (the tool's own listing instance, so no instance is added), every Flate
+ * stream `--recompress-flate` unpacks except those in `own`, whose raw data the tool reads itself. Raw reads pass the
+ * listing's growth bound; a refused growth, a failed read, no listing (`dicts` null) or stated lengths that overlap
+ * count as past the budget.
+ */
+export async function recompressProblem(
+  qpdf: Qpdf,
+  passwordArgs: readonly string[],
+  dicts: Dictionaries | null,
+  own: ReadonlySet<string>,
+  size: number,
+  tools: EngineTools,
+  /** Spends one opening of the job's allowance for each raw read (bound-object-streams); false, the read is not made. */
+  canRead: () => boolean = () => true,
+): Promise<RecompressCount> {
+  const budget = recompressBudget(size);
+  const held = new Map<string, Counted>();
+  const charged = new Set<string>();
+  // Streams whose stated lengths add up past the file (stage 2, task 7.1) are one more doubt.
+  if (!dicts || overlapProblem(dicts, size) === 'packed') return { over: true, work: Number.POSITIVE_INFINITY, budget, held, charged };
+  const plan = countedStreams(listingSource(dicts), 'recompress');
+  if (plan === 'packed') return { over: true, work: Number.POSITIVE_INFINITY, budget, held, charged };
+  const listed = plan.filter((stream) => {
+    if (!own.has(stream.id)) return true;
+    held.set(stream.id, stream);
+    return false;
+  });
+  let call = 0;
+  let start: InflateStart | undefined | null = null;
+  const starter = async () => {
+    if (start === null) start = await inflateFrom(tools);
+    return start;
+  };
+  // The metadata's own budget is the reading's; here every stream is counted against the one budget.
+  const found = await countWork(listed, {
+    budget,
+    metadataBudget: Number.POSITIVE_INFINITY,
+    trusted: dicts.clean === true,
+    read: (ids) => (canRead() ? readRawHere(qpdf, passwordArgs, ids, call++) : 'over'),
+    start: starter,
+  });
+  return { ...found, budget, held, charged, start };
+}
+
+/**
+ * Adds one held stream the tool keeps as it was, from the raw data it read: its work counted as at reading. Each held
+ * stream is added once; once over, nothing more is counted.
+ */
+export async function countHeld(count: RecompressCount, id: string, raw: Uint8Array, tools: EngineTools): Promise<void> {
+  const stream = count.held.get(id);
+  if (count.over || !stream || count.charged.has(id)) return;
+  count.charged.add(id);
+  if (count.start === undefined || count.start === null) count.start = (await inflateFrom(tools)) ?? undefined;
+  const found = await countStream(raw, stream.steps, count.budget - count.work, count.start ?? undefined);
+  count.work += found.work;
+  if (count.work > count.budget) count.over = true;
+}
+
+/**
+ * Adds, at its dictionary bound (`Infinity` with no known length), every held stream not yet added and not in
+ * `replaced` (stage 2, task 7.3): a picture no raw-data pass gave, or one a pass left as it was uncounted, is still
+ * unpacked again by `--recompress-flate`, so the count fails closed.
+ */
+export function chargeKept(count: RecompressCount, replaced: ReadonlySet<string>): void {
+  for (const [id, stream] of count.held) {
+    if (count.over) return;
+    if (count.charged.has(id) || replaced.has(id)) continue;
+    count.charged.add(id);
+    count.work += boundOf(stream).work;
+    if (!(count.work <= count.budget)) count.over = true;
+  }
+}
 
 /** The only keys a candidate picture's dictionary may have. Anything else means it is left alone. */
 const allowedKeys = new Set([
@@ -298,27 +403,119 @@ export function decodeLossless(raw: Uint8Array, candidate: Candidate, Inflate: I
  * without loss again, as zlib data /FlateDecode reads. `size` is never larger
  * than the picture.
  */
-export function encodeLossless(decoded: DecodedLossless, size: { width: number; height: number }, fflate: Fflate): Uint8Array {
+export function encodeLossless(decoded: DecodedLossless, size: { width: number; height: number }, fflate: Fflate, grant?: PackGrant): Uint8Array {
   const { samples, width, height, components } = decoded;
   if (!isWhole(size.width, 1) || !isWhole(size.height, 1) || size.width > width || size.height > height) throw new Error(cannotRedo);
-  return zlibDeflate(scaleDown(samples, width, height, components, size.width, size.height), fflate);
+  return zlibDeflate(scaleDown(samples, width, height, components, size.width, size.height), fflate, grant);
 }
 
 /**
  * A picture stored without loss, made smaller, or undefined to leave it. Only
  * a picture too large for the page is redone: inflated (`decodeLossless`),
  * scaled down by area averaging and stored without loss again
- * (`encodeLossless`). It replaces the old one only when smaller.
+ * (`encodeLossless`). It replaces the old one only when smaller, unless `repacked`: the final write packs it again
+ * (`--recompress-flate`), so what this pass packs at level 1 is not what the file keeps, and the whole file is judged
+ * instead (bound-fflate-packing, stage 2). Once it decodes, it asks `allowance`, when given, for a one-use deflate grant
+ * of its scaled unpacked size: level 6 when that fits, level 1 otherwise (bound-fflate-packing).
  */
-export function shrinkLossless(raw: Uint8Array, dict: Dict, candidate: Candidate, limit: number, fflate: Fflate): StreamReplacement | undefined {
+export function shrinkLossless(
+  raw: Uint8Array,
+  dict: Dict,
+  candidate: Candidate,
+  limit: number,
+  fflate: Fflate,
+  allowance?: PackAllowance,
+  repacked = false,
+): StreamReplacement | undefined {
   const { width, height } = candidate;
   if (Math.max(width, height) <= limit) return undefined;
   const decoded = decodeLossless(raw, candidate, fflate.Inflate);
   if (!decoded) return undefined;
   const size = fittedSize(width, height, limit);
-  const data = encodeLossless(decoded, size, fflate);
-  if (data.length >= raw.length) return undefined;
-  return { dict: newDictionary(dict, size, '/FlateDecode'), data };
+  const data = encodeLossless(decoded, size, fflate, allowance?.deflateGrant(unpackedSize(size, candidate)));
+  if (!repacked && data.length >= raw.length) return undefined;
+  return { dict: newDictionary(dict, size, '/FlateDecode'), data, unpacked: unpackedSize(size, candidate) };
+}
+
+/**
+ * Compress PDF's lossless work budget (bound-fflate-packing, design decision 6 and stage 2), in bytes of work counted
+ * from dictionaries before any raw data is read (`losslessWork`): every picture stored without loss that a job redoes is
+ * inflated and scaled (its source's unpacked bytes, weight 1) and packed by our deflate and again by qpdf's final write
+ * (its scaled bytes, weight `scaledWeight`). Measured in Node (task 3.4) on crafted two-valued pictures, about 22 ms of
+ * work a unit. The budget is `losslessWorkBase` and `losslessWorkPerByte` bytes for each byte of the file
+ * (`losslessBudgetFor`), so larger scanned files keep shrinking while a small crafted file stays bounded; the 106 MB
+ * lossless scans (12 A4 pages at 300 ppi) count 523 MiB and fit.
+ */
+export const losslessWorkBase = 576 * 1024 * 1024;
+/** What each byte of the file adds to the lossless work budget (stage 2). */
+export const losslessWorkPerByte = 16;
+/** The lossless work budget of a file of `size` bytes. */
+export const losslessBudgetFor = (size: number): number => losslessWorkBase + losslessWorkPerByte * size;
+/** What one scaled byte counts against the lossless work budget, against one byte of the source. */
+export const scaledWeight = 3;
+
+/** A lossless candidate's work against the lossless work budget under `limit`: 0 when it is not scaled, so not redone. */
+export function losslessWork(candidate: Candidate, limit: number): number {
+  const { width, height, components, predictor } = candidate;
+  if (candidate.kind !== 'lossless' || Math.max(width, height) <= limit) return 0;
+  const source = (width * components + (predictor ? 1 : 0)) * height;
+  return source + scaledWeight * unpackedSize(fittedSize(width, height, limit), candidate);
+}
+
+/**
+ * The lossless candidates a job leaves as they were, past `budget` (`losslessBudgetFor` the file's size): taken largest
+ * work first, each one whose work would pass what is left is left (ties by listing order).
+ */
+export function pastLosslessBudget(candidates: readonly Listed[], limit: number, budget: number): Set<string> {
+  const left = new Set<string>();
+  const order = candidates.map((each, index) => ({ id: each.id, index, work: losslessWork(each.candidate, limit) })).filter(({ work }) => work > 0);
+  order.sort((a, b) => b.work - a.work || a.index - b.index);
+  let spent = 0;
+  for (const { id, work } of order) {
+    if (spent + work > budget) left.add(id);
+    else spent += work;
+  }
+  return left;
+}
+
+/** The bytes `encodeLossless` packs for a picture of `size`: what `--recompress-flate` unpacks and packs again. */
+export const unpackedSize = (size: { width: number; height: number }, candidate: { components: number }) => size.width * size.height * candidate.components;
+
+/**
+ * What a compress tool's final write packs, in bytes, for its grant from the job's packing allowance (bound-qpdf-packing,
+ * design decision 3), counted on the listing it already made, with no qpdf instance added:
+ * - every stream `--recompress-flate` unpacks, when the write keeps it (`count.work`: the re-packed streams with it);
+ *   otherwise the streams qpdf's default write unpacks and packs again, at their dictionary bound;
+ * - every uncompressed stream's stated length (qpdf compresses them);
+ * - twice the listing's length, the bound on the object text put into object streams (qpdf's JSON writes a string's
+ *   `(` and `)` as one byte each, where the object text escapes them);
+ * - each replacement's unpacked size: a lossless picture's (`unpacked`), which `--recompress-flate` packs again; a JPG
+ *   (`/DCTDecode`) is copied as it is, so nothing.
+ * Infinity, so no grant, with no listing or for any part not known.
+ */
+export function compressPackCharge(count: Pick<RecompressCount, 'over' | 'work'>, dicts: Dictionaries | null, replacements: ReadonlyMap<string, StreamReplacement>): number {
+  if (!dicts || dicts.bytes === undefined) return Number.POSITIVE_INFINITY;
+  let charge = 2 * dicts.bytes;
+  if (!count.over) charge += count.work;
+  else {
+    const plan = countedStreams(listingSource(dicts), 'repack');
+    if (plan === 'packed') return Number.POSITIVE_INFINITY;
+    for (const stream of plan) charge += boundOf(stream).work;
+  }
+  for (const [id, entry] of dicts.objects) {
+    if (!('stream' in entry) || replacements.has(id)) continue;
+    // A filter given by reference is read through it (one step: a reference to a reference names no filter).
+    const given = entry.stream.dict['/Filter'];
+    const held = isRef(given) ? dicts.objects.get(given) : undefined;
+    const filter = isRef(given) ? (held && 'value' in held ? held.value : undefined) : given;
+    if (typeof filter === 'string' || (Array.isArray(filter) && filter.length > 0)) continue;
+    charge += statedLength(entry.stream.dict, dicts.objects) ?? Number.POSITIVE_INFINITY;
+  }
+  for (const { dict, unpacked } of replacements.values()) {
+    if (dict['/Filter'] === '/DCTDecode') continue;
+    charge += unpacked ?? Number.POSITIVE_INFINITY;
+  }
+  return charge;
 }
 
 /** A stream's stated length: a number, or a reference to one. */

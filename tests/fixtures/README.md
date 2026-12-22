@@ -115,7 +115,9 @@ b.save('scan-g4.tif', 'TIFF', compression='group4')
 | `grey-profile.png` | A greyscale PNG with a grey `iCCP` profile |
 | `alpha.png` | 8-bit RGBA with see-through and half see-through parts |
 | `palette.png`, `grey16.png`, `animated.png` | A palette PNG, 16-bit grey, and an animated PNG whose default picture is red and second frame blue |
+| `palette-escapes.png` | A 2-bit palette PNG of 64 by 32 with three colours whose bytes are `(`, `)`, `\`, CR and LF; Image to PDF keeps it as its own data; its palette is a separate lookup stream packed at level 1, padded with black to four colours |
 | `details.png` | Marker texts in `tEXt`, `iTXt`, `zTXt` and `eXIf` (camera and GPS) |
+| `details-rgb.png` | The same marker texts on a plain 300 by 200 RGB PNG (180,200 bytes unpacked, past 128 KiB), which Image to PDF passes through as stored (bound-png-embedding) |
 | `small.png` | 300 by 200 |
 | `huge.png` | Claims 16,000 by 16,000 pixels of grey, all zero; 243 KB |
 | `huge.jpg` | A JPG header that claims 16,000 by 16,000 pixels, with no real picture data |
@@ -236,6 +238,10 @@ The files over each of Compress to a target size's targets are made by `tests/e2
 | `compress-json-bomb.pdf` | Too many parts to check (`unsupported`, `too-many-parts`): its listing of dictionaries passes the 64 MB cap, so the tree cannot be checked (fix-page-tree-counts). It was ready, 1 page, before. Since fix-listing-estimate the early estimate finds its strings alone pass the cap (70,000,096 bytes counted against a real listing of 70,428,375), so qpdf is never asked for the listing: a reading takes 0.26–0.38 s in Node on every PDF tool (7.2–7.9 s on `main` on the same machine, 10–11 s on the earlier one). Given straight to a job (11 Dec 2026, Node): PDF to JPG and PNG 0.27 s and PDF to text 0.34 s, each "The pages could not be read." as before (7.2 s and 8.7 s on `main`); Repair PDF 4.9 s, "too damaged" as before (10.8 s on `main`; most of it is qpdf's full `--check`, which comes first). The other engines given it straight do not list through `listBounded` and keep the times recorded below |
 
 Every file not named above reads as it did before the page-tree check, with the same page count.
+
+### The filter check at reading (fix-filter-chains)
+
+No file here meets the filter check: no stream holds two unpacking steps (Flate, LZW or RunLength) or a predictor row past 4 MiB, so every file reads with the same outcome and page count as before, with and without its password (`tests/unit/stream-filters.test.ts`, "every fixture"). The crafted shapes the check turns away are built in the tests (`tests/unit/stream-filters-helpers.ts`), not kept here.
 
 ### The page-tree check on every tool (fix-page-tree-counts)
 
@@ -456,20 +462,21 @@ Each picture was converted in Node with the same pdf-lib the browser gets (`test
 | `tall.jpg`, `wide.jpg` | One page, A4 upright and on its side; the picture touches two edges. The JPG's own data, from its start to its end, is the image (`/DCTDecode`); its sRGB profile's colour data is kept as `/ICCBased` |
 | `screenshot.png`, `small.png` | Pixels kept exactly. `small.png` is drawn 225 by 150 points, not enlarged |
 | `turn-1.jpg` to `turn-8.jpg`, `turn-6.png` | A4 on its side; drawn by PDF.js, each corner has the colour a browser shows there |
-| `details.jpg`, `details-progressive.jpg`, `details.png` | Converted; none of the marker texts, GPS values, thumbnails, the second picture or the trailing bytes is in the PDF |
+| `details.jpg`, `details-progressive.jpg`, `details.png`, `details-rgb.png` | Converted; `details-rgb.png` passed through as stored when the browser's decompressor is given; none of the marker texts, GPS values, thumbnails, the second picture or the trailing bytes is in the PDF |
 | `cmyk.jpg` | `/DeviceCMYK` with `/Decode [1 0 1 0 1 0 1 0]`; drawn by PDF.js with the same colours as the plain decoder, allowing for PDF.js's ink curve. Without its Adobe segment, the decode array is left out |
 | `progressive.jpg` | Converted, as its own data |
 | `p3.jpg`, `profile.png` | `/ICCBased` with `/N 3` and `/Alternate /DeviceRGB`, holding only the profile's colour tags, a plain description and an empty copyright; no profile text, date or device field |
 | `bad-profile.jpg`, `bad-profile.png`, `bomb-profile.png` | Converted, as `/DeviceRGB`, with no profile |
 | `grey-profile.png` | Stored as RGB with no profile; passes `qpdf --check` |
 | `alpha.png` | RGB and a `/DeviceGray` soft mask, both exact; see-through parts show the white page |
-| `palette.png` | Stored as RGB, exact |
+| `palette.png` | Kept as its own data, `/Indexed` on `/DeviceRGB` with PNG predictors, when the browser's decompressor is given (bound-png-embedding); stored as RGB, exact, without it, as the older tests run |
+| `palette-escapes.png` | Kept as its own data; its palette is a separate lookup stream packed at level 1, padded with black to four colours; every pixel the same as pdf-lib's decoding |
 | `grey16.png` | Stored as 8-bit RGB: the high byte of each value |
 | `animated.png` | Its default (red) picture only |
-| `huge.png` | Read as ready, one page, with its 256 million pixels for the notice; its image data is counted (it fits its header) but never decoded by the tests or for a thumbnail |
+| `huge.png` | Read as ready, one page, with its 256 million pixels for the notice; its image data (over 64 MiB unpacked) is not inflated at reading, only counted from its header against the picture work budget (64 M units). It converts by passing through, never decoded by the tests or for a thumbnail |
 | `huge.jpg` | Read as ready, one page, with no notice; never decoded for a thumbnail. Not converted in the tests, as it holds no real picture data |
 | `text-bomb.png` | Ready; converted, and pdf-lib is given the picture with no `zTXt` chunk |
-| `data-bomb.png` | Damaged before the job: its image data passes what its header allows after the first few kilobytes, and counting stops there. The job fails without pdf-lib being given it |
+| `data-bomb.png` | Damaged before the job: its image data passes what its header allows within the first 16 KiB piece, and counting stops there. The job fails with the file named, before any picture is decoded |
 | `arithmetic.jpg` | Unsupported before the job; the job fails if it is run |
 | `broken.jpg`, `broken.png`, `zero-size.png` | Damaged before the job; the job fails if it is run |
 | Every PDF in the test set | Damaged if read; on the page each is turned away by its first bytes before that ("… is not a JPG or PNG picture") |
@@ -519,10 +526,12 @@ What a tool's picture option (Sign PDF's uploaded signature, first) is told abou
 | `small.png` | Ready, 60,000 pixels |
 | `alpha.png` | Ready, 38,400 pixels |
 | `details.png` | Ready, 30,000 pixels |
+| `details-rgb.png` | Ready, 60,000 pixels |
 | `profile.png`, `bad-profile.png` | Ready, 20,000 pixels |
 | `palette.png` | Ready, 9,600 pixels |
 | `grey16.png` | Ready, 8,192 pixels |
 | `grey-profile.png` | Ready, 4,800 pixels |
+| `palette-escapes.png` | Ready, 2,048 pixels |
 | `animated.png`, `bomb-profile.png` | Ready, 2,400 pixels |
 | `text-bomb.png` | Ready, 1 pixel; its text chunk is never inflated |
 | `huge.jpg`, `huge.png` | Ready, 256,000,000 pixels, so over any notice size: a notice, not a refusal. `huge.png`'s image data is counted (it fits its header) |
@@ -566,10 +575,10 @@ Each file was compressed in Node with the same qpdf the browser uses (`tests/uni
 | `compress-kinds.pdf` | 41,034 | 28,494 | The CMYK JPG and the CCITT scan byte for byte; the image mask, the colour-key picture, the grey ICC picture and the `/Matte` pair decoded byte for byte, with the same dictionaries (qpdf compresses their data again, without loss). The RGB ICC picture scaled to 150 by 150, keeping its profile, `/Interpolate` and soft mask, which stays 400 by 400 |
 | `compress-text.pdf` | 21,019 | 2,391 | Its content streams compressed; text kept |
 | `compress-packed.pdf` | 3,441 | none | Could not be made smaller |
-| `compress-bomb-attachment.pdf` | 1,045,278 | none | The pictures step reads no attachment; qpdf compresses its 1 GB again a piece at a time, in about 6 seconds, and the result is not smaller |
+| `compress-bomb-attachment.pdf` | 1,045,278 | none | The pictures step reads no attachment. Its 1 GB passes the count of what `--recompress-flate` would unpack (bound-stream-unpacking), so it is kept packed as it is, the file is written in under a second without that option, the result is not smaller, and the page shows the kept note after its advice |
 | `compress-flate-bomb.pdf` | 103,018 | none | Inflating the picture stops just past the 480,000 bytes it should hold; it is left alone |
 | `compress-jpeg-mismatch.pdf` | 15,014 | 14,774 | Neither JPG is decoded; both byte for byte. The 20,000 by 20,000 frame made in the test is never decoded either, and that job fails at `qpdf --check`, which the file itself fails |
-| `compress-json-bomb.pdf` | 140,759 | none | qpdf's JSON of dictionaries is refused at 64 MB while it is written, so qpdf stops there, nothing is parsed and the pictures step is skipped (its picture stays 400 by 400); the file is still written again, in about 17 seconds in Node, and is not smaller |
+| `compress-json-bomb.pdf` | 140,759 | none | On the page it is turned away at reading (too many parts). Given straight to the job: qpdf's JSON of dictionaries is refused at 64 MB while it is written, so nothing is parsed and the pictures step is skipped (its picture stays 400 by 400). With no listing the re-pack count cannot be made, so since bound-stream-unpacking the file is written again without `--recompress-flate` and the engine says the kept note; it is not smaller. About 22 seconds in Node on 18 Dec 2026, as on `main` the same day (most of it the refused listing); Compress to a target size the same |
 | `compress-password.pdf` | 36,730 | 12,707 | With its password: the photo scaled to 600 by 600 (150 to the inch across 4 inches), and the result asks for the same password with the same encryption and restrictions. Without it, the job fails |
 | `multilingual.pdf` | 48,414 | 37,027 | No pictures; written again with objects packed. Every page reads its text and holds its decoded content streams as before |
 | `chinese-unembedded.pdf` | 1,693 | 1,147 | Written again with objects packed; text kept |
@@ -809,7 +818,7 @@ Pictures, each on the last page of a white A4 page unless said (`tests/unit/sign
 | `alpha.png` | On a red page: its opaque blue rectangle is blue, its see-through corners show the red page, its half see-through red circle is red; the file holds the picture and its soft mask |
 | `turn-6.jpg`, `turn-3.jpg`, `turn-8.jpg`, `turn-6.png` | Upright, as a photo viewer shows them: red top left, green top right, blue bottom left, yellow bottom right, 160 by 100 as shown |
 | `cmyk.jpg` | Kept as its own JPG data with `/DeviceCMYK` and `/Decode [1 0 1 0 1 0 1 0]`, as it has an Adobe segment, and each block drawn on the same side of the middle in every channel as a browser draws it. The same picture with its Adobe segment taken out has its `/Decode` dropped, as Image to PDF does |
-| `details.jpg`, `details.png`, `details-progressive.jpg` | No `SECRET-` marker, `Exif`, `xmpmeta` or `GPS` anywhere in the new file, in its bytes or in any stream decoded |
+| `details.jpg`, `details.png`, `details-rgb.png`, `details-progressive.jpg` | No `SECRET-` marker, `Exif`, `xmpmeta` or `GPS` anywhere in the new file, in its bytes or in any stream decoded |
 | Every picture in `pictures/`, read before the job (`inspectPicture`) | Exactly `pictureOutcome` under the tool's rule (JPG and PNG, a notice over 8 MB or 16 million pixels), as the table for a picture chosen for an option gives; another key is damaged; fflate is asked for a JPG as for a PNG |
 | `broken.png`, `broken.jpg`, `arithmetic.jpg`, `data-bomb.png`, `p3.icc`, a PDF, no bytes, a string, an array | Refused with `PictureRefused` (`picture-refused`) before qpdf is asked for |
 

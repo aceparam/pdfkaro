@@ -8,6 +8,7 @@
 // PDF.js draws them, so the result matches the turned thumbnail. The new file
 // has no password and no restrictions, by the owner's decision of 13 Nov 2026.
 
+import { PackAllowance } from '../pack';
 import { passwordFrom, plainCopy, writeTurned, type TurnGroups } from '../plain';
 import type { Engine, EngineModule, Inspector } from '../types';
 import { inspectPdf } from '../inspect';
@@ -54,7 +55,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   const { plain, pages } = await plainCopy(tools, file, passwordFrom(options));
   const groups = pageTurns(pages, options.turns);
   onProgress({ stage: 'writing', percent: 0 });
-  const output = await writeTurned(tools, plain, groups);
+  const output = await writeTurned(tools, plain, groups, new PackAllowance(file.length));
   onProgress({ stage: 'writing', percent: 100 });
   return [output];
 };

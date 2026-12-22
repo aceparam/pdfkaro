@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { EngineModule } from '../../src/engines/types';
+import type { EngineModule, EngineSignal } from '../../src/engines/types';
 import { toolLibrary } from '../../src/workers/libraries';
 import { isFromWorker, type FromWorker } from '../../src/workers/messages';
 import { createHandler, failureKind, ownBuffers } from '../../src/workers/worker-core';
@@ -87,6 +87,22 @@ describe('the tool worker', () => {
     await handle({ type: 'run', requestId: 9, toolId: 'compress-pdf', files: [blob('a')], passwords: [undefined], options: {} });
     expect(posted).toEqual([{ message: { type: 'done', requestId: 9, outputs: [] }, transfer: [] }]);
     expect(isFromWorker(posted[0]!.message)).toBe(true);
+  });
+
+  it('turns the kept note into a flag on done, never posting it as progress (bound-stream-unpacking)', async () => {
+    const { handle, posted } = setup({
+      run: async (_files: Uint8Array[], _options: unknown, onProgress: (progress: EngineSignal) => void) => {
+        onProgress({ stage: 'kept' });
+        onProgress({ stage: 'writing', percent: 75 });
+        return [];
+      },
+    });
+    await handle({ type: 'run', requestId: 9, toolId: 'compress-pdf', files: [blob('a')], passwords: [undefined], options: {} });
+    expect(posted.map(({ message }) => message)).toEqual([
+      { type: 'progress', requestId: 9, progress: { stage: 'writing', percent: 75 } },
+      { type: 'done', requestId: 9, outputs: [], kept: true },
+    ]);
+    for (const { message } of posted) expect(isFromWorker(message)).toBe(true);
   });
 
   it('ignores a message of the wrong shape', async () => {

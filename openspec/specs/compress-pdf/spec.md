@@ -91,7 +91,7 @@ Every picture that is not a candidate, as the design's rules define one, SHALL b
 
 ### Requirement: The file is written again without loss
 
-After the pictures, the file SHALL be written by qpdf with object streams, every compressed stream compressed again at the highest level, uncompressed streams compressed, and resources nothing uses removed. Pages, text, links, form fields with their values, bookmarks, attached files, tags and the document's details SHALL stay. The result MUST pass `qpdf --check`. (SPEC.md: Definition of done)
+After the pictures, the file SHALL be written by qpdf with object streams, every compressed stream compressed again, uncompressed streams compressed, and resources nothing uses removed. Pages, text, links, form fields with their values, bookmarks, attached files, tags and the document's details SHALL stay. The result MUST pass `qpdf --check`. (SPEC.md: Definition of done; CLAUDE.md entry 68)
 
 #### Scenario: A file with no pictures
 
@@ -102,6 +102,20 @@ After the pictures, the file SHALL be written by qpdf with object streams, every
 
 - **WHEN** `rich.pdf` and `form.pdf` are compressed
 - **THEN** bookmarks, the link, `note.txt`, the form fields and their values, and the document's title are kept
+
+### Requirement: The rewrite's packing is bounded
+
+The rewrite SHALL pack at level 6 when what it packs fits the job's packing allowance, and at level 1 past it. (CLAUDE.md entry 68; bound-qpdf-packing)
+
+#### Scenario: Data that packs slowly
+
+- **WHEN** a file of about 1.3 MB holding one `/FlateDecode` stream of 240 MiB of two letters repeating every 2,000 bytes is compressed
+- **THEN** the write is refused a grant and packs at level 1, the job ends within its same-run reference bound and under 30 s in Node, and the output passes `qpdf --check`
+
+#### Scenario: An ordinary file
+
+- **WHEN** `compress-text.pdf` is compressed
+- **THEN** the write holds a grant and packs at level 6
 
 ### Requirement: Passwords and restrictions are kept
 
@@ -236,3 +250,64 @@ Every part of the tool SHALL work with a keyboard alone and with a screen reader
 
 - **WHEN** a visitor uses only Tab, Enter and Space
 - **THEN** they can choose a file, compress it and download the result, and the result's sizes are read out
+
+### Requirement: Flate streams are packed again within a budget
+
+Before writing with `--recompress-flate`, the engine SHALL count, on a qpdf instance it already starts, the weighted work of every Flate stream that option unpacks, stopping at 256 MiB plus 32 times the file's size. Past it, or with no listing, the file SHALL be written without `--recompress-flate`, and the result SHALL say, first among its notes and beside "could not be made smaller", that some parts were left as they were. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: A crafted predictor stream
+
+- **WHEN** a file of about 70 KB holds a Flate stream with `/Predictor 2` at 1 bit that unpacks to 64 MiB and Compress PDF is run on it
+- **THEN** no write uses `--recompress-flate`, the job ends within a same-run reference bound, the result shows the note first, and the output passes `qpdf --check`
+
+#### Scenario: No smaller file
+
+- **WHEN** the fallback ran and the file comes out no smaller
+- **THEN** the "could not be made smaller" advice is followed by the same sentence
+
+#### Scenario: Ordinary files
+
+- **WHEN** Compress PDF is run on every file in `tests/fixtures/`
+- **THEN** every output is byte for byte what it was before this change, apart from the trailer `/ID`, and the qpdf instance count is unchanged
+
+### Requirement: Lossless pictures are packed within bounds
+
+Each lossless picture Compress PDF makes smaller SHALL be packed within the job's packing allowance: at level 1 with no deflate grant when the final qpdf write packs streams again (`--recompress-flate`), then replacing the picture whatever its level-1 size, as the final write judges the whole file; otherwise at level 6 under a deflate grant asked after it decodes, at level 1 past the allowance, replacing it only when smaller. (SPEC.md: Definition of done; CLAUDE.md entry 69)
+
+#### Scenario: Many pictures that pack slowly
+
+- **WHEN** a file of a few MB holding many lossless pictures of two-valued pixels drawn at 300 ppi is compressed
+- **THEN** the job ends within its bound (the reference, the granted level-6 time and the budget's measured worst time) and under 30 s in Node, the result carries the `'kept'` note, and any file given passes `qpdf --check`
+
+#### Scenario: Ordinary lossless scans
+
+- **WHEN** the 106 MB lossless scans are compressed
+- **THEN** every picture made smaller on `main` is made smaller, and the final write holds a grant
+
+#### Scenario: Near-white grey scans
+
+- **WHEN** a file of 12 near-white grey A4 scans stored without loss is compressed
+- **THEN** a smaller file is given, every picture is made smaller, no picture's deflate holds a grant, and the final write holds one
+
+### Requirement: A lossless work budget
+
+A job-wide lossless work budget of 576 MiB plus 16 × the file's size, counted from dictionaries before any raw data, SHALL leave pictures past it as they were, and the job SHALL then send the existing `'kept'` signal, so the result shows the existing note. (SPEC.md: Definition of done; CLAUDE.md entry 69)
+
+#### Scenario: Past the budget
+
+- **WHEN** a file's lossless pictures, largest first, pass the budget
+- **THEN** those past it are left as they were and the result carries the `'kept'` note
+
+### Requirement: The job's openings of the file are bounded
+
+The job SHALL count the file at its start and spend at most 8 budgets on qpdf calls that open the visitor's bytes, holding one opening back for its final write. When the next picture batch would pass that, it SHALL fetch no more, keep the remaining pictures as they were, and give the existing note that some parts were left as they were. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: Many pictures in a packed file
+
+- **WHEN** Compress PDF is run on a crafted file that counts at 85% of its budget and holds 2,000 candidate pictures
+- **THEN** the job stops fetching batches within 8 budgets, writes the file, gives the kept note, ends in under 30 s in Node, and every output passes `qpdf --check`; with a cheap count it reads every batch
+
+#### Scenario: Ordinary files
+
+- **WHEN** Compress PDF is run on every file in `tests/fixtures/`
+- **THEN** every output is byte for byte what it was before this change, apart from the trailer `/ID`, and the qpdf instance count is unchanged

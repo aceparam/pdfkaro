@@ -19,7 +19,7 @@ import {
   run,
   type Limits,
 } from '../../src/engines/tools/repair-pdf';
-import type { Progress } from '../../src/engines/types';
+import type { EngineSignal } from '../../src/engines/types';
 import * as lib from '../../src/workers/pdflib';
 import { certificatePdf } from './unlock-helpers';
 import {
@@ -74,8 +74,11 @@ describe('what the engine declares', () => {
     const { readFileSync } = await import('node:fs');
     const source = readFileSync(join(__dirname, '../../src/engines/tools/repair-pdf.ts'), 'utf8');
     const imports = [...source.matchAll(/^import (?:type )?.* from '([^']+)';$/gm)].map((match) => match[1]);
-    // The page-tree check (fix-page-tree-counts) reads and repairs a tree that fails.
-    expect(imports.sort()).toEqual(['../content', '../inspect', '../page-tree', '../plain', '../qpdf', '../qpdf-json', '../rebuild', '../types', '../zlib', '@cantoo/pdf-lib'].sort());
+    // The page-tree check (fix-page-tree-counts) reads and repairs a tree that fails; the filter check (fix-filter-chains)
+    // judges qpdf's and pdf-lib's views before either's bytes are rewritten by qpdf; so does the re-pack count
+    // (bound-stream-unpacking). The sweep and final writes ask the job's packing allowance (bound-qpdf-packing). The
+    // job's opening count gives its allowance of eight openings (bound-object-streams).
+    expect(imports.sort()).toEqual(['../content', '../inspect', '../opening', '../pack', '../page-tree', '../plain', '../qpdf', '../qpdf-json', '../rebuild', '../repack', '../stream-filters', '../types', '../zlib', '@cantoo/pdf-lib'].sort());
     expect(source).toMatch(/import type \* as PdfLib from '@cantoo\/pdf-lib';/);
     // Never pdf-lib's recursive page walks, and never qpdf's decoded data on standard output.
     expect(source).not.toMatch(/\.getPageCount\(|\.getPages\(|\.getForm\(/);
@@ -272,7 +275,7 @@ describe('the sweep', () => {
 
 describe('progress', () => {
   it('says it is reading the file, then fills the bar with the writes to half, and shows 55 then 95 during the check', async () => {
-    const seen: Progress[] = [];
+    const seen: EngineSignal[] = [];
     await run([fixture('damaged-xref.pdf')], { passwords: [undefined] }, (progress) => seen.push(progress), tools);
     expect(seen[0]).toEqual({ stage: 'reading', unit: 'file', done: 0, total: 1 });
     const percents = seen.filter((each): each is { stage: 'writing'; percent: number } => each.stage === 'writing').map((each) => each.percent);
@@ -345,14 +348,18 @@ describe('the guards on pdf-lib 2.11.1', () => {
 
 describe('a file past the listing cap', () => {
   const unlisted = makeRun({ ...limits, listingCap: 1024 });
-  it('is written as read with no sweep: a broken table alone gives a file, a damaged drawing is too damaged', async () => {
+  it('is written as read with no sweep: a broken table alone gives a file, a damaged drawing is kept as it was', async () => {
     const [out] = await one(fixture('damaged-xref.pdf'), undefined, unlisted);
     expect(await passesCheck(out!)).toBe(true);
     expect(await qpdfPages(out!)).toBe(3);
+    // The final check is structural (bound-final-check), so a damaged stream nothing judged is given as it was, never
+    // called sound; with the listing, the sweep cuts it back and the result passes qpdf's full check.
     const damaged = (await damagedKinds()).find((kind) => kind.name === 'bytes changed in a compressed drawing stream')!;
-    expect(await failure(() => one(damaged.bytes, undefined, unlisted))).toBeInstanceOf(RepairFailed);
-    // With the listing, the same file is repaired.
-    expect(await one(damaged.bytes)).toHaveLength(1);
+    const [kept] = await one(damaged.bytes, undefined, unlisted);
+    expect(await qpdfPages(kept!)).toBe(3);
+    expect(await passesCheck(kept!)).toBe(false);
+    const [swept] = await one(damaged.bytes);
+    expect(await passesCheck(swept!)).toBe(true);
   });
 });
 

@@ -10,6 +10,12 @@
 // It also holds `encodeJpeg`, which saves a decoded picture as a JPG for the
 // compress tools and WebP and TIFF to PDF, so none of them needs shrink.ts for it.
 //
+// PNGs go into a PDF through one shared step, `pngImage` (png-image.ts, built
+// into this file's chunk): a plain PNG's own data passes through as it is,
+// any other is decoded by pdf-lib and packed within a job's budget, and every
+// PNG is charged against a work budget from its header before anything is
+// inflated (bound-png-embedding).
+//
 // Every read is bounds-checked and every loop capped. Anything that does not
 // add up is `damaged`; a JPG coded in a way many PDF readers cannot draw is
 // `unsupported`.
@@ -17,9 +23,18 @@
 // Types only from option-values.ts: a value imported from it would put that module in this file's chunk graph,
 // so Image to PDF's engine and thumbnails, which share this file, would fetch one more file than before.
 import type { PictureMime, PictureRule, PictureTable } from '../widget/option-values';
+import type * as PdfLib from '@cantoo/pdf-lib';
+import { FileDamaged, jpegUnits, PngJob, pngHeader as pngHeaderOf, pngImageFrom, pngUnits, profileMost, type DataRead, type PngHeader, type PngImage, type PngImageOptions } from './png-image';
 import type { JpegCanvasMaker } from './thumbnail';
 import type { PictureOutcome } from './types';
 import { inflateLimited, type InflateClass } from './zlib';
+
+// The shared PNG step (png-image.ts), re-exported here and imported nowhere else: so the bundler builds it into this
+// file's chunk, picture-*.js, which Image to PDF, Sign PDF and WebP and TIFF to PDF already fetch. A second importer
+// would split it into a file of its own, a new request on three tools (bound-png-embedding, design decision 6).
+export { checkedAtReading, FileDamaged, inflateFrom, jpegUnits, OverBudget, PngJob, pngUnits, readingCheckBytes, readingCheckRatio, workLimit, type DataRead, type PngHeader, type PngImage, type PngImageOptions } from './png-image';
+
+type PdfLibContext = PdfLib.PDFContext;
 
 export type { PictureOutcome } from './types';
 
@@ -45,8 +60,8 @@ export type PictureRead = { kind: 'ok'; picture: Picture } | { kind: 'damaged' }
 /** Above this many pixels, a PNG gets a notice and no thumbnail: decoding it could use most of a phone's memory. */
 export const maxPngPixels = 50_000_000;
 
-/** The largest colour profile kept, joined or inflated. */
-export const maxProfileBytes = 4 * 1024 * 1024;
+/** The largest colour profile kept, joined or inflated: png-image.ts's `profileMost`, written once there (Build decision 19). */
+export const maxProfileBytes = profileMost;
 
 // Caps on every loop over a file's parts.
 const maxJpegSegments = 65_536;
@@ -310,13 +325,29 @@ function joinProfile(chunks: { sequence: number; total: number; data: Uint8Array
 // ---------------------------------------------------------------------------
 // PNG
 
-type PngChunk = { type: string; start: number; data: number; length: number };
+export type PngChunk = { type: string; start: number; data: number; length: number };
 
 const validDepths: Record<number, number[]> = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };
 
-type PngWalk = { kind: 'ok'; chunks: PngChunk[]; width: number; height: number; colourType: number; depth: number; interlaced: boolean } | { kind: 'damaged' };
+/** A PNG walked whole: its chunks, its header's values and the size its image data inflates to (`pngDataSize`). */
+export type PngWalkOk = { kind: 'ok'; chunks: PngChunk[]; width: number; height: number; colourType: number; depth: number; interlaced: boolean; size: number };
+type PngWalk = PngWalkOk | { kind: 'damaged' };
 
-/** Walks a PNG's chunks from IHDR to IEND. CRCs are not checked, as browsers do not refuse on them. */
+/** Whether a tRNS chunk of `length` bytes is one the PNG standard allows for `colourType`. */
+function trnsFits(colourType: number, length: number): boolean {
+  if (colourType === 3) return length <= 256;
+  if (colourType === 0) return length === 2;
+  if (colourType === 2) return length === 6;
+  return false;
+}
+
+/**
+ * Walks a PNG's chunks from IHDR to IEND. CRCs are not checked, as browsers do not refuse on them. A PNG is damaged when,
+ * before IEND, a second IHDR, PLTE or tRNS appears, a PLTE or tRNS comes after the first IDAT, or the IDAT chunks are not
+ * consecutive (bound-png-embedding, design decision 5): pdf-lib's decoder takes the last of each and joins every IDAT
+ * wherever it sits, while the passed-through path takes the first and the joined run, so every reader must agree. The
+ * checks are made in the one pass, with flags.
+ */
 function walkPng(bytes: Uint8Array): PngWalk {
   if (bytes.length < 8 + 25 || !pngSignature.every((byte, index) => bytes[index] === byte)) return { kind: 'damaged' };
   if (u32(bytes, 8) !== 13 || !startsWith(bytes, 12, 'IHDR')) return { kind: 'damaged' };
@@ -327,6 +358,10 @@ function walkPng(bytes: Uint8Array): PngWalk {
   if (width === 0 || height === 0 || width > 0x7fffffff || height > 0x7fffffff) return { kind: 'damaged' };
   if (!validDepths[colourType]?.includes(depth) || bytes[26] !== 0 || bytes[27] !== 0 || bytes[28]! > 1) return { kind: 'damaged' };
   const chunks: PngChunk[] = [];
+  let plte = false;
+  let trns = false;
+  // 0: no IDAT yet; 1: in the run of IDATs; 2: past it.
+  let idat = 0;
   let at = 8;
   for (let count = 0; count < maxPngChunks; count++) {
     if (at + 12 > bytes.length) return { kind: 'damaged' };
@@ -334,15 +369,46 @@ function walkPng(bytes: Uint8Array): PngWalk {
     if (length > 0x7fffffff || at + 12 + length > bytes.length) return { kind: 'damaged' };
     const type = text(bytes, at + 4, 4);
     if (!/^[A-Za-z]{4}$/.test(type)) return { kind: 'damaged' };
+    if (type === 'IHDR' && count > 0) return { kind: 'damaged' };
+    // PLTE and tRNS of a size the PNG standard allows only (Build decision 19): pdf-lib's decoder copies both into plain
+    // arrays, at about 24 bytes a byte, uncharged.
+    if (type === 'PLTE') {
+      if (plte || idat > 0 || length > 768 || length % 3 !== 0) return { kind: 'damaged' };
+      plte = true;
+    } else if (type === 'tRNS') {
+      if (trns || idat > 0 || !trnsFits(colourType, length)) return { kind: 'damaged' };
+      trns = true;
+    }
+    if (type === 'IDAT') {
+      if (idat === 2) return { kind: 'damaged' };
+      idat = 1;
+    } else if (idat === 1) idat = 2;
     chunks.push({ type, start: at, data: at + 8, length });
     at += 12 + length;
     if (type === 'IEND') {
-      if (!chunks.some((chunk) => chunk.type === 'IDAT')) return { kind: 'damaged' };
-      if (colourType === 3 && !chunks.some((chunk) => chunk.type === 'PLTE')) return { kind: 'damaged' };
-      return { kind: 'ok', chunks, width, height, colourType, depth, interlaced: bytes[28] === 1 };
+      if (idat === 0) return { kind: 'damaged' };
+      if (colourType === 3 && !plte) return { kind: 'damaged' };
+      const interlaced = bytes[28] === 1;
+      return { kind: 'ok', chunks, width, height, colourType, depth, interlaced, size: pngDataSize(width, height, colourType, depth, interlaced) };
     }
   }
   return { kind: 'damaged' };
+}
+
+/** A PNG's header description (png-image.ts), or undefined for a PNG `walkPng` calls damaged, or a file that is not a PNG. */
+export function pngHeader(bytes: Uint8Array): PngHeader | undefined {
+  const walk = walkPng(bytes);
+  return walk.kind === 'ok' ? pngHeaderOf(walk) : undefined;
+}
+
+/**
+ * Puts one PNG into a pdf-lib `context` through the shared bounded step (png-image.ts): passed through when it reads
+ * strictly, else decoded by pdf-lib and packed within the job's budgets. Throws for a PNG `walkPng` calls damaged.
+ */
+export function pngImage(context: PdfLibContext, file: Uint8Array, options: PngImageOptions): Promise<PngImage> {
+  const walk = walkPng(file);
+  if (walk.kind !== 'ok') throw new Error('A picture cannot be read.');
+  return pngImageFrom(context, file, walk, pngHeaderOf(walk), () => pngForPdf(file), options);
 }
 
 function readPng(bytes: Uint8Array): PictureRead {
@@ -404,38 +470,82 @@ export function pngDataSize(width: number, height: number, colourType: number, d
 /** Bytes allowed past the size the header implies, for encoders that add a little. */
 const pngDataMargin = 1024;
 
+/** Packed bytes given to fflate at a time by `pngDataRead`, filled across chunk boundaries (design decision 2). */
+const readPiece = 16 * 1024;
+
+/** fflate 0.8.3's `Inflate`, as `pngDataRead` reads it: its state and the input it holds (pinned by tests/unit/picture.test.ts). */
+type InflateState = { s: { f?: number; l?: unknown; p?: number }; p: Uint8Array };
+
 /**
- * Whether a PNG's image data inflates to no more than its header says it
- * should. The data is inflated in small pieces and counted, keeping nothing; it
- * stops as soon as the count passes the limit. A PNG over it is damaged: a
- * small file whose data would fill all memory must never reach pdf-lib.
+ * Whether a PNG's image data inflates to no more than its header says it should, and, when it does, how many bytes
+ * follow its deflate stream (bound-png-embedding, design decision 2). One fflate pass: the joined IDAT data after the
+ * 2-byte zlib header is given in full pieces of 16 KiB, filled across chunk boundaries through one reused buffer, the
+ * output counted and let go; it stops as soon as the final block has ended, read from the `Inflate`'s own state (the
+ * one place it is read), so nothing after the stream's end is pushed: fflate copies all its held input on every push
+ * after the end, which made junk after a stream quadratic. `trailing` is the bytes not yet pushed, plus the input the
+ * `Inflate` holds but has not used. Data that stops before its stream ends, or inflates past the header's size plus
+ * 1 KiB, does not fit. A PNG over it is damaged: a small file whose data would fill all memory must never reach pdf-lib.
  */
-export function pngDataFits(bytes: Uint8Array, fflate: { Inflate: InflateClass }): boolean {
+export function pngDataRead(bytes: Uint8Array, fflate: { Inflate: InflateClass }): DataRead {
   const walk = walkPng(bytes);
-  if (walk.kind !== 'ok') return false;
-  const limit = pngDataSize(walk.width, walk.height, walk.colourType, walk.depth, walk.interlaced) + pngDataMargin;
+  if (walk.kind !== 'ok') return { fits: false };
+  const limit = walk.size + pngDataMargin;
   const idat = walk.chunks.filter((chunk) => chunk.type === 'IDAT');
-  const first = idat[0]!;
-  if (first.length < 2 || (bytes[first.data]! & 0x0f) !== 8 || ((bytes[first.data]! << 8) | bytes[first.data + 1]!) % 31 !== 0) return false;
+  // The zlib header's two bytes, which may lie in two chunks (a first IDAT of one byte is a sound PNG).
+  const head: number[] = [];
+  for (let index = 0; index < idat.length && head.length < 2; index++) {
+    const chunk = idat[index]!;
+    for (let at = chunk.data; at < chunk.data + chunk.length && head.length < 2; at++) head.push(bytes[at]!);
+  }
+  if (head.length < 2 || (head[0]! & 0x0f) !== 8 || ((head[0]! << 8) | head[1]!) % 31 !== 0) return { fits: false };
   let size = 0;
-  let ended = false;
-  const inflater = new fflate.Inflate((chunk, final) => {
+  const inflater = new fflate.Inflate((chunk) => {
     size += chunk.length;
     if (size > limit) throw new TooLong();
-    if (final) ended = true;
   });
-  const piece = 1024;
+  const state = inflater as unknown as InflateState;
+  const ended = () => state.s.f === 1 && !state.s.l;
+  let total = 0;
+  for (const chunk of idat) total += chunk.length;
+  total -= 2;
+  const staging = new Uint8Array(readPiece);
+  let held = 0;
+  let pushed = 0;
+  let skip = 2;
   try {
-    idat.forEach((chunk, index) => {
-      const data = bytes.subarray(chunk.data + (index === 0 ? 2 : 0), chunk.data + chunk.length);
-      const last = index === idat.length - 1;
-      for (let at = 0; at < data.length && !ended; at += piece) inflater.push(data.subarray(at, at + piece), last && at + piece >= data.length);
-    });
+    for (let index = 0; index < idat.length; index++) {
+      const chunk = idat[index]!;
+      const end = chunk.data + chunk.length;
+      let at = chunk.data + Math.min(skip, chunk.length);
+      skip -= at - chunk.data;
+      while (at < end) {
+        const take = Math.min(readPiece - held, end - at);
+        staging.set(bytes.subarray(at, at + take), held);
+        held += take;
+        at += take;
+        if (held === readPiece) {
+          inflater.push(staging);
+          pushed += held;
+          held = 0;
+          if (ended()) return { fits: true, trailing: total - pushed + state.p.length - Math.ceil((state.s.p ?? 0) / 8) };
+        }
+      }
+    }
+    if (held > 0) {
+      inflater.push(staging.subarray(0, held));
+      pushed += held;
+    }
   } catch {
-    return false;
+    return { fits: false };
   }
   // Data that stops before its stream ends is damaged, as pdf-lib could not read it either.
-  return ended;
+  if (!ended()) return { fits: false };
+  return { fits: true, trailing: total - pushed + state.p.length - Math.ceil((state.s.p ?? 0) / 8) };
+}
+
+/** Whether a PNG's image data inflates to no more than its header says it should (`pngDataRead`). */
+export function pngDataFits(bytes: Uint8Array, fflate: { Inflate: InflateClass }): boolean {
+  return pngDataRead(bytes, fflate).fits;
 }
 
 /**
@@ -669,3 +779,42 @@ export async function encodeJpeg(
   if (components !== 1 && components !== 3) return undefined;
   return { bytes: written.bytes, components };
 }
+
+/**
+ * A file's units and charged bytes against the shared picture work budget, from its header alone: a PNG's on its
+ * header's path, a JPG charged its colour profile's bytes (its data earns nothing); undefined for any other file, or one
+ * that cannot be read (design decision 4).
+ */
+export function pictureUnits(file: Uint8Array): { units: number; charged: number } | undefined {
+  const read = readPicture(file);
+  if (read.kind !== 'ok') return undefined;
+  if (read.picture.type === 'jpeg') return { units: jpegUnits(jpegForPdf(file)?.profile?.length ?? 0), charged: 0 };
+  const header = pngHeader(file);
+  return header ? { units: pngUnits(header), charged: header.charged } : undefined;
+}
+
+/**
+ * Starts a job's picture work (Build decision 19, shared by Image to PDF, WebP and TIFF to PDF and Sign PDF): counts
+ * every file from its header before anything is inflated (`OverBudget` past the limit, before `fflate` is asked for),
+ * then reads every PNG's data once, throwing `FileDamaged` with its place from 1 at the first that does not fit, so a
+ * damaged PNG anywhere in the list stops the job before any picture is decoded. It lives here, not in png-image.ts,
+ * because the PNG walk and `pngDataRead` are here and png-image.ts imports no value from this file.
+ */
+export async function startPngJob(files: readonly Uint8Array[], fflate: () => Promise<{ Inflate: InflateClass }>): Promise<{ job: PngJob; reads: (DataRead | undefined)[] }> {
+  const counts = files.map((file) => pictureUnits(file));
+  const job = new PngJob(counts.reduce((sum, each) => sum + (each?.charged ?? 0), 0));
+  counts.forEach((each, index) => {
+    if (each) job.count(files[index]!, each.units);
+  });
+  const headers = files.map((file) => pngHeader(file));
+  if (!headers.some(Boolean)) return { job, reads: files.map(() => undefined) };
+  const given = await fflate();
+  const reads = files.map((file, index) => {
+    if (!headers[index]) return undefined;
+    const read = pngDataRead(file, given);
+    if (!read.fits) throw new FileDamaged(index + 1);
+    return read;
+  });
+  return { job, reads };
+}
+

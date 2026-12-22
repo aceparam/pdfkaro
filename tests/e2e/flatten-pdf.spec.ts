@@ -401,7 +401,6 @@ test.describe('where qpdf finds a field\'s font, the resources it copies (fix-fl
     ['1,000 fields whose drawings share one 30,000-entry font list', 'shared-fonts.pdf', () => sharedFontForm(1000, 30_000)],
     // fix-field-drawing-reads: drawings measured by the tool's own decoder, never unpacked by qpdf.
     ['a field drawing that unpacks to 1 GiB, asked to be drawn', 'drawing-bomb.pdf', () => drawingBombForm(1024 * 1024 * 1024, { need: true, value: true })],
-    ['a field drawing whose predictor asks for rows of 500,000,000 columns', 'huge-rows.pdf', () => predictorForm('huge', { need: true, value: true })],
   ];
   for (const [what, name, make] of cases) {
     test(`${what} is turned away with the tool's words, its advice and "Choose another file", with no main button`, async ({ page }) => {
@@ -419,6 +418,21 @@ test.describe('where qpdf finds a field\'s font, the resources it copies (fix-fl
       await expect(page.locator('label', { hasText: 'Choose a PDF file' })).toBeVisible();
     });
   }
+
+  // fix-filter-chains: a predictor row past 4 MiB is found from the dictionaries alone at reading, before Flatten's own
+  // plan, so the file gets the shared too-many-parts words rather than Flatten's.
+  test('a field drawing whose predictor asks for rows of 500,000,000 columns is turned away at reading as too many parts, with "Choose another file" and no main button', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openPage(page);
+    await pick(page, asFile('huge-rows.pdf', predictorForm('huge', { need: true, value: true })));
+    await expect(page.getByRole('heading', { name: 'huge-rows.pdf has too many parts inside for this tool to check.' })).toBeVisible({ timeout: 60000 });
+    await expect(page.getByRole('heading', { name: 'huge-rows.pdf cannot be flattened by this tool.' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Go to Repair PDF' })).toHaveCount(0);
+    await expect(mainButton(page)).toHaveCount(0);
+    await noSidewaysScroll(page);
+    await page.getByRole('button', { name: 'Choose another file' }).click();
+    await expect(page.locator('label', { hasText: 'Choose a PDF file' })).toBeVisible();
+  });
 });
 
 test.describe('the words below the tool', () => {

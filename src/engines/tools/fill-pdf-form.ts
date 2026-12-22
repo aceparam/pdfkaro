@@ -46,6 +46,7 @@ import {
   type WidgetSettings,
 } from '../fields';
 import { readPdf } from '../inspect';
+import { PackAllowance } from '../pack';
 import { pageUpdateWriter, readPages, writePageUpdate, type PagesRead, type PlainSource } from '../pages';
 import { freshQpdf, passwordFrom, plainCopy } from '../plain';
 import { oneFileLimit, OutputLimit } from '../qpdf';
@@ -856,6 +857,8 @@ type Changes = {
   drawnCount: number;
   /** The bytes of the new resources and font objects, as JSON. */
   added: number;
+  /** The field-text work counted (at most the text work bound), as the characters were given: the first write's packing grant charges it as qpdf escapes it, with each redrawn box (`pageUpdateCharge`). */
+  textWork: number;
 };
 
 /** Works out the first update's objects from the plan and the accepted answers. */
@@ -1102,7 +1105,7 @@ function changesFor(read: PagesRead, plan: Extract<FormPlan, { kind: 'form' }>, 
       recorded += 1;
     }
   }
-  return { objects, streams, redrawn, buttonStates, recorded, copied, drawnCount, added };
+  return { objects, streams, redrawn, buttonStates, recorded, copied, drawnCount, added, textWork: work };
 }
 
 /**
@@ -1227,7 +1230,7 @@ export function makeRun(bounds: Limits = limits): Engine<Options> {
     const second = pageUpdateWriter(writer, again.max, drawn.limit);
     restore(again, drawn.originalAnnots, drawn.buttonStates, drawn.need, second.entry);
     second.close();
-    const output = writePageUpdate(writer, drawn.limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(50 + percent * 0.4, 90) }));
+    const output = writePageUpdate(writer, drawn.limit, drawn.allowance, (percent) => onProgress({ stage: 'writing', percent: Math.min(50 + percent * 0.4, 90) }));
     onProgress({ stage: 'writing', percent: 100 });
     return [output];
   };
@@ -1240,6 +1243,8 @@ type FirstStage = {
   buttonStates: Changes['buttonStates'];
   need: unknown;
   limit: number;
+  /** The job's packing allowance, from the visitor's file (bound-qpdf-packing). */
+  allowance: PackAllowance;
 };
 
 /** Steps 1 to 3: the plain copy, the read, the plan, the answers checked and the first update drawn by qpdf. */
@@ -1267,13 +1272,14 @@ async function firstStage(tools: EngineTools, file: Uint8Array, options: Options
   const need = isDict(formValue) ? resolve(formValue['/NeedAppearances']) : undefined;
   const changes = changesFor(held.read!, plan, answers, held.drawings === 'over' || held.drawings === undefined ? new Map() : held.drawings, bounds);
   const limit = budgetFor(plainBytes, changes);
+  const allowance = new PackAllowance(file.length);
 
   // 3. The first update and qpdf's drawing, in one call, with no object streams and no check (the last write checks).
   const drawn: PlainSource = {
-    plain: await drawStep(tools, source, held, changes, limit, (percent) => onProgress({ stage: 'writing', percent: Math.min(percent * 0.45, 45) })),
+    plain: await drawStep(tools, source, held, changes, limit, allowance, (percent) => onProgress({ stage: 'writing', percent: Math.min(percent * 0.45, 45) })),
   };
   const originalAnnots = held.read!.pages.map((page) => resolve(page.dict['/Annots']));
-  return { source: drawn, originalAnnots, buttonStates: changes.buttonStates, need, limit };
+  return { source: drawn, originalAnnots, buttonStates: changes.buttonStates, need, limit, allowance };
 }
 
 /** Step 3: the first update and qpdf's drawing, on a qpdf made and let go here; the plain copy is let go once qpdf holds it. */
@@ -1283,6 +1289,7 @@ async function drawStep(
   held: { read?: PagesRead },
   changes: Changes,
   limit: number,
+  allowance: PackAllowance,
   onWriting: (percent: number) => void,
 ): Promise<Uint8Array> {
   const drawer = await freshQpdf(tools, source.plain!);
@@ -1293,7 +1300,8 @@ async function drawStep(
   first.close();
   changes.objects.clear();
   changes.streams.clear();
-  return writePageUpdate(drawer, limit, onWriting, { flags: drawFlags, objectStreams: 'disable', intermediate: true });
+  // qpdf redraws the changed boxes here as unfiltered text and packs them: charged at the field-text work counted.
+  return writePageUpdate(drawer, limit, allowance, onWriting, { flags: drawFlags, objectStreams: 'disable', intermediate: true, fieldText: { work: changes.textWork, entries: changes.redrawn.size } });
 }
 
 export const run: Engine<Options> = makeRun();
@@ -1301,12 +1309,14 @@ export const run: Engine<Options> = makeRun();
 /** Reads the file and lists its fields with the job's own plan, so the page and the job agree. */
 export function makeInspect(bounds: Limits = limits): Inspector {
   return async (file, password, tools: EngineTools): Promise<InspectOutcome & WalkedPages> => {
-    const { outcome } = await readPdf(file, password, tools);
+    const { outcome, allowance } = await readPdf(file, password, tools);
     if (outcome.kind !== 'ready') return outcome;
     let plain: Uint8Array;
     try {
-      plain = (await plainCopy(tools, file, password)).plain;
+      plain = (await plainCopy(tools, file, password, allowance)).plain;
     } catch (error) {
+      // Past the reading's opening allowance (bound-object-streams): too many parts to check, as the reading says.
+      if (error instanceof OutputLimit) return { kind: 'unsupported', reason: 'too-many-parts' };
       // Running out of memory is said as that, not as a damaged file (as Flatten PDF does).
       if (outOfMemory(error)) throw error;
       return { kind: 'damaged' };

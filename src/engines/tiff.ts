@@ -9,7 +9,7 @@
 import type { FileCost } from './types';
 import { CcittDamaged, ccittScratch, decodeCcitt, type CcittMode, type CcittScratch } from './ccitt';
 import { walkJpeg } from './picture';
-import { decodeBudget, pixelBudget, workBudget } from '../widget/budget';
+import { decodeBudget, packWeight, pixelBudget, workBudget } from '../widget/budget';
 import { isZlib, pushPieces, type InflateClass } from './zlib';
 
 /** The bounds of a TIFF, counted before any work (the spec's "Bounds on TIFF structure" and "size and work"). */
@@ -32,6 +32,8 @@ export const tiffBounds = {
   decodeCharge: 64 * 1024,
   /** The least any page is charged against the work budget, whatever its size or path, so a job holds at most 32,768 pages. */
   pageCharge: 64 * 1024,
+  /** The longest colour profile read (tag 34675, or inside a JPG): 4 MiB, as `maxProfileBytes` in picture.ts. */
+  profileBytes: 4 * 1024 * 1024,
   /** The most pixels the browser may decode for one page (the owner's limit of 30 Nov 2026), written once in budget.ts. */
   browserPixels: pixelBudget,
 } as const;
@@ -220,19 +222,31 @@ function storedRowBytes(width: number, samples: number, bits: number): number {
 
 /**
  * What one page costs against the shared budget: unpacking at job time, a Deflate check at read time, or browser
- * decodes; and never less than `pageCharge`, as every page costs the PDF writer something (stage 2, security S2).
+ * decodes; then what our deflate packs for it (its rows and alpha without loss, and its colour profile), at
+ * `packWeight` a byte (bound-fflate-packing); and never less than `pageCharge`, as every page costs the PDF writer
+ * something (stage 2, security S2).
  */
 export function pageCost(page: TiffPage): FileCost {
-  if (page.path === 'jpeg-whole') return { work: tiffBounds.pageCharge, decodes: 0 };
+  const packed = packWeight * profileBytes(page);
+  if (page.path === 'jpeg-whole') return { work: Math.max(packed, tiffBounds.pageCharge), decodes: 0 };
   if (page.path === 'jpeg-redraw') {
-    let work = 0;
+    let work = packed;
     const pieces = piecesOf(page);
     for (const piece of pieces) work += Math.max(piece.width * piece.rows * 4, tiffBounds.decodeCharge);
     return { work: Math.max(work, tiffBounds.pageCharge), decodes: pieces.length };
   }
   const stored = page.counts.length > 0 ? statedTotal(page) : 0;
   const deflate = page.compression === 8 || page.compression === 32946;
-  return { work: Math.max(stored * (deflate ? 2 : 1), tiffBounds.pageCharge), decodes: 0 };
+  return { work: Math.max(stored * (deflate ? 2 : 1) + packWeight * page.outputBytes + packed, tiffBounds.pageCharge), decodes: 0 };
+}
+
+/**
+ * The most colour profile our deflate packs for a page: its own (tag 34675); with none, a whole JPG's page may carry
+ * one inside the JPG, which is never longer than the JPG itself nor than the 4 MiB a profile may be.
+ */
+function profileBytes(page: TiffPage): number {
+  if (page.profile) return page.profile.length;
+  return page.path === 'jpeg-whole' ? Math.min(page.counts[0] ?? 0, tiffBounds.profileBytes) : 0;
 }
 
 /** The sum of every strip's or tile's stated unpacked size. */
@@ -428,7 +442,7 @@ function pageOf(
     outputBytes: 0,
   };
   const profile = entries.get(34675);
-  if (profile && profile.count <= 4 * 1024 * 1024) page.profile = bytes.subarray(profile.at, profile.at + profile.count);
+  if (profile && profile.count <= tiffBounds.profileBytes) page.profile = bytes.subarray(profile.at, profile.at + profile.count);
   page.outputBytes = outputBytes(page);
   if (compression === 7) {
     const tables = entries.get(347);

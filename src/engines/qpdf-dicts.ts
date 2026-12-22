@@ -52,6 +52,14 @@ export type Dictionaries = {
   trailer: Dict | null;
   /** Asked for with `numbers`: the most characters of any number in the JSON (JSON.parse keeps none of a long one's digits). */
   longestNumber?: number;
+  /**
+   * Whether the listing call finished with exit 0 and printed nothing (bound-stream-unpacking, design decision 4): only
+   * then are stated stream lengths trusted for the re-pack count's dictionary bound. A wrong /Length or a rebuilt
+   * cross-reference table makes qpdf print a warning.
+   */
+  clean?: boolean;
+  /** The listing's length in bytes as qpdf wrote it: the bound a compress tool's packing charge puts on object text (bound-qpdf-packing). */
+  bytes?: number;
 };
 
 /**
@@ -124,7 +132,9 @@ export function listDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], li
   }
   if (!finished(written.code)) return 'failed';
   try {
-    const text = new TextDecoder().decode(qpdf.read('/dicts.json'));
+    const listing = qpdf.read('/dicts.json');
+    const bytes = listing.length;
+    const text = new TextDecoder().decode(listing);
     qpdf.remove('/dicts.json');
     const longest = numbers ? longestNumber(text) : undefined;
     const parsed: unknown = JSON.parse(text);
@@ -145,7 +155,8 @@ export function listDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], li
       if (isDict(entry.stream) && isDict(entry.stream.dict)) found.set(id, { stream: { dict: entry.stream.dict } });
       else if ('value' in entry) found.set(id, { value: entry.value });
     }
-    return { max, objects: found, trailer, ...(longest !== undefined ? { longestNumber: longest } : {}) };
+    const clean = written.code === 0 && written.printed.trim() === '';
+    return { max, objects: found, trailer, clean, bytes, ...(longest !== undefined ? { longestNumber: longest } : {}) };
   } catch (error) {
     if (outOfMemoryHere(error)) throw error;
     return 'failed';
@@ -203,4 +214,70 @@ export async function listBounded(qpdf: Qpdf, passwordArgs: readonly string[], l
 export function readDictionaries(qpdf: Qpdf, passwordArgs: readonly string[], limit = maxDictionaryJson, numbers = false): Dictionaries | null {
   const listed = listDictionaries(qpdf, passwordArgs, limit, numbers);
   return typeof listed === 'string' ? null : listed;
+}
+
+/** What a raw read on a reading's own qpdf gives: each stream's raw data by id, or why it gave none. */
+export type RawRead = Map<string, Uint8Array> | ListingFailure;
+
+/**
+ * The raw data of chosen streams, read on the same qpdf that listed the file (bound-stream-unpacking, design decision
+ * 4): qpdf's JSON with `--json-stream-data=file` and `--decode-level=none`, so each stream comes as stored (decrypted
+ * with the password, never unpacked), the ids in an argument file, the JSON in a file capped at `maxDictionaryJson`.
+ * Every call passes `growth: maxListingGrowth`, so the listing and every raw read share the instance's one budget. A
+ * second and later JSON on one instance gives the same bytes as a fresh one (`tests/unit/repack-pin.test.ts`, task
+ * 0.1). `call` numbers the call, so each writes under its own paths. Gives `'over'` when qpdf's memory would have grown
+ * past its bound or the JSON passed its cap, `'failed'` when qpdf did not finish or wrote something else; an id qpdf
+ * did not give is absent from the map. Each data file is removed from qpdf's memory once read. Running out of memory
+ * is thrown. Nothing of the file goes into an error.
+ */
+export function readRawHere(qpdf: Qpdf, passwordArgs: readonly string[], ids: readonly string[], call: number): RawRead {
+  if (!Number.isInteger(call) || call < 0) throw new Error('A raw read was not numbered.');
+  const wanted = new Set(ids.filter(isRef));
+  const found = new Map<string, Uint8Array>();
+  if (wanted.size === 0) return found;
+  const folder = `/rr${call}`;
+  const json = `${folder}.json`;
+  let written: ReturnType<Qpdf['call']>;
+  try {
+    qpdf.mkdir(folder);
+    qpdf.capFile(json, maxDictionaryJson);
+    const objects = [...wanted].map((id) => {
+      const [number, generation] = id.split(' ');
+      return `--json-object=${number},${generation}`;
+    });
+    const args = ['--json=2', '--json-key=qpdf', '--decode-level=none', '--json-stream-data=file', `--json-stream-prefix=${folder}/s`, ...objects, '/in.pdf', json];
+    written = callWithPassword(qpdf, passwordArgs, args, { growth: maxListingGrowth });
+  } catch (error) {
+    if (outOfMemoryHere(error)) throw error;
+    return qpdf.refused(json) ? 'over' : 'failed';
+  }
+  try {
+    if (written.refusedGrowth || qpdf.refused(json) || qpdf.size(json) > maxDictionaryJson) return 'over';
+  } catch {
+    return 'failed';
+  }
+  if (!finished(written.code)) return 'failed';
+  const dataFile = new RegExp(`^${folder}/s-\\d+(-\\d+)?$`);
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(qpdf.read(json)));
+    qpdf.remove(json);
+    const body = isDict(parsed) && Array.isArray(parsed.qpdf) ? (parsed.qpdf as unknown[])[1] : undefined;
+    if (!isDict(body)) return 'failed';
+    for (const [key, entry] of Object.entries(body)) {
+      const id = idOfKey(key);
+      if (id === undefined || !wanted.has(id) || !isDict(entry) || !isDict(entry.stream)) continue;
+      const path = entry.stream.datafile;
+      if (typeof path !== 'string' || !dataFile.test(path)) continue;
+      try {
+        found.set(id, qpdf.read(path));
+        qpdf.remove(path);
+      } catch {
+        // A data file qpdf did not write gives no data for its stream.
+      }
+    }
+  } catch (error) {
+    if (outOfMemoryHere(error)) throw error;
+    return 'failed';
+  }
+  return found;
 }

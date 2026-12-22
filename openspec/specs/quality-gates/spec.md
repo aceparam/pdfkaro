@@ -133,7 +133,7 @@ The site SHALL meet these checks: the speed and Lighthouse targets of the `seo` 
 
 ### Requirement: Continuous checks
 
-CI SHALL run lint, type check, unit tests and end-to-end tests on every pull request. One preview SHALL be published from the main branch and the branches the owner allows, only after the same checks pass on that push, showing the latest such push: the published build at its address, as launch ships it, and the full test build under `all/`, so held tools can be checked by hand. (SPEC.md: Build phases, phase 0; CLAUDE.md: Owner decisions, 10 Nov 2026 and 11 Dec 2026, "Both")
+CI SHALL run lint, type check, unit tests and end-to-end tests on every pull request. A preview of the site SHALL be published from `main` and the branches the owner allows, only after the same checks pass on that push. The one preview shows the latest such push: the published build at its address, as launch ships it, and the full test build under `all/`, so held tools can be checked by hand. (SPEC.md: Build phases, phase 0; CLAUDE.md: Owner decisions, 10 Nov 2026 and 11 Dec 2026, "Both")
 
 #### Scenario: A pull request is opened
 

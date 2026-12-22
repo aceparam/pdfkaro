@@ -8,12 +8,14 @@
 //
 // A JPG goes in as its own compressed data, rebuilt from the parts needed to
 // draw it, so it is not compressed again and its details are left out. A PNG
-// is decoded by pdf-lib and stored without loss; only its pixels go in. Only
-// the colour data of a colour profile is kept.
+// goes in through the shared PNG step (picture.ts's `pngImage`): as stored when it
+// reads strictly, else decoded by pdf-lib and stored without loss. Only the colour
+// data of a colour profile is kept.
 
 import type * as PdfLib from '@cantoo/pdf-lib';
-import { jpegForPdf, orientedMatrix, pngDataFits, pngForPdf, pngProfile, profileColourOnly, readPicture, shownSize, type Matrix, type Orientation } from './picture';
-import type { InflateClass } from './zlib';
+import { jpegForPdf, orientedMatrix, pngImage, pngProfile, profileColourOnly, readPicture, shownSize, type DataRead, type Matrix, type Orientation, type PngJob } from './picture';
+import type { InflateStart } from './types';
+import { zlibDeflate, type Fflate } from './zlib';
 
 /** An A4 page, upright, in points. */
 export const a4 = { width: 595.28, height: 841.89 } as const;
@@ -51,49 +53,68 @@ export function place(picture: { width: number; height: number; orientation: Ori
 
 const alternateFor: Record<number, string> = { 1: 'DeviceGray', 3: 'DeviceRGB', 4: 'DeviceCMYK' };
 
+/** What a PNG page needs from its job (bound-png-embedding): the job's budgets, the browser's decompressor, and this file's data read. */
+export type PngPageJob = { job: PngJob; start: InflateStart | undefined; read: DataRead };
+
 /**
  * Adds one A4 page to `doc` holding the JPG or PNG `file`, placed by `place`:
- * a JPG as its own data, a PNG stored without loss, with only the colour data
- * of a colour profile kept. Throws when the picture cannot be read.
+ * a JPG as its own data; a PNG through the shared PNG step (`pngImage`), passed
+ * through as stored or decoded and packed within the job's budgets, `png` giving
+ * that step what the engine read and counted before the first page; with only the
+ * colour data of a colour profile kept, packed at level 1 by our own writer.
+ * Throws when the picture cannot be read.
  */
-export async function addPicturePage(doc: PdfLib.PDFDocument, pdflib: typeof PdfLib, fflate: { Inflate: InflateClass }, file: Uint8Array): Promise<void> {
-  const { PDFName, pushGraphicsState, concatTransformationMatrix, drawObject, popGraphicsState } = pdflib;
+export async function addPicturePage(doc: PdfLib.PDFDocument, pdflib: typeof PdfLib, fflate: Fflate, file: Uint8Array, png?: PngPageJob): Promise<void> {
+  const { PDFName } = pdflib;
   const read = readPicture(file);
   if (read.kind !== 'ok') throw new Error('A picture cannot be read.');
   const picture = read.picture;
-  let image: PdfLib.PDFImage;
+  const placement = place(picture);
   let profile: Uint8Array | undefined;
   let components: number;
-  let adobe = true;
+  let stream: PdfLib.PDFRawStream;
+  let indexed = false;
   if (picture.type === 'jpeg') {
     const cleaned = jpegForPdf(file);
     if (!cleaned) throw new Error('A picture cannot be read.');
-    image = await doc.embedJpg(cleaned.bytes);
+    const image = await doc.embedJpg(cleaned.bytes);
+    if (image.width !== picture.width || image.height !== picture.height) throw new Error('A picture is not the size its header says.');
     profile = cleaned.profile;
     components = picture.components;
-    adobe = cleaned.adobe;
+    drawOn(doc, pdflib, placement, image.ref);
+    // Writes the image's dictionary now.
+    await image.embed();
+    stream = doc.context.lookup(image.ref) as PdfLib.PDFRawStream;
+    // pdf-lib writes inverted values for every CMYK JPG; without an Adobe segment its values are not inverted.
+    if (components === 4 && !cleaned.adobe) stream.dict.delete(PDFName.of('Decode'));
   } else {
-    // Its image data must inflate to no more than its header says, and only the chunks needed to draw it reach pdf-lib.
-    const forPdf = pngDataFits(file, fflate) ? pngForPdf(file) : undefined;
-    if (!forPdf) throw new Error('A picture cannot be read.');
-    image = await doc.embedPng(forPdf);
-    // pdf-lib stores every PNG as RGB, so only an RGB profile fits.
-    profile = pngProfile(file, fflate);
+    if (!png) throw new Error('A picture cannot be read.');
+    // The image's reference is made before its page, as pdf-lib's embedPng made it, so a decoded picture's file is as before.
+    const ref = doc.context.nextRef();
+    drawOn(doc, pdflib, placement, ref);
+    const image = await pngImage(doc.context, file, { lib: pdflib, fflate, start: png.start, job: png.job, read: png.read, ref });
+    if (image.width !== picture.width || image.height !== picture.height) throw new Error('A picture is not the size its header says.');
+    stream = doc.context.lookup(ref) as PdfLib.PDFRawStream;
+    indexed = image.indexed;
+    // A passed-through grey PNG stays grey, with no profile, as before; a colour one keeps an RGB profile.
+    profile = image.colours === 3 ? pngProfile(file, fflate) : undefined;
     components = 3;
   }
-  if (image.width !== picture.width || image.height !== picture.height) throw new Error('A picture is not the size its header says.');
-  const placement = place(picture);
-  const page = doc.addPage([placement.page.width, placement.page.height]);
-  const name = page.node.newXObject('Image', image.ref);
-  page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...placement.matrix), drawObject(name), popGraphicsState());
-  // Writes the image's dictionary now, and lets go of a PNG's decoded pixels before the next picture.
-  await image.embed();
-  const stream = doc.context.lookup(image.ref) as PdfLib.PDFRawStream;
-  // pdf-lib writes inverted values for every CMYK JPG; without an Adobe segment its values are not inverted.
-  if (components === 4 && !adobe) stream.dict.delete(PDFName.of('Decode'));
   const colourOnly = profile ? profileColourOnly(profile) : undefined;
   if (colourOnly) {
-    const profileRef = doc.context.register(doc.context.flateStream(colourOnly, { N: components, Alternate: alternateFor[components]! }));
-    stream.dict.set(PDFName.of('ColorSpace'), doc.context.obj([PDFName.of('ICCBased'), profileRef]));
+    // Packed at level 1 by our own writer, never by pdf-lib (design decision 7); its inflated size is in the job's units.
+    const profileRef = doc.context.register(pdflib.PDFRawStream.of(doc.context.obj({ N: components, Alternate: alternateFor[components]!, Filter: 'FlateDecode' }), zlibDeflate(colourOnly, fflate)));
+    const iccBased = doc.context.obj([PDFName.of('ICCBased'), profileRef]);
+    const space = stream.dict.get(PDFName.of('ColorSpace'));
+    // A passed-through palette keeps its palette, on the profile as its base.
+    if (indexed && space instanceof pdflib.PDFArray) space.set(1, iccBased);
+    else stream.dict.set(PDFName.of('ColorSpace'), iccBased);
   }
+}
+
+/** Adds the picture's page and draws the image `ref` in its box. */
+function drawOn(doc: PdfLib.PDFDocument, pdflib: typeof PdfLib, placement: Placement, ref: PdfLib.PDFRef): void {
+  const page = doc.addPage([placement.page.width, placement.page.height]);
+  const name = page.node.newXObject('Image', ref);
+  page.pushOperators(pdflib.pushGraphicsState(), pdflib.concatTransformationMatrix(...placement.matrix), pdflib.drawObject(name), pdflib.popGraphicsState());
 }

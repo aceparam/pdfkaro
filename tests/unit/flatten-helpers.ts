@@ -7,7 +7,7 @@ import { pdf, stream } from './resize-helpers';
 import { readPages } from '../../src/engines/pages';
 import { plainCopy } from '../../src/engines/plain';
 import { judgeFile, run, type Limits } from '../../src/engines/tools/flatten-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 
 export const tools: EngineTools = { qpdf: makeQpdf, fflate: fflateTool };
 export { fixture };
@@ -56,7 +56,7 @@ export async function planOf(bytes: Uint8Array, bounds?: Limits, given?: string)
 
 /** Runs Flatten PDF on one file. */
 export async function flatten(bytes: Uint8Array, given?: string, engine = run) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await engine([bytes], { passwords: given === undefined ? [] : [given] }, (step) => progress.push(step), tools);
   return { output: outputs[0], outputs, progress };
 }

@@ -17,6 +17,7 @@ import { createQpdf } from '../../src/engines/qpdf';
 import { formatSize } from '../../src/widget/format';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
+import { writePdf, type Objects } from '../unit/page-tree-helpers';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -25,6 +26,29 @@ const password = 'open-sesame';
 const noSmaller = 'This file could not be made smaller.';
 const noSmallerAdvice = 'It may already be compressed, or its pictures are of a kind this tool leaves alone. The questions below say more.';
 
+/** One page and a 24 MiB stream stored unpacked, each byte "a" or "b" from a fixed sequence: slow for qpdf to pack. */
+// Built once per test worker (bound-qpdf-packing, design decision 10).
+let slowFile: Buffer | undefined;
+function slowToPack(): Buffer {
+  slowFile ??= makeSlowToPack();
+  return slowFile;
+}
+function makeSlowToPack(): Buffer {
+  const data = Buffer.alloc(24 * 1024 * 1024);
+  let seed = 11;
+  for (let at = 0; at < data.length; at++) {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    data[at] = 97 + ((seed >>> 16) & 1);
+  }
+  const objects: Objects = new Map([
+    [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+    [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+    [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /XObject << /A 5 0 R >> >> >>'],
+    [4, '<< /Length 6 >>\nstream\n/A Do\n\nendstream'],
+    [5, `<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length ${data.length} >>\nstream\n${data.toString('latin1')}\nendstream`],
+  ]);
+  return Buffer.from(writePdf(objects));
+}
 const picker = (page: Page) => page.locator('input[type=file]').first();
 const mainButton = (page: Page) => page.getByRole('button', { name: 'Compress and download' });
 const rows = (page: Page) => page.locator('astro-island ol > li');
@@ -218,14 +242,19 @@ test.describe('compressing', () => {
     expect((await download).suggestedFilename()).toBe('compress-text-compressed.pdf');
   });
 
-  test('Cancel during the write of a 1 GB attachment stops the job and lists the file again', async ({ page }) => {
+  // compress-bomb-attachment.pdf's 1 GB is no longer packed again past the count's budget (bound-stream-unpacking), so
+  // its job ends in under a second. A long write here is a 24 MiB stream stored unpacked whose bytes are each one of two
+  // letters. Its length depends on qpdf's default level under a grant (bound-qpdf-packing): the final write's charge,
+  // about 24 MiB plus the object text, fits the allowance (32 MiB + 8 × the file), so it packs at level 6, about
+  // 0.25 s a MiB.
+  test('Cancel during a long write stops the job and lists the file again', async ({ page }) => {
     await open(page);
-    await pickReady(page, 'compress-bomb-attachment.pdf');
+    await pickReady(page, { name: 'slow-to-pack.pdf', mimeType: 'application/pdf', buffer: slowToPack() });
     await mainButton(page).click();
     await expect(page.locator('p[class*=progressLine]')).toHaveText('Writing the compressed file', { timeout: 30000 });
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(mainButton(page)).toBeFocused();
-    await expect(rows(page)).toContainText('compress-bomb-attachment.pdf');
+    await expect(rows(page)).toContainText('slow-to-pack.pdf');
     await expect(page.getByRole('heading', { name: noSmaller })).toHaveCount(0);
     await expect(resultHeading(page)).toHaveCount(0);
   });

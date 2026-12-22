@@ -90,9 +90,9 @@ export function failureKind(error: unknown): FailureKind {
   if (error instanceof Error && error.name === 'PageTooLarge') return 'page-too-large';
   // A repaired file would still fail qpdf's check (Repair PDF's `RepairFailed`). Known by name, as above.
   if (error instanceof Error && error.name === 'RepairFailed') return 'too-damaged';
-  // A job's files together pass the shared decoding budget (WebP and TIFF to PDF's `OverBudget`). Known by name, as above.
+  // A job's files together pass a picture tool's work budget (the shared `OverBudget` in png-image.ts: Image to PDF, WebP and TIFF to PDF). Known by name, as above.
   if (error instanceof Error && error.name === 'OverBudget') return 'over-budget';
-  // Damage inside a file's data found only while converting (WebP and TIFF to PDF's `FileDamaged`). Known by name, as above.
+  // Damage inside a file's data found only while converting (the shared `FileDamaged` in png-image.ts: Image to PDF, WebP and TIFF to PDF). Known by name, as above.
   if (error instanceof Error && error.name === 'FileDamaged') return 'file-damaged';
   // A form engine refused the answers it was sent (form-answers.ts's `AnswerRefused`). Known by name, as above; its message holds nothing of them.
   if (error instanceof Error && error.name === 'AnswerRefused') return 'answer-refused';
@@ -209,11 +209,18 @@ export function createHandler(deps: WorkerDeps) {
     deps.post({ type: 'prepared', requestId: 0 });
   });
   const hold = deps.settleHoldMs ?? settleHoldMs;
-  /** Waits until the set has settled, or `hold` has passed, whichever is first. */
+  // One hold for the whole worker (fix-reading-comparison, design decision 4), used only before a reading failure is
+  // posted: started at the first wait, and once it has passed every later reading failure is posted at once, so a
+  // several-file tool or a password typed again never waits a second hold on a link that never delivers the set.
+  let holding: Promise<void> | null = null;
+  /** Waits until the set has settled, or this worker's one hold has passed, whichever is first. */
   function settledOrHeld(): Promise<void> {
     if (postedPrepared) return Promise.resolve();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    return Promise.race([settled, new Promise<void>((resolve) => (timer = setTimeout(resolve, hold)))]).finally(() => clearTimeout(timer));
+    if (!holding) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      holding = Promise.race([settled, new Promise<void>((resolve) => (timer = setTimeout(resolve, hold)))]).finally(() => clearTimeout(timer));
+    }
+    return holding;
   }
 
   type Phase = 'read' | 'job';
@@ -347,37 +354,31 @@ export function createHandler(deps: WorkerDeps) {
     return current ? await current.doc : null;
   }
 
+  // The files whose page count and first and last pages have been compared with the walk in this worker, by the page's
+  // own id for each (fix-reading-comparison): once, before the file's first drawing here.
+  const comparedEnds = new Set<string>();
+
   /**
-   * At reading (fix-page-tree-counts, design decision 5): opens the file's PDF.js document, on the drawing chain, and
-   * compares its page count and its first and last pages with the walk. The document is closed again here, so the page's
-   * own record of the kept document stays true. Every PDF tool is compared, as every PDF tool's page draws each listed
-   * file's first page as a thumbnail with PDF.js (Compress PDF, Protect, Remove a password and Fill a form too); only the
-   * picture tools, whose thumbnails are pictures, are not. It is made only once the thumbnail code has settled: a reading never waits for PDF.js (a slow link must not hold the main button), and the
-   * pages drawn later are each compared with the walk kept here. A document PDF.js cannot open, or a page it cannot
-   * find, has nothing to compare (no preview is shown for it), so the qpdf check alone decides.
+   * Before a drawing of page `page` (fix-reading-comparison, design decision 1): the first time a file is drawn in the
+   * worker that read it, PDF.js's page count and its first and last pages are compared with the walk, on the document
+   * the drawing has opened anyway; then, as always, the page drawn. A reading never waits for PDF.js (a slow link must
+   * not hold the main button, tool-page "A thumbnail never holds up the job"), so this happens the same way whichever
+   * arrived first. Every PDF tool is compared, as every PDF tool's page draws each listed file's first page as a
+   * thumbnail with PDF.js; only the picture tools, whose thumbnails are pictures, are not. A document PDF.js cannot open,
+   * or a page it cannot find, has nothing to compare, so the qpdf check alone decides.
    */
-  async function pdfjsAgrees(data: { file: Blob; password?: string }, documentKey: string, engine: EngineModule): Promise<'same' | 'differs' | 'unknown'> {
-    if (!deps.openDocument || engine.drawThumbnail || engine.thumbnails !== undefined || !postedPrepared) return 'unknown';
-    const { tools, refused } = gated([...engine.loads.read, ...drawSet(engine)]);
-    return oneAtATime(async () => {
-      await closeKept();
-      let doc: KeptDocument;
-      try {
-        doc = await deps.openDocument!(await bytesOf(data.file), data.password, tools, engine.thumbnails);
-      } catch {
-        return 'unknown';
-      }
-      try {
-        const ids = walkedFor.get(documentKey);
-        if (!ids || refused()) return 'unknown';
-        if (doc.pages !== undefined && doc.pages !== ids.length) return 'differs';
-        const first = await samePage(documentKey, doc, 1);
-        const last = ids.length > 1 ? await samePage(documentKey, doc, ids.length) : first;
-        return first === 'differs' || last === 'differs' ? 'differs' : first === 'same' && last === 'same' ? 'same' : 'unknown';
-      } finally {
-        await doc.close().catch(() => {});
-      }
-    });
+  async function sameTree(documentKey: string, doc: KeptDocument, page: number): Promise<'same' | 'differs' | 'unknown'> {
+    const ids = walkedFor.get(documentKey);
+    if (ids && !comparedEnds.has(documentKey)) {
+      const first = await samePage(documentKey, doc, 1);
+      if (first === 'differs') return 'differs';
+      const last = ids.length > 1 ? await samePage(documentKey, doc, ids.length) : first;
+      if (last === 'differs') return 'differs';
+      // Marked only once both ends agree, so an end PDF.js could not give this time is asked again at the next drawing.
+      // Marked only if no new reading replaced the walk while the ends were being asked.
+      if (first === 'same' && last === 'same' && walkedFor.get(documentKey) === ids) comparedEnds.add(documentKey);
+    }
+    return samePage(documentKey, doc, page);
   }
 
   return async function handle(data: unknown): Promise<void> {
@@ -389,6 +390,7 @@ export function createHandler(deps: WorkerDeps) {
     }
     if (data.type === 'forget') {
       walkedFor.delete(data.documentKey);
+      comparedEnds.delete(data.documentKey);
       return;
     }
     if (data.type === 'prepare') {
@@ -421,7 +423,7 @@ export function createHandler(deps: WorkerDeps) {
           await oneAtATime(async () => {
             const doc = await keptFor(data, tools, engine);
             if (!doc?.size || !doc.preview) return;
-            if ((await samePage(data.documentKey, doc, data.page)) === 'differs') {
+            if ((await sameTree(data.documentKey, doc, data.page)) === 'differs') {
               deps.post({ type: 'tree-mismatch', requestId, documentKey: data.documentKey });
               return;
             }
@@ -487,8 +489,9 @@ export function createHandler(deps: WorkerDeps) {
           image = await oneAtATime(async () => {
             const doc = await keptFor(data, tools, engine);
             if (!doc) return null;
-            // A page PDF.js finds as another object than the walk's gives no picture, and the page shows the file as damaged.
-            if ((await samePage(data.documentKey, doc, data.page)) === 'differs') {
+            // A page PDF.js finds as another object than the walk's, or (the first time this file is drawn here) another count or
+            // first or last page, gives no picture, and the page shows the file as damaged.
+            if ((await sameTree(data.documentKey, doc, data.page)) === 'differs') {
               deps.post({ type: 'tree-mismatch', requestId, documentKey: data.documentKey });
               return null;
             }
@@ -544,22 +547,19 @@ export function createHandler(deps: WorkerDeps) {
         // A tool with no reader of its own is ready with 0 pages; a form engine must read, so for it that is a failure below.
         const read: unknown = inspect ? await guarded(async () => inspect(await bytesOf(data.file), data.password, tools)) : { kind: 'ready', pages: 0 };
         // The walked page ids are taken off before anything is checked or posted: they stay in this worker.
-        const { outcome: given, walked } = splitWalked(read);
-        if (data.documentKey !== undefined) walkedFor.delete(data.documentKey);
+        const { outcome, walked } = splitWalked(read);
+        if (data.documentKey !== undefined) {
+          walkedFor.delete(data.documentKey);
+          comparedEnds.delete(data.documentKey);
+        }
         // Only an outcome in its exact shape and within the limits, so the page never drops it and leaves the row on
         // "Getting ready"; and one beyond the shared ones only from an engine that declared it, so the page has words for it.
-        if (!isInspectOutcome(given)) throw new Error('The engine gave an outcome of the wrong shape.');
-        if (!declared(engine, given)) throw new Error('The engine gave an outcome it did not declare.');
-        let outcome: InspectOutcome = given;
-        // A ready PDF whose walk was kept: PDF.js's own count and its first and last pages must be the walk's, or the file
-        // is damaged. The reading's qpdf has been let go (it lived inside the engine's reading); only the ids are kept.
-        if (outcome.kind === 'ready' && walked && data.documentKey !== undefined) {
-          walkedFor.set(data.documentKey, walked);
-          if ((await pdfjsAgrees(data, data.documentKey, engine)) === 'differs') {
-            walkedFor.delete(data.documentKey);
-            outcome = { kind: 'damaged' };
-          }
-        }
+        if (!isInspectOutcome(outcome)) throw new Error('The engine gave an outcome of the wrong shape.');
+        if (!declared(engine, outcome)) throw new Error('The engine gave an outcome it did not declare.');
+        // A ready PDF whose walk was kept: before the file's first drawing in this worker, PDF.js's own count and its first
+        // and last pages are compared with it (sameTree). The reading's qpdf has been let go (it lived inside the engine's
+        // reading); only the ids are kept, and the outcome is posted at once, never waiting for PDF.js.
+        if (outcome.kind === 'ready' && walked && data.documentKey !== undefined) walkedFor.set(data.documentKey, walked);
         // A form's fields go in messages of at most `fieldsPerMessage`, then the outcome with an empty list, so the page
         // never takes long to receive one message (Fill a form's task 6.3).
         if (outcome.kind === 'ready' && outcome.fields && outcome.fields.length > 0) {
@@ -598,11 +598,16 @@ export function createHandler(deps: WorkerDeps) {
         pictureBytes[data.itemPictures.key] = data.itemPictures.files.map((entry) => (entry === null ? null : read.get(entry)!));
       }
       let outputs: Uint8Array[];
+      // The kept note is remembered for this job's `done`, never posted as progress (bound-stream-unpacking).
+      let kept = false;
       try {
         outputs = await engine.run(
           files,
           { ...data.options, ...pictureBytes, passwords: data.passwords },
-          (progress) => deps.post({ type: 'progress', requestId, progress }),
+          (signal) => {
+            if (signal.stage === 'kept') kept = true;
+            else deps.post({ type: 'progress', requestId, progress: signal });
+          },
           tools,
         );
       } catch (error) {
@@ -634,11 +639,11 @@ export function createHandler(deps: WorkerDeps) {
         outputs.length = 0;
         for (const name of Object.keys(entries)) delete entries[name];
         const moved = ownBuffers([zipped]);
-        deps.post({ type: 'done', requestId, outputs: moved.outputs, parts: total }, moved.transfer);
+        deps.post({ type: 'done', requestId, outputs: moved.outputs, parts: total, ...(kept ? { kept: true as const } : {}) }, moved.transfer);
         return;
       }
       const moved = ownBuffers(outputs);
-      deps.post({ type: 'done', requestId, outputs: moved.outputs }, moved.transfer);
+      deps.post({ type: 'done', requestId, outputs: moved.outputs, ...(kept ? { kept: true as const } : {}) }, moved.transfer);
     } catch (error) {
       // A reading failure is posted only once the pick set has settled (held to a limit), so the page never ends a
       // worker for it while the set's files are still arriving.

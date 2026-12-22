@@ -10,6 +10,7 @@ import { pageBox, sizeLimit } from '../../src/engines/pages';
 import { OutputLimit, fromPdfLib, layerMatrix, leavableKeys, pageEstimate, sharedText, stampPages, type NewObjects, type StampSteps } from '../../src/engines/stamp';
 import { failureKind } from '../../src/workers/worker-core';
 import { fixture, jsonOf, makeQpdf, marks, open, qpdfOn, storedPlaces, streamText, tools } from './stamp-helpers';
+import { PackAllowance } from '../../src/engines/pack';
 
 /** An operator by its name, for content pdf-lib has no helper for. */
 const op = (name: string, args: Parameters<typeof PDFOperator.of>[1] = []) => PDFOperator.of(name as PdfLib.PDFOperatorNames, args);
@@ -23,7 +24,7 @@ const helvetica: FontSteps['prepare'] = (doc, lib) => doc.embedFont(lib.Standard
 
 async function stamp(bytes: Uint8Array, draw: FontSteps['draw'] = redMark, extra: Partial<FontSteps> = {}) {
   const copy: { plain?: Uint8Array; pages: number } = await plainCopy(tools, bytes, undefined);
-  return stampPages(tools, copy, { prepare: helvetica, draw, ...extra });
+  return stampPages(tools, copy, new PackAllowance(bytes.length), { prepare: helvetica, draw, ...extra });
 }
 
 describe('the matrix', () => {
@@ -668,7 +669,7 @@ describe('keys removed from the pages drawn on', { timeout: 60_000 }, () => {
       let made = 0;
       const watched = { ...tools, qpdf: async () => (made++, tools.qpdf()) };
       const copy: { plain?: Uint8Array; pages: number } = await plainCopy(tools, fixture('grey-only.pdf'), undefined);
-      const failed = await stampPages(watched, copy, {
+      const failed = await stampPages(watched, copy, new PackAllowance(0), {
         prepare: async (doc, lib) => {
           prepared++;
           return doc.embedFont(lib.StandardFonts.Helvetica);
@@ -733,7 +734,7 @@ describe('the budget of the pages drawn on', { timeout: 300_000 }, () => {
     let made = 0;
     const watched = { ...tools, qpdf: async () => (made++, tools.qpdf()) };
     const copy: { plain?: Uint8Array; pages: number } = await plainCopy(tools, fixture('text.pdf'), undefined);
-    const failed = await stampPages(watched, copy, { prepare: helvetica, draw: redMark, budget: 'some' as unknown as 'all' }).catch((error: unknown) => error as Error);
+    const failed = await stampPages(watched, copy, new PackAllowance(0), { prepare: helvetica, draw: redMark, budget: 'some' as unknown as 'all' }).catch((error: unknown) => error as Error);
     expect((failed as Error).message).toBe('A budget that is not known was named.');
     expect(made).toBe(0);
   });

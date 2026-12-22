@@ -12,7 +12,7 @@
     "preview": "astro preview",
     "check": "astro check",
     "lint": "eslint .",
-    "test": "vitest run",
+    "test": "vitest run --project unit --project astro && vitest run --project timed",
     "weigh": "node scripts/page-weight.mjs",
     "check:base": "node scripts/check-base.mjs",
     "check:worker": "node scripts/check-worker.mjs",

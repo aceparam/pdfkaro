@@ -34,8 +34,10 @@ import { run as editPdf } from '../../src/engines/tools/edit-pdf';
 import { canonical } from './grayscale-helpers';
 import { jsonOf, makeQpdf, pageStreams, texts } from './stamp-helpers';
 import { box, fixture, tools as drawingTools } from './thumbnail-helpers';
+import { decryptAesCbcKey as decryptAesCbc, inflateStreamKey as inflateStream } from './listing-estimate-helpers';
 
-const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf };
+// The browser's decompressor, which the worker always gives (the --recompress-flate count needs it, bound-stream-unpacking).
+const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf, inflateStream, decryptAesCbc };
 const words = JSON.parse(readFileSync(join(__dirname, '../fixtures/multilingual-text.json'), 'utf8')) as {
   pages: { lang: string; lines: (string | { label: string; text: string })[]; heading: string }[];
 };

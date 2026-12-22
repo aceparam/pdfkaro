@@ -103,11 +103,17 @@ test('Rotate PDF turns away ten pages whose dictionaries hold 2 million empty di
 
 test('Rotate PDF draws pages 1 and 3 of three pages whose middle page holds 2 million empty dictionaries, and no picture for page 2', async ({ page, context, baseURL }) => {
   test.setTimeout(180_000);
-  // The smaller shape of the test above, its listing (about 26 MB) under the reading's cap, so it reads as ready and
-  // PDF.js's own reading-unit bound is what stops page 2's thumbnail in the browser (fix-page-tree-counts, stage 2).
+  // The smaller shape of the test above, its listing (about 26 MB) under the reading's cap. Packed in an object stream
+  // it is turned away at reading by the opening count (bound-object-streams, Build decision 25); written as a plain
+  // object it reads as ready and PDF.js's own reading-unit bound is what stops page 2's thumbnail in the browser
+  // (fix-page-tree-counts, stage 2).
   await open(page, '/rotate-pdf');
   const seen = watch(context, page);
-  await picker(page).setInputFiles(asFile('qz7small', await bombs.pageDictionaries(3, 2_000_000)));
+  await picker(page).setInputFiles(asFile('qz7packed', await bombs.pageDictionaries(3, 2_000_000)));
+  await expect(page.getByRole('heading', { name: 'qz7packed.pdf has too many parts inside for this tool to check.' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('astro-island ol > li')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Choose another file' }).last().click();
+  await picker(page).setInputFiles(asFile('qz7small', await bombs.pageDictionaries(3, 2_000_000, { plain: true })));
   const cells = page.locator('astro-island ol > li');
   await expect(cells).toHaveCount(3, { timeout: 120_000 });
   await expect(cells.nth(0).locator('img')).toHaveCount(1, { timeout: 10_000 });
@@ -119,7 +125,7 @@ test('Rotate PDF draws pages 1 and 3 of three pages whose middle page holds 2 mi
   expect(Date.now() - started).toBeLessThan(1000);
   await noSidewaysScroll(page);
   await headersRead(seen);
-  expect(violations(seen, new URL(baseURL!).origin, ['qz7small.pdf', 'qz7small'], toolFiles('rotate-pdf').all)).toEqual([]);
+  expect(violations(seen, new URL(baseURL!).origin, ['qz7packed', 'qz7small.pdf', 'qz7small'], toolFiles('rotate-pdf').all)).toEqual([]);
 });
 
 const pageTwo = 'Page 2 has too much drawing on it to convert here. Delete that page, or split the file, and convert the rest.';
@@ -162,7 +168,9 @@ test.describe('a page past the bounds in a job', () => {
     await open(page, '/pdf-to-jpg');
     const seen = watch(context, page);
     // Page 1's dictionary holds 1.3 million empty dictionaries: qpdf reads it, PDF.js's opening passes the reading bound.
-    await picker(page).setInputFiles(asFile('qz7opening', await bombs.onePage(bombs.objectStreamPage(1_300_000))));
+    // It is written as a plain object: packed in an object stream, the opening count turns it away at reading
+    // (bound-object-streams, Build decision 25).
+    await picker(page).setInputFiles(asFile('qz7opening', await bombs.onePage(bombs.plainDictionaryPage(1_300_000))));
     await expect(rows(page)).toHaveCount(1);
     const button = page.getByRole('button', { name: 'Convert to JPG and download' });
     await expect(button).not.toHaveAttribute('aria-disabled', 'true', { timeout: 60_000 });

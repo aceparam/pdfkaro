@@ -73,9 +73,9 @@ export type FailureKind =
   | 'page-too-large'
   /** The file is too damaged to repair: the repaired file would still fail qpdf's check (Repair PDF's `RepairFailed`). */
   | 'too-damaged'
-  /** A job's files together pass the shared decoding budget (WebP and TIFF to PDF's `OverBudget`): only a page out of step with its files sends such a job. */
+  /** A job's files together pass a picture tool's work budget (the shared `OverBudget` in png-image.ts, Image to PDF and WebP and TIFF to PDF). */
   | 'over-budget'
-  /** Damage inside a file's data found only while converting (WebP and TIFF to PDF's `FileDamaged`); the page marks that file damaged when it knows which. */
+  /** Damage inside a file's data found only while converting (the shared `FileDamaged` in png-image.ts, Image to PDF and WebP and TIFF to PDF); the page marks that file damaged when it knows which. */
   | 'file-damaged'
   /**
    * The job's output would pass what the tool makes at once, or its work count would (zip-limits.ts's `OutputTooLarge`,
@@ -123,8 +123,9 @@ export type ItemPictureEntry = {
  * result's next steps follow it (add-next-steps, `nextStepsFor` in next-steps.ts). `{ none: true }` is a job that ended
  * with no new file, because the file could not be improved (a tool with `noSmaller` words): it has no name, size or link.
  */
-export type ResultInfo = { name: string; size: number; pages?: number; parts?: number; was?: number; extension: OutputExtension | 'zip' } | NoNewFile;
-export type NoNewFile = { none: true };
+export type ResultInfo = { name: string; size: number; pages?: number; parts?: number; was?: number; extension: OutputExtension | 'zip'; kept?: true } | NoNewFile;
+/** `kept` on either: the engine left some parts of the file as they were, shown as the tool's `keptNote` (bound-stream-unpacking). */
+export type NoNewFile = { none: true; kept?: true };
 
 /** Whether a finished job gave no new file. */
 export const isNoNewFile = (result: ResultInfo | null): result is NoNewFile => result !== null && 'none' in result;

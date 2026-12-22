@@ -116,15 +116,17 @@ export function placementRefusedSentence(itemName: string): string {
  * The one sentence for a failure: what happened, and the one thing to try, in the tool's own words where it has them.
  * `pictures` (the state's) names the chosen picture when the engine finds it too large; the worker's error carries nothing of it.
  * `page` (the state's `failedPage`) is the page a `page-too-large` failure names; `limit` (`failedLimit`) the size an
- * `output-too-large` failure names, null for the work stop.
+ * `output-too-large` failure names, null for the work stop. `listed` is the names of the files listed: with one, an
+ * `over-budget` failure names it, in a tool with too-large words.
  */
 export function failureSentence(
   kind: FailureKind,
-  words: Pick<ToolWidgetWords, 'memoryAdvice' | 'zipLimitAdvice' | 'options' | 'pageTooLargeAction' | 'outputTooLarge'>,
+  words: Pick<ToolWidgetWords, 'memoryAdvice' | 'zipLimitAdvice' | 'options' | 'pageTooLargeAction' | 'outputTooLarge' | 'tooLarge'>,
   choices: Choices = {},
   pictures: Readonly<Record<string, PictureEntry>> = {},
   page: number | null = null,
   limit: number | null = null,
+  listed: readonly string[] = [],
 ): string {
   if (kind === 'too-many-files' || kind === 'zip-too-large') {
     return zipLimitSentence(kind === 'too-many-files' ? 'files' : 'bytes', words.zipLimitAdvice ?? 'Try a smaller job.');
@@ -137,7 +139,11 @@ export function failureSentence(
   // The worker sends the page with this kind; without one (never expected), the sentence names no page.
   if (kind === 'page-too-large') return pageTooLargeSentence(page ?? undefined, words.pageTooLargeAction);
   if (kind === 'too-damaged') return tooDamagedSentence;
-  if (kind === 'over-budget') return overBudgetSentence;
+  // One file listed, in a tool with too-large words: the file named, in the same words as its reading refusal (bound-png-embedding).
+  if (kind === 'over-budget') {
+    const own = words.tooLarge;
+    return listed.length === 1 && own?.work && own.workAloneAdvice ? `${listed[0]} ${own.work} ${own.workAloneAdvice}` : overBudgetSentence;
+  }
   if (kind === 'file-damaged') return fileDamagedSentence;
   if (kind === 'output-too-large') return outputTooLargeSentence(limit ?? undefined, words.outputTooLarge);
   if (kind === 'answer-refused') return answerRefusedSentence;
@@ -230,23 +236,29 @@ export function tooLargeNotice(
   words: Pick<ToolWidgetWords, 'tooLarge'>,
 ): { heading: string; advice?: string; row: string; announcement: string } {
   const own = words.tooLarge;
-  if (!own) {
+  // A tool's words may give only some reasons (Image to PDF gives only `work`); a reason with none gets the shared words (never expected).
+  const cannot = () => {
     const heading = `${name} is saved in a way this tool cannot read.`;
     return { heading, row: 'Saved in a way this tool cannot read', announcement: heading };
-  }
+  };
+  if (!own) return cannot();
   let heading: string;
   let advice: string;
   if (why.reason === 'page') {
+    if (!own.pageSide || !own.pageMemory || !own.pageAdvice) return cannot();
     const page = `${name} has a page of ${number(why.width)} by ${number(why.height)} pixels`;
     // The page's own memory in the site's size words (format.ts: 1,024-based MB), beside the limit (stage 2 round 2).
     heading = why.limit === 'side' ? `${page}. ${own.pageSide}` : `${page}, which would take about ${formatSize(why.bytes)} of memory. ${own.pageMemory}`;
     advice = own.pageAdvice;
   } else if (why.reason === 'pixels') {
+    if (!own.pixelsLimit || !own.pixelsAdvice) return cannot();
     heading = `${name} has ${millionsOver(why.pixels)} million pixels. ${own.pixelsLimit}`;
     advice = own.pixelsAdvice;
   } else {
+    const chosen = why.reason === 'shared' ? own.workSharedAdvice : own.workAloneAdvice;
+    if (!chosen) return cannot();
     heading = `${name} ${own.work}`;
-    advice = why.reason === 'shared' ? own.workSharedAdvice : own.workAloneAdvice;
+    advice = chosen;
   }
   return { heading, advice, row: own.row, announcement: `${heading} ${advice}` };
 }

@@ -247,7 +247,7 @@ The build SHALL write `sitemap.xml`, listing the absolute address of every page 
 
 ### Requirement: The search check runs on every build
 
-A build check SHALL fail if any page lacks its canonical, social tags or a unique title and description within SPEC.md's lengths; if a tool page's JSON-LD is missing, invalid or unlike the registry; if a hub page is missing, extra or lists wrong tools; if the sitemap misses or adds a page; or if a build holding tools back has, links to or lists a held tool's page. It SHALL read the built files with its own code. CI SHALL run it. (SPEC.md: SEO; CLAUDE.md: Owner decisions, 11 Dec 2026)
+A build check SHALL fail if a page lacks its canonical, social tags, or a unique title and description within SPEC.md's lengths; if a tool page's JSON-LD is missing, invalid or unlike the registry; if a hub page is missing, extra or lists the wrong tools; if the sitemap misses or adds a page; or if, in a build that holds tools back, a held tool has a page, link or listing. It SHALL read the build, registry and build setting with its own code; CI SHALL run it. (SPEC.md: SEO; CLAUDE.md: 11 Dec)
 
 #### Scenario: A page loses a tag
 

@@ -7,6 +7,7 @@ import { plainCopy } from '../../src/engines/plain';
 import { OutputLimit } from '../../src/engines/qpdf';
 import { pageBox, pageUpdateWriter, pdfNumber, readPages, sizeLimit, writePageUpdate } from '../../src/engines/pages';
 import { fixture, makeQpdf, tools } from './stamp-helpers';
+import { PackAllowance } from '../../src/engines/pack';
 
 describe('where a page is shown', () => {
   const a4 = [0, 0, 595, 842];
@@ -67,14 +68,14 @@ describe('the update', { timeout: 60_000 }, () => {
     qpdf.write('/in.pdf', plain);
     qpdf.append('/update.json', new TextEncoder().encode('{"qpdf":[{"jsonversion":2,"pushedinheritedpageresources":false,"calledgetallpages":false,"maxobjectid":1},'));
     qpdf.append('/update.json', new TextEncoder().encode('{}]}'));
-    expect(() => writePageUpdate(qpdf, 20_000)).toThrow(OutputLimit);
+    expect(() => writePageUpdate(qpdf, 20_000, new PackAllowance(plain.length))).toThrow(OutputLimit);
     expect(qpdf.size('/out.pdf')).toBeLessThanOrEqual(20_000);
   });
 
   it('with no write options, writes as it always did; flags, the object-stream mode and the check can be chosen', async () => {
     const plain = (await plainCopy(tools, fixture('text.pdf'), undefined)).plain;
     const empty = '{"qpdf":[{"jsonversion":2,"pushedinheritedpageresources":false,"calledgetallpages":false,"maxobjectid":1},{}]}';
-    const write = async (options?: Parameters<typeof writePageUpdate>[3]) => {
+    const write = async (options?: Parameters<typeof writePageUpdate>[4]) => {
       const qpdf = await makeQpdf();
       qpdf.write('/in.pdf', plain);
       qpdf.write('/update.json', new TextEncoder().encode(empty));
@@ -84,7 +85,7 @@ describe('the update', { timeout: 60_000 }, () => {
         calls.push(args[0] === '@/args' ? new TextDecoder().decode(qpdf.read('/args')).trim().split('\n') : [...args]);
         return call(args, options);
       };
-      return { bytes: writePageUpdate(qpdf, 1e8, undefined, options), calls };
+      return { bytes: writePageUpdate(qpdf, 1e8, new PackAllowance(plain.length), undefined, options), calls };
     };
     // qpdf seeds the trailer /ID from the clock, so two writes compared byte for byte
     // must see the same time, or a second ticking over between them fails the test.
@@ -93,7 +94,7 @@ describe('the update', { timeout: 60_000 }, () => {
       const shared = await write();
       expect(shared.calls).toEqual([
         ['--progress', '/in.pdf', '--update-from-json=/update.json', '--object-streams=generate', '/out.pdf'],
-        ['--check', '/out.pdf'],
+        ['--decode-level=none', '--stream-data=preserve', '/out.pdf', '/dev/null'],
       ]);
       expect(Buffer.from((await write({})).bytes).equals(Buffer.from(shared.bytes))).toBe(true);
       const own = await write({ flags: ['--flatten-annotations=print'], objectStreams: 'disable', intermediate: true });

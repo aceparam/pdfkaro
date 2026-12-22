@@ -456,7 +456,7 @@ While the browser keeps the copies the host's cache headers allow, the site file
 
 ### Requirement: The test of what the host sees
 
-An end-to-end test SHALL serve each build (published, and full for held tools) from a local server sending GitHub Pages' cache headers and recording each request. For every tool page it SHALL pick several inputs, each in a fresh browser, run a job where one can, and fail unless the record after the pick and after the main button is the same for every input. A slow mode SHALL repeat key comparisons. Every request SHALL pass the no-upload watcher. (SPEC.md: Browser tools; Definition of done)
+An end-to-end test SHALL serve each built site (both builds) from a local server sending GitHub Pages' cache headers and recording each request. For every tool page it SHALL pick several different inputs, each in a new browser, run a job where one can and fail unless the server's record after the pick and after the main button is the same for every input. A slow mode SHALL repeat key comparisons, and every request SHALL pass the no-upload watcher. (SPEC.md: Browser tools; Definition of done)
 
 #### Scenario: Every tool page is covered
 
@@ -716,3 +716,12 @@ Each paragraph, sentence or phrase of the Privacy page that names a tool, or spe
 
 - **WHEN** a screen reader user moves through the launch draft by headings
 - **THEN** every heading still has at least one paragraph under it, and no empty paragraph, list item or stray comma is left where words were removed
+
+### Requirement: Kept shared resources are said where they happen
+
+Split PDF, Extract pages and Delete pages SHALL each say that a new file can keep pictures, fonts and drawings only left-out pages showed, and the Privacy draft SHALL say so whenever any of the three is published. A test SHALL fail, naming the page, if any of these sentences is missing while the three tools are published. (SPEC.md: Privacy, limits and security, Browser tools)
+
+#### Scenario: A sentence is removed
+
+- **WHEN** the kept-resources sentence is removed from one of the three pages or from the Privacy draft
+- **THEN** the guard test fails, naming the page

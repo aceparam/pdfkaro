@@ -177,7 +177,7 @@ When a file needs a password the page SHALL show a password field. In a browser 
 
 ### Requirement: Damaged file state
 
-When a file is damaged the page SHALL say so, name it, and offer to carry on without it. In a build where Repair PDF is published, every other tool that takes PDFs SHALL also link to it after that button, with a plain registry address holding nothing of the file. Where Repair PDF is held back or has no entry, no Repair sentence or link SHALL be shown. (SPEC.md: States every tool handles; Rules for the code, 5; CLAUDE.md: Owner decisions, 28 Nov and 11 Dec 2026)
+When a file is damaged the page SHALL say so, name it, and offer to carry on without it. In a build where Repair PDF is published, every other tool that takes PDFs SHALL also link to it after that button, with a plain registry address holding nothing of the file; words and handover are in the scenarios. In a build where Repair PDF is held back or has no entry, no Repair sentence or link SHALL be shown. (SPEC.md: States every tool handles; Rules for the code, 5; CLAUDE.md: 28 Nov and 11 Dec 2026)
 
 #### Scenario: A damaged file is chosen
 
@@ -1907,7 +1907,7 @@ The next steps SHALL be a list straight after a heading and its sentence inside 
 
 ### Requirement: A page tree that fails the check is a damaged file
 
-When a PDF's page tree fails the shared check, or PDF.js finds other pages than the walk (tool-engines), every tool that takes PDFs except Repair PDF SHALL, except past the repeat allowance (see below), show the existing damaged notice for that file, with its words and buttons, its Repair PDF link where Repair PDF is published, and no thumbnail, page count or main button for it. (SPEC.md: States every tool handles, Damaged file; CLAUDE.md: Owner decisions, 28 Nov, 7 Dec and 11 Dec 2026)
+When a PDF's page tree fails the shared check, or PDF.js finds other pages than the walk (tool-engines), every tool that takes PDFs except Repair PDF SHALL, except past the repeat allowance (see below), show the existing damaged notice for that file, with its existing words and buttons, its link to Repair PDF in a build where Repair PDF is published, and no thumbnail, page count or main button for it. (SPEC.md: States every tool handles, Damaged file; CLAUDE.md: 28 Nov, 7 Dec and 11 Dec 2026)
 
 #### Scenario: A lying file on a page tool
 

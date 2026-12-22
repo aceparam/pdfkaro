@@ -8,7 +8,9 @@
 //
 // It works on the shared plain copy and writes through the shared `keepPages`.
 
-import { chosenPages, keepPages, passwordFrom, plainCopy } from '../plain';
+import { pruneMode } from '../page-resources';
+import { PackAllowance } from '../pack';
+import { chosenPages, freshQpdf, keepPages, passwordFrom, plainCopy } from '../plain';
 import type { Engine, EngineModule, Inspector } from '../types';
 import { inspectPdf } from '../inspect';
 
@@ -40,7 +42,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   const { plain, pages } = await plainCopy(tools, file, passwordFrom(options));
   const keep = pagesLeft(pages, options.pages);
   onProgress({ stage: 'writing', percent: 0 });
-  const output = await keepPages(tools, plain, keep);
+  const output = await keepPages(tools, plain, keep, await pruneMode(tools, () => freshQpdf(tools, plain)), new PackAllowance(file.length));
   onProgress({ stage: 'writing', percent: 100 });
   return [output];
 };

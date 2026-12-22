@@ -12,7 +12,8 @@
 // inside `--password=`, never into an error, and never into a file when it
 // holds a line break. Document text never goes into an error message.
 
-import { cappedWrite, finished, type Qpdf } from './qpdf';
+import type { PackGrant } from './pack';
+import { cappedWrite, checkWritten, finished, type CallOptions, type Qpdf } from './qpdf';
 import { callWithPassword, idOfKey, isDict, isRef, type Dict } from './qpdf-dicts';
 
 // The dictionary reader and its small helpers live in qpdf-dicts.ts, so a step that only reads dictionaries (the
@@ -28,6 +29,7 @@ export {
   maxDictionaryJson,
   maxListingGrowth,
   readDictionaries,
+  readRawHere,
   type Dict,
   type Dictionaries,
   type ObjectEntry,
@@ -96,10 +98,10 @@ export function updateJson(maxObjectId: number, update: Map<string, Dict>): stri
  * would overflow it. Every argument is a made-up path, an option or a page
  * list built from checked page numbers, in any order, so none holds a line break.
  */
-export function callWithArgumentFile(qpdf: Qpdf, args: readonly string[]): ReturnType<Qpdf['call']> {
+export function callWithArgumentFile(qpdf: Qpdf, args: readonly string[], options?: CallOptions): ReturnType<Qpdf['call']> {
   if (args.some((arg) => /[\r\n]/.test(arg))) throw new Error('An argument held a line break.');
   qpdf.write('/args', new TextEncoder().encode(`${args.join('\n')}\n`));
-  return qpdf.call(['@/args']);
+  return options === undefined ? qpdf.call(['@/args']) : qpdf.call(['@/args'], options);
 }
 
 // ---------------------------------------------------------------------------
@@ -196,7 +198,15 @@ async function readBatch(fresh: () => Promise<Qpdf>, passwordArgs: readonly stri
 }
 
 /** A replaced stream: its new dictionary and its new raw data, which `/Filter` in the dictionary describes. */
-export type StreamReplacement = { dict: Dict; data: Uint8Array };
+export type StreamReplacement = {
+  dict: Dict;
+  data: Uint8Array;
+  /**
+   * For a lossless picture step's /FlateDecode replacement: the bytes it was packed from, which a compress tool's final
+   * write unpacks and packs again with `--recompress-flate`, charged to its packing grant (bound-qpdf-packing).
+   */
+  unpacked?: number;
+};
 
 /** The text of an --update-from-json file that replaces streams, each with its data in a file under `/upd/`. */
 export function streamUpdateJson(maxObjectId: number, streams: ReadonlyMap<string, { dict: Dict; datafile: string }>): string {
@@ -219,10 +229,11 @@ export type WriteLimit = { bytes: number; onWriting?: (percent: number) => void 
  * password, so a protected file keeps its password and restrictions), after
  * replacing the streams in `replacements` (each taken out of the map once it
  * is in qpdf's memory), then checks the result with
- * `qpdf --check`, with the password. The data files go under paths made here.
+ * qpdf's structural check (`checkWritten`), with the password. The data files go under paths made here.
  * With `limit`, the write goes through `cappedWrite` with qpdf's `--progress`,
  * and a file past `limit.bytes` throws `OutputLimit`; what qpdf printed is
- * never passed on. Without it (Compress PDF), the write is as it always was.
+ * never passed on. Without it (Compress PDF), the write is as it always was. With `pack`, a grant from the job's
+ * packing allowance, the write packs at level 6; without one, at level 1 (bound-qpdf-packing).
  */
 export function writeUpdate(
   qpdf: Qpdf,
@@ -231,6 +242,7 @@ export function writeUpdate(
   replacements: Map<string, StreamReplacement>,
   options: readonly string[],
   limit?: WriteLimit,
+  pack?: PackGrant,
 ): Uint8Array {
   const args = ['/in.pdf'];
   if (replacements.size > 0) {
@@ -249,9 +261,9 @@ export function writeUpdate(
   }
   args.push(...options, '/out.pdf');
   const written = limit
-    ? cappedWrite(qpdf, limit.bytes, (capped) => callWithPassword(capped, passwordArgs, ['--progress', ...args]), limit.onWriting)
-    : callWithPassword(qpdf, passwordArgs, args);
+    ? cappedWrite(qpdf, limit.bytes, (capped) => callWithPassword(capped, passwordArgs, ['--progress', ...args], { pack }), limit.onWriting)
+    : callWithPassword(qpdf, passwordArgs, args, { pack });
   if (!finished(written.code)) throw new Error(`qpdf could not write the new file (exit ${written.code}).`);
-  if (!finished(callWithPassword(qpdf, passwordArgs, ['--check', '/out.pdf']).code)) throw new Error("The new file did not pass qpdf's check.");
+  if (!finished(checkWritten(qpdf, '/out.pdf', passwordArgs).code)) throw new Error("The new file did not pass qpdf's check.");
   return qpdf.read('/out.pdf');
 }

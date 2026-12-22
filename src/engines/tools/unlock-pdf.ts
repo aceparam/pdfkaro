@@ -8,7 +8,8 @@
 // parsed object and qpdf's output are let go at once. A file with no encryption
 // gives no file ("nothing to remove"). Otherwise one capped qpdf write with
 // `--decrypt` makes the new file, and a fresh qpdf checks it before it is given
-// back: not encrypted, and `--check` passing, with no password given.
+// back: not encrypted, and qpdf's structural check passing (`checkWritten`),
+// with no password given.
 //
 // Only a password the visitor typed is used, once in the reading and once in the
 // write, and only in qpdf's in-memory argument list in the named form
@@ -21,10 +22,12 @@
 // The file is written afresh, so earlier saved versions inside it are not kept
 // and a digital signature stops being valid, as the page says.
 
-import { inspectPdfNamingCertificates } from '../inspect';
+import { readEncryptAnswer } from '../encrypt-json';
+import { countJob, inspectPdfNamingCertificates, openingStep, spendOpening } from '../inspect';
+import type { OpeningAllowance } from '../opening';
 import { freshQpdf, passwordFrom } from '../plain';
-import { finished, oneFileLimit, rewrite, rewriteArgs, saidInvalidPassword, type Qpdf } from '../qpdf';
-import { isDict, passwordArgsFor } from '../qpdf-json';
+import { checkWritten, finished, oneFileLimit, rewrite, rewriteArgs, saidInvalidPassword, type Qpdf } from '../qpdf';
+import { passwordArgsFor } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, Inspector } from '../types';
 import { outOfMemory } from '../../widget/memory';
 
@@ -52,22 +55,10 @@ const wrongPassword = 'A password did not open the file.';
 export function encryptedIn(reader: Qpdf, password: string | undefined): boolean {
   const { code, out, printed } = reader.call([...passwordArgsFor(password), '--json=2', '--json-key=encrypt', '/in.pdf']);
   if (!finished(code)) throw new Error(saidInvalidPassword(printed) ? wrongPassword : unreadable);
-  let encrypted: unknown;
-  try {
-    const answer: unknown = JSON.parse(out);
-    encrypted = isDict(answer) && isDict(answer.encrypt) ? answer.encrypt.encrypted : undefined;
-  } catch (error) {
-    // Running out of memory goes through unchanged, so the page says so; anything else is an answer not understood.
-    if (outOfMemory(error)) throw error;
-    encrypted = undefined;
-  }
+  // The shared narrow reader keeps only what it names (running out of memory goes through unchanged).
+  const encrypted = readEncryptAnswer(out)?.encrypted;
   if (typeof encrypted !== 'boolean') throw new Error(unreadable);
   return encrypted;
-}
-
-/** Whether qpdf reads these bytes as encrypted, on a fresh qpdf of its own. */
-export async function isEncrypted(tools: EngineTools, bytes: Uint8Array, password: string | undefined): Promise<boolean> {
-  return encryptedIn(await freshQpdf(tools, bytes), password);
 }
 
 /**
@@ -80,15 +71,18 @@ export function unprotectedBytes(
   password: string | undefined,
   onWriting: (percent: number) => void,
   limit: number = oneFileLimit(file.length),
+  allowance?: OpeningAllowance,
 ): Promise<Uint8Array> {
-  return rewrite(tools, file, passwordArgsFor(password), decrypt, onWriting, { failed: 'qpdf could not write the unprotected file.', limit });
+  // The writer spends one opening of the job's allowance, or, with none, counts the file first (bound-object-streams).
+  const opening = openingStep(file, passwordArgsFor(password), tools, allowance);
+  return rewrite(tools, file, passwordArgsFor(password), decrypt, onWriting, { failed: 'qpdf could not write the unprotected file.', limit, opening });
 }
 
 const notChecked = 'The unprotected file did not pass its check.';
 
 /**
  * Checks the new file with no password, moving progress to 55 and 100 as each step passes: it is read as not
- * encrypted (quick), then `--check` (reads every stream), both on a fresh qpdf holding only the new file.
+ * encrypted (quick), then the structural check (every object, no stream unpacked; bound-final-check), both on a fresh qpdf holding only the new file.
  */
 async function verify(tools: EngineTools, out: Uint8Array, onStep: (percent: number) => void): Promise<void> {
   // One fresh qpdf holds only the new file for both steps: the JSON reading first, as it must come before any write.
@@ -103,7 +97,7 @@ async function verify(tools: EngineTools, out: Uint8Array, onStep: (percent: num
   }
   if (encrypted !== false) throw new Error(notChecked);
   onStep(55);
-  if (!finished(checker.call(['--check', '/in.pdf']).code)) throw new Error(notChecked);
+  if (!finished(checkWritten(checker, '/in.pdf').code)) throw new Error(notChecked);
   onStep(100);
 }
 
@@ -113,8 +107,12 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   const password = passwordFrom(options);
   onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
   // A file with no password and no restrictions: nothing to remove, so no new file (owner, 22 Nov 2026).
-  if (!(await isEncrypted(tools, file, password))) return [];
-  const out = await unprotectedBytes(tools, file, password, (percent) => onProgress({ stage: 'writing', percent: percent * 0.5 }));
+  // The job's count, on the first instance it starts, before qpdf opens the file (bound-object-streams).
+  const reader = await freshQpdf(tools, file);
+  const allowance = await countJob(reader, file, passwordArgsFor(password), tools);
+  spendOpening(allowance);
+  if (!encryptedIn(reader, password)) return [];
+  const out = await unprotectedBytes(tools, file, password, (percent) => onProgress({ stage: 'writing', percent: percent * 0.5 }), undefined, allowance);
   await verify(tools, out, (percent) => onProgress({ stage: 'writing', percent }));
   return [out];
 };

@@ -436,15 +436,17 @@ test.describe('large files', () => {
 });
 
 test.describe('the guards in the built worker', () => {
-  test('the bundled pdf-lib is guarded: a 2 GB object-stream bomb and a stream inside an object stream stop with the shared words; a cross-reference stream bomb reads at once @desktop', async ({ page }) => {
+  test('the bundled pdf-lib is guarded: a 2 GB object-stream bomb is too many parts at reading, a stream inside an object stream stops with the shared words; a cross-reference stream bomb reads at once @desktop', async ({ page }) => {
     test.setTimeout(240_000);
     const bomb = await zeroBomb(2048 * 1024 * 1024);
     const bombFile = bytesOf(handPdf([...onePage(streamBody('')), streamBody(bomb, '/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode')], { table: false }));
     await openPage(page);
     let started = Date.now();
     await pick(page, asFile('bomb.pdf', bombFile));
-    await expect(failedHeading(page)).toBeVisible({ timeout: 30000 });
-    await expect(page.getByText(outputLimitSentence)).toBeVisible();
+    // Since bound-object-streams the opening count's scan of a file with no table finds the object stream and turns the
+    // file away at reading (Build decision 25), before pdf-lib's guard is reached; the guard stays proven by the second
+    // file and in the unit tests.
+    await expect(page.getByRole('heading', { name: 'bomb.pdf has too many parts inside for this tool to check.' })).toBeVisible({ timeout: 30000 });
     expect(Date.now() - started).toBeLessThan(30000);
     await openPage(page);
     started = Date.now();

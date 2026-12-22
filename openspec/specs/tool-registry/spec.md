@@ -8,7 +8,7 @@ The single registry file that declares every tool, and everything generated from
 
 ### Requirement: One registry declares every tool
 
-The site SHALL declare each tool exactly once, in `src/tools/registry.ts`. Each entry MUST carry its slug or slugs, a name, a page title and description for each URL, group, where it runs (browser or server), phase, accepted file types and related tools, and MAY carry the mark holding it back from the published build. A catalogue row with several URLs is declared once, and each URL gets its own page, title and description. (SPEC.md: Rules for the code, 1; SEO; owner, 11 Dec 2026)
+The site SHALL declare each tool exactly once, in `src/tools/registry.ts`. Each entry MUST carry the slug or slugs it serves, a name, a page title and description for each URL, group, where it runs (browser or server), phase, accepted file types and related tools, and MAY carry a hold mark. A catalogue row with several URLs is declared once, and each URL it serves gets its own page, title and description. (SPEC.md: Rules for the code, 1; SEO, Specific-search pages; CLAUDE.md: 11 Dec 2026)
 
 #### Scenario: A tool is added
 
@@ -27,7 +27,7 @@ The site SHALL declare each tool exactly once, in `src/tools/registry.ts`. Each 
 
 ### Requirement: Pages are generated from the registry
 
-The site SHALL generate one page for each URL of each tool published in the build, from `src/pages/[slug].astro`, and the home page list, navigation, group hub pages, `sitemap.xml` and `robots.txt` from the registry at build time. The sitemap SHALL list the home page, hub pages, published tool pages and site pages the owner has written or approved, and no held tool's page, placeholder, unapproved draft or 404 page. (SPEC.md: Rules for the code, 1; SEO; owner, 11 Dec 2026)
+The site SHALL generate one page for each URL of each published tool, from `src/pages/[slug].astro`, and SHALL generate the home page list, the navigation, hub pages, `sitemap.xml` and `robots.txt` from the registry at build time. The sitemap SHALL list the home page, hub pages, published tool pages and site pages the owner wrote or approved, and no held tool's page, placeholder, unapproved draft or 404 page. (SPEC.md: Rules for the code, 1; SEO; Definition of done; CLAUDE.md: 11 Dec 2026)
 
 #### Scenario: The sitemap matches the registry
 
@@ -137,7 +137,7 @@ Each registry entry SHALL name four to six related tools, chosen from the catalo
 
 ### Requirement: Tools ship in phase and catalogue order
 
-Tools SHALL be built in catalogue order within a phase, Merge PDF first, and no phase's tools before the phase before it passes its gate, except that Phase 2 browser tools MAY be built, in catalogue order, before the Phase 1 gate (owner, 23 Nov 2026); a Phase 2 server tool SHALL wait for the owner's server host and budget decision. Launch needs the Phase 1 gate and ships Phase 1 tools only; every later tool built before launch is held back (owner, 11 Dec 2026). (SPEC.md: Build phases)
+Tools SHALL be built in catalogue order within a phase, Merge PDF first. No phase SHALL start before the one before it passes its gate, except Phase 2 browser tools, which MAY precede the Phase 1 gate (owner, 23 Nov 2026); a Phase 2 server tool SHALL wait for the owner's server host and budget decision. Launch needs the Phase 1 gate and ships Phase 1 tools only; later tools built before it are held back (owner, 11 Dec 2026). (SPEC.md: Build phases; CLAUDE.md: 23 Nov and 11 Dec 2026)
 
 #### Scenario: A later-phase tool is proposed early
 

@@ -10,17 +10,22 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { inspectPdf, readPdf } from '../../src/engines/inspect';
 import { createQpdf, finished, oneFileLimit as unprotectLimit, OutputLimit, type Qpdf } from '../../src/engines/qpdf';
-import { inspect, isEncrypted, run, unprotectArgs, unprotectedBytes } from '../../src/engines/tools/unlock-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import { encryptedIn, inspect, run, unprotectArgs, unprotectedBytes } from '../../src/engines/tools/unlock-pdf';
+import { freshQpdf } from '../../src/engines/plain';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { sharedStepCode, withSilentConsole } from './rewrite-helpers';
+import { nodeDecryptAesCbc } from './listing-estimate-helpers';
 import { certificatePdf } from './unlock-helpers';
 import { splitWalked } from '../../src/workers/worker-core';
+
+/** Whether qpdf reads these bytes as encrypted, on a fresh qpdf of the tools' own (the engine reads only its output). */
+const isEncrypted = async (tools: EngineTools, bytes: Uint8Array, password: string | undefined) => encryptedIn(await freshQpdf(tools, bytes), password);
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
 const makeQpdf = () => createQpdf(async () => require('@neslinesli93/qpdf-wasm'), wasm);
 // The browser's decompressor too, as the worker hands it, so the reading makes the early listing estimate.
-const tools: EngineTools = { qpdf: makeQpdf, inflateStream: async () => ({ start: () => new DecompressionStream('deflate') }) };
+const tools: EngineTools = { qpdf: makeQpdf, inflateStream: async () => ({ start: () => new DecompressionStream('deflate') }), decryptAesCbc: async () => ({ decrypt: nodeDecryptAesCbc }) };
 const fixturesDir = join(__dirname, '../fixtures');
 const fixture = (name: string) => new Uint8Array(readFileSync(join(fixturesDir, name)));
 const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
@@ -33,7 +38,7 @@ const open = 'open-sesame';
 const ownerSecret = 'owner-secret';
 
 async function unprotect(file: Uint8Array, passwords: (string | undefined)[] = [], given: EngineTools = tools) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await run([file], { passwords }, (step) => progress.push(step), given);
   return { output: outputs[0], outputs, progress };
 }
@@ -227,7 +232,13 @@ describe('every file in the test set', () => {
     expect((await shown(output!)).pages).toEqual((await shown(fixture('password.pdf'), open)).pages);
   });
 
-  for (const name of fixtures.filter((each) => !damaged.has(each) && !(each in encryptedFixtures))) {
+  // The crafted listing file's object streams pass the opening count (bound-object-streams): its reading turns it away,
+  // and a job given it anyway stops before qpdf opens it.
+  it('compress-json-bomb.pdf: over the opening count, the job stops with the output-limit failure', async () => {
+    await expect(unprotect(fixture('compress-json-bomb.pdf'))).rejects.toBeInstanceOf(OutputLimit);
+  });
+
+  for (const name of fixtures.filter((each) => !damaged.has(each) && !(each in encryptedFixtures) && each !== 'compress-json-bomb.pdf')) {
     it(`${name}: not encrypted, so nothing to remove and no file`, async () => {
       const { outputs, progress } = await unprotect(fixture(name));
       expect(outputs).toEqual([]);
@@ -385,7 +396,7 @@ describe('only the typed password', () => {
     expect(reading).toEqual([`--password=${open}`, '--json=2', '--json-key=encrypt', '/in.pdf']);
     expect(writing).toEqual(unprotectArgs(open));
     expect(checkRead).toEqual(['--json=2', '--json-key=encrypt', '/in.pdf']);
-    expect(check).toEqual(['--check', '/in.pdf']);
+    expect(check).toEqual(['--decode-level=none', '--stream-data=preserve', '/in.pdf', '/dev/null']);
     const all = instances.flat(2);
     expect(all.filter((arg) => arg.includes(open))).toEqual([`--password=${open}`, `--password=${open}`]);
   });

@@ -2,6 +2,7 @@
 // and a way to measure qpdf's real listing of a file. Every file is built from latin1 text, so each character is one
 // byte. Deterministic for a seed.
 
+import { createDecipheriv } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
@@ -15,6 +16,14 @@ export const makeQpdf = (): Promise<Qpdf> => createQpdf(async () => require('@ne
 export const nodeInflate = () => new DecompressionStream('deflate') as unknown as { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
 /** The tools key as the worker gives it. */
 export const inflateStreamKey = async () => ({ start: nodeInflate });
+
+/** AES-CBC as the worker's Web Crypto does it (bound-object-streams): PKCS#7 padding checked, refused when bad. */
+export async function nodeDecryptAesCbc(key: Uint8Array, iv: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
+  const decipher = createDecipheriv(key.length === 32 ? 'aes-256-cbc' : 'aes-128-cbc', key, iv);
+  return new Uint8Array(Buffer.concat([decipher.update(data), decipher.final()]));
+}
+/** The `decryptAesCbc` tools key as the worker gives it, so the opening count can read encrypted object streams. */
+export const decryptAesCbcKey = async () => ({ decrypt: nodeDecryptAesCbc });
 
 export const bytesOf = (text: string) => new Uint8Array(Buffer.from(text, 'latin1'));
 export const textOf = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');

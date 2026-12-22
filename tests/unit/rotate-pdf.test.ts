@@ -9,7 +9,7 @@ import { PDFDocument, PDFName, PDFNumber, PDFDict } from '@cantoo/pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
 import { pageTurns, run } from '../../src/engines/tools/rotate-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
@@ -19,7 +19,7 @@ const fixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, '.
 
 type Turns = { all: number; pages: [number, number][] };
 async function turn(file: Uint8Array, turns: Turns, passwords: (string | undefined)[] = []) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const [output] = await run([file], { turns, passwords }, (step) => progress.push(step), tools);
   return { output: output!, progress };
 }

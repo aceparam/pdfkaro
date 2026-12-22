@@ -18,6 +18,7 @@ import { expectWalkedPage } from '../page-tree';
 import { maxImagePixels, openDocument } from '../thumbnail';
 import type { Engine, EngineModule, Inspector } from '../types';
 import { maxOutputBytes, outputTally, zipMaxBytes } from '../../widget/zip-limits';
+import { OutputLimit } from '../qpdf';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
 export const loads: EngineModule['loads'] = { read: ['qpdf'], job: ['qpdf', 'fflate', 'pdfjs'] };
@@ -81,7 +82,9 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
  * returns; a file it would not list as ready stops the job with "The pages could not be read.".
  */
 async function walkedIds(file: Uint8Array, password: string | undefined, tools: Parameters<Engine<Options>>[3]): Promise<readonly string[]> {
-  const { pageIds } = await readPdf(file, password, tools);
+  const { pageIds, tree, allowance } = await readPdf(file, password, tools);
+  // Over the opening count (bound-object-streams): stopped before qpdf opened the file, with the shared output-limit failure.
+  if (tree === 'packed' && allowance === undefined) throw new OutputLimit();
   if (!pageIds) throw new Error('The pages could not be read.');
   return pageIds;
 }

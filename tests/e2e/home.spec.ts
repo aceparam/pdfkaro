@@ -142,6 +142,9 @@ test.describe('home page', () => {
       if (r.resourceType() === 'script') scripts.push(r.url());
     });
     await page.goto('/');
+    // The tool list loads its script when the browser is idle (client:idle), which on a busy machine can come
+    // after the network is quiet (CI, PR #79); wait until it has hydrated, then until its imports have arrived.
+    await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
     await page.waitForLoadState('networkidle');
     expect(scripts.length).toBeGreaterThan(0);
     // Meta descriptions live only in the registry. None may be in any script.

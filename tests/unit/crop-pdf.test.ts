@@ -12,7 +12,7 @@ import { OutputLimit } from '../../src/engines/qpdf';
 import { cutBox, croppedDict, makeRun, marginFraction, run } from '../../src/engines/tools/crop-pdf';
 import { maxImagePixels, type Box, type Measured } from '../../src/engines/thumbnail';
 import { readPages } from '../../src/engines/pages';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { pageStreams, texts } from './stamp-helpers';
 import { fixture, tools as drawTools } from './thumbnail-helpers';
 import { bigPicturePage } from './crop-helpers';
@@ -25,7 +25,7 @@ const password = 'open-sesame';
 type Json = Record<string, unknown>;
 
 async function crop(bytes: Uint8Array, given?: string, engine = run, using: EngineTools = tools) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await engine([bytes], { passwords: given === undefined ? [] : [given] }, (step) => progress.push(step), using);
   return { output: outputs[0], outputs, progress };
 }
@@ -550,7 +550,7 @@ describe('runs, refusals, progress and limits', () => {
     expect(record.opened()).toBe(2);
     const values = await pageValues(output!);
     expect(values.every((page) => Array.isArray(page['/CropBox']))).toBe(true);
-    const pages = progress.filter((step): step is Extract<Progress, { stage: 'reading' | 'working' }> => step.stage === 'working');
+    const pages = progress.filter((step): step is Extract<EngineSignal, { stage: 'reading' | 'working' }> => step.stage === 'working');
     expect(pages.map((step) => step.done)).toEqual(Array.from({ length: 2_003 }, (_, index) => index + 1));
     expect(pages.every((step) => step.writesAfter === true && step.total === 2_003)).toBe(true);
     const writing = progress.filter((step) => step.stage === 'writing').map((step) => (step as { percent: number }).percent);

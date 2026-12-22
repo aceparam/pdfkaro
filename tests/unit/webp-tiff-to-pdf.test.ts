@@ -8,13 +8,16 @@ import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { PDFDict, PDFDocument, PDFName, type PDFRawStream } from '@cantoo/pdf-lib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
 import { openDocument } from '../../src/engines/thumbnail';
-import { readTiff } from '../../src/engines/tiff';
-import { canvasPixels, deflateBands, drawThumbnail, inspect, outcomes, outputLimit, run, thumbnails } from '../../src/engines/tools/webp-tiff-to-pdf';
+import { readTiff, tiffBounds } from '../../src/engines/tiff';
+import { canvasPixels, canvasSize, deflateBands, drawThumbnail, inspect, outcomes, outputLimit, run, thumbnails, webpCost } from '../../src/engines/tools/webp-tiff-to-pdf';
 import type { EngineTools } from '../../src/engines/types';
+import { readWebp } from '../../src/engines/webp';
+import { ZlibWriter } from '../../src/engines/zlib';
 import { looksAccepted, sniffLength } from '../../src/widget/accept';
+import { packWeight } from '../../src/widget/budget';
 import { strictPdf } from './strict-flate';
 import { ascii, buildTiff, plainEntries } from './tiff-helpers';
 import { pictureDecoder, tools as drawingTools } from './thumbnail-helpers';
@@ -27,6 +30,7 @@ const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf };
 const dir = join(__dirname, '../fixtures/webp-tiff');
 const fixture = (name: string) => new Uint8Array(readFileSync(join(dir, name)));
 const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
+const push = ZlibWriter.prototype.push;
 const pageTypes = ['image/webp', 'image/tiff', 'image/jpeg', 'image/png'];
 
 async function convert(files: Uint8Array[]): Promise<Uint8Array> {
@@ -380,7 +384,7 @@ describe('damage found while converting (stage 2, code C1)', () => {
 });
 
 describe('the band deflate (decisions 11 and 16)', () => {
-  it('inflates back to exactly the bands pushed, at level 6, its pieces kept apart', async () => {
+  it('inflates back to exactly the bands pushed, at level 1 (bound-fflate-packing), its pieces kept apart', async () => {
     const { Deflate, Inflate } = await import('fflate');
     const data = new Uint8Array(3_000_000).map((_, index) => (index * 7) % 251 ^ (index >> 12));
     const bands = deflateBands({ Inflate, Deflate }, 10_000_000);
@@ -389,7 +393,7 @@ describe('the band deflate (decisions 11 and 16)', () => {
     expect(pieces.reduce((sum, piece) => sum + piece.length, 0)).toBe(size);
     expect(pieces.length).toBeGreaterThan(3);
     const joined = Buffer.concat(pieces);
-    expect([joined[0], joined[1]]).toEqual([0x78, 0x9c]);
+    expect([joined[0], joined[1]]).toEqual([0x78, 0x01]);
     expect(new Uint8Array(inflateSync(joined))).toEqual(data);
   });
 
@@ -401,6 +405,60 @@ describe('the band deflate (decisions 11 and 16)', () => {
       tight.push(new Uint8Array(100_000).map(() => Math.floor(Math.random() * 256)));
       tight.finish();
     }).toThrow(OutputLimit);
+  });
+});
+
+describe('what a WebP is charged for packing (bound-fflate-packing, stage 2)', () => {
+  const picture = { width: 1000, height: 800, lossless: false, alpha: false };
+  const pixels = 1000 * 800;
+  const decode = 4 * pixels;
+
+  it('a lossy picture with no see-through parts is saved as JPG: nothing deflated, nothing charged for packing', () => {
+    expect(webpCost(picture).work).toBe(decode);
+  });
+
+  it('a lossy picture with see-through parts: its alpha as a soft mask, 1 byte a pixel', () => {
+    expect(webpCost({ ...picture, alpha: true }).work).toBe(decode + packWeight * pixels);
+  });
+
+  it('a lossless picture: its colour, 3 bytes a pixel, and with see-through parts its alpha too', () => {
+    expect(webpCost({ ...picture, lossless: true }).work).toBe(decode + packWeight * 3 * pixels);
+    expect(webpCost({ ...picture, lossless: true, alpha: true }).work).toBe(decode + packWeight * 4 * pixels);
+  });
+
+  it('a colour profile is charged its length, and a picture over the canvas cap at the size drawn', () => {
+    expect(webpCost({ ...picture, profile: new Uint8Array(712) }).work).toBe(decode + packWeight * 712);
+    const big = { width: 8192, height: 6144, lossless: true, alpha: false };
+    const drawn = canvasSize(big.width, big.height);
+    expect(drawn.width * drawn.height).toBeLessThan(big.width * big.height);
+    expect(webpCost(big).work).toBe(4 * big.width * big.height + packWeight * 3 * drawn.width * drawn.height);
+    // The decode's least charge holds for a small picture.
+    expect(webpCost({ width: 4, height: 4, lossless: false, alpha: false }).work).toBe(tiffBounds.decodeCharge);
+  });
+
+  it('charges exactly the bytes the job deflates, on every WebP fixture the job converts', async () => {
+    for (const name of ['lossy.webp', 'alpha-lossy.webp', 'lossless.webp', 'alpha-lossless.webp', 'turn-6.webp', 'p3.webp', 'big-lossless.webp']) {
+      const file = fixture(name);
+      const read = readWebp(file);
+      if (read.kind !== 'ok') throw new Error(name);
+      const { width, height, profile } = read.picture;
+      let pushed = 0;
+      const spy = vi.spyOn(ZlibWriter.prototype, 'push').mockImplementation(function (this: ZlibWriter, data: Uint8Array, final?: boolean) {
+        pushed += data.length;
+        return push.call(this, data, final);
+      });
+      try {
+        await convert([file]);
+      } finally {
+        spy.mockRestore();
+      }
+      const charged = (webpCost(read.picture).work - Math.max(4 * width * height, tiffBounds.decodeCharge)) / packWeight;
+      // A profile goes in as its colour data only, never longer than the profile charged.
+      if (profile) {
+        expect(pushed, name).toBeLessThanOrEqual(charged);
+        expect(pushed, name).toBeGreaterThan(charged - profile.length);
+      } else expect(pushed, name).toBe(charged);
+    }
   });
 });
 

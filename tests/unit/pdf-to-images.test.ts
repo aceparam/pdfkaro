@@ -13,7 +13,7 @@ import { inspectPdf } from '../../src/engines/inspect';
 import { createQpdf } from '../../src/engines/qpdf';
 import { jpegQuality, makeRun, pictureScale, run } from '../../src/engines/tools/pdf-to-images';
 import { maxImagePixels, openDocument, type PdfjsModule } from '../../src/engines/thumbnail';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { failureSentence } from '../../src/widget/failures';
 import { maxOutputBytes, TooBigForZip, TooManyPictures } from '../../src/widget/zip-limits';
 import { createPdfjsLoader, type NestedWorker } from '../../src/workers/pdfjs-loader';
@@ -32,7 +32,7 @@ const isPng = (bytes: Uint8Array) => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 
 const isJpg = (bytes: Uint8Array) => bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
 
 async function convert(file: Uint8Array, format: 'jpg' | 'png', password?: string, engine = run, given: EngineTools = tools) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await engine([file], { format, passwords: [password] }, (step) => progress.push(step), given);
   return { outputs, progress };
 }
@@ -319,7 +319,7 @@ describe('posters', () => {
     expect(posters.length).toBeLessThan(400_000);
     const [first] = (await convert(await pagesOf(7200, 7200), 'png')).outputs;
     const engine = makeRun({ maxOutputBytes: first!.length * 3 });
-    const progress: Progress[] = [];
+    const progress: EngineSignal[] = [];
     const failed = await engine([posters], { format: 'png' }, (step) => progress.push(step), tools).catch((error: unknown) => error);
     expect(failed).toBeInstanceOf(TooManyPictures);
     expect(progress.at(-1)).toEqual({ stage: 'working', unit: 'page', done: 4, total: 1000 });
@@ -468,7 +468,7 @@ describe('a PDF.js worker that stops', () => {
     const port: NestedWorker = nestedWorker();
     const loader = createPdfjsLoader(async () => stalled, () => port);
     const given: EngineTools = { ...tools, pdfjs: () => loader.load(), pdfjsGuard: async () => loader.guard };
-    const progress: Progress[] = [];
+    const progress: EngineSignal[] = [];
     const job = run([fixture('text.pdf')], { format: 'png' }, (step) => progress.push(step), given).catch((error: unknown) => error);
     await started;
     port.onerror?.({ preventDefault() {} });

@@ -334,3 +334,59 @@ Each of the five pages SHALL have its own text below the tool, 250 to 500 words 
 
 - **WHEN** a page is opened with scripts off
 - **THEN** its heading, sentence, steps and questions are in the served HTML
+
+### Requirement: Flate streams are packed again within a budget
+
+Compress to a target size SHALL count Flate streams as Compress PDF does, once per job, before its first write, and every write in the job SHALL then leave out `--recompress-flate` when the count passed the budget, with the same note on a result under or over the target and beside "could not be made smaller". (SPEC.md: Privacy, limits and security)
+
+#### Scenario: A crafted predictor stream
+
+- **WHEN** the 70 KB predictor file is compressed toward 100 KB
+- **THEN** no write uses `--recompress-flate`, the result shows the note, and the job ends within a same-run reference bound
+
+#### Scenario: Ordinary files
+
+- **WHEN** Compress to a target size is run on every file in `tests/fixtures/` at each target
+- **THEN** every output is byte for byte what it was before this change, apart from the trailer `/ID`, and the qpdf instance count is unchanged
+
+### Requirement: Each lossless picture's packing level is settled in the plan
+
+The plan SHALL ask, per lossless candidate, one deflate grant covering every encode it may make (the measuring pass and up to three writes), so every encode of a picture packs at the same level, and its measured size equals its written size. The plan SHALL weight each lossless candidate's work by its colour components (`losslessPixelCost` 25 per pixel and component), so its work budget bounds RGB and CMYK pictures as it bounds grey ones. (SPEC.md: Definition of done; CLAUDE.md entry 69)
+
+#### Scenario: Measured equals written
+
+- **WHEN** a lossless picture is measured and then written, once under a grant and once past the allowance
+- **THEN** each written size equals its measured size
+
+#### Scenario: Pictures that pack slowly
+
+- **WHEN** a file of a few MB holding many lossless pictures of two-valued pixels drawn at 300 ppi is made to fit 20,000 bytes
+- **THEN** the job ends within its bound and under 30 s in Node
+
+#### Scenario: RGB pictures that fill the plan's budget
+
+- **WHEN** a file of RGB lossless pictures of two-valued bytes, whose plan fills more than 90% of the work budget for its size, is made to fit 20,000 bytes
+- **THEN** the job ends within its same-run reference bound and under 30 s in Node
+
+### Requirement: The plan's budget grows with the file
+
+The plan's work budget SHALL be 12,000,000,000 units plus 300 for each byte of the file, in the same component-weighted units. (CLAUDE.md entry 69)
+
+#### Scenario: Ordinary lossless scans
+
+- **WHEN** the 106 MB lossless scans are made to fit 100 KB
+- **THEN** the plan keeps all 12 pictures at every step, and the file given is the same as before this change
+
+### Requirement: The job's openings of the file are bounded
+
+The job SHALL count the file at its start and spend at most 8 budgets on qpdf calls that open the visitor's bytes across its plan's raw reads and its writes, holding one opening back for each write it makes. Past that it SHALL read no more pictures, keep the rest as they were, and give the existing kept note. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: A packed file with many pictures
+
+- **WHEN** Compress to a target size is run on a crafted file that counts at 85% of its budget and holds 2,000 small pictures
+- **THEN** no more than 8 budgets are spent (its plan reads no picture under 4 KB, so it makes no raw read), it gives at most one file, which passes `qpdf --check`, and it ends in under 30 s in Node
+
+#### Scenario: Ordinary files
+
+- **WHEN** it is run on every file in `tests/fixtures/` at each of its five targets
+- **THEN** every outcome and output is what it was before this change, apart from the trailer `/ID`

@@ -17,7 +17,8 @@ import { maxFields } from '../widget/form-limits';
 import { fieldMessages, formReadySteps, isFormOutcome, isFromWorker, settleHoldMs, type PagePoints, type ThumbnailBox, type ToWorker, type ZipNaming, type ItemPictures } from './messages';
 
 /** What a job gives back: its files, or one zip holding `parts` files. */
-export type RunResult = { outputs: Uint8Array[]; parts?: number };
+/** `kept`: the engine left some parts as they were (bound-stream-unpacking), shown as the tool's `keptNote`. */
+export type RunResult = { outputs: Uint8Array[]; parts?: number; kept?: true };
 
 /** The parts of a Worker the client uses, so tests can pass a made-up one. */
 export type WorkerLike = {
@@ -505,7 +506,7 @@ export class ToolClient {
         return;
       case 'done':
         this.settle(data.requestId);
-        request.resolve({ outputs: data.outputs, parts: data.parts } satisfies RunResult);
+        request.resolve({ outputs: data.outputs, parts: data.parts, ...(data.kept ? { kept: true as const } : {}) } satisfies RunResult);
         return;
       case 'preview-size':
         // Kept only for a preview still waited for, and only until it ends.

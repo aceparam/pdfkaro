@@ -17,11 +17,12 @@
 // every error here is a fixed sentence.
 //
 // Before the file is given back, a fresh qpdf checks it: AES-256 with every
-// permission, `--check` passing with the password, and refused without it.
+// permission, qpdf's structural check (`checkWritten`) passing with the
+// password, and refused without it.
 
-import { inspectPdf } from '../inspect';
+import { inspectPdf, openingStep } from '../inspect';
 import { freshQpdf, passwordFrom } from '../plain';
-import { finished, oneFileLimit, rewrite, rewriteArgs, saidInvalidPassword } from '../qpdf';
+import { checkWritten, finished, oneFileLimit, rewrite, rewriteArgs, saidInvalidPassword } from '../qpdf';
 import { isDict, passwordArgsFor } from '../qpdf-json';
 import type { Engine, EngineModule, EngineTools, Inspector } from '../types';
 import { acceptedPassword, PasswordRefused } from '../../widget/option-values';
@@ -54,7 +55,9 @@ export function protectedBytes(
   onWriting: (percent: number) => void,
   limit: number = oneFileLimit(file.length),
 ): Promise<Uint8Array> {
-  return rewrite(tools, file, passwordArgsFor(old), encryptArgs(password), onWriting, { failed: 'qpdf could not write the protected file.', limit });
+  // The writer counts the file before qpdf opens it (bound-object-streams), on the one instance the write starts.
+  const opening = openingStep(file, passwordArgsFor(old), tools);
+  return rewrite(tools, file, passwordArgsFor(old), encryptArgs(password), onWriting, { failed: 'qpdf could not write the protected file.', limit, opening });
 }
 
 /** Every permission qpdf reports for an encrypted file. */
@@ -84,7 +87,8 @@ const notChecked = 'The protected file did not pass its check.';
 
 /**
  * Checks the new file on a fresh qpdf, moving progress to 55, 95 and 100 as each step passes: the JSON answer is
- * quick, `--check` with the password reads every stream and takes about as long as the write, the refusal is quick.
+ * quick, the structural check with the password (bound-final-check) reads every object without unpacking a stream,
+ * and the refusal without it is quick.
  */
 async function verify(tools: EngineTools, out: Uint8Array, password: string, onStep: (percent: number) => void): Promise<void> {
   const checker = await freshQpdf(tools, out);
@@ -98,9 +102,9 @@ async function verify(tools: EngineTools, out: Uint8Array, password: string, onS
   }
   if (!strongEncryption(answer)) throw new Error(notChecked);
   onStep(55);
-  if (!finished(checker.call([`--password=${password}`, '--check', '/in.pdf']).code)) throw new Error(notChecked);
+  if (!finished(checkWritten(checker, '/in.pdf', [`--password=${password}`]).code)) throw new Error(notChecked);
   onStep(95);
-  const without = checker.call(['--check', '/in.pdf']);
+  const without = checkWritten(checker, '/in.pdf');
   if (finished(without.code) || !saidInvalidPassword(without.printed)) throw new Error(notChecked);
   onStep(100);
 }

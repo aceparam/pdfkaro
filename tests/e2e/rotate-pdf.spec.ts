@@ -14,6 +14,7 @@ import { expectNextStepAddresses, expectNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { headersRead, traces, violations, watch, type Seen } from './no-upload';
 import { toolFiles } from './tool-files';
+import { repeatedDrawing } from '../unit/bounded-check-helpers';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string) => join(here, '../fixtures', name);
@@ -337,5 +338,31 @@ test.describe('nothing is uploaded', () => {
     const address = new URL(page.url());
     expect(address.search).toBe('');
     expect(address.hash).toBe('');
+  });
+
+  // bound-final-check, task 4.1: four pages naming one 4 MiB drawing 10 times each. qpdf's final --check read every
+  // reference (over a minute on main); the structural check reads none.
+  test('turns a page of a small file that names one large drawing many times, and downloads it within 15 s', async ({ page, context, baseURL }) => {
+    const consoleText: string[] = [];
+    page.on('console', (message) => consoleText.push(`${message.type()}: ${message.text()}`));
+    await open(page);
+    const seen = watch(context, page);
+    await pick(page, { name: 'repeated.pdf', mimeType: 'application/pdf', buffer: Buffer.from(repeatedDrawing()) });
+    await right(page, 1).click();
+    const started = Date.now();
+    const download = await turnAndDownload(page);
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(await turnsOf(download)).toEqual([90, 0, 0, 0]);
+    await headersRead(seen);
+    expect(violations(seen, new URL(baseURL!).origin, ['repeated.pdf', 'repeated'], filesAfterPick())).toEqual([]);
+    expect(consoleText.filter((line) => line.startsWith('error') || line.startsWith('warning'))).toEqual([]);
+    // Nothing stored, and no trace of the file in the title or the address (stage 2, privacy 2).
+    const held = await traces(page, context);
+    expect(held).toMatchObject({ local: 0, session: 0, databases: 0, caches: 0, opfs: [], cookies: [] });
+    for (const secret of ['repeated.pdf', 'repeated']) {
+      expect(held.title).not.toContain(secret);
+      expect(decodeURIComponent(held.address)).not.toContain(secret);
+      for (const line of consoleText) expect(line).not.toContain(secret);
+    }
   });
 });

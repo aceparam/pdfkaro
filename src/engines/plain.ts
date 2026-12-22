@@ -12,7 +12,10 @@
 // and checks the result; a tool that keeps every page (Reorder) calls it alone.
 
 import { outlineUpdate, readStructure } from './outline';
-import { finished, qpdfFrom, saidInvalidPassword, type Qpdf } from './qpdf';
+import { countJob, spendOpening } from './inspect';
+import type { OpeningAllowance } from './opening';
+import type { PackAllowance } from './pack';
+import { checkWritten, finished, qpdfFrom, saidInvalidPassword, type Qpdf } from './qpdf';
 import { callWithArgumentFile, updateJson } from './qpdf-json';
 import type { EngineTools } from './types';
 
@@ -34,12 +37,18 @@ export async function freshQpdf(tools: EngineTools, bytes: Uint8Array): Promise<
 }
 
 /**
- * The plain copy and its page count. Only bytes come back, so the instances
+ * The plain copy and its page count. Without `opening` (a job), the file is counted first and the job's allowance
+ * made; with one (Flatten PDF's and Fill a form's readings), the copy spends from it. Only bytes come back, so the instances
  * that made them, with the input in their memory, can be let go.
  */
-export async function plainCopy(tools: EngineTools, file: Uint8Array, password: string | undefined): Promise<{ plain: Uint8Array; pages: number }> {
+export async function plainCopy(tools: EngineTools, file: Uint8Array, password: string | undefined, opening?: OpeningAllowance): Promise<{ plain: Uint8Array; pages: number }> {
   const passwordArgs = password === undefined ? [] : [`--password=${password}`];
   const opener = await freshQpdf(tools, file);
+  // The opening count (bound-object-streams): a job's first opening counts the file on this same instance, before qpdf
+  // opens it (`OutputLimit` when it is over); a reading's copy spends from the reading's allowance.
+  spendOpening(opening ?? (await countJob(opener, file, passwordArgs, tools)));
+  // No grant: this write starts from the visitor's own bytes, whose object streams and re-packed streams it packs
+  // with no size known before it runs, so it packs at level 1 (bound-qpdf-packing, design decision 3).
   const opened = opener.call([...passwordArgs, '--decrypt', '/in.pdf', '--object-streams=disable', '/plain.pdf']);
   if (!finished(opened.code)) {
     throw new Error(saidInvalidPassword(opened.printed) ? 'A password did not open the file.' : 'qpdf could not read the file.');
@@ -80,6 +89,9 @@ export function pageList(pages: readonly number[]): string {
   return parts.join(',');
 }
 
+/** qpdf's choice for unused resources when it selects pages; `pruneMode` in page-resources.ts decides it. */
+export type Removal = 'auto' | 'no';
+
 /**
  * Writes the pages in `list` from the plain copy as one new file, in the order
  * given, and checks it with qpdf. The list may be in any order: a sorted, unique
@@ -87,18 +99,33 @@ export function pageList(pages: readonly number[]): string {
  * `update`, when given, is a qpdf JSON update written first (`keepPages` gives
  * its outline update; a tool that keeps every page gives none, so the file's
  * bookmarks and other document-level parts are left exactly as they were).
+ * `removal` is qpdf's choice for resources no kept page uses: `no` for a tool
+ * that keeps every page, else what `pruneMode` gives (bound-final-check).
+ * The write keeps qpdf's default object streams (none in a plain copy), and every
+ * stream in a plain copy is already packed, so it packs only the update: its size
+ * is the grant asked of the job's packing `allowance` (bound-qpdf-packing).
  */
-export async function writePages(tools: EngineTools, plain: Uint8Array, list: readonly number[], update?: string): Promise<Uint8Array> {
+export async function writePages(
+  tools: EngineTools,
+  plain: Uint8Array,
+  list: readonly number[],
+  removal: Removal,
+  allowance: PackAllowance,
+  update?: string,
+): Promise<Uint8Array> {
   const qpdf = await freshQpdf(tools, plain);
   const args = ['/in.pdf'];
+  let updateBytes = 0;
   if (update !== undefined) {
-    qpdf.write('/u.json', new TextEncoder().encode(update));
+    const encoded = new TextEncoder().encode(update);
+    updateBytes = encoded.length;
+    qpdf.write('/u.json', encoded);
     args.push('--update-from-json=/u.json');
   }
-  args.push('--pages', '.', pageList(list), '--', '/out.pdf');
-  const written = callWithArgumentFile(qpdf, args);
+  args.push(`--remove-unreferenced-resources=${removal}`, '--pages', '.', pageList(list), '--', '/out.pdf');
+  const written = callWithArgumentFile(qpdf, args, { pack: allowance.grant(updateBytes) });
   if (!finished(written.code)) throw new Error(`qpdf could not write the new file (exit ${written.code}).`);
-  if (!finished(qpdf.call(['--check', '/out.pdf']).code)) throw new Error("The new file did not pass qpdf's check.");
+  if (!finished(checkWritten(qpdf, '/out.pdf').code)) throw new Error("The new file did not pass qpdf's check.");
   return qpdf.read('/out.pdf');
 }
 
@@ -111,9 +138,11 @@ export type TurnGroups = { 1: number[]; 2: number[]; 3: number[] };
  * must not repeat: qpdf keeps only the last --rotate with the same list text
  * and drops the earlier one silently. The groups never share a page, so never
  * share a list. Object streams go back in, so the result is no bigger than the
- * input for being written from the plain copy.
+ * input for being written from the plain copy. Generating object streams packs
+ * the object text, so the grant asked of the job's packing `allowance` is the
+ * plain copy's size (bound-qpdf-packing).
  */
-export async function writeTurned(tools: EngineTools, plain: Uint8Array, groups: TurnGroups): Promise<Uint8Array> {
+export async function writeTurned(tools: EngineTools, plain: Uint8Array, groups: TurnGroups, allowance: PackAllowance): Promise<Uint8Array> {
   const qpdf = await freshQpdf(tools, plain);
   const args = ['/in.pdf'];
   for (const quarters of [1, 2, 3] as const) {
@@ -121,9 +150,9 @@ export async function writeTurned(tools: EngineTools, plain: Uint8Array, groups:
     if (pages.length > 0) args.push(`--rotate=+${quarters * 90}:${pageList(pages)}`);
   }
   args.push('--object-streams=generate', '/out.pdf');
-  const written = callWithArgumentFile(qpdf, args);
+  const written = callWithArgumentFile(qpdf, args, { pack: allowance.grant(plain.length) });
   if (!finished(written.code)) throw new Error(`qpdf could not write the new file (exit ${written.code}).`);
-  if (!finished(qpdf.call(['--check', '/out.pdf']).code)) throw new Error("The new file did not pass qpdf's check.");
+  if (!finished(checkWritten(qpdf, '/out.pdf').code)) throw new Error("The new file did not pass qpdf's check.");
   return qpdf.read('/out.pdf');
 }
 
@@ -134,10 +163,10 @@ export async function writeTurned(tools: EngineTools, plain: Uint8Array, groups:
  * moved up, and the files attached to the document; it must pass qpdf's check.
  * Bookmark titles never go into an error.
  */
-export async function keepPages(tools: EngineTools, plain: Uint8Array, keep: readonly number[]): Promise<Uint8Array> {
+export async function keepPages(tools: EngineTools, plain: Uint8Array, keep: readonly number[], removal: Removal, allowance: PackAllowance): Promise<Uint8Array> {
   const structure = await readStructure(() => freshQpdf(tools, plain), []);
   // Delete can keep almost every page of a long file, and the check runs once per bookmark.
   const kept = new Set(keep);
   const update = outlineUpdate(structure, (page) => kept.has(page), { dropAttachments: false });
-  return writePages(tools, plain, keep, update.size > 0 ? updateJson(structure.maxObjectId, update) : undefined);
+  return writePages(tools, plain, keep, removal, allowance, update.size > 0 ? updateJson(structure.maxObjectId, update) : undefined);
 }

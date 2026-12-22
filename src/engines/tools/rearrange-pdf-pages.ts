@@ -8,6 +8,7 @@
 // It works on the shared plain copy and writes through the shared
 // `writePages`, with no outline update, so no bookmark is rewritten.
 
+import { PackAllowance } from '../pack';
 import { passwordFrom, plainCopy, writePages } from '../plain';
 import type { Engine, EngineModule, Inspector } from '../types';
 import { inspectPdf } from '../inspect';
@@ -40,7 +41,8 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   const { plain, pages } = await plainCopy(tools, file, passwordFrom(options));
   const order = pageOrder(pages, options.order);
   onProgress({ stage: 'writing', percent: 0 });
-  const output = await writePages(tools, plain, order);
+  // Every page is kept, so no resource is dropped and qpdf parses no drawing (bound-final-check).
+  const output = await writePages(tools, plain, order, 'no', new PackAllowance(file.length));
   onProgress({ stage: 'writing', percent: 100 });
   return [output];
 };

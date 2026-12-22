@@ -6,7 +6,7 @@ import { loadOnce } from '../../hooks/load-once';
 import { createToolWorker } from '../../hooks/tool-worker';
 import { useFileDrop } from '../../hooks/useFileDrop';
 import { useToolRun } from '../../hooks/useToolRun';
-import { fileCount, formatSize, number, pageCount, progressLine, resultDetail, showMoreLabel, shownAnnouncement } from '../../widget/format';
+import { fileCount, formatSize, number, pageCount, progressLine, resultDetail, resultNotesFor, showMoreLabel, shownAnnouncement } from '../../widget/format';
 import { browserNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, unsupportedRow, workingLine } from '../../widget/failures';
 import { gridItems, pageOf } from '../../widget/items';
 import { nextStepsFor } from '../../widget/next-steps';
@@ -936,7 +936,14 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // A job that gave no new file, for a tool with words for it: its sentence and advice, Start again, no Download.
   if (state.step === 'done' && isNoNewFile(state.result) && words.noSmaller) {
     return (
-      <Result heading={words.noSmaller.heading} advice={words.noSmaller.advice} notes={[]} onStartAgain={startAgain} headingRef={resultRef} />
+      <Result
+        heading={words.noSmaller.heading}
+        advice={words.noSmaller.advice}
+        notes={[]}
+        afterAdvice={state.result.kept ? words.keptNote : undefined}
+        onStartAgain={startAgain}
+        headingRef={resultRef}
+      />
     );
   }
 
@@ -953,7 +960,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
           sentence={over?.sentence}
           advice={over ? overAdviceFor(words.sizeTarget.overAdvice, target) : undefined}
           file={{ name: state.result.name, detail: over ? over.detail : resultDetail(state.result), href: result.url }}
-          notes={words.resultNotes}
+          notes={resultNotesFor(words, state.result.kept)}
           nextSteps={steps}
           onStartAgain={startAgain}
           headingRef={resultRef}
@@ -965,7 +972,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
       <Result
         heading={words.doneHeading}
         file={{ name: state.result.name, detail: resultDetail(state.result), href: result.url }}
-        notes={words.resultNotes}
+        notes={resultNotesFor(words, state.result.kept)}
         nextSteps={steps}
         // A form tool's way back to its answers, kept after the result (Fill a form, stage 2 UX), and a placement tool's
         // back to its items and their words (Edit PDF, add-edit-pdf decision 9); the same control as after a failure.
@@ -1031,7 +1038,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         </Notice>
       ) : state.step === 'failed' && state.failure ? (
         <Notice heading={words.failedHeading} headingRef={failedRef}>
-          <p>{failureSentence(state.failure, words, state.choices, state.pictures, state.failedPage, state.failedLimit)}</p>
+          <p>{failureSentence(state.failure, words, state.choices, state.pictures, state.failedPage, state.failedLimit, state.files.map((file) => file.name))}</p>
           <div>
             {state.failure === 'too-damaged' ? (
               // Going back to a file too damaged to repair can only fail again: the file is removed, and the picker,

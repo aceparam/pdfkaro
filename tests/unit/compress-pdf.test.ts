@@ -14,16 +14,38 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { PDFDocument, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState } from '@cantoo/pdf-lib';
 import { Deflate, Inflate } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { createQpdf, type Qpdf } from '../../src/engines/qpdf';
+import { createQpdf, OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import type { ObjectEntry } from '../../src/engines/qpdf-json';
-import { canShrink, keepBelow, losslessOptions, newDictionary, pictureContext, pixelLimit, shrinkJpeg, shrinkLossless, type Candidate } from '../../src/engines/shrink';
+import { PackAllowance } from '../../src/engines/pack';
+import { scaleDown } from '../../src/engines/resample';
+import {
+  canShrink,
+  keepBelow,
+  losslessBudgetFor,
+  losslessOptions,
+  losslessWork,
+  losslessWorkBase,
+  losslessWorkPerByte,
+  newDictionary,
+  pastLosslessBudget,
+  pictureContext,
+  pixelLimit,
+  scaledWeight,
+  shrinkJpeg,
+  shrinkLossless,
+  unpackedSize,
+  type Candidate,
+} from '../../src/engines/shrink';
 import { openDocument } from '../../src/engines/thumbnail';
 import { inspect, run } from '../../src/engines/tools/compress-pdf';
-import type { EngineTools, Progress } from '../../src/engines/types';
+import type { EngineSignal, EngineTools } from '../../src/engines/types';
+import { shownProgress } from './signals';
 import { progressFraction, progressLine } from '../../src/widget/format';
 import { strictPdf } from './strict-flate';
 import { jpegCanvasMaker, pictureDecoder, tools as drawingTools } from './thumbnail-helpers';
 import { splitWalked } from '../../src/workers/worker-core';
+import { decryptAesCbcKey as decryptAesCbc, inflateStreamKey as inflateStream } from './listing-estimate-helpers';
+import { buildPdf } from './opening-helpers';
 
 const require = createRequire(import.meta.url);
 const wasm = require.resolve('@neslinesli93/qpdf-wasm/dist/qpdf.wasm');
@@ -46,10 +68,11 @@ class CountingInflate {
     this.inner.push(chunk, final);
   }
 }
-const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf, fflate: async () => ({ Inflate: CountingInflate, Deflate }) };
+// The browser's decompressor, which the worker always gives (the --recompress-flate count needs it, bound-stream-unpacking).
+const tools: EngineTools = { ...drawingTools, qpdf: makeQpdf, fflate: async () => ({ Inflate: CountingInflate, Deflate }), inflateStream, decryptAesCbc };
 
 async function compress(file: Uint8Array, passwords: (string | undefined)[] = []) {
-  const progress: Progress[] = [];
+  const progress: EngineSignal[] = [];
   const outputs = await run([file], { passwords }, (step) => progress.push(step), tools);
   return { output: outputs[0], outputs, progress };
 }
@@ -269,6 +292,131 @@ describe('data stored without loss', () => {
   });
 });
 
+describe('lossless pictures under the packing allowance and the lossless work budget (bound-fflate-packing)', () => {
+  const candidate: Candidate = { kind: 'lossless', width: 400, height: 400, components: 3, deviceGray: false, predictor: false };
+  const dict = { '/Subtype': '/Image', '/Width': 400, '/Height': 400, '/ColorSpace': '/DeviceRGB', '/BitsPerComponent': 8, '/Filter': '/FlateDecode' };
+  const fflate = { Inflate, Deflate };
+  let seed = 3;
+  const noisy = new Uint8Array(deflateSync(Buffer.from(Uint8Array.from({ length: 400 * 400 * 3 }, () => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 16) & 0xff))));
+
+  it('asks one deflate grant of the scaled size once the picture is read, packing at level 6, and level 1 with none', () => {
+    const allowance = new PackAllowance(0);
+    const before = allowance.left;
+    const granted = shrinkLossless(noisy, dict, candidate, 200, fflate, allowance)!;
+    expect(before - allowance.left).toBe(200 * 200 * 3);
+    expect(granted.data[1]).toBe(0x9c);
+    const quick = shrinkLossless(noisy, dict, candidate, 200, fflate)!;
+    expect(quick.data[1]).toBe(0x01);
+    // Past the allowance: no grant, level 1, nothing taken.
+    const spent = new PackAllowance(0);
+    expect(spent.deflateGrant(spent.left)).toBeDefined();
+    expect(shrinkLossless(noisy, dict, candidate, 200, fflate, spent)!.data[1]).toBe(0x01);
+  });
+
+  it('asks no grant for a picture that cannot be read', () => {
+    const allowance = new PackAllowance(0);
+    const before = allowance.left;
+    expect(shrinkLossless(new Uint8Array(deflateSync(Buffer.alloc(10))), dict, candidate, 200, fflate, allowance)).toBeUndefined();
+    expect(allowance.left).toBe(before);
+  });
+
+  it('counts the source and three times the scaled size, and nothing for a picture not scaled', () => {
+    expect(losslessWork(candidate, 200)).toBe(400 * 400 * 3 + scaledWeight * 200 * 200 * 3);
+    expect(losslessWork({ ...candidate, predictor: true }, 200)).toBe((400 * 3 + 1) * 400 + scaledWeight * 200 * 200 * 3);
+    expect(losslessWork(candidate, 400)).toBe(0);
+    expect(losslessWork({ ...candidate, kind: 'jpeg' }, 200)).toBe(0);
+  });
+
+  it('leaves the pictures past the budget, largest work first, ties in listing order', () => {
+    const listed = (id: string, side: number) => ({ id, dict: {}, candidate: { ...candidate, width: side, height: side } });
+    const pictures = [listed('a', 400), listed('b', 800), listed('c', 400), listed('d', 300), listed('e', 100)];
+    const work = (side: number) => losslessWork({ ...candidate, width: side, height: side }, 200);
+    expect(pastLosslessBudget(pictures, 200, work(800) + work(400))).toEqual(new Set(['c', 'd']));
+    expect(pastLosslessBudget(pictures, 200, work(800) + work(400) + work(300))).toEqual(new Set(['c']));
+    // A picture past what is left is left, and smaller ones after it still fit.
+    expect(pastLosslessBudget(pictures, 200, work(800) - 1)).toEqual(new Set(['b', 'd']));
+    expect(pastLosslessBudget(pictures, 200, losslessBudgetFor(0))).toEqual(new Set());
+  });
+
+  it('fits the 106 MB lossless scans: 12 A4 pages of RGB at 300 ppi, with a predictor, on A4 pages', () => {
+    const scan = { id: '', dict: {}, candidate: { ...candidate, width: 2480, height: 3508, predictor: true } };
+    const limit = Math.ceil((842 / 72) * 150);
+    const pictures = Array.from({ length: 12 }, (_, at) => ({ ...scan, id: String(at) }));
+    expect(12 * losslessWork(scan.candidate, limit)).toBeLessThanOrEqual(losslessWorkBase);
+    expect(pastLosslessBudget(pictures, limit, losslessBudgetFor(106_440_092))).toEqual(new Set());
+  });
+
+  it('grows the budget with the file: 576 MiB and 16 bytes for each byte of the file (stage 2)', () => {
+    expect(losslessWorkBase).toBe(576 * 1024 * 1024);
+    expect(losslessWorkPerByte).toBe(16);
+    expect(losslessBudgetFor(0)).toBe(losslessWorkBase);
+    expect(losslessBudgetFor(21_193_495)).toBe(losslessWorkBase + 16 * 21_193_495);
+    // A picture that fits a larger file's budget but not a small one's.
+    const scan = { id: 's', dict: {}, candidate: { ...candidate, width: 2480, height: 3508, predictor: true } };
+    const limit = Math.ceil((842 / 72) * 150);
+    const pictures = Array.from({ length: 14 }, (_, at) => ({ ...scan, id: String(at) }));
+    expect(pastLosslessBudget(pictures, limit, losslessBudgetFor(0)).size).toBeGreaterThan(0);
+    expect(pastLosslessBudget(pictures, limit, losslessBudgetFor(14 * 8_870_000))).toEqual(new Set());
+  });
+
+  it('asks a deflate grant of exactly the bytes the scaled picture holds, for 1, 3 and 4 components (stage 2)', () => {
+    // A grant asked for fewer bytes than our deflate pushes would throw in `take`; for more, it would hold back bytes
+    // nothing packs. `unpackedSize` must be the length `scaleDown` gives, the length `encodeLossless` deflates.
+    for (const components of [1, 3, 4]) {
+      for (const [width, height, toWidth, toHeight] of [
+        [400, 400, 200, 200],
+        [401, 333, 157, 131],
+        [3300, 2550, 1650, 1275],
+        [7, 5, 1, 1],
+      ] as const) {
+        const samples = new Uint8Array(width * height * components);
+        for (let at = 0; at < samples.length; at++) samples[at] = (at * 37) & 255;
+        expect(scaleDown(samples, width, height, components, toWidth, toHeight).length, `${components} ${width}x${height}`).toBe(unpackedSize({ width: toWidth, height: toHeight }, { components }));
+      }
+    }
+  });
+});
+
+describe('lossless pictures the final write packs again (bound-fflate-packing, stage 2)', () => {
+  it('keeps a scaled picture larger than its stored data when the final write packs it again, and leaves it otherwise', async () => {
+    // A scan of clean text on white with no grain: the scanner's packing finds its repeated letters, but scaled, the
+    // letters' edges turn grey at two offsets, and our level 1 packs it larger than what the file stored. With the final
+    // write packing it again, the whole file is judged instead.
+    const { nearWhiteScan } = await import('./packing-helpers');
+    const raw = new Uint8Array(deflateSync(nearWhiteScan(5, 0), { level: 6 }));
+    const candidate: Candidate = { kind: 'lossless', width: 2480, height: 3508, components: 1, deviceGray: true, predictor: false };
+    const dict = { '/Subtype': '/Image', '/Width': 2480, '/Height': 3508, '/ColorSpace': '/DeviceGray', '/BitsPerComponent': 8, '/Filter': '/FlateDecode' };
+    const fflate = { Inflate, Deflate };
+    expect(shrinkLossless(raw, dict, candidate, 1755, fflate)).toBeUndefined();
+    const kept = shrinkLossless(raw, dict, candidate, 1755, fflate, undefined, true)!;
+    expect(kept.data.length).toBeGreaterThanOrEqual(raw.length);
+    expect(kept.dict['/Width']).toBe(1241);
+  });
+
+  it(
+    'gives a smaller file from 12 near-white grey A4 scans, every picture scaled, the final write granted and no picture deflate granted',
+    async () => {
+      const { nearWhiteScans, packingTools, withGrants } = await import('./packing-helpers');
+      const file = nearWhiteScans(12);
+      const capture = packingTools();
+      const { value: outputs, deflated } = await withGrants(() => run([file], {}, () => {}, { ...tools, qpdf: capture.tools.qpdf }));
+      expect(outputs).toHaveLength(1);
+      expect(outputs[0]!.length).toBeLessThanOrEqual(file.length * keepBelow);
+      // The final write repacks every picture (--recompress-flate), so the pictures pack at level 1 and ask no grant,
+      // and the write keeps the allowance for itself.
+      expect(deflated).toEqual([]);
+      expect(capture.grantedWrites()).toBe(1);
+      const qpdf = await makeQpdf();
+      qpdf.write('/s.pdf', outputs[0]!);
+      const objects = JSON.parse(qpdf.call(['--json=2', '--json-key=qpdf', '--json-stream-data=none', '/s.pdf']).out).qpdf[1] as Record<string, { stream?: { dict: Record<string, unknown> } }>;
+      const sizes = Object.values(objects).flatMap(({ stream }) => (stream?.dict['/Subtype'] === '/Image' ? [`${stream.dict['/Width']}x${stream.dict['/Height']}`] : []));
+      // Each scaled to 150 pixels to the inch across the page's longer side (841.89 points, rounded up: 1,755 pixels).
+      expect(sizes).toEqual(Array.from({ length: 12 }, () => '1241x1755'));
+    },
+    180_000,
+  );
+});
+
 describe('a large JPG that would come out bigger', () => {
   it('is left as it was when saving it again at its new size makes it bigger', async () => {
     const canvas = createCanvas(400, 400);
@@ -318,7 +466,7 @@ describe('a JPG whose header disagrees with its dictionary', () => {
     expect(pictureDecoder.calls).toBe(before);
   });
 
-  it('in a file: never decoded, and the job fails at qpdf --check, which the file itself fails', async () => {
+  it('in a file: never decoded, and kept as stored, so a new file fails qpdf --check as the file itself does', async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([36, 36]);
     const big = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0x4e, 0x20, 0x4e, 0x20, 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0]), Buffer.from([0xff, 0xda, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 63, 0, 0x12, 0x34, 0xff, 0xd9])]);
@@ -327,8 +475,13 @@ describe('a JPG whose header disagrees with its dictionary', () => {
     const file = await doc.save();
     expect((await qpdfOn(file, ['--check'])).code).toBe(2);
     const before = pictureDecoder.calls;
-    await expect(compress(file)).rejects.toThrow(/check/);
+    // The job's own check is structural (bound-final-check) and never decodes a picture, so the file's own bad JPG is
+    // no longer the job's failure: it goes into any new file as it was.
+    const { output } = await compress(file);
     expect(pictureDecoder.calls).toBe(before);
+    // qpdf repacks the rest of the file, so a new file is given; it keeps the bad JPG as stored.
+    expect(output).toBeDefined();
+    expect((await qpdfOn(output!, ['--check'])).code).toBe(2);
   });
 });
 
@@ -393,14 +546,14 @@ describe('the scans', () => {
     const { output, progress } = await compress(file);
     expect(pictureDecoder.calls - before).toBe(2);
     expect(progress[0]).toEqual({ stage: 'reading', unit: 'file', done: 0, total: 1 });
-    expect(progress.map((step) => progressLine(step, 'Writing the compressed file'))).toEqual([
+    expect(shownProgress(progress).map((step) => progressLine(step, 'Writing the compressed file'))).toEqual([
       'Reading the file',
       'Picture 1 of 3',
       'Picture 2 of 3',
       'Picture 3 of 3',
       'Writing the compressed file',
     ]);
-    const fractions = progress.map(progressFraction);
+    const fractions = shownProgress(progress).map(progressFraction);
     expect(fractions).toEqual([...fractions].sort((a, b) => a - b));
     // Writing sits at 0.8 and never reports full; the result follows at once.
     expect(fractions.at(-1)).toBeCloseTo(0.8);
@@ -556,7 +709,8 @@ describe('what the file keeps', () => {
   });
 
   it('is written with the lossless options and never decrypted', () => {
-    expect(losslessOptions).toEqual(['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--compression-level=9', '--remove-unreferenced-resources=yes']);
+    expect(losslessOptions).toEqual(['--object-streams=generate', '--compress-streams=y', '--recompress-flate', '--remove-unreferenced-resources=yes']);
+    expect(losslessOptions.join(' ')).not.toContain('--compression-level');
     expect(losslessOptions.join(' ')).not.toContain('decrypt');
   });
 });
@@ -579,13 +733,38 @@ describe('hostile files', () => {
     expect(outputs).toEqual([]);
   }, 180_000);
 
-  it('a file whose JSON of dictionaries is over 64 MB skips the pictures step, and gives no smaller file', async () => {
+  it('a file whose JSON of dictionaries is over 64 MB is over the opening count: the job stops before any picture', async () => {
+    // bound-object-streams: the reading turns it away as too many parts; a job sent it anyway stops with the
+    // output-limit failure before qpdf opens it (before, the pictures step was skipped and no smaller file given).
     const file = fixture('compress-json-bomb.pdf');
+    inflated.calls = 0;
+    const progress: EngineSignal[] = [];
+    await expect(run([file], { passwords: [] }, (step) => progress.push(step), tools)).rejects.toBeInstanceOf(OutputLimit);
+    expect(inflated.calls).toBe(0);
+    expect(progress.some((step) => 'stage' in step && step.stage === 'working')).toBe(false);
+  }, 180_000);
+
+  it('a file whose listing passes 64 MB, from a plain string, skips the pictures step and keeps its picture', async () => {
+    // The coverage compress-json-bomb.pdf gave before the opening count turned it away (stage 2): a plain dictionary
+    // holds 34 MiB of control bytes, each written as two hex digits in the listing, which the count charges nothing,
+    // and the page draws a 400 by 400 grey picture the pictures step would otherwise scale down.
+    const picture = deflateSync(Buffer.from(Array.from({ length: 400 * 400 }, (_, index) => (index * 7) & 0xff)));
+    const file = buildPdf({
+      plain: [
+        [1, '<< /Type /Catalog /Pages 2 0 R /X 6 0 R >>'],
+        [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+        [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Resources << /XObject << /Im 5 0 R >> >> /Contents 4 0 R >>'],
+        [4, '<< /Length 27 >>\nstream\nq 72 0 0 72 0 0 cm /Im Do Q\nendstream'],
+        [5, `<< /Type /XObject /Subtype /Image /Width 400 /Height 400 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${picture.length} >>\nstream\n${picture.toString('latin1')}\nendstream`],
+        [6, `<< /S (${'\x01'.repeat(34 * 1024 * 1024)}) >>`],
+      ],
+    });
     inflated.calls = 0;
     const { outputs, progress } = await compress(file);
     expect(inflated.calls).toBe(0);
-    expect(progress.some((step) => step.stage === 'working')).toBe(false);
-    // Its picture is left at 400 by 400, and the file written again is not 1% smaller.
-    expect(outputs).toEqual([]);
+    expect(progress.some((step) => 'stage' in step && step.stage === 'working')).toBe(false);
+    // Its picture is left at 400 by 400; the rest is written again losslessly (here smaller, so a file is given).
+    expect(outputs.length).toBeLessThanOrEqual(1);
+    for (const output of outputs) expect(Buffer.from(output).toString('latin1')).toMatch(/\/Width 400\b/);
   }, 180_000);
 });

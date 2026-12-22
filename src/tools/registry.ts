@@ -400,18 +400,20 @@ export type ToolWidgetWords = {
    * `pageMemory` follow "<name> has a page of <W> by <H> pixels." and "<name> has a page of <W> by <H> pixels, which would take
    * about <size> of memory." for a page over the side or the memory limit; `work` follows the name; `pixelsLimit` follows
    * "<name> has <N> million pixels.". Each reason has its own advice; the work budget's depends on whether other
-   * files take part of it (`workSharedAdvice`) or the file is over it by itself (`workAloneAdvice`).
+   * files take part of it (`workSharedAdvice`) or the file is over it by itself (`workAloneAdvice`). The page, pixel and
+   * shared-budget words are optional, for a tool whose engine gives only reason `work` (Image to PDF, bound-png-embedding);
+   * with `workAloneAdvice`, an over-budget job with one file listed names it in the same words.
    */
   tooLarge?: {
     row: string;
-    pageSide: string;
-    pageMemory: string;
-    pageAdvice: string;
+    pageSide?: string;
+    pageMemory?: string;
+    pageAdvice?: string;
     work: string;
-    workSharedAdvice: string;
+    workSharedAdvice?: string;
     workAloneAdvice: string;
-    pixelsLimit: string;
-    pixelsAdvice: string;
+    pixelsLimit?: string;
+    pixelsAdvice?: string;
   };
   /**
    * Words for a picture this browser cannot decode in its worker (`unsupported` with reason `browser`, WebP and TIFF to
@@ -494,6 +496,11 @@ export type ToolWidgetWords = {
   sizeTarget?: { overAdvice: string };
   /** Plain notes shown with the result, such as what was not carried over. */
   resultNotes: string[];
+  /**
+   * For a compress tool (bound-stream-unpacking, design decision 7): shown first among the result's notes, and after
+   * the no-smaller advice, when the engine left some parts of the file as they were (`kept` on the job's result).
+   */
+  keptNote?: string;
   /** The options the working area shows, in order. Left out, none. */
   options?: ToolOption[];
   /** What the list shows: one item per file, or the pages of one file. */
@@ -661,6 +668,12 @@ export const groups: Group[] = [
 
 // A tool is published when it has an entry here and is not held (hold-phase-2-tools). An entry is added in the
 // tool's first change. Wording below is a draft for the owner to review.
+/**
+ * The compress tools' note when some parts were left as they were (bound-stream-unpacking, design decision 7): a draft
+ * for the owner's page text review (issue #7).
+ */
+const keptNote = 'Some parts of this file were left as they were, because compressing them again would take too long.';
+
 export const tools: Tool[] = [
   {
     id: 'merge-pdf',
@@ -1106,6 +1119,12 @@ export const tools: Tool[] = [
       refusedAdvice: 'To add a picture of another kind, save it as a JPG or PNG first.',
       unsupportedAdvice: 'Open it in a photo app, save a copy as a JPG, and add the copy.',
       damagedAdvice: 'Open it in a photo app, save a copy, and add the copy.',
+      // A file past the picture work budget by itself (bound-png-embedding): drafts for the owner's text review.
+      tooLarge: {
+        row: 'Too large to convert',
+        work: 'would take this tool past what it can convert in one go.',
+        workAloneAdvice: 'Save a copy with fewer pixels, and add the copy.',
+      },
       listNote: 'Each picture becomes one page, in this order.',
       listPages: false,
       actionLabel: 'Convert and download',
@@ -1175,6 +1194,8 @@ export const tools: Tool[] = [
         'Pages, text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid.',
         'If the file had a password or restrictions, it still has them.',
       ],
+      // Page text, a draft for the owner's review (bound-stream-unpacking, issue #7).
+      keptNote,
     },
   },
   {
@@ -1290,6 +1311,8 @@ export const tools: Tool[] = [
         'Pages, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid.',
         'If the file had a password or restrictions, it still has them.',
       ],
+      // Page text, a draft for the owner's review (bound-stream-unpacking, issue #7).
+      keptNote,
     },
   },
   {
