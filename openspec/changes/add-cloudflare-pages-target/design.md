@@ -32,6 +32,10 @@
 
 11. **Unfinished site pages are hidden** (owner, 22 Dec 2026: "hide the unfinished ones"; complete "only what can be supported by verified project facts and owner-provided information"). About needs a person, a reason and how the site pays for itself; Contact needs an address; Changes and Known problems are the owner's to write. None has been given, so none is written. `hidden: true` in `src/site.ts` leaves them out of the footer, and their files start with `_`, which Astro does not build, so their addresses answer with the 404 page. This departs from `SPEC.md`'s five footer links until they are written. The Privacy draft says what the code does, but it cannot be called complete: the owner has not approved it ("do not publish or link an unapproved draft", 22 Dec 2026), and what Cloudflare really sends and Safari's handling of the policy are unchecked. So it is hidden too, its text and guards kept, and its browser tests come back by themselves when it is shown. With nothing to link, the footer element is left out. This holds for every build, so the preview changes the same way at the next push.
 
+## Seen on the live address (22 Dec 2026)
+
+The owner uploaded the zip. Read from here a few minutes later, `https://pdfkaro-cen.pages.dev` served every file byte for byte, with every rule of `_headers`. A missing file under `/_astro/` answers `no-store`, so the worse case in decision 6 does not happen today. Cloudflare sends `NEL` and `Report-To` on `pages.dev`, as decision 8 expected, and gives the icon no content type.
+
 ## Risks
 
 - **Old deployments stay public** at their own addresses. After a security fix, delete the older ones; `DEPLOY.md` says so.

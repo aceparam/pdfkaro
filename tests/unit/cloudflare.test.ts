@@ -31,6 +31,7 @@ function folderFor(origin = trial): string {
     'merge-pdf.html': page(origin, '/merge-pdf', 'Merge'),
     _headers: source,
     'robots.txt': 'User-agent: *',
+    'favicon.ico': 'icon',
     '_astro/tool.worker-abcd1234.js': `export const words = "${'x'.repeat(2000)}";`,
     '_astro/site.abcd_-34.css': `body{color:#000}${' '.repeat(1100)}`,
     '_astro/qpdf-abcd1234.wasm': 'wasm',
@@ -174,7 +175,7 @@ describe('the check of a published address', () => {
     for (const origin of [trial, own]) {
       const { problems, notes, checked } = await check(origin);
       expect(problems, origin).toEqual([]);
-      expect(checked).toBe(7);
+      expect(checked).toBe(8);
       expect(notes).toContain('A missing program\'s answer has cache-control "public, max-age=86400".');
     }
   });
@@ -217,6 +218,14 @@ describe('the check of a published address', () => {
     const { problems, notes } = await check(trial, adding({ nel: '{}' }));
     expect(problems).toEqual([]);
     expect(notes.join('\n')).toContain('before launch');
+  });
+
+  it('names a blank icon with no type without failing, as Pages sends it, and fails on a wrong one', async () => {
+    const typed = (type: string): Change => (answer, path) => (path === '/favicon.ico' ? adding({ 'content-type': type })(answer, path) : answer);
+    const bare = await check(own, typed(''));
+    expect(bare.problems).toEqual([]);
+    expect(bare.notes).toContain('/favicon.ico is sent with no content type.');
+    expect((await check(own, typed('text/html'))).problems.join('\n')).toContain('/favicon.ico is sent as "text/html"');
   });
 
   it('fails when the pages.dev address may be indexed', async () => {

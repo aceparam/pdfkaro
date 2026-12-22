@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { registryDescriptions, toolPages } from './pages';
+import { registryDescriptions, sitePages, toolPages } from './pages';
 
 const filterBox = 'What do you need to do?';
 
@@ -65,10 +65,12 @@ test.describe('home page', () => {
     await expect(page.locator('a[href="/merge-pdf"]')).toBeHidden();
     await expect(page.locator('h2', { hasText: 'Organise pages' })).toBeHidden();
 
-    // A hidden link is out of the tab order: Tab goes from the box to the footer.
+    // A hidden link is out of the tab order: Tab goes from the box past every tool, to the footer when it has a link.
     await box.focus();
     await page.keyboard.press('Tab');
-    await expect(page.locator('footer a').first()).toBeFocused();
+    await expect(box).not.toBeFocused();
+    await expect(page.locator('main a:focus')).toHaveCount(0);
+    if (sitePages.length > 0) await expect(page.locator('footer a').first()).toBeFocused();
   });
 
   test('ignores Enter', async ({ page }) => {

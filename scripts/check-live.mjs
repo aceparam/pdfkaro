@@ -76,7 +76,9 @@ export async function checkLive(address, { folder = 'dist-cloudflare', expected 
     const extension = extensionOf(file);
     if (Buffer.compare(answer.body, readFileSync(join(folder, file))) !== 0) problems.add(`${path} is not the file that was built: something was added or changed on the way.`);
     const type = (answer.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-    if (!contentTypes[extension].includes(type)) problems.add(`${path} is sent as "${type}".`);
+    // Pages gave the blank icon no type on 22 Dec 2026. Nothing shows it, so that is worth knowing and not wrong.
+    if (extension === '.ico' && type === '') notes.add(`${path} is sent with no content type.`);
+    else if (!contentTypes[extension].includes(type)) problems.add(`${path} is sent as "${type}".`);
     if (compressed.has(extension) && answer.body.length > 1024 && !/^(gzip|br|zstd)$/.test(answer.headers.get('content-encoding') ?? '')) problems.add(`${path} is sent uncompressed.`);
     if (extension === '.wasm' && answer.headers.get('content-encoding') === null) notes.add(`${path} is sent uncompressed.`);
     const cache = headersFor(rules, at, path)['cache-control'] ?? defaultCacheControl;
