@@ -103,12 +103,15 @@ describe('jsonForScript', () => {
 describe('sitemapPaths', () => {
   const hubs = hubPages(groups, tools, tools, '/');
   const paths = sitemapPaths(hubs, tools, footerLinks);
+  const written = footerLinks.filter((each) => each.written).map((link) => link.href);
 
-  it('lists the home page, the six hub pages and every tool page', () => {
+  it('lists the home page, the six hub pages, every tool page and, last, each written footer page', () => {
     expect(paths[0]).toBe('/');
     expect(paths.slice(1, 7)).toEqual(['/organise-pages', '/make-smaller-and-fix', '/convert-to-pdf', '/convert-from-pdf', '/edit-and-sign', '/protect']);
     for (const { page } of allPages(tools)) expect(paths).toContain(`/${page.slug}`);
-    expect(paths).toHaveLength(1 + 6 + allPages(tools).length);
+    expect(paths).toHaveLength(1 + 6 + allPages(tools).length + written.length);
+    expect(written).toEqual(['/about']);
+    expect(paths.slice(-written.length)).toEqual(written);
     expect(new Set(paths).size).toBe(paths.length);
   });
 
@@ -122,8 +125,8 @@ describe('sitemapPaths', () => {
     for (const all of [false, true]) {
       const published = toolsInBuild(tools, all);
       const built = sitemapPaths(hubPages(groups, published, tools, '/'), published, footerLinks);
-      // Counts derived from the rule, never pinned: today 24 for the published build and 40 for the full test build.
-      expect(built, String(all)).toHaveLength(1 + 6 + allPages(published).length);
+      // Counts derived from the rule, never pinned: today 25 for the published build and 41 for the full test build.
+      expect(built, String(all)).toHaveLength(1 + 6 + allPages(published).length + written.length);
       expect(built.slice(1, 7), String(all)).toEqual(['/organise-pages', '/make-smaller-and-fix', '/convert-to-pdf', '/convert-from-pdf', '/edit-and-sign', '/protect']);
       for (const link of footerLinks.filter((each) => !each.written)) expect(built).not.toContain(link.href);
     }
@@ -132,10 +135,10 @@ describe('sitemapPaths', () => {
   });
 
   it('lists a footer page once it is written', () => {
-    const written: FooterLink[] = footerLinks.map((link) => (link.href === '/about' ? { ...link, written: true, hidden: false } : link));
-    const withAbout = sitemapPaths(hubs, tools, written);
-    expect(withAbout.at(-1)).toBe('/about');
-    expect(withAbout).not.toContain('/privacy');
+    const changesWritten: FooterLink[] = footerLinks.map((link) => (link.href === '/changes' ? { ...link, written: true, hidden: false } : link));
+    const withChanges = sitemapPaths(hubs, tools, changesWritten);
+    expect(withChanges.slice(-2)).toEqual(['/about', '/changes']);
+    expect(withChanges).not.toContain('/privacy');
   });
 });
 

@@ -1,0 +1,18 @@
+---
+// The owner's own words, approved on 23 Dec 2026. Agents must not change them: tests/e2e/about.spec.ts holds each one.
+// It shows no name, contact address or repository link, by the owner's choice.
+import Base from '../layouts/Base.astro';
+import { footerPage, siteName } from '../site';
+---
+
+<Base
+  path={footerPage('/about').href}
+  title={`About - ${siteName}`}
+  description="The tools work in your browser, on your own device. Your files are not uploaded, and you don't need an account."
+>
+  <h1>About</h1>
+  <p>I started PDFkaro because I wanted one website that could do any job with a PDF, and I wanted it to be as simple as possible. "Karo" is Hindi for "do it".</p>
+  <p>It can't do every job yet. Today it can merge, split, compress, convert, sign and protect PDFs, and a few other things. The home page lists every tool.</p>
+  <p>The tools work in your browser, on your own device. Your files are not uploaded, and you don't need an account.</p>
+  <p>The site is free to use, and it has no adverts today.</p>
+</Base>

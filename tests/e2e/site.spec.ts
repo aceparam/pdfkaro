@@ -304,12 +304,12 @@ test.describe('page not found', () => {
 
 test.describe('hidden and draft pages', () => {
   test('the site pages not written or not approved are hidden: no link, and the 404 page', async ({ page }) => {
-    expect(hiddenSitePages).toEqual(['/about', '/privacy', '/changes', '/known-problems', '/contact']);
+    expect(hiddenSitePages).toEqual(['/privacy', '/changes', '/known-problems', '/contact']);
     for (const path of ['/', '/merge-pdf', '/organise-pages', notFoundPage]) {
       await page.goto(path);
       const linked = await page.locator('a').evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
       for (const hidden of hiddenSitePages) expect(linked, path).not.toContain(hidden);
-      await expect(page.locator('footer'), path).toHaveCount(0);
+      await expect(page.locator('footer a'), path).toHaveText(['About']);
     }
     for (const hidden of hiddenSitePages) {
       const response = await page.goto(hidden);
@@ -379,7 +379,7 @@ async function expectBuildLists(page: import('@playwright/test').Page, request: 
     await expect(page.locator('main a').filter({ hasNotText: /^All tools/ })).toHaveText(hub.items.map((item) => item.name));
   }
   const paths = await sitemapPaths(request, baseURL);
-  expect(paths).toEqual(['/', ...hubs.map((hub) => `/${hub.slug}`), ...tools]);
+  expect(paths).toEqual(['/', ...hubs.map((hub) => `/${hub.slug}`), ...tools, ...sitePages.filter((path) => !unwrittenPages.includes(path))]);
 }
 
 test.describe('the published build (hold-phase-2-tools)', () => {

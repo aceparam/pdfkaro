@@ -88,7 +88,7 @@ export const headerLinks: SiteLink[] = [{ label: 'All tools', href: '/' }];
 
 /** Every site page the footer is to hold, hidden ones included, so no tool can take one's address. */
 export const footerLinks: FooterLink[] = [
-  { label: 'About', href: '/about', written: false, hidden: true },
+  { label: 'About', href: '/about', written: true, hidden: false },
   { label: 'Privacy', href: '/privacy', written: false, hidden: true },
   { label: 'Changes', href: '/changes', written: false, hidden: true },
   { label: 'Known problems', href: '/known-problems', written: false, hidden: true },

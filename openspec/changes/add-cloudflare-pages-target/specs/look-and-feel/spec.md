@@ -15,3 +15,8 @@ The header SHALL be a full-width bar holding the site name as a text link and a 
 
 - **WHEN** the site is built while all five are hidden
 - **THEN** no page has a footer or links to them, and their addresses answer with the 404 page
+
+#### Scenario: Only About is ready
+
+- **WHEN** the site is built with About written and the other four hidden
+- **THEN** every page's footer links About alone, `/about` holds the owner's words exactly and is in the sitemap, and the other four addresses answer with the 404 page

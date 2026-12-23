@@ -84,7 +84,7 @@ Turn on an HTTPS-only (HSTS) rule only once the domain has worked for a while. I
 
 A working upload is not a launch. Still open:
 
-- About, Privacy, Changes, Known problems and Contact are not in the upload and nothing links to them, so the site has no footer yet. Four are not written; Privacy is a full draft the owner has not approved. To show one, drop the `_` from its file name in `src/pages/` and set `hidden: false` and `written: true` for it in `src/site.ts`.
+- Privacy, Changes, Known problems and Contact are not in the upload and nothing links to them, so the footer links only About. Three are not written; Privacy is a full draft the owner has not approved. To show one, drop the `_` from its file name in `src/pages/` and set `hidden: false` and `written: true` for it in `src/site.ts`.
 - The Privacy draft is in `src/components/PrivacyDraft/PrivacyDraft.astro`, for the owner to check, correct and approve. A site that handles people's files should not launch without it.
 - The hand checks in issue #7: PDF readers, Safari, Firefox, Edge, phones and a screen reader.
 - The licence.
