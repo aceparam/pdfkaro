@@ -21,6 +21,7 @@ import { buildFolder, heldTag, heldTagFor, widgetPages } from './pages';
 import { acrossInputs, recordProblems, type InputRecord } from './request-record';
 import { targetFiles, targetPassword } from './target-files';
 import { toolFiles } from './tool-files';
+import { certificatePassword, packed, person } from '../certificates';
 import { madeFile, manyFields, xfaOnly } from './fill-files';
 import { hostile } from '../unit/repair-helpers';
 import * as bombs from '../unit/pdfjs-bombs';
@@ -39,6 +40,15 @@ const typedName = 'Ann Lee';
 const typedText = 'DRAFT';
 const newPassword = 'a new one';
 
+/** Certificate files made here (tests/certificates.ts), and a file that is none. */
+person('uniform', { name: 'Qz7 Example' });
+person('uniform-ec', { key: 'p256', name: 'Qz7 Example' });
+const certificates = {
+  plain: packed('uniform'),
+  old: packed('uniform-ec', '-certpbe', 'PBE-SHA1-3DES', '-keypbe', 'PBE-SHA1-3DES', '-macalg', 'sha1'),
+  wrong: readFileSync(join(here, '../fixtures/rich.pdf')),
+};
+
 /** How long a phase must be quiet, once every expected request has arrived, before its record is read. */
 const quietMs = 600;
 
@@ -53,6 +63,8 @@ type Input = {
   picture?: string;
   /** Sign PDF: the way the signature is given for the job. */
   sign?: 'type' | 'draw' | 'picture';
+  /** Sign with a certificate: the certificate chosen after the pick, in a phase of its own, which must fetch nothing. */
+  certificate?: keyof typeof certificates;
   /** Resize pages: the paper chosen before the job; left out, the page's own first choice (A4). */
   paper?: 'letter';
   /** Fill a form: the centred, letter and several-line boxes typed in instead, so the job draws them (add-form-box-drawing). */
@@ -346,6 +358,14 @@ const inputs: Record<string, Input[]> = {
     ...pdfJobs,
     { label: 'restricted.pdf', files: ['restricted.pdf'], job: true },
   ],
+  // Sign with a certificate: node-forge is fetched at every pick; an old .p12, a new one with a password and a file that
+  // is no certificate then fetch nothing, and neither what the PDF nor what the certificate holds changes a job's files.
+  '/digitally-sign-pdf': [
+    ...pdfPicks,
+    ...pdfJobs.map((input) => ({ ...input, certificate: 'plain' as const, expect: 'done' as const })),
+    { label: 'text.pdf, a PDF chosen as the certificate', files: ['text.pdf'], certificate: 'wrong', job: false },
+    { label: 'text.pdf, an old Triple DES certificate file with an EC key', files: ['text.pdf'], certificate: 'old', job: true, expect: 'done' },
+  ],
   '/jpg-to-pdf': imageInputs(),
   '/png-to-pdf': imageInputs(),
   '/image-to-pdf': imageInputs(),
@@ -560,6 +580,17 @@ async function runInput(browser: Browser, log: HostLog, slug: string, input: Inp
       await end('the signature picture', from, []);
     }
 
+    if (input.certificate) {
+      from = begin();
+      await page.getByLabel('Choose a certificate file', { exact: true }).setInputFiles({ name: 'qz7certificate.p12', mimeType: 'application/x-pkcs12', buffer: Buffer.from(certificates[input.certificate]) });
+      if (input.certificate !== 'wrong') {
+        await page.getByLabel(/^Password for qz7certificate/).fill(certificatePassword);
+        await page.keyboard.press('Enter');
+      }
+      await expect(page.locator('p:not([role=status])', { hasText: /signs as Qz7 Example|could not be read/ })).toBeVisible({ timeout: limit });
+      await end('the certificate', from, []);
+    }
+
     if (input.job) {
       await getReady(page, slug, input);
       const main = page.getByRole('button', { name: words.actionLabel });
@@ -588,7 +619,7 @@ async function runInput(browser: Browser, log: HostLog, slug: string, input: Inp
     // Every request passes the no-upload watcher, with every name picked, its stem, the passwords and anything typed as secrets.
     const names = [...picked.map((file) => file.name), ...(picture ? [picture.name] : [])];
     const stems = names.map((name) => name.replace(/\.[a-z]+$/, ''));
-    const secrets = [...names, ...stems, password, typedName, typedText, newPassword];
+    const secrets = [...names, ...stems, password, typedName, typedText, newPassword, ...(input.certificate ? ['qz7certificate', certificatePassword, 'Qz7 Example'] : [])];
     await headersRead(seen);
     return { record, problems: violations(seen, log.origin, secrets, files.all).map((problem) => `${slug}, ${input.label}: ${problem}`) };
   } finally {
