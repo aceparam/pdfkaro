@@ -19,6 +19,7 @@ export const optionValues: Readonly<Record<string, Readonly<Record<string, reado
   'add-page-numbers': { position: ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'] },
   'header-footer': { where: ['header', 'footer', 'both'], headerPlace: ['left', 'centre', 'right'], footerPlace: ['left', 'centre', 'right'] },
   'bates-numbering': { position: ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'] },
+  'ocr-pdf': { language: ['english', 'hindi', 'telugu', 'spanish', 'french', 'german'] },
   'sign-pdf': {
     source: ['type', 'draw', 'picture'],
     page: ['last', 'first', 'every'],

@@ -13,6 +13,11 @@ export const engineIds = readdirSync(join('src', 'engines', 'tools'))
   .filter((name) => name.endsWith('.ts'))
   .map((name) => name.replace(/\.ts$/, ''));
 
+/** The languages OCR has data for, by Tesseract's names: one file each in src/workers/ocr-data/. */
+export const ocrLanguages = readdirSync(join('src', 'workers', 'ocr-data'))
+  .filter((name) => /^ocr-[a-z]+\.ts$/.test(name))
+  .map((name) => name.slice('ocr-'.length, -'.ts'.length));
+
 const loadedLaterList = [
   { name: 'ToolWorkspace', type: 'js', why: 'the tool widget after a pick: the list, problems, progress and the result' },
   { name: 'FilePicker', type: 'css', why: "a copy of the picker's styles, which the workspace chunk links; the page already has them" },
@@ -53,6 +58,9 @@ const loadedLaterList = [
   { name: 'document', type: 'js', why: "the one read and write of a file's dictionaries (document.ts, add-details-tools), which Edit metadata's, Edit bookmarks' and Remove metadata's engines import, so it is fetched with either engine, whatever the file" },
   { name: 'edge-text', type: 'js', why: "the line of text at a page's edge (edge-text.ts, add-details-tools), which Header and footer's and Bates numbering's engines import, so it is fetched with either engine, whatever the file" },
   { name: 'form-answers', type: 'js', why: "the engines' check of a form list's answers (src/widget/form-answers.ts), which Fill a form's, Edit metadata's and Edit bookmarks' engines import, so it is fetched with either engine, whatever the file" },
+  { name: 'ocr', type: 'js', why: "Tesseract's loader and licence (add-ocr), which the worker loads at the start of every OCR job, whatever the file" },
+  { name: 'tesseract-core-simd-lstm', type: 'js', why: "Tesseract's own script, which starts its WebAssembly, loaded with the ocr chunk at the start of every OCR job" },
+  ...ocrLanguages.map((language) => ({ name: `ocr-${language}`, type: 'js', why: `Tesseract's data for one language (${language}), as one script, fetched by an OCR job only when the visitor picked a language read with it, whatever the file` })),
   ...engineIds.map((id) => ({ name: id, type: 'js', why: `the ${id} engine, which the worker loads` })),
 ].map((entry) => ({ ...entry, pattern: new RegExp(`^_astro/${entry.name.replaceAll('.', '\\.')}[.-][A-Za-z0-9_-]{8}\\.${entry.type}$`) }));
 

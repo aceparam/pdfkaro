@@ -107,6 +107,21 @@ function harnessPages() {
 }
 const guardMode = harness ? 'report' : 'guard';
 
+/**
+ * Tesseract's script names Node's own modules for when it runs there (add-ocr). Vite would answer them with one empty
+ * module shared with qpdf's script, so every PDF tool would fetch one more file; this answers them with an empty module
+ * of Tesseract's own, which stays inside its file.
+ */
+function tesseractWithoutNode() {
+  const empty = '\0pdfkaro-no-node-for-tesseract';
+  return {
+    name: 'pdfkaro-tesseract-without-node',
+    enforce: 'pre',
+    resolveId: (source, importer) => (['fs', 'crypto', 'path'].includes(source) && importer?.replaceAll('\\', '/').includes('/tesseract.js-core/') ? empty : null),
+    load: (id) => (id === empty ? 'export default {};' : null),
+  };
+}
+
 /** Whether a page chunk holds the file picker (stage 2, A1). */
 const holdsPicker = (ids) => (ids ?? []).some((id) => id.replaceAll('\\', '/').endsWith('/src/components/FilePicker/FilePicker.tsx'));
 // The bundler's own name for that chunk, recorded as it is named, so its stylesheet (named after the chunk) keeps the
@@ -156,7 +171,7 @@ export default defineConfig({
     plugins: [pdfkaroGuardedPdfjs({ mode: 'serve' }), harnessGuard({ mode: guardMode, bundle: 'page' })],
     worker: {
       format: 'es',
-      plugins: () => [pdfkaroGuardedPdfjs({ mode: 'build' }), harnessGuard({ mode: guardMode, bundle: 'worker' })],
+      plugins: () => [tesseractWithoutNode(), pdfkaroGuardedPdfjs({ mode: 'build' }), harnessGuard({ mode: guardMode, bundle: 'worker' })],
       rollupOptions: {
         output: {
           // fflate's file is called browser.js; it is named for what it is, so the page-weight and
@@ -201,7 +216,7 @@ export default defineConfig({
       },
     },
     // PDF.js's Type 1 fonts and decoders, bundled as data for thumbnails (src/workers/pdfjs-data.ts).
-    assetsInclude: ['**/*.pfb', '**/*.wasm'],
+    assetsInclude: ['**/*.pfb', '**/*.wasm', '**/*.gz'],
   },
   integrations: [react(), offlineFiles(), cspMeta(), ...(harness ? [harnessPages()] : [])],
   // The harness build writes to its own folder, so it never empties dist/ under a running server.

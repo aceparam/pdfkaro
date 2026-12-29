@@ -29,6 +29,7 @@ export const privacyPhrases: Record<string, readonly string[]> = {
   'pdf-info': ['Page count and file info'],
   'compare-pdf': ['Compare two PDFs'],
   'text-to-pdf': ['Text to PDF', 'Markdown to PDF'],
+  'ocr-pdf': ['OCR', 'make a scan searchable', 'the language you picked'],
   'extract-images': ['Extract images', 'exactly one picture this tool copies'],
   'fill-pdf-form': ['Fill a form', 'form answer', 'field names', 'your answers'],
   'pdf-viewer': ['View PDF'],

@@ -534,8 +534,8 @@ describe('Compress PDF', () => {
       // Crop PDF gives no new file when no page is cut; Resize pages when every page is already the chosen size.
       // Grayscale PDF gives no new file when nothing in the file would be turned grey; Repair PDF when it finds no damage.
       // Flatten PDF when it has nothing to flatten; PDF to text when no text is found; Extract images when no picture can be copied out;
-      // PDF to Markdown when no text is found; Text and Markdown to PDF for a file with no words (add-text-tools).
-      if (!['unlock-pdf', 'crop-pdf', 'resize-pdf', 'compress-to-target', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf', 'pdf-to-text', 'extract-images', 'pdf-to-markdown', 'text-to-pdf'].includes(each.id)) expect(each.widget?.noSmaller).toBeUndefined();
+      // PDF to Markdown when no text is found; Text and Markdown to PDF for a file with no words (add-text-tools); OCR when no words were added.
+      if (!['unlock-pdf', 'crop-pdf', 'resize-pdf', 'compress-to-target', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf', 'pdf-to-text', 'extract-images', 'pdf-to-markdown', 'text-to-pdf', 'ocr-pdf'].includes(each.id)) expect(each.widget?.noSmaller).toBeUndefined();
     }
   });
 });
@@ -692,6 +692,28 @@ describe('Grayscale PDF', () => {
   });
 });
 
+describe('OCR', () => {
+  const tool = tools.find((each) => each.id === 'ocr-pdf')!;
+
+  it('is a held Phase 2 tool under "Read and check", with one page, taking one PDF', () => {
+    expect(tool).toMatchObject({ group: 'read', runsIn: 'browser', phase: 2, held: true, accepts: ['application/pdf'] });
+    expect(tool.pages.map((page) => page.slug)).toEqual(['ocr-pdf']);
+    expect(tool.widget).toMatchObject({ outputSuffix: 'searchable', multiple: false, resultPages: 'input' });
+  });
+
+  it('offers one choice, the language, English first, the same values as the engine takes', () => {
+    const [language, ...others] = tool.widget!.options!;
+    expect(others).toEqual([]);
+    expect(language).toMatchObject({ kind: 'choice', key: 'language', legend: 'Language of the pages', initial: 'english' });
+    expect(language!.kind === 'choice' && language!.choices.map((choice) => choice.value)).toEqual(optionValues['ocr-pdf']!.language);
+  });
+
+  it('says words can be wrong, and that hidden words are added', () => {
+    const notes = tool.widget!.resultNotes!.join(' ');
+    for (const words of ['Some words may be wrong or missing.', 'The words are invisible', 'Pages that already had text', 'no password and no restrictions']) expect(notes).toContain(words);
+  });
+});
+
 describe('the verb for a page with too much drawing', () => {
   it('is named by every tool whose engine can stop with PageTooLarge or draws through PDF.js, Grayscale PDF as "convert"', async () => {
     const { readFileSync } = await import('node:fs');
@@ -708,7 +730,7 @@ describe('the verb for a page with too much drawing', () => {
       if (drawsThroughPdfjs(source)) drawing.push(each.id);
       if (/\bPageTooLarge\b/.test(source) || drawsThroughPdfjs(source)) expect(each.widget?.pageTooLargeAction, each.id).toMatch(/^[a-z][a-z ]+[a-z]$/);
     }
-    expect(drawing.sort()).toEqual(['compare-pdf', 'crop-pdf', 'pdf-to-images', 'pdf-to-markdown', 'pdf-to-text', 'redact-pdf']);
+    expect(drawing.sort()).toEqual(['compare-pdf', 'crop-pdf', 'ocr-pdf', 'pdf-to-images', 'pdf-to-markdown', 'pdf-to-text', 'redact-pdf']);
     // Type-only imports from the drawing step do not count.
     for (const id of ['compress-pdf', 'compress-to-target', 'webp-tiff-to-pdf']) {
       const source = readFileSync(join(__dirname, '../../src/engines/tools', `${id}.ts`), 'utf8');
@@ -724,6 +746,7 @@ describe('the verb for a page with too much drawing', () => {
     expect(tools.find((each) => each.id === 'pdf-to-text')?.widget?.pageTooLargeAction).toBe('convert');
     expect(tools.find((each) => each.id === 'crop-pdf')?.widget?.pageTooLargeAction).toBe('crop');
     expect(tools.find((each) => each.id === 'redact-pdf')?.widget?.pageTooLargeAction).toBe('redact');
+    expect(tools.find((each) => each.id === 'ocr-pdf')?.widget?.pageTooLargeAction).toBe('read');
   });
 });
 
@@ -1296,9 +1319,9 @@ describe('PDF to text (add-pdf-to-text)', () => {
     expect(words).not.toMatch(/\ball (of )?(the |its )?text (is|was|has been) (copied|read)|\bevery word\b|\bcomplete\b/i);
   });
 
-  it('shows four related links, to published tools only, never to itself', () => {
+  it('shows five related links, to published tools only, never to itself', () => {
     const items = relatedItems(tools, tool, '/', tool.pages[0]!).map((item) => item.href);
-    expect(items).toEqual(['/pdf-to-jpg', '/pdf-to-png', '/extract-pdf-pages', '/split-pdf']);
+    expect(items).toEqual(['/pdf-to-jpg', '/pdf-to-png', '/extract-pdf-pages', '/split-pdf', '/ocr-pdf']);
   });
 
   it('is listed on the Convert from PDF hub after PDF to JPG and PDF to PNG, before Extract images, whose words now name the pictures inside a PDF too, still under the limits', () => {
@@ -3215,6 +3238,7 @@ describe('next steps', () => {
       'pdf-viewer': [],
       'pdf-info': [],
       'compare-pdf': [],
+      'ocr-pdf': ['pdf-to-text', 'compress-pdf', 'split-pdf'],
     });
   });
 
@@ -3251,8 +3275,8 @@ describe('next steps', () => {
   it('fail when a page that gives a PDF names no published step, and pass on an unpublished one alone for text', () => {
     expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: [] })).toEqual(['rotate-pdf rotate-pdf: gives a PDF but names no published next step']);
     // A catalogue page with no registry entry is never linked, so naming only such pages is naming none.
-    expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: ['ocr-pdf'] })).toEqual(['rotate-pdf rotate-pdf: gives a PDF but names no published next step']);
-    expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: ['ocr-pdf', 'compress-pdf'] })).toEqual([]);
+    expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: ['word-to-pdf'] })).toEqual(['rotate-pdf rotate-pdf: gives a PDF but names no published next step']);
+    expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: ['word-to-pdf', 'compress-pdf'] })).toEqual([]);
     expect(problemsOf({ ...byId('pdf-to-text'), nextSteps: [] })).toEqual([]);
     const target = byId('compress-to-target');
     expect(problemsOf({ ...target, nextSteps: [] })).toEqual(target.pages.map((page) => `compress-to-target ${page.slug}: gives a PDF but names no published next step`));

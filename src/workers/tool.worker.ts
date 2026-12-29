@@ -12,7 +12,7 @@ import { addMissingBuiltIns } from './older-browsers';
 import { createPdfjsLoader, type NestedWorker } from './pdfjs-loader';
 import { createSpareQpdf } from './spare-qpdf';
 import { workerFromBlob } from './start-worker';
-import { createHandler } from './worker-core';
+import { createHandler, EngineLoadError } from './worker-core';
 
 // Before PDF.js is asked for, whose display code runs in this worker: the built-ins it calls that an older browser lacks.
 // Its own worker's file starts with the same step (scripts/pdfjs-guard-plugin.mjs).
@@ -87,6 +87,18 @@ const tools = {
   // fflate, from the same chunk pdf-lib uses, as one library: its streaming Inflate and Deflate, never
   // inflateSync, and zipSync, which worker-core takes for a job that zips several files.
   fflate: () => loadFflate(),
+  // Tesseract and one language's data, for OCR (add-ocr): its own chunk, and a chunk for each language. Data that cannot
+  // be fetched is a part of the site that did not load, and is said so.
+  ocr: async () => {
+    const { loadCore, languageData } = await import('./ocr');
+    return {
+      core: () => loadCore(absolute),
+      data: (language: string) =>
+        languageData(language).catch(() => {
+          throw new EngineLoadError();
+        }),
+    };
+  },
   // The browser's own image decoder. For pictures' thumbnails (Image to PDF), the picture is turned as
   // its camera recorded, and scaled down while it is decoded where the browser can. With
   // `colours: 'none'` (Compress PDF), its colours are left as they are and it is scaled with care; the
@@ -129,6 +141,9 @@ const libraries: Record<LibraryName, () => Promise<unknown>> = {
   // PDF.js and its own worker, its data and the thumbnail step, started together.
   pdfjs: () => Promise.all([pdfjsLoader.load(), tools.pdfjsData(), import('../engines/thumbnail')]),
   pictureThumbnail: () => import('../engines/picture-thumbnail'),
+  // Tesseract's script and WebAssembly. A language's data is not here: which one is the visitor's choice, and the engine
+  // asks for it as its first step, before it reads the file.
+  ocr: () => import('./ocr').then(({ loadCore }) => loadCore(absolute)),
 };
 
 // PDF.js runs its own worker, started from this one, once. If it fails, PDF.js

@@ -1382,6 +1382,17 @@ Hostile and large files (`tests/unit/extract-images-hostile.test.ts` at small li
 
 **The 256 MiB stop.** Planned as PDF to JPG's 1 GiB. The outputs and the zip made from them are held together, so at 1 GiB they alone would pass 2 GB; with the 106 MB scans file at 0.92 GB, the stop was lowered to 256 MiB. A file of about 110 MB whose pictures came out 2.4 times larger than it would reach about 1.25 GB at the stop (estimated from the runs above; owner question N7).
 
+### OCR (`src/engines/tools/ocr-pdf.ts`, with `src/engines/ocr.ts` and `ocr-text.ts`)
+
+Run by `tests/unit/ocr-pdf.test.ts` and, for every file here, by the engine-loads tests (add-ocr). OCR runs in every one of them, Tesseract and the picked language's data being asked for before the file is read. The scans the unit tests read are made there from real pages; `ocr/scan.pdf`, made by `ocr/make.mjs`, is the browser tests' scan.
+
+| Files | Outcome |
+| --- | --- |
+| `ocr/scan.pdf` | Page 1's three lines are added as invisible text; page 2 (a typed page number) and page 3 (blank) are left as they were |
+| `text.pdf`, `pages-500.pdf`, `multilingual.pdf` | Every page has text: no new file |
+| `scanned.pdf` | Pictures with no words: no new file |
+| `damaged-*.pdf`, `not-a-pdf.pdf`, and protected files with no password | Refused as by every page tool, after the same files were asked for |
+
 ### Content reader (`src/engines/content.ts`, no tool yet)
 
 Each file was put through the real plain copy (`plainCopy`, the encrypted ones with `open-sesame`), then every page's content streams and every form XObject were read raw with `readRawStreams`, decoded with `decodeContent` and read with `editContent` and the test-only editor (`tests/unit/content.test.ts`, "every fixture through the reader"; a page's streams as `not-last` and `last`, forms `alone`, a shared stream once at its strictest place), with a budget that records. The test asserts each file's counts below, and fails for a fixture with none, so a new fixture must be given them. No run made a request, passed the 64 MiB cap or threw. From a run on 24 Nov 2026.

@@ -12,6 +12,7 @@ import { libraryOf, libraryOrder } from '../../src/workers/libraries';
 import { isInspectOutcome } from '../../src/workers/messages';
 import { declared, splitWalked } from '../../src/workers/worker-core';
 import { nodeDecryptAesCbc } from './listing-estimate-helpers';
+import { ocrFromDisk } from './ocr-helpers';
 import { makeQpdf } from './stamp-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
 
@@ -43,6 +44,7 @@ export const allTools: EngineTools = {
   pdfjsGuard: async () => (drawing: Promise<unknown>) => drawing,
   inflateStream: async () => ({ start: () => new DecompressionStream('deflate') }),
   decryptAesCbc: async () => ({ decrypt: nodeDecryptAesCbc }),
+  ocr: async () => ocrFromDisk(),
 };
 
 /** A `tools` that records the library behind each key asked for. Unknown keys are recorded as themselves. */
@@ -102,6 +104,7 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'fill-pdf-form': (_, outcome) => formAnswers(outcome),
   'pdf-to-images': () => ({ format: 'jpg' }),
   'pdf-to-text': () => ({}),
+  'ocr-pdf': () => ({ language: 'english' }),
   'extract-images': () => ({}),
   'pdf-to-markdown': () => ({}),
   'pdf-info': () => ({}),

@@ -346,6 +346,17 @@ const inputs: Record<string, Input[]> = {
   ],
   '/text-to-pdf': textInputs(),
   '/markdown-to-pdf': textInputs(),
+  // OCR reads every page that has no text with Tesseract (add-ocr): the picked language's data, English here, is asked
+  // for whatever the file holds, before the file is read: a scan, a file with text on every page and a failing job.
+  '/ocr-pdf': [
+    ...pdfPicks,
+    { label: 'ocr/scan.pdf (words added)', files: ['ocr/scan.pdf'], job: true, expect: 'done' },
+    { label: 'text.pdf (text already; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
+    { label: 'multilingual.pdf (text already; no new file)', files: ['multilingual.pdf'], job: true, expect: 'no-file' },
+    { label: 'password.pdf', files: ['password.pdf'], password, job: true, expect: 'no-file' },
+    { label: 'scanned.pdf (no words; no new file)', files: ['scanned.pdf'], job: true, expect: 'no-file' },
+    { label: 'three pages, page 2 past the bounds (the job fails)', files: [capThree], job: true },
+  ],
   // Extract images reads every picture a page draws (add-extract-images, 7.2): the same files after every pick, a
   // multilingual file included, and after jobs that give files (a zip of JPGs and a PNG; every kind) or none (text
   // only; a JPEG 2000 picture left out), and one stopped at the listing's cap. How many qpdf instances a job makes

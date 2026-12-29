@@ -59,7 +59,8 @@ export type WorkerDeps = {
 };
 
 
-class EngineLoadError extends Error {}
+/** A part of the site could not be loaded: the page says to check the connection and try again. */
+export class EngineLoadError extends Error {}
 /** The job's item pictures cannot be held: past the hold limit, or the browser ran out of memory reading them. */
 class OutOfMemory extends Error {}
 

@@ -19,7 +19,7 @@ const shows = (id: string) => showsTool(published, id);
 const nameOf = (id: string) => published.find((tool) => tool.id === id)?.pages[0]?.name ?? id;
 // The tools that give a new file only when there was something to change, in the order the sentence has always named
 // them (add-next-steps, design decision 7), filtered to this build's tools.
-const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf', 'unlock-pdf'].filter(shows).map(nameOf));
+const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf', 'ocr-pdf', 'unlock-pdf'].filter(shows).map(nameOf));
 ---
 
 <h1>Privacy</h1>
@@ -176,6 +176,13 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
   <p>
     Text to PDF and Markdown to PDF make the PDF in the page and its worker, and your text is not sent anywhere. The tool opens no address in a Markdown file: a picture is not fetched, and a link only goes into the PDF,
     where anyone who has the PDF can read it.
+  </p>
+)}
+{/* Draft words for the owner (add-ocr, design decision 9): tied to ocr-pdf.ts, ocr.ts and src/workers/ocr.ts, and to tests/unit/ocr-pdf.test.ts (what is asked for, what is added) and tests/e2e/ocr-pdf.spec.ts (nothing sent, one language's data). */}
+{shows('ocr-pdf') && (
+  <p>
+    Make a scan searchable (OCR) reads the words on your pages in the tool’s worker, with a program and language data that come from this site. The words go into the new file, where anyone who has the
+    file can find and copy them, and are not sent anywhere. Part of a page hidden by a crop is not read.
   </p>
 )}
 {/* Draft words for the owner (add-extract-images, design decision 10): tied to extract-images.ts, png.ts and picture.ts's jpegForPdf, and to tests/unit/extract-images-fixtures.test.ts (markers, chunks, whole pictures, the fallback) and tests/e2e/extract-images.spec.ts (nothing sent). */}
@@ -366,6 +373,13 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
   the programs are {host.copiesAge}, or if your browser keeps no copies. It may be able to tell when you started a job. {host.name} does not receive your file, its name or a password. Your
   browser may ask for a program more than once, and in a few cases how often it asks can depend on your file. If a page of your file is slow to show, asking again can tell {host.name} that.
 </p>
+{/* Draft words for the owner (add-ocr, design decision 4): one request follows the visitor's choice, never the file; tied to tests/e2e/ocr-pdf.spec.ts. */}
+{shows('ocr-pdf') && (
+  <p>
+    When you make a scan searchable, your browser asks for the data of the language you picked, so {host.name} can tell which language that was. It is what you picked, not what is in your file: the same data
+    is asked for whatever the file holds.
+  </p>
+)}
 {/* Draft words for the owner (hold-phase-2-tools, design decision 7; add-heic-webp-tiff-to-pdf question 11's default, "one site-wide Privacy sentence"): the widget starts no job for a file read as damaged, unsupported, too large or waiting for its password, and tests/e2e/uniform-requests.spec.ts shows job requests come only after the main button. */}
 <p>
   On every tool page, a file that cannot be used when you choose it starts no job, so when a job’s programs are fetched, {host.name} can tell that your file was not turned away. Nothing of the file’s
@@ -386,7 +400,7 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
   when the job finished. On Split PDF, one file means your file had one page. On PDF to JPG and PNG, one picture means your file had one page.{shows('extract-images') && ' On Extract images, it means your file held exactly one picture this tool copies; the link is the same for a JPG and a PNG.'}{shows('compress-to-target') &&
     ' On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that size, so following one says nothing about that.'}{shows('text-to-pdf') &&
     ' On Text to PDF and Markdown to PDF, it means your file held words, and only letters the tool can write.'} On {changeNames}, a job gives a new
-  file only when there was something to change, so following a link there can tell {host.name} that your file had something to change; on Remove a password, that it had a password or restrictions.
+  file only when there was something to change, so following a link there can tell {host.name} that your file had something to change;{shows('ocr-pdf') && ` on ${nameOf('ocr-pdf')}, that it had a page with no text on which words were read;`} on Remove a password, that it had a password or restrictions.
   Your browser could leave out the address it sends, but {host.name} could still link the requests by your IP address and their timing. Nothing of your
   file goes with it: not its contents, not its name and not a password. You choose the downloaded file again on the new page.
 </p>
