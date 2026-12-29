@@ -996,6 +996,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
           layout={pages ? 'grid' : 'rows'}
           onMove={onMove}
           total={pageMoves ? filePages : undefined}
+          noPictures={words.noPictures}
           turns={turns}
           onRemove={removeFile}
           onMoved={(title, place, of) => setAnnouncement(`${title} moved to place ${number(place)} of ${number(of)}.`)}

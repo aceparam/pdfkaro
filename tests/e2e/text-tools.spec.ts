@@ -166,15 +166,19 @@ test.describe('PDF to Markdown', heldTag('pdf-to-markdown'), () => {
 
 test.describe('Text and Markdown to PDF', heldTag('text-to-pdf'), () => {
   test('text: a PDF on the paper chosen; a file with other letters names them and makes nothing', async ({ page }) => {
+    // A file turned away leaves its notice with the one way on.
+    const another = () => page.getByRole('button', { name: 'Choose another file' }).click();
     await open(page, '/text-to-pdf');
     await expect(picker(page)).toHaveAttribute('accept', /text\/plain.*\.txt/);
     await picker(page).setInputFiles([text('hindi.txt', readFileSync(fixture('text/hindi.txt')))]);
     await expect(page.getByRole('heading', { name: /^hindi\.txt holds characters this tool cannot write yet: .*न.*, .*म.*, .*स/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Convert and download' })).toHaveCount(0);
+    await another();
     await picker(page).setInputFiles([text('old.txt', readFileSync(fixture('text/latin1.txt')))]);
     await expect(page.getByText('It may be saved in an older encoding.').first()).toBeVisible({ timeout: 30_000 });
+    await another();
     await picker(page).setInputFiles([pdf('report.pdf', 'text.pdf')]);
-    await expect(page.locator('p:not([role=status])', { hasText: 'report.pdf is not a text file, so it was not added.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'report.pdf is not a text file, so it was not added.' })).toBeVisible();
 
     await picker(page).setInputFiles([text('notes.txt', readFileSync(fixture('text/notes.txt')))]);
     await page.getByRole('radio', { name: 'Letter, 8.5 by 11 inches' }).check({ timeout: 30_000 });

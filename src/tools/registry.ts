@@ -501,6 +501,8 @@ export type ToolWidgetWords = {
    * one text file in the lines of src/widget/report.ts, and the page shows the start of it under Download.
    */
   showsReport?: true;
+  /** For a tool whose files have nothing to draw (its engine's `thumbnails` is 'none'): its rows keep no room for a picture. */
+  noPictures?: true;
   /** Plain notes shown with the result, such as what was not carried over. */
   resultNotes: string[];
   /**
@@ -1621,6 +1623,7 @@ export const tools: Tool[] = [
       unsupportedAdvice: 'It can write English and most Western European languages for now, not other scripts or emoji. Take those characters out, or print the file to PDF from the program that opens it.',
       damagedAdvice: 'It may be saved in an older encoding. Open it in a text editor, save it as UTF-8, and choose it again.',
       listPages: false,
+      noPictures: true,
       actionLabel: 'Convert and download',
       writingLabel: 'Writing the PDF',
       doneHeading: 'Your PDF is ready',

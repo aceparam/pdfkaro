@@ -512,7 +512,7 @@ function asPicked(name: string): { name: string; mimeType: string; buffer: Buffe
 const pickShown = (page: Page) =>
   page
     .locator('astro-island img')
-    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool|Cannot be filled in by this tool|Too large to convert|Cannot be read in this browser|Too many parts to check/))
+    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool|Cannot be filled in by this tool|Too large to convert|Cannot be read in this browser|Holds characters this tool cannot write yet|Too many parts to check/))
     .or(page.getByLabel(/^Password for /))
     .or(page.getByRole('status').filter({ hasText: /is not a|is a HEIC photo/ }))
     .or(page.locator('p:not([role=status])', { hasText: /is already .+ or smaller, so there is nothing to do here/ }))

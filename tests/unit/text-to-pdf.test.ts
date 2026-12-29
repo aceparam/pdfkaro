@@ -175,7 +175,8 @@ describe('Text and Markdown to PDF', () => {
       expect(startsAsText(file)).toBe(true);
       expect(await inspect(file, undefined, tools)).toEqual({ kind: 'ready', pages: 1 });
     }
-    // Latin-1 bytes are not UTF-8.
+    // Latin-1 bytes are not UTF-8: taken by the picker, so that the reading can say what to do, and refused there.
+    expect(startsAsText(Uint8Array.from([0x63, 0xe9, 0x20]))).toBe(true);
     expect(await inspect(Uint8Array.from([0x63, 0xe9, 0x20]), undefined, tools)).toEqual({ kind: 'damaged' });
     await expect(make(Uint8Array.from([0x63, 0xe9, 0x20]), 'text')).rejects.toThrow('not text');
   });

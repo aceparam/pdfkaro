@@ -23,15 +23,12 @@ export function decodeText(bytes: Uint8Array): string | undefined {
 }
 
 /**
- * Whether a file's first bytes read as text: no control characters but tab, line ends and form feed, and nothing that
- * is not its encoding. `stream` allows the last character to be cut short, as the first bytes of a longer file can be.
+ * Whether a file's first bytes read as text: no control characters but tab, line ends, form feed and escape. Text in
+ * an older encoding passes, so the engine can say what to do about it, whether its first such letter comes early or
+ * late; its reading of the whole file is strict (`decodeText`).
  */
 export function startsAsText(firstBytes: Uint8Array): boolean {
-  try {
-    const text = new TextDecoder(encodingOf(firstBytes), { fatal: true }).decode(firstBytes, { stream: true });
-    // eslint-disable-next-line no-control-regex -- finding control characters is the point
-    return !/[\u0000-\u0008\u000B\u000E-\u001A\u001C-\u001F]/.test(text);
-  } catch {
-    return false;
-  }
+  const text = new TextDecoder(encodingOf(firstBytes)).decode(firstBytes, { stream: true });
+  // eslint-disable-next-line no-control-regex -- finding control characters is the point
+  return !/[\u0000-\u0008\u000B\u000E-\u001A\u001C-\u001F]/.test(text);
 }

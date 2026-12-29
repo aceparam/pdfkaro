@@ -25,7 +25,7 @@ A file holding a character the standard fonts cannot draw SHALL be turned away w
 
 ### Requirement: Text files are known by their content
 
-A file SHALL be accepted when its first bytes read as UTF-8, or as UTF-16 with its mark, whatever its name. One in another encoding SHALL be turned away with advice to save it as UTF-8. (SPEC.md: Privacy, limits and security)
+A file SHALL be accepted when its first bytes read as text and as no other kind of file, whatever its name. One that is not UTF-8, or UTF-16 with its mark, SHALL be turned away with advice to save it as UTF-8. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: A PDF named notes.txt
 

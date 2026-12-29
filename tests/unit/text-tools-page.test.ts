@@ -59,3 +59,13 @@ describe('a tool whose files have nothing to draw', () => {
     expect(drawSet({} as never)).toEqual(['pdfjs']);
   });
 });
+
+describe('rows with no picture', () => {
+  it('are asked for by exactly the tools whose engine draws none', async () => {
+    const { tools } = await import('../../src/tools/registry');
+    for (const tool of tools) {
+      const engine = (await import(`../../src/engines/tools/${tool.id}.ts`)) as EngineModule;
+      expect(tool.widget?.noPictures === true, tool.id).toBe(engine.thumbnails === 'none');
+    }
+  });
+});
