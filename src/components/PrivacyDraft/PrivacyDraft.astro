@@ -101,6 +101,23 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
     kept. Signature data stays in the file. Scripts and submit buttons stay too: opened in a PDF reader that runs them, the form can send its answers where it says.
   </p>
 )}
+{/* Draft words for the owner (add-details-tools, design decisions 5, 6 and 7): tied to tests/unit/edit-metadata.test.ts, edit-bookmarks.test.ts and remove-metadata.test.ts. */}
+{shows('edit-metadata') && (
+  <p>
+    Edit metadata puts the title, author, subject and keywords in its boxes into the new file, in both places a PDF keeps them. The dates and the names of the programs that made the file stay in it. The
+    longer record (XMP) is replaced by a short one that holds only those four details.
+  </p>
+)}
+{shows('edit-bookmarks') && (
+  <p>In Edit bookmarks, a title you empty is taken out of the new file. The rest of the file, with its title, author and other details, stays.</p>
+)}
+{shows('remove-metadata') && (
+  <p>
+    Remove metadata takes out the title, author, subject, keywords, dates and program names, every longer record (XMP), the old file’s ID, stored page thumbnails, data programs keep with a page, and
+    camera details and places in most JPG pictures. It does not take out what the pages show, comments and form fields with any names and dates in them, bookmarks, tags, scripts, attached files with
+    their own details, or details inside other kinds of picture. The new file’s name still holds the old one.
+  </p>
+)}
 <p>
   Pictures from PDF to JPG and PDF to PNG hold only the drawn page, with what was typed in its form fields as the page shows it, and no title, author or date. Image to PDF copies no details of your
   pictures, such as the camera, date or place, into the PDF.
@@ -186,6 +203,13 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
   Watermark asks for the text to draw. Sign PDF asks for your name, a drawing of your signature or a picture of it. What you give goes to the tool’s worker with the job, as your file does, and is drawn into
   the new file. In Sign PDF, only the way you chose goes with the job.
 </p>
+{/* Draft words for the owner (add-details-tools, design decisions 3 and 4): tied to src/widget/options.ts (a hidden text is not sent) and tests/e2e/details-tools.spec.ts (nothing sent). */}
+{shows('header-footer') && (
+  <p>Header and footer asks for the line to put at the top, the bottom or both. Only the lines for the places you chose go with the job, to the tool’s worker, and they are drawn into the new file.</p>
+)}
+{shows('bates-numbering') && (
+  <p>Bates numbering asks for the first number, with any letters before it. It goes with the job to the tool’s worker, and the numbers are drawn into the new file.</p>
+)}
 {/* Draft words for the owner (add-edit-pdf, design decision 6; add-page-placement decision 7, add-placement-contents decision 3): tied to src/widget/state.ts and tests/unit/state.test.ts, and tests/e2e/edit-pdf.spec.ts (nothing sent, kept and forgotten). */}
 {shows('edit-pdf') && (
   <p>
@@ -214,6 +238,21 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
     when the file is read again, and when you leave the page, with one exception: after the new file is made, if you go back to a
     file that has a password and type its password again, and it is the same form, your answers are kept. The page asks your browser not to remember or suggest answers, but some browsers may still offer details they have saved, which may be copied to
     your browser account. When an answer cannot be used, the page may name up to three of its characters, on the page only.
+  </p>
+)}
+{/* Draft words for the owner (add-details-tools, design decisions 5 and 6): the shared form list's own facts, as for Fill a form. */}
+{shows('edit-metadata') && (
+  <p>
+    Edit metadata shows the title, author, subject and keywords your file has now. They are read in the tool’s worker and are not sent anywhere. The page keeps the details you type through Cancel, a failed
+    job, “Go back to your file” and after the new file is made. It forgets them when you press “Start again”, when you replace the file, when the file is read again and when you leave the page, with one
+    exception: if you go back to a file that has a password and type its password again, they are kept.
+  </p>
+)}
+{shows('edit-bookmarks') && (
+  <p>
+    Edit bookmarks shows the titles of your file’s bookmarks. They are read in the tool’s worker and are not sent anywhere. The page keeps the titles you type through Cancel, a failed job, “Go back to
+    your file” and after the new file is made. It forgets them when you press “Start again”, when you replace the file, when the file is read again and when you leave the page, with one exception: if you
+    go back to a file that has a password and type its password again, they are kept.
   </p>
 )}
 
@@ -279,6 +318,13 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 {shows('repair-pdf') && (
   <p>
     On the Repair PDF page, how many times your browser asks for the program that writes PDFs can tell {host.name} whether your file could be read in the usual way, and roughly how many parts it holds.
+  </p>
+)}
+{/* Draft words for the owner (add-details-tools, design decision 7): the qpdf instance count of a job follows its batches of JPG pictures. */}
+{shows('remove-metadata') && (
+  <p>
+    On the Remove metadata page, how many times your browser asks for the program that writes PDFs during a job can tell {host.name} roughly how much JPG picture data your file holds. Nothing of the
+    pictures goes with it.
   </p>
 )}
 {/* Draft words for the owner (add-flatten-pdf, design decision 13 and "As built: stage 2, round 3", owner question 10): the qpdf instance count at read time (five for every file read as ready, also one Flatten's own bounds turn away; one for a file the shared reading calls damaged, waiting for its password or too large inside to check, fix-page-tree-counts, tests/unit/flatten-pdf.test.ts "qpdf instances at read time") and in a job (seven, or four with nothing to flatten), and starting a job. */}

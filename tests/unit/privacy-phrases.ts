@@ -23,4 +23,9 @@ export const privacyPhrases: Record<string, readonly string[]> = {
   'extract-images': ['Extract images', 'exactly one picture this tool copies'],
   'fill-pdf-form': ['Fill a form', 'form answer', 'field names', 'your answers'],
   'edit-pdf': ['Edit PDF', 'where you place things', 'whiteout', 'each item', 'one page large'],
+  'edit-metadata': ['Edit metadata', 'only those four details'],
+  'header-footer': ['Header and footer', 'at the top, the bottom or both'],
+  'bates-numbering': ['Bates numbering', 'the first number'],
+  'edit-bookmarks': ['Edit bookmarks', 'your file’s bookmarks'],
+  'remove-metadata': ['Remove metadata', 'how much JPG picture data'],
 };

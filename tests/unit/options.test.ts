@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
+import { hasRefusedCharacter } from '../../src/widget/form-limits';
 import { tools, type DrawingOption, type NewPasswordOption, type PictureOption, type TextOption, type ToolOption } from '../../src/tools/registry';
 import {
   acceptedDrawing,
@@ -156,12 +157,14 @@ describe('a test entry with a choice', () => {
 describe('the accepted values of an option', () => {
   const values = { 'test-options': { position: ['bottom-centre', 'bottom-right', 'top-right'] } };
 
-  it("lists Resize pages' two papers, Add page numbers' six places and Sign PDF's three choices, and no other tool", () => {
+  it("lists Resize pages' two papers, Add page numbers' six places and Sign PDF's three choices, Header and footer's three and Bates numbering's one, and no other tool", () => {
     const six = ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'];
     expect(optionValues).toEqual({
       'resize-pdf': { paper: ['a4', 'letter'] },
       'add-page-numbers': { position: six },
       'sign-pdf': { source: ['type', 'draw', 'picture'], page: ['last', 'first', 'every'], position: six },
+      'header-footer': { where: ['header', 'footer', 'both'], headerPlace: ['left', 'centre', 'right'], footerPlace: ['left', 'centre', 'right'] },
+      'bates-numbering': { position: six },
     });
     expect(acceptedValue('sign-pdf', 'source', 'draw')).toBe('draw');
     expect(acceptedValue('sign-pdf', 'source', 'Draw it')).toBeUndefined();
@@ -346,8 +349,13 @@ describe('what is wrong with a text', () => {
 });
 
 describe('a tool\'s own rule for a text, and what its engine takes', () => {
-  it("lists Watermark's text and Sign PDF's name, each 50 characters of the standard fonts", () => {
-    expect(optionTexts).toEqual({ 'watermark-pdf': { text: { maxLength: 50, characters: 'standard-font' } }, 'sign-pdf': { name: { maxLength: 50, characters: 'standard-font' } } });
+  it("lists Watermark's text and Sign PDF's name, each 50 characters of the standard fonts, Header and footer's two texts and Bates numbering's first number", () => {
+    expect(optionTexts).toEqual({
+      'watermark-pdf': { text: { maxLength: 50, characters: 'standard-font' } },
+      'sign-pdf': { name: { maxLength: 50, characters: 'standard-font' } },
+      'header-footer': { header: { maxLength: 100, characters: 'standard-font' }, footer: { maxLength: 100, characters: 'standard-font' } },
+      'bates-numbering': { first: { maxLength: 40, characters: 'standard-font', endsWithDigit: true } },
+    });
     expect(acceptedText('sign-pdf', 'name', ' Łukasz ')).toBeUndefined();
     expect(acceptedText('sign-pdf', 'name', ' Zoë Ångström-Núñez ')).toBe('Zoë Ångström-Núñez');
     expect(textRule('watermark-pdf', 'text')).toEqual({ maxLength: 50, characters: 'standard-font' });
@@ -1918,5 +1926,40 @@ describe('pictures for placed items (add-placement-pictures)', async () => {
     expect(picturesToReread({ pictures: { picture: { name: 'a', size: 1, status: 'reading' } }, itemPictures: { 'item-1': entry('reading'), 'item-2': ready() } })).toEqual(['picture', 'item-1']);
     expect(rereadPicture(entry('reading'), true, 0, true)).toBe('read-again');
     expect(rereadPicture(entry('reading'), true, 2, true)).toBe('damaged');
+  });
+});
+
+describe('the shared rules of add-details-tools', () => {
+  it("'any-letters' refuses exactly what a form's texts refuse, on every code point", () => {
+    const rule = characterRules['any-letters'];
+    const differ: string[] = [];
+    for (let point = 0; point <= 0x10ffff; point += 1) if (rule.has(point) === hasRefusedCharacter(String.fromCodePoint(point))) differ.push(point.toString(16));
+    expect(differ).toEqual([]);
+    for (const letter of 'अతع中é') expect(rule.has(letter.codePointAt(0)!)).toBe(true);
+    for (const point of [0, 9, 10, 0x202e, 0x2066]) expect(rule.has(point)).toBe(false);
+  });
+
+  it('a text that must end with a number says so, after an empty one and before nothing else', () => {
+    const rule = textRule('bates-numbering', 'first')!;
+    const option = tools.find((tool) => tool.id === 'bates-numbering')!.widget!.options![0] as TextOption;
+    expect(textProblem('', rule)).toEqual({ kind: 'empty' });
+    expect(textProblem('ABC', rule)).toEqual({ kind: 'no-digit' });
+    expect(textProblem('ABC000123', rule)).toBeNull();
+    expect(acceptedText('bates-numbering', 'first', ' ABC1 ')).toBe('ABC1');
+    // An Eastern digit is not counted on from, so it is refused by the character rule.
+    expect(textProblem('ABC१', rule)).toMatchObject({ kind: 'characters' });
+    expect(textSentence(option, rule, { kind: 'no-digit' })).toBe('End this text with a number, such as ABC000123.');
+    expect(acceptedText('bates-numbering', 'first', 'ABC')).toBeUndefined();
+    // The other texts are as before: none asks for a number.
+    expect(textProblem('ABC', textRule('watermark-pdf', 'text')!)).toBeNull();
+  });
+
+  it('a condition with several values shows the option at each of them, and sends only what is shown', () => {
+    const options = tools.find((tool) => tool.id === 'header-footer')!.widget!.options!;
+    const keys = (where?: string) => shownOptions(options, where ? { where } : {}).map((option) => option.key);
+    expect(keys()).toEqual(['where', 'header', 'headerPlace']);
+    expect(keys('footer')).toEqual(['where', 'footer', 'footerPlace']);
+    expect(keys('both')).toEqual(['where', 'header', 'headerPlace', 'footer', 'footerPlace']);
+    expect(optionsToSend(options, { where: 'footer', header: 'SECRET', footer: 'Page foot' })).toEqual({ where: 'footer', footer: 'Page foot', footerPlace: 'centre' });
   });
 });
