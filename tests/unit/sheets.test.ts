@@ -278,10 +278,10 @@ describe('what stops it', () => {
     expect(performance.now() - start).toBeLessThan(20_000);
   }, 60_000);
 
-  it('2,000 pages sharing one list of 2,000 streams: stopped before the list is read for each page', async () => {
-    const kids = Array.from({ length: 2000 }, (_, index) => `${5 + index} 0 R`).join(' ');
+  it('500 pages sharing one list of 4,500 streams: stopped before the list is read for each page', async () => {
+    const kids = Array.from({ length: 500 }, (_, index) => `${5 + index} 0 R`).join(' ');
     const page = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Contents 3 0 R >>';
-    const file = pdf(['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Count 2000 /Kids [${kids}] >>`, `[${'4 0 R '.repeat(2000)}]`, stream(''), ...Array.from({ length: 2000 }, () => page)]);
+    const file = pdf(['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Count 500 /Kids [${kids}] >>`, `[${'4 0 R '.repeat(4500)}]`, stream(''), ...Array.from({ length: 500 }, () => page)]);
     const start = performance.now();
     await expect(sheets(file)).rejects.toBeInstanceOf(OutputLimit);
     expect(performance.now() - start).toBeLessThan(20_000);

@@ -354,7 +354,7 @@ test.describe('Interleave two scans', heldTag('interleave-pdf'), () => {
     await openPage(page, slug);
     await picker(page).setInputFiles([fixture('text.pdf'), fixture('damaged-xref.pdf')]);
     await expect(page.getByRole('heading', { name: 'damaged-xref.pdf is damaged and cannot be read.' })).toBeVisible({ timeout: 30000 });
-    await expect(page.getByRole('button', { name: action })).not.toBeEnabled();
+    await expect(page.getByRole('button', { name: action })).toHaveCount(0);
     await expectWords(await (await request.get(slug)).text(), ['Are my files uploaded?', 'Why is the second file read from its last page?', 'fronts-interleaved.pdf']);
   });
 

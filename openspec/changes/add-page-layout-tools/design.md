@@ -26,3 +26,4 @@ Every count a file controls is bounded before it is used: streams a page lists, 
 - Several blank pages in a row need several runs.
 - A page keeps its size limits as qpdf reads them: a page more than 1e12 points away stops the job.
 - Not checked by hand yet: printing on paper, folding, Acrobat Reader, Preview and Safari.
+- Time grows faster than the page count in Insert blank pages and Interleave: in Node, 1,000 blanks in 12,000 pages took 17 s, and two files of 12,000 pages 44 s (0.36 GB). A 110 MB file of few pages takes under 2 s in every tool here, with a peak of 1.2 to 1.6 GB of memory in Node. A booklet takes 10 s from 16,000 pages and 98 s from 120,000 (1.17 GB). Insert blank pages did not finish on 120,000 pages in eight minutes: the wait is qpdf choosing pages, as in the other page tools, whose notice above 20,000 pages this page shows.

@@ -56,6 +56,7 @@ const lateSources = [
   { what: 'the page reading and page update steps (pages.ts)', path: join('src', 'engines', 'pages.ts') },
   // shrink.ts's one sentence moved to picture.ts with encodeJpeg, so qpdf's lossless options it alone holds stand in.
   { what: 'the picture steps that make pictures smaller (shrink.ts)', path: join('src', 'engines', 'shrink.ts'), markers: ['--recompress-flate', '--remove-unreferenced-resources=yes'] },
+  { what: 'the step that puts pages on sheets (sheets.ts)', path: join('src', 'engines', 'sheets.ts') },
   { what: 'the content reader (content.ts)', path: join('src', 'engines', 'content.ts') },
   // The decoder holds no sentence of its own; the step name only it spells stands in (the filter check at reading spells
   // the filter names too, fix-filter-chains).
