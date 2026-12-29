@@ -630,9 +630,10 @@ export function readyKey(state: Pick<State, 'files'>): string {
  * main button, the file's line or summary) or on the page body, so a visitor who went elsewhere
  * while a large file was read is left there.
  *
- * Built for a tool that takes one file. In a tool of several files, adding a file or "Leave this
- * file out" (which puts focus on the summary) gives a new key with focus still free, so focus would
- * move to the options again: the change that first gives such a tool options must handle that.
+ * Built for a tool that takes one file and lists it as a row. The workspace never asks for a tool of several
+ * files (adding a file, or "Leave this file out", gives a new key with focus still free, so focus would move to
+ * the options each time) or for one that lists pages (its options come after every page): focus stays on the
+ * file's line or the summary there.
  */
 export function focusMovesToOptions(hasOptions: boolean, keyNow: string, keyBefore: string, focusIsFree: boolean): boolean {
   return hasOptions && keyNow !== '' && keyNow !== keyBefore && focusIsFree;

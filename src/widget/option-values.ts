@@ -10,6 +10,10 @@ import type { FieldCharacterRule } from './form-limits';
 /** Each tool's accepted values for each option, by tool id and option key. */
 export const optionValues: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
   'resize-pdf': { paper: ['a4', 'letter'] },
+  'add-blank-pages': { first: ['no', 'yes'] },
+  'pages-per-sheet': { count: ['2', '4', '6', '9'], paper: ['a4', 'letter'] },
+  'pdf-booklet': { paper: ['a4', 'letter'] },
+  'interleave-pdf': { second: ['last-first', 'first-first'] },
   'add-page-numbers': { position: ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'] },
   'sign-pdf': {
     source: ['type', 'draw', 'picture'],

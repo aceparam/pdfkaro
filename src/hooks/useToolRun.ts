@@ -778,7 +778,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const resultPageCount = useCallback((): number | undefined => {
     const rules = words.itemToggle ? toggleRules[words.itemToggle.kind] : undefined;
     const listed = totals(stateRef.current).pages;
-    if (rules?.resultPages) return rules.resultPages(listed, stateRef.current.marks);
+    if (rules?.resultPages) return rules.resultPages(listed, stateRef.current.marks, stateRef.current.choices);
     return words.resultPages === 'none' ? undefined : listed;
   }, [words.itemToggle, words.resultPages]);
 

@@ -12,7 +12,7 @@ import { countOpening, readPdf } from '../../src/engines/inspect';
 import { OpeningAllowance, openingBudget, readingOpenings } from '../../src/engines/opening';
 import { OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import type { EngineModule, EngineTools } from '../../src/engines/types';
-import { allTools, engineIds, options } from './engine-loads-helpers';
+import { allTools, engineIds, options, takesTwo } from './engine-loads-helpers';
 import { a6, basePlain, buildPdf, dictShape, MiB, objstm, rc4V4A5, unitsOf } from './opening-helpers';
 import { inspect as repairInspect } from '../../src/engines/tools/repair-pdf';
 import { damagedCopy } from './repair-helpers';
@@ -265,7 +265,7 @@ describe('every job on a file over its count', () => {
   it.each(pdfIds)('%s stops before any qpdf call opens the file', async (id) => {
     const engine = (await import(`../../src/engines/tools/${id}.ts`)) as EngineModule;
     const { tools, calls } = capturing();
-    const files = id === 'merge-pdf' ? [fixture('text.pdf'), a6()] : [a6()];
+    const files = takesTwo(id) ? [fixture('text.pdf'), a6()] : [a6()];
     const error = await engine.run(files, { ...options[id]!(1), passwords: [] }, () => {}, tools).then(
       () => undefined,
       (failure: Error) => failure,

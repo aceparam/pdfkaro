@@ -156,10 +156,14 @@ describe('a test entry with a choice', () => {
 describe('the accepted values of an option', () => {
   const values = { 'test-options': { position: ['bottom-centre', 'bottom-right', 'top-right'] } };
 
-  it("lists Resize pages' two papers, Add page numbers' six places and Sign PDF's three choices, and no other tool", () => {
+  it("lists the page layout tools' choices, Add page numbers' six places and Sign PDF's three choices, and no other tool", () => {
     const six = ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'];
     expect(optionValues).toEqual({
       'resize-pdf': { paper: ['a4', 'letter'] },
+      'add-blank-pages': { first: ['no', 'yes'] },
+      'pages-per-sheet': { count: ['2', '4', '6', '9'], paper: ['a4', 'letter'] },
+      'pdf-booklet': { paper: ['a4', 'letter'] },
+      'interleave-pdf': { second: ['last-first', 'first-first'] },
       'add-page-numbers': { position: six },
       'sign-pdf': { source: ['type', 'draw', 'picture'], page: ['last', 'first', 'every'], position: six },
     });

@@ -74,6 +74,9 @@ function formAnswers(outcome: InspectOutcome | undefined): Record<string, unknow
   return { answers: [[at, value]], fieldCount: outcome.fields.length, formKey: outcome.formKey };
 }
 
+/** Whether a tool's job needs two files: these tests give it a second one. */
+export const takesTwo = (id: string): boolean => id === 'merge-pdf' || id === 'interleave-pdf';
+
 /** A valid option set for each tool's job, from the page count its reading gave (1 when it gave none), and for a form tool its reading. */
 export const options: Record<string, (pages: number, outcome?: InspectOutcome) => Record<string, unknown>> = {
   'merge-pdf': () => ({}),
@@ -84,6 +87,10 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'rotate-pdf': () => ({ turns: { all: 1, pages: [] } }),
   'crop-pdf': () => ({}),
   'resize-pdf': () => ({ paper: 'letter' }),
+  'add-blank-pages': () => ({ first: 'no', after: [1] }),
+  'pages-per-sheet': () => ({ count: '2', paper: 'a4' }),
+  'pdf-booklet': () => ({ paper: 'a4' }),
+  'interleave-pdf': () => ({ second: 'last-first' }),
   'compress-pdf': () => ({}),
   'compress-to-target': () => ({ target: '100kb' }),
   'grayscale-pdf': () => ({}),
@@ -163,8 +170,8 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
     } else {
       passesCheck({ kind: 'ready', pages: 0 }, name);
     }
-    const files = id === 'merge-pdf' ? [bytes.slice(), read(fixtureDir, 'text.pdf')] : [bytes.slice()];
-    const passwords = id === 'merge-pdf' ? [given, undefined] : [given];
+    const files = takesTwo(id) ? [bytes.slice(), read(fixtureDir, 'text.pdf')] : [bytes.slice()];
+    const passwords = takesTwo(id) ? [given, undefined] : [given];
     problems.push(...(await step(rows, id, 'run', name, engine.loads.job, async (tools) => runOutcome(await engine.run(files, { ...options[id]!(pages, readOutcome), passwords }, () => {}, tools)))));
   }
   if (engine.inspectPicture) {

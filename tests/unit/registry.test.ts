@@ -270,14 +270,14 @@ describe('Rotate PDF', () => {
 describe('Images to PDF', () => {
   const tool = tools.find((each) => each.id === 'images-to-pdf')!;
 
-  it('is one tool with three pages under Convert to PDF, taking JPG and PNG, after Resize pages', () => {
+  it('is one tool with three pages under Convert to PDF, taking JPG and PNG, after the page layout tools', () => {
     expect(tool).toMatchObject({ group: 'to-pdf', runsIn: 'browser', phase: 1, accepts: ['image/jpeg', 'image/png'] });
     expect(tool.pages.map((page) => page.slug)).toEqual(['jpg-to-pdf', 'png-to-pdf', 'image-to-pdf']);
     expect(tool.pages.map((page) => page.name)).toEqual(['JPG to PDF', 'PNG to PDF', 'Image to PDF']);
     for (const page of tool.pages) expect(page.accepts).toBeUndefined();
     const ids = tools.map((each) => each.id);
     // At /image2pdf's catalogue row, the last of "Organise pages", so after Resize pages (/resize-pdf).
-    expect(ids.indexOf('images-to-pdf')).toBe(ids.indexOf('resize-pdf') + 1);
+    expect(ids.indexOf('images-to-pdf')).toBe(ids.indexOf('interleave-pdf') + 1);
     expect(tool.related).toEqual(['merge-pdf', 'compress-pdf', 'pdf-to-jpg', 'rotate-pdf', 'rearrange-pdf-pages']);
   });
 
@@ -463,8 +463,8 @@ describe('Resize pages', () => {
 
   it('names resizing in the "Organise pages" hub words', () => {
     const group = groups.find((each) => each.id === 'organise')!;
-    expect(group.description).toBe('Combine, split, copy out, remove, reorder, turn, crop and resize the pages of a PDF, in your browser. Files stay on your device and are not uploaded.');
-    expect(group.sentence).toBe('Tools that combine, split, reorder, crop and resize the pages of a PDF.');
+    expect(group.description).toBe('Combine, split, reorder, turn, crop and resize PDF pages, or lay them out to print, in your browser. Files stay on your device and are not uploaded.');
+    expect(group.sentence).toBe('Tools that combine, split, reorder, crop and resize the pages of a PDF, add blank ones, or lay them out to print.');
     expect(group.claimsDevice).toBe(true);
   });
 });
@@ -1868,8 +1868,8 @@ describe('options', () => {
     );
   });
 
-  it("fail when an option key is one the page's items send: cuts, pages, turns or order", () => {
-    expect([...itemKeys].sort()).toEqual(['cuts', 'order', 'pages', 'turns']);
+  it("fail when an option key is one the page's items send: after, cuts, pages, turns or order", () => {
+    expect([...itemKeys].sort()).toEqual(['after', 'cuts', 'order', 'pages', 'turns']);
     for (const key of itemKeys) {
       expect(optionProblems(entry([{ ...position, key }]), { 'test-options': { [key]: values['test-options']!.position! } })).toContain(
         `${key}: the key is one the page's items send`,
@@ -3160,6 +3160,10 @@ describe('next steps', () => {
       'edit-pdf': ['sign-pdf', 'compress-pdf', 'protect-pdf'],
       'protect-pdf': ['compress-pdf'],
       'unlock-pdf': ['compress-pdf', 'merge-pdf', 'split-pdf'],
+      'add-blank-pages': ['add-page-numbers-to-pdf', 'compress-pdf', 'merge-pdf'],
+      'pages-per-sheet': ['compress-pdf', 'add-page-numbers-to-pdf', 'merge-pdf'],
+      'pdf-booklet': ['compress-pdf', 'protect-pdf'],
+      'interleave-pdf': ['rearrange-pdf-pages', 'delete-pdf-pages', 'compress-pdf'],
     });
   });
 
@@ -3216,5 +3220,39 @@ describe('next steps', () => {
     expect(problemsOf(byId('extract-images'), unpublished)).toEqual([
       'extract-images extract-images-from-pdf: gives a picture but does not name a published Image to PDF',
     ]);
+  });
+});
+
+describe('the page layout tools (add-page-layout-tools)', () => {
+  const tool = (id: string) => tools.find((each) => each.id === id)!;
+  const ids = ['add-blank-pages', 'pages-per-sheet', 'pdf-booklet', 'interleave-pdf'];
+
+  it('are the last four of "Organise pages", in catalogue order, each held back with one page', () => {
+    const order = tools.map((each) => each.id);
+    expect(order.slice(order.indexOf('resize-pdf') + 1, order.indexOf('resize-pdf') + 5)).toEqual(ids);
+    for (const id of ids) expect(tool(id)).toMatchObject({ group: 'organise', runsIn: 'browser', phase: 3, held: true });
+    expect(ids.map((id) => tool(id).pages.map((page) => page.slug))).toEqual([['add-pages-to-pdf'], ['pdf-pages-per-sheet'], ['pdf-booklet'], ['alternate-mix-pdf']]);
+  });
+
+  it('start with choices that work, but for blank pages, where the visitor must choose a place', () => {
+    const initial = (id: string) => Object.fromEntries(tool(id).widget!.options!.map((option) => [option.key, 'initial' in option ? option.initial : undefined]));
+    expect(ids.map(initial)).toEqual([{ first: 'no' }, { count: '2', paper: 'a4' }, { paper: 'a4' }, { second: 'last-first' }]);
+    expect(tool('add-blank-pages').widget!.itemToggle).toEqual({ kind: 'blank-after', label: 'Blank page after' });
+  });
+
+  it('only Interleave has a most-files rule: exactly two', () => {
+    expect(tools.filter((each) => each.widget?.maxFiles).map((each) => each.id)).toEqual(['interleave-pdf']);
+    expect(tool('interleave-pdf').widget).toMatchObject({ minFiles: 2, maxFiles: { count: 2 }, multiple: true, itemControls: true });
+  });
+
+  it('say what is lost and how to print', () => {
+    for (const id of ['pages-per-sheet', 'pdf-booklet']) {
+      const notes = tool(id).widget!.resultNotes.join(' ');
+      expect(notes).toContain('Links, bookmarks and accessibility tags are not kept.');
+      expect(notes).toContain('A redaction mark that was never applied is also left out');
+    }
+    expect(tool('pdf-booklet').widget!.resultNotes[0]).toContain('flip on the short edge');
+    expect(tool('interleave-pdf').widget!.resultNotes[0]).toContain('the rest of its pages are at the end');
+    for (const id of ids) expect(tool(id).widget!.resultNotes.join(' ')).toContain('no password and no restrictions');
   });
 });

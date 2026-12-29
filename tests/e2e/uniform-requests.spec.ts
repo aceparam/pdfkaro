@@ -217,6 +217,29 @@ const inputs: Record<string, Input[]> = {
     { label: 'text.pdf (already A4; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
     { label: 'text.pdf with Letter chosen', files: ['text.pdf'], paper: 'letter', job: true, expect: 'done' },
   ],
+  '/add-pages-to-pdf': [...pdfPicks, lyingTree, ...pdfJobs, { label: 'mixed.pdf (mixed sizes and turns)', files: ['mixed.pdf'], job: true, expect: 'done' }],
+  // The sheet tools read every object, and decode only the drawings of pages with several streams: a form with fields to
+  // draw, every script, such pages, and one drawing named many times.
+  ...Object.fromEntries(
+    ['/pdf-pages-per-sheet', '/pdf-booklet'].map((slug) => [
+      slug,
+      [
+        ...pdfPicks,
+        ...pdfJobs,
+        failingJob,
+        { label: 'form.pdf', files: ['form.pdf'], job: true, expect: 'done' },
+        { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
+        { label: 'one drawing named 7 times on each page', files: [repeatedShared], job: true, expect: 'done' },
+      ] satisfies Input[],
+    ]),
+  ),
+  '/alternate-mix-pdf': [
+    ...pdfPicks,
+    ...asPicks(pdfJobs),
+    { label: 'text.pdf + rich.pdf + images.pdf (one too many: held)', files: ['text.pdf', 'rich.pdf', 'images.pdf'], job: false },
+    { label: 'text.pdf + rich.pdf', files: ['text.pdf', 'rich.pdf'], job: true, expect: 'done' },
+    { label: 'text.pdf + password.pdf with its password', files: ['text.pdf', 'password.pdf'], password, job: true, expect: 'done' },
+  ],
   ...targetPages,
   // Grayscale reads every object and the drawing streams in raw batches: a JPEG 2000 picture left as it is (a file
   // given for its CMYK colours), a file with nothing to turn grey, a form, every script, and the page-reading cap failing.
@@ -410,6 +433,7 @@ async function phase(log: HostLog, from: number, expected: string[], limitMs: nu
 async function getReady(page: Page, slug: string, input: Input): Promise<void> {
   if (slug === '/extract-pdf-pages') await page.getByRole('button', { name: 'Take page 1', exact: true }).click();
   if (slug === '/delete-pdf-pages') await page.getByRole('button', { name: 'Delete page 1', exact: true }).click();
+  if (slug === '/add-pages-to-pdf') await page.getByRole('button', { name: 'Blank page after page 1', exact: true }).click();
   if (slug === '/rotate-pdf') await page.getByRole('button', { name: 'Turn page 1 right', exact: true }).click();
   if (slug === '/watermark-pdf') await page.getByRole('textbox', { name: 'Watermark text' }).fill(typedText);
   if (slug === '/resize-pdf' && input.paper === 'letter') await page.getByRole('radio', { name: 'Letter, 8.5 by 11 inches', exact: true }).check();

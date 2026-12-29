@@ -11,7 +11,7 @@ import { countJob, spendOpening } from '../../src/engines/inspect';
 import { OpeningAllowance } from '../../src/engines/opening';
 import type { Qpdf } from '../../src/engines/qpdf';
 import type { EngineModule, EngineTools, InspectOutcome } from '../../src/engines/types';
-import { allTools, engineIds, options } from './engine-loads-helpers';
+import { allTools, engineIds, options, takesTwo } from './engine-loads-helpers';
 import { makeQpdf } from './stamp-helpers';
 
 const fixtureDir = join(__dirname, '../fixtures');
@@ -82,7 +82,7 @@ describe('every opening of the visitor\'s bytes spends from the allowance', () =
       });
       expect(reading.openings, `${id} reading ${name}`).toBe(reading.spends);
       const pages = outcome?.kind === 'ready' ? outcome.pages : 1;
-      const list = id === 'merge-pdf' ? [file, file] : [file];
+      const list = takesTwo(id) ? [file, file] : [file];
       const job = await measured(file, (tools) => engine.run(list, { ...options[id]!(pages, outcome), passwords: list.map(() => password) }, () => {}, tools));
       expect(job.openings, `${id} job ${name}`).toBe(job.spends);
     }

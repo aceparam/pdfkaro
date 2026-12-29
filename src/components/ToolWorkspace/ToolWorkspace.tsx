@@ -460,13 +460,15 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     filesReadBefore.current = filesRead;
     const active = document.activeElement;
     const free = active === null || active === document.body || active === mainRef.current || active === summaryRef.current;
-    if (!focusMovesToOptions(showOptions || form !== null, filesRead, before, free)) return;
+    // Not in a tool that lists pages, whose options sit below them, nor in one of several files, where adding a file or
+    // leaving one out would take focus away again each time.
+    if (!focusMovesToOptions((showOptions && words.items !== 'pages' && !words.multiple) || form !== null, filesRead, before, free)) return;
     if (form !== null) (formHasFields ? formHeadingRef : noFieldsRef).current?.focus();
     else if (optionRef.current) optionRef.current.focus();
     else if (placerFocusRef.current) placerFocusRef.current.focus();
     // The placer's chunk has not arrived yet: its add button takes focus as soon as it is drawn.
     else if (hasPlacement) focusPending.current = true;
-  }, [filesRead, showOptions, form, formHasFields, hasPlacement]);
+  }, [filesRead, showOptions, form, formHasFields, hasPlacement, words.items, words.multiple]);
   useEffect(() => {
     if (!Placer || !focusPending.current) return;
     focusPending.current = false;
@@ -736,7 +738,9 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
 
   // The main button: too few files, or, once a page tool's pages are shown, what its toggle kind still needs.
   const tooFew = state.files.length < words.minFiles;
-  const blocked = rules && filePages > 0 ? rules.blocked(filePages, marks) : turnsBlocked;
+  // Too many files, in a tool that takes only so many (Interleave two scans): the button waits, with the tool's sentence.
+  const tooMany = words.maxFiles !== undefined && state.files.length > words.maxFiles.count ? words.maxFiles.sentence : null;
+  const blocked = tooMany ?? (rules && filePages > 0 ? rules.blocked(filePages, marks, state.choices) : turnsBlocked);
   // A form tool's own hold: no fields, nothing to fill, an answer with a problem, or nothing changed. Until its file has
   // been read (no form yet), its main button waits as canRun says.
   const formHoldNow: FormHold | null = formWords && state.form ? formHold(state.form, state.answers, state.answerLengths) : null;
@@ -1103,7 +1107,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
           )}
           {leftOut.length > 0 && <p className={styles.refused}>{leftOutText(leftOut)}</p>}
 
-          {rules && filePages > 0 ? <p className={styles.toggleSummary}>{rules.summary(filePages, marks)}</p> : null}
+          {rules && filePages > 0 ? <p className={styles.toggleSummary}>{rules.summary(filePages, marks, state.choices)}</p> : null}
           {orderLine ? <p className={styles.toggleSummary}>{orderLine}</p> : null}
           {turnLine ? <p className={styles.toggleSummary}>{turnLine}</p> : null}
           {turnLine && filePages > 1 ? (

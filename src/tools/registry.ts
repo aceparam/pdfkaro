@@ -347,7 +347,7 @@ export type FormFieldsWords = {
 };
 
 /** The kinds of per-page toggle. What each means is in src/widget/toggles.ts. */
-export type ToggleKind = 'cut-after' | 'take' | 'drop';
+export type ToggleKind = 'cut-after' | 'take' | 'drop' | 'blank-after';
 
 /**
  * The words and rules a tool's widget uses. Everything here is plain text or
@@ -446,6 +446,11 @@ export type ToolWidgetWords = {
   outputExtension?: NamedExtension;
   /** How many files the tool needs before it can run. */
   minFiles: number;
+  /**
+   * For a tool that takes several files but only so many (Interleave two scans, two): the most it can run with, and the
+   * sentence tied to the main button while more are listed. Left out, any number from `minFiles` up.
+   */
+  maxFiles?: { count: number; sentence: string };
   /** Whether the picker takes several files at once. */
   multiple: boolean;
   /**
@@ -564,8 +569,8 @@ export const groups: Group[] = [
     slug: 'organise-pages',
     title: 'Organise PDF pages - PDFkaro',
     description:
-      'Combine, split, copy out, remove, reorder, turn, crop and resize the pages of a PDF, in your browser. Files stay on your device and are not uploaded.',
-    sentence: 'Tools that combine, split, reorder, crop and resize the pages of a PDF.',
+      'Combine, split, reorder, turn, crop and resize PDF pages, or lay them out to print, in your browser. Files stay on your device and are not uploaded.',
+    sentence: 'Tools that combine, split, reorder, crop and resize the pages of a PDF, add blank ones, or lay them out to print.',
     claimsDevice: true,
     // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
     launchWords: {
@@ -1068,6 +1073,258 @@ export const tools: Tool[] = [
       resultNotes: [
         'Each page is now the paper size you chose, the same way round as before. What is on it is made smaller or larger to fit, keeping its shape, and centred, so a page of another shape has white space at two edges. Pages that were already that size are left as they are.',
         "Text, links, form fields, notes, bookmarks, attached files and the document's details are kept, and links, fields and notes move with the page. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid. The new file has no password and no restrictions, even if the file you chose had them.",
+      ],
+    },
+  },
+  {
+    // Batch A of the page layout tools (add-page-layout-tools). Each blank page is the size and way round of the page
+    // before it; qpdf puts them in, so everything else in the file is left as it was (src/engines/tools/add-blank-pages.ts).
+    id: 'add-blank-pages',
+    group: 'organise',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['rearrange-pdf-pages', 'delete-pdf-pages', 'merge-pdf', 'add-page-numbers-to-pdf', 'pdf-booklet'],
+    nextSteps: ['add-page-numbers-to-pdf', 'compress-pdf', 'merge-pdf'],
+    pages: [
+      {
+        slug: 'add-pages-to-pdf',
+        name: 'Insert blank pages',
+        summary: 'Put blank pages between the pages of a PDF.',
+        title: 'Insert blank pages in a PDF in your browser - PDFkaro',
+        description: 'Put blank pages between the pages of a PDF, or before the first. The file stays on your device and is not uploaded.',
+        heading: 'Insert blank pages in a PDF',
+        sentence: 'Put blank pages where you choose in a PDF. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Insert and download',
+      writingLabel: 'Writing the new file',
+      doneHeading: 'Your new file is ready',
+      failedHeading: 'The blank pages were not inserted.',
+      tooFewFiles: 'Choose a PDF file to put blank pages in.',
+      outputSuffix: 'blank-pages',
+      minFiles: 1,
+      multiple: false,
+      // The result's page count comes from the toggle kind (src/widget/toggles.ts), not from here.
+      resultPages: 'none',
+      items: 'pages',
+      itemControls: false,
+      itemToggle: { kind: 'blank-after', label: 'Blank page after' },
+      outputs: 'one',
+      // The values are also listed in src/widget/option-values.ts, which the engine reads; toggles.ts reads this key too.
+      options: [
+        {
+          kind: 'choice',
+          key: 'first',
+          legend: 'Blank page before page 1',
+          initial: 'no',
+          choices: [
+            { value: 'no', label: 'No' },
+            { value: 'yes', label: 'Yes' },
+          ],
+        },
+      ],
+      resultNotes: [
+        'Each blank page is the size of the page before it. Your own pages, and their links, form fields, bookmarks and attached files, are kept.',
+        'Page numbers already printed on your pages do not change. A digital signature will no longer be valid. The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // Several pages on one sheet, kept as text and drawings (src/engines/sheets.ts, shared with Booklet).
+    id: 'pages-per-sheet',
+    group: 'organise',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-booklet', 'resize-pdf', 'crop-pdf', 'compress-pdf', 'merge-pdf'],
+    nextSteps: ['compress-pdf', 'add-page-numbers-to-pdf', 'merge-pdf'],
+    pages: [
+      {
+        slug: 'pdf-pages-per-sheet',
+        name: 'Pages per sheet',
+        summary: 'Put 2, 4, 6 or 9 pages on each sheet.',
+        title: 'Put several PDF pages on one sheet - PDFkaro',
+        description: 'Put 2, 4, 6 or 9 pages of a PDF on each A4 or Letter sheet. The file stays on your device and is not uploaded.',
+        heading: 'Put several PDF pages on one sheet',
+        sentence: 'Put 2, 4, 6 or 9 pages of a PDF on each sheet of paper. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Make sheets and download',
+      writingLabel: 'Writing the new file',
+      doneHeading: 'Your sheets are ready',
+      failedHeading: 'The sheets were not made.',
+      tooFewFiles: 'Choose a PDF file to put on sheets.',
+      outputSuffix: 'sheets',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and work on the parts.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The values are also listed in src/widget/option-values.ts, which the engine reads.
+      options: [
+        {
+          kind: 'choice',
+          key: 'count',
+          legend: 'Pages on each sheet',
+          initial: '2',
+          choices: [
+            { value: '2', label: '2' },
+            { value: '4', label: '4' },
+            { value: '6', label: '6' },
+            { value: '9', label: '9' },
+          ],
+        },
+        {
+          kind: 'choice',
+          key: 'paper',
+          legend: 'Paper size',
+          initial: 'a4',
+          choices: [
+            { value: 'a4', label: 'A4, 210 by 297 mm' },
+            { value: 'letter', label: 'Letter, 8.5 by 11 inches' },
+          ],
+        },
+      ],
+      resultNotes: [
+        'The pages run left to right, then down. They are not turned into pictures, so text you could select and search before, you still can.',
+        'Links, bookmarks and accessibility tags are not kept. Form fields and notes are drawn as they would print, and can no longer be filled in or opened. A note with no drawing of its own is left out. A redaction mark that was never applied is also left out, so what it was meant to cover shows.',
+        'Attached files are kept. The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // Two pages a side in saddle-stitch order (src/engines/tools/pdf-booklet.ts).
+    id: 'pdf-booklet',
+    group: 'organise',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-pages-per-sheet', 'add-pages-to-pdf', 'rearrange-pdf-pages', 'resize-pdf', 'merge-pdf'],
+    nextSteps: ['compress-pdf', 'protect-pdf'],
+    pages: [
+      {
+        slug: 'pdf-booklet',
+        name: 'Booklet',
+        summary: 'Set out the pages of a PDF to print and fold as a booklet.',
+        title: 'Make a booklet from a PDF in your browser - PDFkaro',
+        description: 'Set out the pages of a PDF two to a side, ready to print, fold and staple. The file stays on your device and is not uploaded.',
+        heading: 'Make a booklet from a PDF',
+        sentence: 'Set out the pages of a PDF to print, fold and staple as a booklet. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Make booklet and download',
+      writingLabel: 'Writing the booklet',
+      doneHeading: 'Your booklet is ready to print',
+      failedHeading: 'The booklet was not made.',
+      tooFewFiles: 'Choose a PDF file to make a booklet from.',
+      outputSuffix: 'booklet',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and work on the parts.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The values are also listed in src/widget/option-values.ts, which the engine reads.
+      options: [
+        {
+          kind: 'choice',
+          key: 'paper',
+          legend: 'Paper size',
+          initial: 'a4',
+          choices: [
+            { value: 'a4', label: 'A4, 210 by 297 mm' },
+            { value: 'letter', label: 'Letter, 8.5 by 11 inches' },
+          ],
+        },
+      ],
+      resultNotes: [
+        'Print on both sides of the paper and choose to flip on the short edge. Keep the sheets in order, then fold the whole stack in half.',
+        'The pages will look out of order on screen. They read in order once folded.',
+        'Links, bookmarks and accessibility tags are not kept. Form fields and notes are drawn as they would print, and can no longer be filled in or opened. A note with no drawing of its own is left out. A redaction mark that was never applied is also left out, so what it was meant to cover shows.',
+        'Attached files are kept. The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // The fronts and the backs of a stack scanned one side at a time, put together page by page: Merge PDF's write in
+    // another order (src/engines/tools/interleave-pdf.ts). The first tool that takes exactly two files.
+    id: 'interleave-pdf',
+    group: 'organise',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['merge-pdf', 'rearrange-pdf-pages', 'delete-pdf-pages', 'rotate-pdf', 'split-pdf'],
+    nextSteps: ['rearrange-pdf-pages', 'delete-pdf-pages', 'compress-pdf'],
+    pages: [
+      {
+        slug: 'alternate-mix-pdf',
+        name: 'Interleave two scans',
+        summary: 'Put scanned fronts and backs together, page by page.',
+        title: 'Interleave two scans in your browser - PDFkaro',
+        description: 'Put a PDF of fronts and a PDF of backs together, page by page. The files stay on your device and are not uploaded.',
+        heading: 'Interleave two scans',
+        sentence: 'Put a PDF of fronts and a PDF of backs together, page by page. Files stay on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose two PDF files',
+      addLabel: 'Add a file',
+      dropHint: 'You can also drop files anywhere on this page, or paste them.',
+      acceptsName: 'a PDF',
+      listNote: 'The first file is the fronts, the second the backs.',
+      actionLabel: 'Interleave and download',
+      writingLabel: 'Writing the new file',
+      doneHeading: 'Your new file is ready',
+      failedHeading: 'The files were not put together.',
+      tooFewFiles: 'Choose two files, the fronts first and then the backs.',
+      outputSuffix: 'interleaved',
+      minFiles: 2,
+      maxFiles: { count: 2, sentence: 'This works on two files. Remove the ones you do not need.' },
+      multiple: true,
+      resultPages: 'sum',
+      items: 'files',
+      itemControls: true,
+      outputs: 'one',
+      // The values are also listed in src/widget/option-values.ts, which the engine reads. Last page first, as a scanner
+      // gives the backs of a stack that was turned over.
+      options: [
+        {
+          kind: 'choice',
+          key: 'second',
+          legend: 'Order of the second file',
+          initial: 'last-first',
+          choices: [
+            { value: 'last-first', label: 'Last page first, as when you turn the stack over to scan the backs' },
+            { value: 'first-first', label: 'First page first' },
+          ],
+        },
+      ],
+      resultNotes: [
+        'The pages take turns: one from the first file, one from the second. If one file had more pages, the rest of its pages are at the end.',
+        'Bookmarks and attachments come from the first file only. The new file has no password and no restrictions, even if a file you chose had them.',
       ],
     },
   },

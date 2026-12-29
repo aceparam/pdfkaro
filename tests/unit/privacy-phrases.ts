@@ -7,6 +7,10 @@
 export const privacyPhrases: Record<string, readonly string[]> = {
   'crop-pdf': ['Crop PDF'],
   'resize-pdf': ['Resize pages to A4 or Letter'],
+  'add-blank-pages': ['Insert blank pages'],
+  'pages-per-sheet': ['Pages per sheet'],
+  'pdf-booklet': ['Booklet'],
+  'interleave-pdf': ['Interleave two scans'],
   'compress-to-target': ['Compress PDF to 100 KB', '200 KB, 500 KB, 1 MB and 2 MB', 'larger than that page’s size', 'whether or not the file reached that size'],
   'grayscale-pdf': ['Grayscale PDF', 'shows colours in grey'],
   'repair-pdf': [

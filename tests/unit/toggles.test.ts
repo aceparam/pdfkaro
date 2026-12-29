@@ -105,3 +105,27 @@ describe('the 20,000-page notice', () => {
     expect(isManyPages(file(120_000, 'reading'))).toBe(false);
   });
 });
+
+describe('the blank-after toggle (Insert blank pages)', () => {
+  const rules = toggleRules['blank-after'];
+  it('has a toggle on every page, the last one too, sends the pages, and draws no cut line', () => {
+    expect(rules.skip(12)).toEqual([]);
+    expect(rules.option([1, 12])).toEqual({ after: [1, 12] });
+    expect(rules.drawsCut).toBe(false);
+  });
+
+  it('holds the main button until a blank page is asked for, by a page or by the choice before page 1', () => {
+    expect(rules.blocked(12, [])).toBe('Choose where at least one blank page goes.');
+    expect(rules.blocked(12, [], { first: 'no' })).toBe('Choose where at least one blank page goes.');
+    expect(rules.blocked(12, [], { first: 'yes' })).toBeNull();
+    expect(rules.blocked(12, [3], { first: 'no' })).toBeNull();
+  });
+
+  it('says where the blank pages go, and counts them into the result', () => {
+    expect(rules.summary(12, [], { first: 'no' })).toBe('No blank pages yet. Press “Blank page after” under a page.');
+    expect(rules.summary(12, [3], { first: 'no' })).toBe('A blank page goes after page 3.');
+    expect(rules.summary(12, [], { first: 'yes' })).toBe('A blank page goes before page 1.');
+    expect(rules.resultPages!(12, [3, 5], { first: 'yes' })).toBe(15);
+    expect(rules.resultPages!(12, [3], { first: 'no' })).toBe(13);
+  });
+});

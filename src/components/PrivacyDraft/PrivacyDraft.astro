@@ -70,6 +70,19 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
     Crop PDF does not remove what it cuts off. It stays in the new file, where anyone who has the file can get it back, and some programs can still find, copy or read aloud the text in it.
   </p>
 )}
+{/* Draft words for the owner (add-page-layout-tools): tied to tests/unit/add-blank-pages.test.ts, interleave-pdf.test.ts and sheets.test.ts ("what the new file still holds"). */}
+{shows('add-blank-pages') && (
+  <p>Insert blank pages adds pages and takes nothing away: your own pages, with their links, form fields and notes, and the file’s title, author, other details and attached files stay in the new file.</p>
+)}
+{shows('interleave-pdf') && (
+  <p>In Interleave two scans, the title, author, other details and attached files come from the first file.</p>
+)}
+{(shows('pages-per-sheet') || shows('pdf-booklet')) && (
+  <p>
+    {joinNames(['pages-per-sheet', 'pdf-booklet'].filter(shows).map(nameOf))}: the pages are placed on new sheets, with the file’s title, author, other details and attached files. What was cropped off a page stays in the new file, out of view,
+    where a program can find and copy it. A redaction mark not yet applied is left out, so what it was meant to cover shows. What is in a hidden layer stays in the file.
+  </p>
+)}
 {/* Draft words for the owner (add-edit-pdf, design decisions 5, 6 and 8): tied to tests/unit/edit-pdf.test.ts (the covered words read back, the link kept, /Thumb removed). */}
 {shows('edit-pdf') && (
   <p>

@@ -31,6 +31,7 @@ const inputs: Record<string, () => Uint8Array[][]> = {
   'images-to-pdf': () => [[read('pictures', 'alpha.png'), read('pictures', 'screenshot.png'), read('pictures', 'details.jpg')]],
   'webp-tiff-to-pdf': () => [[read('webp-tiff', 'alpha-lossless.webp')], [read('webp-tiff', 'bilevel-none.tif')], [read('webp-tiff', 'rgba-associated.tif')]],
   'merge-pdf': () => [pdfs.slice(0, 2).map((name) => read(name))],
+  'interleave-pdf': () => [pdfs.slice(0, 2).map((name) => read(name))],
 };
 const optionsFor: Record<string, Record<string, unknown>> = { 'watermark-pdf': { text: 'DRAFT' } };
 const granted = new Set(['compress-pdf', 'compress-to-target', 'grayscale-pdf']);
