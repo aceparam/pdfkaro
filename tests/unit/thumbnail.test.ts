@@ -288,9 +288,10 @@ describe("reading a page's text (PDF to text)", () => {
     const text = pieces.map((piece) => piece.str + (piece.eol ? '\n' : '')).join('');
     expect(text).toContain('Ordinary document, page 1\n');
     expect(text).toContain('Line 1 of plain text on page 1, so that the page has words to keep.\n');
-    // Nothing of PDF.js's own objects: three plain fields of plain types.
+    // Nothing of PDF.js's own objects: plain fields of plain types.
     for (const piece of pieces) {
-      expect(Object.keys(piece).sort()).toEqual(['eol', 'str', 'x']);
+      expect(Object.keys(piece).sort()).toEqual(['eol', 'size', 'str', 'x', 'y']);
+      expect([typeof piece.y, typeof piece.size]).toEqual(['number', 'number']);
       expect([typeof piece.str, typeof piece.eol, typeof piece.x]).toEqual(['string', 'boolean', 'number']);
       expect(Number.isFinite(piece.x)).toBe(true);
     }
@@ -386,7 +387,7 @@ describe("reading a page's text (PDF to text)", () => {
     const chunks: TextPiece[][] = [];
     await doc.text(1, (pieces) => chunks.push(pieces));
     expect(chunks).toEqual([
-      [{ str: 'a', eol: true, x: 12.5 }],
+      [{ str: 'a', eol: true, x: 12.5, y: 700, size: 1 }],
       [
         { str: 'b', eol: false, x: 0 },
         { str: 'c', eol: false, x: 0 },

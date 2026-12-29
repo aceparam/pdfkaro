@@ -650,15 +650,17 @@ for (const id of engineIds) {
 }
 
 // PDF to text (add-pdf-to-text) reads text with PDF.js in its job, and since fix-page-tree-counts its job loads qpdf
-// through `tools` to walk the page tree first: its engine file holds its own sentence, and neither it nor anything it
+// through `tools` to walk the page tree first. Its steps are shared with PDF to Markdown and Compare two PDFs in
+// page-text.ts (add-text-tools), one built file that holds their own sentence; neither the engine nor anything it
 // imports statically holds the qpdf library (only the qpdf wrapper, through inspect), pdf-lib or fflate. Its file is
 // found by name; the qpdf library by the script loader it carries.
 const textEngine = files.find((name) => /^pdf-to-text-[A-Za-z0-9_-]{8}\.js$/.test(name));
 const textSentence = 'The text did not take the bytes it was counted at.';
 if (!textEngine) problems.push('PDF to text has no engine file of its own.');
 else {
-  if (!readFileSync(join('src', 'engines', 'tools', 'pdf-to-text.ts'), 'utf8').includes(textSentence)) problems.push(`src/engines/tools/pdf-to-text.ts no longer holds "${textSentence}", so this check would find nothing.`);
-  if (!readFileSync(join(assets, textEngine), 'utf8').includes(textSentence)) problems.push(`${textEngine} does not hold PDF to text's own sentence ("${textSentence}").`);
+  if (!readFileSync(join('src', 'engines', 'page-text.ts'), 'utf8').includes(textSentence)) problems.push(`src/engines/page-text.ts no longer holds "${textSentence}", so this check would find nothing.`);
+  const holders = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(textSentence));
+  if (holders.length !== 1 || !staticClosure(textEngine).has(holders[0])) problems.push(`Expected the shared text steps ("${textSentence}") in one file that ${textEngine} imports, found them in ${holders.length === 0 ? 'none' : holders.join(', ')}.`);
   const qpdfLibrary = files.filter((name) => /^qpdf-[A-Za-z0-9_-]{8}\.js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes('document.currentScript'));
   if (qpdfLibrary.length !== 1) problems.push(`Expected the qpdf library as one file, found ${qpdfLibrary.length}.`);
   const brought = [...staticClosure(textEngine)].filter((name) => name !== workers[0] && !workerLoads.has(name));

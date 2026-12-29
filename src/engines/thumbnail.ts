@@ -158,9 +158,21 @@ export type Drawn = { bytes: Uint8Array; width: number; height: number };
 /**
  * One piece of a page's text, as PDF.js reads it: its letters, whether a line ends after it, and where it starts across
  * the page (the first number of its transform, 0 when not finite). PDF.js's own direction is not kept: PDF to text
- * decides a line's direction from its letters.
+ * decides a line's direction from its letters. `size` is the letters' height and `y` the line's place measured up the
+ * page, square to the way the text runs, so a turned page's lines measure the same; both only when PDF.js gave a whole
+ * transform (PDF to Markdown).
  */
-export type TextPiece = { str: string; eol: boolean; x: number };
+export type TextPiece = { str: string; eol: boolean; x: number; y?: number; size?: number };
+
+/** A piece's letter height and its place across the lines, from its transform, or nothing when it gives none. */
+function placeOf(transform: unknown): { y?: number; size?: number } {
+  if (!Array.isArray(transform) || transform.length < 6 || !transform.every((value) => typeof value === 'number' && Number.isFinite(value))) return {};
+  const [, , c, d, e, f] = transform as number[];
+  const size = Math.hypot(c!, d!);
+  if (!(size > 0) || !Number.isFinite(size)) return {};
+  const y = (e! * c! + f! * d!) / size;
+  return Number.isFinite(y) ? { y, size } : {};
+}
 
 /** An open PDF, kept so that several pages can be drawn without reading the file again. */
 export type OpenDocument = {
@@ -691,7 +703,7 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
             if (typeof item?.str !== 'string') continue;
             const transform = item.transform;
             const x = Array.isArray(transform) && typeof transform[4] === 'number' && Number.isFinite(transform[4]) ? transform[4] : 0;
-            pieces.push({ str: item.str, eol: item.hasEOL === true, x });
+            pieces.push({ str: item.str, eol: item.hasEOL === true, x, ...placeOf(transform) });
           }
           if (pieces.length > 0) take(pieces);
         }
