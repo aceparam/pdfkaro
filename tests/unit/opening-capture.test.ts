@@ -29,7 +29,8 @@ const files: [string, string | undefined][] = [
 /** Tools whose qpdf instances count every call naming a path that holds `visitor`'s bytes. */
 function watching(visitor: Uint8Array): { tools: EngineTools; openings: () => number } {
   let openings = 0;
-  const same = (data: Uint8Array) => data.length === visitor.length && Buffer.from(data).equals(Buffer.from(visitor));
+  // The visitor's file itself, or one that begins with all of it (Sign with a certificate adds its signature after it).
+  const same = (data: Uint8Array) => data.length >= visitor.length && Buffer.from(data.subarray(0, visitor.length)).equals(Buffer.from(visitor));
   const qpdf = async (): Promise<Qpdf> => {
     const inner = await makeQpdf();
     const holding = new Set<string>();

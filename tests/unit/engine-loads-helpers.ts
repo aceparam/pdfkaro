@@ -42,7 +42,7 @@ export const allTools: EngineTools = {
   pdfjsGuard: async () => (drawing: Promise<unknown>) => drawing,
   inflateStream: async () => ({ start: () => new DecompressionStream('deflate') }),
   decryptAesCbc: async () => ({ decrypt: nodeDecryptAesCbc }),
-  certificates: async () => certificateLibrary,
+  certificates: async () => ({ certificateLibrary }),
 };
 
 let madeCertificate: Uint8Array | undefined;

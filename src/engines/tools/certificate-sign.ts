@@ -104,7 +104,8 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   }
   onProgress({ stage: 'writing', percent: 70 });
 
-  spendOpening(allowance);
+  // A file added to still begins with the visitor's own bytes, so opening it is one more opening of them; a copy qpdf wrote is not.
+  if (bytes === file) spendOpening(allowance);
   if (!finished(checkWritten(await freshQpdf(tools, out), '/in.pdf').code)) throw new Error("The new file did not pass qpdf's check.");
   onProgress({ stage: 'writing', percent: 100 });
   return [out];
