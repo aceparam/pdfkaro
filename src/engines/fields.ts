@@ -16,7 +16,7 @@
 
 import { characterRules } from '../widget/option-values';
 import { markUnnamed } from '../widget/marks';
-import { maxLabel, type FieldCharacterRule } from '../widget/form-limits';
+import { maxLabel, type FontCharacterRule } from '../widget/form-limits';
 import type { PagesRead } from './pages';
 import { freshQpdf } from './plain';
 import { finished } from './qpdf';
@@ -737,7 +737,7 @@ const subsetName = /^\/[A-Z]{6}\+/;
  * Undefined, so the field is left, for anything else: not Type 1 or TrueType; Symbol or ZapfDingbats; a subset font
  * (letters may be missing); another encoding; or /Differences that give a code from 32 to 126 another glyph.
  */
-export function fontRule(font: Dict, resolve: Resolve): FieldCharacterRule | undefined {
+export function fontRule(font: Dict, resolve: Resolve): FontCharacterRule | undefined {
   const subtype = font['/Subtype'];
   if (subtype !== '/Type1' && subtype !== '/TrueType') return undefined;
   const baseFont = resolve(font['/BaseFont']);

@@ -171,6 +171,8 @@ describe('sentences', () => {
       }
     }
     expect(needsChangeSentence('Email address', 2)).toBe('“Email address” on page 2 needs a change.');
+    // A list whose fields belong to the whole file names no page (add-details-tools).
+    expect(needsChangeSentence('Title', 1, false)).toBe('“Title” needs a change.');
   });
 
   it('keeps the same announce key past a limit and for more refused letters, and a new one for a new field or kind', () => {

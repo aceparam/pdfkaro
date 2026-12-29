@@ -1139,6 +1139,16 @@ describe('FormFieldList, the fields of a test form (add-form-fields)', async () 
     expect(draw({}, 200, plainOnly)).not.toContain(words.charactersNote);
   });
 
+  it('shows the character note for an any-letters box, and no page heading where the words ask for none (add-details-tools)', () => {
+    const list = prepareForm('a', [{ kind: 'text', label: 'Title', page: 1, value: '', maxLength: 1000, characters: 'any-letters' }], '0123456789abcdef');
+    const drawn = (pageHeadings?: false) =>
+      renderToStaticMarkup(<FormFieldList base={base} form={list} shown={200} answers={{}} words={{ ...words, pageHeadings }} onAnswer={noop} onEnter={noop} onShowMore={noop} />);
+    expect(drawn()).toContain(words.charactersNote);
+    expect(drawn()).toContain('>Page 1</h3>');
+    expect(drawn(false)).not.toContain('<h3');
+    expect(drawn(false)).toContain('Title</label>');
+  });
+
   it('draws each kind as an ordinary control', () => {
     expect(html).toContain(`<label for="${fieldId(base, 0)}" class="`);
     expect(html).toContain('Name (required)</label>');

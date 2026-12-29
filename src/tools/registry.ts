@@ -71,11 +71,11 @@ export type ToolPage = {
 export type PageWords = Partial<Pick<ToolWidgetWords, 'actionLabel' | 'resultNotes' | 'outputExtension'>>;
 
 /**
- * When an option is shown: only while the earlier choice `key` of the same tool holds `value`.
+ * When an option is shown: only while the earlier choice `key` of the same tool holds `value`, or one of several values.
  * The registry test checks that `key` is a choice listed earlier with no condition of its own,
- * that `value` is one of its values, and that a tool's first option has none.
+ * that every `value` is one of its values, and that a tool's first option has none.
  */
-export type OptionCondition = { key: string; value: string };
+export type OptionCondition = { key: string; value: string | readonly string[] };
 
 /**
  * A choice of one value from several, drawn as radio buttons. The values each tool accepts are
@@ -336,6 +336,11 @@ export type FormFieldsWords = {
   reasons: Record<LeftReason, string>;
   /** A file with no field to list: the words after its name, and the one thing to try. */
   noFields: { heading: string; advice: string };
+  /**
+   * `false` for a tool whose boxes belong to the whole file, not to its pages (Edit metadata): no "Page 1" heading, and
+   * no page in the main button's sentence. Left out, the fields are grouped under a heading per page.
+   */
+  pageHeadings?: false;
   /** The advice under the tool's `unsupportedHeading` for each reason a file is turned away. */
   turnedAway: Record<TurnedAwayReason, string>;
   /**
@@ -638,8 +643,8 @@ export const groups: Group[] = [
     name: 'Edit and sign',
     slug: 'edit-and-sign',
     title: 'Edit and sign a PDF - PDFkaro',
-    description: 'Add page numbers, a watermark, a signature, text or rectangles to a PDF, or fill in a form. The file stays on your device and is not uploaded.',
-    sentence: 'Tools that add page numbers, a watermark, a signature, text or rectangles to a PDF, or fill in its form.',
+    description: 'Add page numbers, a header, a signature, text or rectangles to a PDF, fill in a form or edit its bookmarks. The file is not uploaded.',
+    sentence: 'Tools that add page numbers, a header, a watermark, a signature, text or rectangles to a PDF, fill in its form, or change its details and bookmarks.',
     claimsDevice: true,
     // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
     launchWords: {
@@ -653,11 +658,18 @@ export const groups: Group[] = [
     id: 'protect',
     name: 'Protect',
     slug: 'protect',
-    title: 'Add or remove a PDF password - PDFkaro',
-    description:
-      'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
-    sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
+    title: 'Protect a PDF or remove its metadata - PDFkaro',
+    // Metadata added with Remove metadata (add-details-tools), a draft for the owner.
+    description: 'Add or remove a PDF password, or remove the metadata in a PDF. The file stays on your device. Neither it nor the password is uploaded.',
+    sentence: 'Tools that add a password to a PDF, remove a password or restrictions, or remove its metadata.',
     claimsDevice: true,
+    // The words of before Remove metadata, which name only Phase 1 jobs (hold-phase-2-tools).
+    launchWords: {
+      title: 'Add or remove a PDF password - PDFkaro',
+      description:
+        'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
+      sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
+    },
   },
   {
     // No published tool yet, so no hub page. Its first tool's change rewrites these words.
@@ -2422,6 +2434,334 @@ export const tools: Tool[] = [
     },
   },
   {
+    // Edit metadata (add-details-tools, design decision 5): a PDF's title, author, subject and keywords in the shared
+    // form list's boxes, written into its information dictionary and its XMP record. Every word here is a draft for
+    // the owner's review.
+    id: 'edit-metadata',
+    group: 'edit',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['remove-pdf-metadata', 'pdf-bookmarks', 'edit-pdf', 'protect-pdf', 'merge-pdf', 'compress-pdf'],
+    nextSteps: ['protect-pdf', 'compress-pdf', 'pdf-bookmarks'],
+    pages: [
+      {
+        slug: 'edit-pdf-metadata',
+        name: 'Edit metadata',
+        summary: 'Change the title, author, subject and keywords of a PDF.',
+        title: 'Edit PDF metadata in your browser - PDFkaro',
+        description: 'See and change the title, author, subject and keywords stored in a PDF. The file stays on your device and is not uploaded.',
+        heading: 'Edit PDF metadata',
+        sentence: 'See and change the title, author, subject and keywords stored in a PDF. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      unsupportedHeading: 'cannot be changed by this tool.',
+      actionLabel: 'Save details and download',
+      writingLabel: 'Writing the file with its new details',
+      doneHeading: 'Your file with its new details is ready',
+      failedHeading: 'The details were not changed.',
+      tooFewFiles: 'Choose a PDF file to change its details.',
+      outputSuffix: 'details',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The boxes are the shared form list's: four texts, any script's letters, up to 1,000 characters each.
+      formFields: {
+        listHeading: 'Details of this file',
+        charactersNote: 'Any letters can be used.',
+        plainAscii: 'This detail takes English letters, numbers and common marks only.',
+        plainAsciiNoQuotes: 'This detail takes English letters, numbers and common marks only, but not apostrophes or the backtick (`).',
+        charactersAdvice: 'Hidden characters, such as ones that turn text round, cannot be used.',
+        unchanged: 'Change at least one detail first.',
+        nothingFillable: 'None of these details can be changed here.',
+        noChoice: 'No choice',
+        reasons: {
+          signature: 'Left as it is.',
+          script: 'Left as it is.',
+          'read-only': 'Left as it is.',
+          'cannot-fill-yet': 'Left as it is.',
+          'cannot-check': 'This detail is too long to show here, or is not stored as text. Left as it is.',
+        },
+        noFields: { heading: 'has no details to change.', advice: 'Try another copy of the file.' },
+        turnedAway: {
+          'xfa-only': 'This tool cannot read its details.',
+          'too-many-fields': 'It has more details than this tool can list.',
+          'too-large-to-check': 'This file is too large inside for this tool to check.',
+        },
+        treeAdvice: 'Open it in a PDF reader, print it to a new PDF, and try that copy.',
+        // The details belong to the whole file, so no page is named.
+        pageHeadings: false,
+      },
+      // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026).
+      resultNotes: [
+        'The title, author, subject and keywords are stored in both places a PDF keeps them. The pages, form fields, bookmarks and attached files are not changed.',
+        "The file's longer metadata record (XMP) was replaced by a short one with these details only. Anything else it held, such as a PDF/A mark, is gone. The dates and the names of the programs that made the file are kept.",
+        'Earlier saved versions stored inside the file are not kept, and a digital signature will no longer be valid. The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // Header and footer (add-details-tools, design decision 3): a line of the visitor's text at the top edge, the bottom
+    // edge or both, of every page. Every word here is a draft for the owner's review.
+    id: 'header-footer',
+    group: 'edit',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['add-page-numbers-to-pdf', 'bates-numbering', 'watermark-pdf', 'edit-pdf', 'sign-pdf', 'merge-pdf'],
+    nextSteps: ['compress-pdf', 'add-page-numbers-to-pdf', 'protect-pdf'],
+    pages: [
+      {
+        slug: 'add-header-footer-to-pdf',
+        name: 'Header and footer',
+        summary: 'Put your own line of text at the top or bottom of every page.',
+        title: 'Add a header or footer to a PDF in your browser - PDFkaro',
+        description: 'Put a line of text at the top or bottom of every page of a PDF, or both. The file stays on your device and is not uploaded.',
+        heading: 'Add a header or footer to a PDF',
+        sentence: 'Put your own line of text at the top of every page, at the bottom, or both. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Add text and download',
+      writingLabel: 'Writing the file with its new text',
+      doneHeading: 'Your file is ready',
+      failedHeading: 'The text was not added.',
+      tooFewFiles: 'Choose a PDF file to add a header or footer.',
+      outputSuffix: 'header-footer',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or split the file first and add the text to each part.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The texts' most characters and character rule, and the values, are in src/widget/option-values.ts, which the engine reads.
+      options: [
+        {
+          kind: 'choice',
+          key: 'where',
+          legend: 'What to add',
+          initial: 'header',
+          choices: [
+            { value: 'header', label: 'A header, at the top' },
+            { value: 'footer', label: 'A footer, at the bottom' },
+            { value: 'both', label: 'Both' },
+          ],
+        },
+        {
+          kind: 'text',
+          key: 'header',
+          label: 'Header text',
+          hint: 'Up to 100 characters, on one line. Use letters from English and other Western European languages, numbers and common marks.',
+          emptySentence: 'Type the header text first.',
+          refusedSentence: 'The header text could not be used. Check it and try again.',
+          when: { key: 'where', value: ['header', 'both'] },
+        },
+        {
+          kind: 'choice',
+          key: 'headerPlace',
+          legend: 'Where the header goes',
+          initial: 'centre',
+          choices: [
+            { value: 'left', label: 'Left' },
+            { value: 'centre', label: 'Centre' },
+            { value: 'right', label: 'Right' },
+          ],
+          when: { key: 'where', value: ['header', 'both'] },
+        },
+        {
+          kind: 'text',
+          key: 'footer',
+          label: 'Footer text',
+          hint: 'Up to 100 characters, on one line. Use letters from English and other Western European languages, numbers and common marks.',
+          emptySentence: 'Type the footer text first.',
+          refusedSentence: 'The footer text could not be used. Check it and try again.',
+          when: { key: 'where', value: ['footer', 'both'] },
+        },
+        {
+          kind: 'choice',
+          key: 'footerPlace',
+          legend: 'Where the footer goes',
+          initial: 'centre',
+          choices: [
+            { value: 'left', label: 'Left' },
+            { value: 'centre', label: 'Centre' },
+            { value: 'right', label: 'Right' },
+          ],
+          when: { key: 'where', value: ['footer', 'both'] },
+        },
+      ],
+      // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026).
+      resultNotes: [
+        'Your text is on every page, on top of what was there. Text, links, form fields, bookmarks and attached files are kept.',
+        'Earlier saved versions stored inside the file are not kept, and a digital signature will no longer be valid.',
+        'The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // Bates numbering (add-details-tools, design decision 4): the first number as typed, counting up by one a page, at one
+    // of six places. Every word here is a draft for the owner's review.
+    id: 'bates-numbering',
+    group: 'edit',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['add-page-numbers-to-pdf', 'add-header-footer-to-pdf', 'merge-pdf', 'watermark-pdf', 'protect-pdf'],
+    nextSteps: ['protect-pdf', 'compress-pdf', 'split-pdf'],
+    pages: [
+      {
+        slug: 'bates-numbering',
+        name: 'Bates numbering',
+        summary: 'Put a number such as ABC000123 on every page, counting up.',
+        title: 'Add Bates numbers to a PDF in your browser - PDFkaro',
+        description: 'Stamp every page of a PDF with a number such as ABC000123 that goes up by one. The file stays on your device and is not uploaded.',
+        heading: 'Add Bates numbers to a PDF',
+        sentence: 'Put a number such as ABC000123 on every page, going up by one from page to page. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Add numbers and download',
+      writingLabel: 'Writing the numbered file',
+      doneHeading: 'Your numbered file is ready',
+      failedHeading: 'The numbers were not added.',
+      tooFewFiles: 'Choose a PDF file to number its pages.',
+      outputSuffix: 'bates',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or split the file first and number the parts.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The text's rules and the values are in src/widget/option-values.ts, which the engine reads.
+      options: [
+        {
+          kind: 'text',
+          key: 'first',
+          label: 'First number, with any letters before it',
+          hint: 'It goes on page 1, and each page after it gets the next number: ABC000123, ABC000124 and so on. End it with a number. Up to 40 characters. Use letters from English and other Western European languages, numbers and common marks.',
+          emptySentence: 'Type the first number first.',
+          refusedSentence: 'The first number could not be used. Check it and try again.',
+        },
+        {
+          kind: 'choice',
+          key: 'position',
+          legend: 'Where the numbers go',
+          initial: 'bottom-right',
+          choices: [
+            { value: 'bottom-left', label: 'Bottom left' },
+            { value: 'bottom-centre', label: 'Bottom centre' },
+            { value: 'bottom-right', label: 'Bottom right' },
+            { value: 'top-left', label: 'Top left' },
+            { value: 'top-centre', label: 'Top centre' },
+            { value: 'top-right', label: 'Top right' },
+          ],
+        },
+      ],
+      // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026).
+      resultNotes: [
+        'Every page has its own number, one more than the page before. To number another file after this one, look at the number on the last page and start with the next.',
+        'Text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid.',
+        'The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // Edit bookmarks (add-details-tools, design decision 6): each bookmark's title in a box of the shared form list, under
+    // its page, and an empty box a page to add one. Every word here is a draft for the owner's review.
+    id: 'edit-bookmarks',
+    group: 'edit',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['edit-pdf-metadata', 'split-pdf', 'merge-pdf', 'add-page-numbers-to-pdf', 'rearrange-pdf-pages'],
+    nextSteps: ['split-pdf', 'compress-pdf', 'edit-pdf-metadata'],
+    pages: [
+      {
+        slug: 'pdf-bookmarks',
+        name: 'Edit bookmarks',
+        summary: 'Rename, remove or add the bookmarks of a PDF.',
+        title: 'Edit PDF bookmarks in your browser - PDFkaro',
+        description: 'Rename or remove the bookmarks of a PDF, or add a bookmark to any page. The file stays on your device and is not uploaded.',
+        heading: 'Edit PDF bookmarks',
+        sentence: 'Rename or remove the bookmarks in a PDF, or add a new one to any page. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      unsupportedHeading: 'cannot be changed by this tool.',
+      actionLabel: 'Save bookmarks and download',
+      writingLabel: 'Writing the file with its new bookmarks',
+      doneHeading: 'Your file with its new bookmarks is ready',
+      failedHeading: 'The bookmarks were not changed.',
+      tooFewFiles: 'Choose a PDF file to change its bookmarks.',
+      outputSuffix: 'bookmarks',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The boxes are the shared form list's: a title for each bookmark, and an empty box for each page.
+      formFields: {
+        listHeading: 'Bookmarks in this file',
+        charactersNote: 'Any letters can be used.',
+        plainAscii: 'This title takes English letters, numbers and common marks only.',
+        plainAsciiNoQuotes: 'This title takes English letters, numbers and common marks only, but not apostrophes or the backtick (`).',
+        charactersAdvice: 'Hidden characters, such as ones that turn text round, cannot be used.',
+        unchanged: 'Change, empty or add at least one bookmark first.',
+        nothingFillable: 'None of these bookmarks can be changed here.',
+        noChoice: 'No choice',
+        reasons: {
+          signature: 'Left as it is.',
+          script: 'Left as it is.',
+          'read-only': 'Left as it is.',
+          'cannot-fill-yet': 'Left as it is.',
+          'cannot-check': 'This title is too long to show here, or is not stored as text. Left as it is.',
+        },
+        noFields: { heading: 'has no page to add a bookmark to.', advice: 'Try another copy of the file.' },
+        turnedAway: {
+          'xfa-only': 'This tool cannot read its bookmarks.',
+          'too-many-fields': 'Its pages and bookmarks together come to more than 2,000, more than this tool can list. Split the file first, and change the bookmarks of the parts.',
+          'too-large-to-check': 'Its list of bookmarks is damaged, or the file is too large inside for this tool to check.',
+        },
+        treeAdvice: 'Open it in a PDF reader, print it to a new PDF, and try that copy.',
+      },
+      // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026).
+      resultNotes: [
+        'Bookmarks you did not change keep their title, their page and their place in the list. If you emptied a title, that bookmark is gone, and the ones inside it moved up to its place.',
+        'The pages, links, form fields and attached files are not changed. Earlier saved versions stored inside the file are not kept, and a digital signature will no longer be valid.',
+        'The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
     // The first row of "Protect": a password needed to open the file, set with qpdf at 256-bit AES.
     id: 'protect-pdf',
     group: 'protect',
@@ -2531,6 +2871,54 @@ export const tools: Tool[] = [
       resultNotes: [
         'The file now opens without a password, and its print, copy and edit restrictions are removed. Anyone who has this copy can open it.',
         'Pages, text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid.',
+      ],
+    },
+  },
+  {
+    // Remove metadata (add-details-tools, design decision 7): what a PDF stores about itself, taken out; the pages look the
+    // same. Every word here is a draft for the owner's review.
+    id: 'remove-metadata',
+    group: 'protect',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['edit-pdf-metadata', 'protect-pdf', 'unlock-pdf', 'flatten-pdf', 'compress-pdf', 'merge-pdf'],
+    nextSteps: ['protect-pdf', 'compress-pdf'],
+    pages: [
+      {
+        slug: 'remove-pdf-metadata',
+        name: 'Remove metadata',
+        summary: 'Take out the title, author, dates and other details stored in a PDF.',
+        title: 'Remove PDF metadata in your browser - PDFkaro',
+        description: 'Take out the title, author, dates, program names and photo details stored in a PDF. The file stays on your device and is not uploaded.',
+        heading: 'Remove PDF metadata',
+        sentence: 'Take out the title, author, dates and other details a PDF stores about itself. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Remove metadata and download',
+      writingLabel: 'Writing the file without its metadata',
+      doneHeading: 'Your file without its metadata is ready',
+      failedHeading: 'The metadata was not removed.',
+      tooFewFiles: 'Choose a PDF file to remove its metadata.',
+      outputSuffix: 'no-metadata',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or split the file first and do each part.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026).
+      resultNotes: [
+        'Removed: the title, author, subject, keywords, dates and program names; every longer metadata record (XMP); the old file ID; stored page thumbnails; data programs kept with a page; and, in most JPG pictures, camera details, places, dates and comments.',
+        'Still in the file: everything the pages show, comments and form fields with any names and dates in them, bookmarks, tags, attached files with their own details, scripts, and details inside other kinds of picture. Look through the file before you share it.',
+        'Earlier saved versions stored inside the file are not kept, and a digital signature will no longer be valid. A PDF/A mark is gone too. The new file has no password and no restrictions, even if the file you chose had them.',
       ],
     },
   },

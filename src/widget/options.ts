@@ -147,7 +147,7 @@ export function typedText(option: TextOption, choices: Choices): string {
 
 /**
  * Whether an option is shown: it names no condition, or the earlier choice it names holds the value
- * it names. The choice's value is read as everywhere else (`chosenValue`), so a stored value that is
+ * it names, or one of several. The choice's value is read as everywhere else (`chosenValue`), so a stored value that is
  * not one of its values counts as its start. A condition that names no choice (which the registry
  * test forbids) hides its option, so nothing unchecked is ever held or sent.
  */
@@ -156,7 +156,8 @@ export function optionShown(option: ToolOption, options: readonly ToolOption[], 
   if (when === undefined) return true;
   const named = options.find((each) => each.key === when.key);
   if (named === undefined || named.kind !== 'choice') return false;
-  return chosenValue(named, choices) === when.value;
+  const value = chosenValue(named, choices);
+  return typeof when.value === 'string' ? value === when.value : when.value.includes(value);
 }
 
 /**
@@ -254,6 +255,8 @@ export function textSentence(option: Pick<TextOption, 'emptySentence' | 'charact
   switch (problem.kind) {
     case 'empty':
       return option.emptySentence;
+    case 'no-digit':
+      return 'End this text with a number, such as ABC000123.';
     case 'too-long':
       return `This text has ${number(problem.length)} characters. Use ${number(rule.maxLength)} or fewer.`;
     case 'characters': {
@@ -336,7 +339,7 @@ export type OptionHold = {
  * not by its field.
  */
 export function holdsUnderButton(hold: Pick<OptionHold, 'kind'>): boolean {
-  return hold.kind === 'empty' || hold.kind === 'reading' || hold.kind === 'again-empty' || hold.kind === 'again-partial' || hold.kind === 'edge-space-quiet' || hold.kind === 'item-words' || hold.kind === 'item-picture';
+  return hold.kind === 'empty' || hold.kind === 'no-digit' || hold.kind === 'reading' || hold.kind === 'again-empty' || hold.kind === 'again-partial' || hold.kind === 'edge-space-quiet' || hold.kind === 'item-words' || hold.kind === 'item-picture';
 }
 
 /** The ids the main button's `aria-describedby` may name for a hold: the paragraph under it, and each field's sentence by key. */

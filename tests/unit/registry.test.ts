@@ -342,7 +342,8 @@ describe('Images to PDF', () => {
       // Flatten PDF names a file it reads but will not flatten, with its own heading (add-flatten-pdf).
       if (!['unlock-pdf', 'repair-pdf', 'flatten-pdf'].includes(each.id)) expect(each.widget?.unsupportedAdvice).toBeUndefined();
       // Fill a form names a file it reads but turns away, with each reason's own advice (add-fill-pdf-form).
-      if (!['flatten-pdf', 'fill-pdf-form'].includes(each.id)) expect(each.widget?.unsupportedHeading).toBeUndefined();
+      // Edit metadata and Edit bookmarks use the same list, so they have one too (add-details-tools).
+      if (!['flatten-pdf', 'fill-pdf-form', 'edit-metadata', 'edit-bookmarks'].includes(each.id)) expect(each.widget?.unsupportedHeading).toBeUndefined();
       if (each.id !== 'repair-pdf') expect(each.widget?.damagedAdvice).toBeUndefined();
     }
   });
@@ -861,7 +862,7 @@ describe('Edit PDF', () => {
   const placement = tool.widget!.options![0]! as PlacementOption;
 
   it('is the fifth row of "Edit and sign", right after Fill a form, a browser tool of phase 2 taking one PDF', () => {
-    expect(tools.filter((each) => each.group === 'edit').map((each) => each.id)).toEqual(['add-page-numbers', 'watermark-pdf', 'sign-pdf', 'fill-pdf-form', 'edit-pdf']);
+    expect(tools.filter((each) => each.group === 'edit').map((each) => each.id)).toEqual(['add-page-numbers', 'watermark-pdf', 'sign-pdf', 'fill-pdf-form', 'edit-pdf', 'edit-metadata', 'header-footer', 'bates-numbering', 'edit-bookmarks']);
     expect(tool).toMatchObject({ runsIn: 'browser', phase: 2, accepts: ['application/pdf'] });
     expect(tool.widget).toMatchObject({ multiple: false, minFiles: 1, items: 'files', itemControls: false, outputs: 'one', outputSuffix: 'edited', resultPages: 'input' });
     expect(tool.pages.map((page) => page.slug)).toEqual(['edit-pdf']);
@@ -876,8 +877,9 @@ describe('Edit PDF', () => {
       expect(words).toContain('rectangles');
       expect(words).not.toMatch(/\bbox(es)?\b/);
     }
-    expect(hub.description).toBe('Add page numbers, a watermark, a signature, text or rectangles to a PDF, or fill in a form. The file stays on your device and is not uploaded.');
-    expect(hub.sentence).toBe('Tools that add page numbers, a watermark, a signature, text or rectangles to a PDF, or fill in its form.');
+    // The hub's words name the details and bookmark tools too (add-details-tools).
+    expect(hub.description).toBe('Add page numbers, a header, a signature, text or rectangles to a PDF, fill in a form or edit its bookmarks. The file is not uploaded.');
+    expect(hub.sentence).toBe('Tools that add page numbers, a header, a watermark, a signature, text or rectangles to a PDF, fill in its form, or change its details and bookmarks.');
     expect(page.description.length).toBeLessThan(155);
     expect(page.title.length).toBeLessThan(60);
   });
@@ -1779,7 +1781,8 @@ function conditionProblems(options: readonly ToolOption[]): string[] {
       return;
     }
     if (named.when !== undefined) problems.push(`${option.key}: the condition names a choice that has a condition`);
-    if (!named.choices.some((choice) => choice.value === when.value)) problems.push(`${option.key}: the condition names a value the choice does not have`);
+    const values = typeof when.value === 'string' ? [when.value] : when.value;
+    if (values.length === 0 || !values.every((value) => named.choices.some((choice) => choice.value === value))) problems.push(`${option.key}: the condition names a value the choice does not have`);
   });
   return problems;
 }
@@ -2011,6 +2014,11 @@ describe('conditions', () => {
     expect(optionProblems(entry([way, { ...forA, when: { key: 'way', value: 'c' } }]), values, { 'test-options': { textA: rule } })).toContain(
       'textA: the condition names a value the choice does not have',
     );
+    // A list of values (add-details-tools): every one must be the choice's, and there is at least one.
+    const withList = (value: readonly string[]) => optionProblems(entry([way, { ...forA, when: { key: 'way', value } }]), { 'test-options': { way: ['a', 'b'] } }, { 'test-options': { textA: rule } });
+    expect(withList(['a', 'b'])).toEqual([]);
+    expect(withList(['a', 'c'])).toEqual(['textA: the condition names a value the choice does not have']);
+    expect(withList([])).toEqual(['textA: the condition names a value the choice does not have']);
   });
 
   it('fail when a condition names a choice that has a condition of its own', () => {
@@ -2497,16 +2505,21 @@ describe('group hub pages', () => {
       );
     });
 
-    it('show the launch words on the five partly held groups in the published build, and the own words in the full build', () => {
+    it('show the launch words on the six partly held groups in the published build, and the own words in the full build', () => {
       const launchHubs = hubPages(groups, launch, tools, '/');
-      for (const id of ['organise', 'smaller', 'to-pdf', 'from-pdf', 'edit'] as const) {
+      for (const id of ['organise', 'smaller', 'to-pdf', 'from-pdf', 'edit', 'protect'] as const) {
         const group = groups.find((each) => each.id === id)!;
         expect(launchHubs.find((hub) => hub.id === id), id).toMatchObject(group.launchWords!);
         expect(hubPages(groups, tools, tools, '/').find((hub) => hub.id === id), id).toMatchObject({ title: group.title, description: group.description, sentence: group.sentence });
       }
       const protect = groups.find((each) => each.id === 'protect')!;
-      expect(protect.launchWords).toBeUndefined();
-      expect(launchHubs.find((hub) => hub.id === 'protect')).toMatchObject({ sentence: protect.sentence });
+      // Remove metadata is held (add-details-tools), so the published page keeps the words it had before.
+      expect(launchHubs.find((hub) => hub.id === 'protect')).toMatchObject({
+        title: 'Add or remove a PDF password - PDFkaro',
+        description: 'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
+        sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
+      });
+      expect(protect.sentence).toContain('metadata');
     });
   });
 });
@@ -3158,12 +3171,17 @@ describe('next steps', () => {
       'sign-pdf': ['compress-pdf', 'protect-pdf', 'merge-pdf'],
       'fill-pdf-form': ['sign-pdf', 'flatten-pdf', 'compress-pdf'],
       'edit-pdf': ['sign-pdf', 'compress-pdf', 'protect-pdf'],
+      'edit-metadata': ['protect-pdf', 'compress-pdf', 'pdf-bookmarks'],
+      'header-footer': ['compress-pdf', 'add-page-numbers-to-pdf', 'protect-pdf'],
+      'bates-numbering': ['protect-pdf', 'compress-pdf', 'split-pdf'],
+      'edit-bookmarks': ['split-pdf', 'compress-pdf', 'edit-pdf-metadata'],
       'protect-pdf': ['compress-pdf'],
       'unlock-pdf': ['compress-pdf', 'merge-pdf', 'split-pdf'],
       'add-blank-pages': ['add-page-numbers-to-pdf', 'compress-pdf', 'merge-pdf'],
       'pages-per-sheet': ['compress-pdf', 'add-page-numbers-to-pdf', 'merge-pdf'],
       'pdf-booklet': ['compress-pdf', 'protect-pdf'],
       'interleave-pdf': ['rearrange-pdf-pages', 'delete-pdf-pages', 'compress-pdf'],
+      'remove-metadata': ['protect-pdf', 'compress-pdf'],
     });
   });
 

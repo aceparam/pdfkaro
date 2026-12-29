@@ -105,6 +105,11 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'sign-pdf': () => ({ source: 'type', name: 'Ann Lee', page: 'last', position: 'bottom-right' }),
   // One whiteout and one text 7 points square on page 1, inside the smallest page of the set (32 by 8 points).
   'edit-pdf': () => ({ places: [{ page: 1, left: 100, top: 100, width: 700, height: 700 }, { page: 1, left: 100, top: 100, width: 700, height: 700 }], items: [{ kind: 'whiteout' }, { kind: 'text', text: 'Edited' }] }),
+  'edit-metadata': (_, outcome) => formAnswers(outcome),
+  'header-footer': () => ({ where: 'both', header: 'Top', headerPlace: 'left', footer: 'Foot', footerPlace: 'right' }),
+  'bates-numbering': () => ({ first: 'ABC001', position: 'bottom-right' }),
+  'edit-bookmarks': (_, outcome) => formAnswers(outcome),
+  'remove-metadata': () => ({}),
   'protect-pdf': () => ({ newPassword: 'a new one' }),
   'unlock-pdf': () => ({}),
   'images-to-pdf': () => ({}),

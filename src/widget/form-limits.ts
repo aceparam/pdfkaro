@@ -30,8 +30,10 @@ export const formKeyPattern = /^[0-9a-f]{16}$/;
  * printable ASCII without `'` and `` ` `` (for fonts in which qpdf draws them curly; the owner's decision of 2 Dec 2026,
  * "Refuse them there"). The sets themselves are in option-values.ts.
  */
-export const fieldCharacterRules = ['standard-font', 'plain-ascii', 'plain-ascii-no-quotes'] as const;
+export const fieldCharacterRules = ['standard-font', 'plain-ascii', 'plain-ascii-no-quotes', 'any-letters'] as const;
 export type FieldCharacterRule = (typeof fieldCharacterRules)[number];
+/** The rules for a box whose answer is drawn in a font. `'any-letters'` is for words stored but never drawn (add-details-tools). */
+export type FontCharacterRule = Exclude<FieldCharacterRule, 'any-letters'>;
 
 /** Why a form's field is listed but left as it is (add-form-fields): each reason has the tool's own sentence (`formFields.reasons`). */
 export const leftReasons = ['signature', 'script', 'read-only', 'cannot-fill-yet', 'cannot-check'] as const;

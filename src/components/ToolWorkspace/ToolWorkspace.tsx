@@ -751,7 +751,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         : formHoldNow.kind === 'unchanged'
           ? formWords.unchanged
           : formHoldNow.kind === 'answer'
-            ? needsChangeSentence(form.fields[formHoldNow.field]?.label ?? '', form.fields[formHoldNow.field]?.page ?? 1)
+            ? needsChangeSentence(form.fields[formHoldNow.field]?.label ?? '', form.fields[formHoldNow.field]?.page ?? 1, formWords.pageHeadings)
             : null
       : null;
   const noFieldsId = `${toolId}-no-fields`;
