@@ -23,6 +23,7 @@ export const privacyPhrases: Record<string, readonly string[]> = {
   'pdf-to-text': ['PDF to text', 'a text file', 'read its text'],
   'extract-images': ['Extract images', 'exactly one picture this tool copies'],
   'fill-pdf-form': ['Fill a form', 'form answer', 'field names', 'your answers'],
+  'pdf-viewer': ['View PDF'],
   'edit-pdf': ['Edit PDF', 'where you place things', 'whiteout', 'each item', 'one page large'],
   'redact-pdf': ['Redact PDF', 'where you place things', 'painted black', 'one page large'],
 };

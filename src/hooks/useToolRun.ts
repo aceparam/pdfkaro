@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import type { PictureOutcome, Progress } from '../engines/types';
+import type { PageWords, PictureOutcome, Progress } from '../engines/types';
 import type { PlacementOption, ToolWidgetWords } from '../tools/registry';
 import { chooseFiles, isHeic, looksAccepted, sniffLength } from '../widget/accept';
 import { downloadExtension, outputName, outputType, stem } from '../widget/format';
@@ -43,6 +43,8 @@ export type PreviewState = {
   status: 'waiting' | 'drawn' | 'cannot-show' | 'cannot-read';
   url?: string;
   points?: PagePoints;
+  /** The page's words, for a tool that shows them (View PDF). */
+  words?: PageWords;
 };
 
 export type ToolRun = {
@@ -230,7 +232,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const previewSizes = useRef(new Map<string, PagePoints>());
   const previewTicket = useRef(0);
   // A preview drawn but not yet given an address, by the same rule as the thumbnails' (`pendingThumbnails`).
-  const pendingPreview = useRef<{ fileId: string; page: number; token: number; image: Uint8Array; key: string } | null>(null);
+  const pendingPreview = useRef<{ fileId: string; page: number; token: number; image: Uint8Array; key: string; words?: PageWords } | null>(null);
   const forgetPreviewUrl = useCallback(() => {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = null;
@@ -328,13 +330,13 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
           queue.current = finishedPreview(queue.current, ask, 'drawn');
           // Given an address once a render with the list shown is committed (`pendingPreview`).
           if (latest()) {
-            pendingPreview.current = { fileId: ask.fileId, page: ask.page, token: ask.token, image: outcome.image, key };
+            pendingPreview.current = { fileId: ask.fileId, page: ask.page, token: ask.token, image: outcome.image, key, ...(outcome.words ? { words: outcome.words } : {}) };
             setPicturesDue((count) => count + 1);
           }
         } else {
           // Not drawn, or past the time limit: never asked again for this file; items can still be typed when its size is known.
           queue.current = finishedPreview(queue.current, ask, 'failed');
-          if (latest()) setPreview({ page: ask.page, status: points ? 'cannot-show' : 'cannot-read', ...(points ? { points } : {}) });
+          if (latest()) setPreview({ page: ask.page, status: points ? 'cannot-show' : 'cannot-read', ...(points ? { points } : {}), ...(outcome.kind === 'not-drawn' && outcome.words ? { words: outcome.words } : {}) });
         }
         pumpRef.current();
       });
@@ -430,7 +432,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         forgetPreviewUrl();
         const points = previewSizes.current.get(waiting.key);
         previewUrl.current = URL.createObjectURL(new Blob([waiting.image as BlobPart], { type: 'image/png' }));
-        setPreview({ page: waiting.page, status: 'drawn', url: previewUrl.current, ...(points ? { points } : {}) });
+        setPreview({ page: waiting.page, status: 'drawn', url: previewUrl.current, ...(points ? { points } : {}), ...(waiting.words ? { words: waiting.words } : {}) });
       }
       pendingPreview.current = null;
     }

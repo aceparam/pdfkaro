@@ -116,6 +116,13 @@ const slotLoad = loadOnce(async () => {
   await linkStylesheet(module.slotStylesheet);
   return module;
 });
+/** The page viewer (View PDF, add-picture-tools design decision 5): its own chunk and stylesheet, fetched at the pick by a tool whose words say `viewer`. */
+const viewerLoad = loadOnce(async () => {
+  const module = await import('../PageViewer/PageViewer');
+  await linkStylesheet(module.viewerStylesheet);
+  return module;
+});
+type Viewer = typeof import('../PageViewer/PageViewer').PageViewer;
 type SlotModule = typeof import('../ItemPictureSlot/ItemPictureSlot');
 
 /** The id of a placed item's words field, from the placement's own id and the item's index (add-placement-contents). */
@@ -387,18 +394,23 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const [Placer, setPlacer] = useState<Placer | null>(null);
   const [slotModule, setSlotModule] = useState<SlotModule | null>(null);
   const [placerFailed, setPlacerFailed] = useState(false);
+  const [Viewer, setViewer] = useState<Viewer | null>(null);
+  const viewer = words.viewer === true;
   const runFailLoad = run.failLoad;
   useEffect(() => {
-    if (!hasPlacement) return;
+    if (!hasPlacement && !viewer) return;
     let live = true;
     const failed = () => live && setPlacerFailed(true);
+    // The viewer failing to load is said as the placer's failure is.
+    if (viewer) viewerLoad.start().then((module) => live && setViewer(() => module.PageViewer), failed);
+    if (!hasPlacement) return () => void (live = false);
     placerLoad.start().then((module) => live && setPlacer(() => module.PagePlacer), failed);
     // The picture field's code too, at the same pick, whatever the file holds; it failing is the placer's failure.
     if (hasPictureKind) slotLoad.start().then((module) => live && setSlotModule(module), failed);
     return () => {
       live = false;
     };
-  }, [hasPlacement, hasPictureKind]);
+  }, [hasPlacement, hasPictureKind, viewer]);
   // The placer's code could not be fetched: every time the page is back on its file (the pick, "Go back to your file",
   // another file), it shows the engine-load failure again, whatever the file holds, never a placement left on "Getting
   // ready" (stage 2, C3). The code is never asked for again (load-once).
@@ -461,19 +473,19 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     filesReadBefore.current = filesRead;
     const active = document.activeElement;
     const free = active === null || active === document.body || active === mainRef.current || active === summaryRef.current;
-    if (!focusMovesToOptions(showOptions || form !== null, filesRead, before, free)) return;
+    if (!focusMovesToOptions(showOptions || form !== null || viewer, filesRead, before, free)) return;
     if (form !== null) (formHasFields ? formHeadingRef : noFieldsRef).current?.focus();
     else if (optionRef.current) optionRef.current.focus();
     else if (placerFocusRef.current) placerFocusRef.current.focus();
     // The placer's chunk has not arrived yet: its add button takes focus as soon as it is drawn.
-    else if (hasPlacement) focusPending.current = true;
-  }, [filesRead, showOptions, form, formHasFields, hasPlacement, words.multiple]);
+    else if (hasPlacement || viewer) focusPending.current = true;
+  }, [filesRead, showOptions, form, formHasFields, hasPlacement, viewer, words.multiple]);
   useEffect(() => {
-    if (!Placer || !focusPending.current) return;
+    if (!(Placer || Viewer) || !focusPending.current) return;
     focusPending.current = false;
     const active = document.activeElement;
     if (active === null || active === document.body || active === mainRef.current || active === summaryRef.current) placerFocusRef.current?.focus();
-  }, [Placer]);
+  }, [Placer, Viewer]);
 
   // The keys of the new passwords whose first field is still being typed: focus is in it and nothing has asked for
   // its sentence since the last key. A space at the end of such a field holds the main button quietly, so typing
@@ -1300,7 +1312,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
             </Notice>
           ) : null}
 
-          {(pages || !words.multiple) && isManyPages(state) ? (
+          {(pages || !words.multiple) && !viewer && isManyPages(state) ? (
             <Notice heading={`This file has more than ${number(manyPages)} pages`}>
               <p>The job may take a long time. You can still go ahead.</p>
             </Notice>
@@ -1324,7 +1336,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
 
           {isLarge(state) && !askingPassword ? (
             <Notice heading={pages || !words.multiple ? 'This file is more than 100 MB' : 'These files add up to more than 100 MB'}>
-              <p>The job may be slow, and a phone may run out of memory. You can still go ahead.</p>
+              <p>{viewer ? 'Its pages may be slow to show, and a phone may run out of memory.' : 'The job may be slow, and a phone may run out of memory. You can still go ahead.'}</p>
             </Notice>
           ) : null}
 
@@ -1354,23 +1366,30 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
             </Notice>
           ) : null}
 
+          {viewer && Viewer && soleFile?.status === 'ready' ? (
+            <Viewer key={soleFile.id} id={`${toolId}-viewer`} fileName={soleFile.name} pages={soleFile.pages ?? 1} view={run.preview} onAsk={run.askPreview} onAnnounce={setAnnouncement} focusRef={placerFocusRef} />
+          ) : null}
+
           {!askingPassword && !unreadable ? (
             <div className={`actions ${styles.apart}`}>
               {pages ? null : (
                 <FilePicker label={words.addLabel} accepts={accepts} multiple={words.multiple} onFiles={add} look="secondary" inputRef={addRef} />
               )}
               {words.cameraLabel ? <FilePicker label={words.cameraLabel} accepts={accepts} multiple={false} onFiles={add} look="secondary" camera /> : null}
-              <button
-                ref={mainRef}
-                id={`${toolId}-main`}
-                type="button"
-                className="button"
-                aria-disabled={ready ? undefined : true}
-                aria-describedby={describedBy || undefined}
-                onClick={pressMain}
-              >
-                {words.actionLabel}
-              </button>
+              {/* A viewer has no job, so no main button. */}
+              {viewer ? null : (
+                <button
+                  ref={mainRef}
+                  id={`${toolId}-main`}
+                  type="button"
+                  className="button"
+                  aria-disabled={ready ? undefined : true}
+                  aria-describedby={describedBy || undefined}
+                  onClick={pressMain}
+                >
+                  {words.actionLabel}
+                </button>
+              )}
               {tiedSentence ? (
                 <p id={whyNotId} className={styles.tooFew}>
                   {tiedSentence}

@@ -3106,6 +3106,11 @@ function nextStepProblems(tool: Tool, all: readonly Tool[]): string[] {
         problems.push(`${tool.id} ${page.slug}: next step ${slug} takes none of what the page gives (${gives.join(', ')})`);
       }
     }
+    // A viewer gives no file (View PDF), so it names no step at all.
+    if (tool.widget?.viewer) {
+      if (steps.length > 0) problems.push(`${tool.id}: gives no file but names a next step`);
+      continue;
+    }
     if (gives.includes('pdf') && shown.length === 0) problems.push(`${tool.id} ${page.slug}: gives a PDF but names no published next step`);
     if (gives.some((extension) => extension === 'jpg' || extension === 'png') && !shown.includes('image-to-pdf')) {
       problems.push(`${tool.id} ${page.slug}: gives a picture but does not name a published Image to PDF`);
@@ -3167,6 +3172,7 @@ describe('next steps', () => {
       'protect-pdf': ['compress-pdf'],
       'unlock-pdf': ['compress-pdf', 'merge-pdf', 'split-pdf'],
       'redact-pdf': ['protect-pdf', 'compress-pdf'],
+      'pdf-viewer': [],
     });
   });
 

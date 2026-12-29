@@ -827,6 +827,14 @@ for (const name of placerFiles) {
   for (const id of engineIds) if (imported.some((target) => target.startsWith(`${id}-`))) problems.push(`The page placer imports the ${id} engine.`);
   for (const sentence of ['qpdf could not', 'The pages could not be read.', 'pdfjsVersion']) if (placer.includes(sentence)) problems.push(`The page placer (${name}) holds engine code ("${sentence}").`);
 }
+// The page viewer (View PDF, add-picture-tools): its own chunk by the same rule, never in the workspace's.
+const viewerFiles = files.filter((name) => /^PageViewer\.[A-Za-z0-9_-]{8}\.js$/.test(name));
+if (viewerFiles.length !== 1) problems.push(`Expected the page viewer as one file of its own in ${assets}, found ${viewerFiles.length}.`);
+for (const name of viewerFiles) {
+  for (const match of readFileSync(join(assets, name), 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'`]\.\/([^"'`]+)["'`]/g)) {
+    if (!/^(react|jsx-runtime|rolldown-runtime)\.[A-Za-z0-9_-]{8}\.js$/.test(match[1])) problems.push(`The page viewer (${name}) imports ${match[1]}, which is not one of the page's own shared chunks.`);
+  }
+}
 // The placement steps (places.ts) stay out of the page reading (pages.ts), so the page tools that read pages never fetch
 // option-values-*.js through pages-*.js (add-page-placement).
 for (const specifier of importsOf(resolve('src', 'engines', 'pages.ts'))) {

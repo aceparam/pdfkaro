@@ -342,6 +342,8 @@ const inputs: Record<string, Input[]> = {
   ],
   // Redact PDF fetches the placer at every pick, and qpdf, fflate and PDF.js in every job, whatever the page and how many boxes.
   '/redact-pdf': [...pdfPicks, lyingTree, ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const }))],
+  // View PDF has no job: every file is a pick only, and its viewer is fetched whatever the file.
+  '/pdf-viewer': [...pdfPicks, lyingTree, failingJob, ...asPicks(pdfJobs)],
   '/protect-pdf': [...pdfPicks, ...pdfJobs],
   '/unlock-pdf': [
     ...pdfPicks,

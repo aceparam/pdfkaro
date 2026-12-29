@@ -100,6 +100,7 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'edit-pdf': () => ({ places: [{ page: 1, left: 100, top: 100, width: 700, height: 700 }, { page: 1, left: 100, top: 100, width: 700, height: 700 }], items: [{ kind: 'whiteout' }, { kind: 'text', text: 'Edited' }] }),
   // A box inside the smallest page of the set (32 by 8 points).
   'redact-pdf': () => ({ places: [{ page: 1, left: 100, top: 100, width: 600, height: 600 }] }),
+  'pdf-viewer': () => ({}),
   'protect-pdf': () => ({ newPassword: 'a new one' }),
   'unlock-pdf': () => ({}),
   'images-to-pdf': () => ({}),

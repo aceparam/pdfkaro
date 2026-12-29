@@ -1,7 +1,8 @@
 // What the tool worker does with each message, kept apart from the worker's
 // own globals so that it can be tested in Node with a made-up engine.
 
-import type { EngineModule, EngineTools, InspectOutcome, LibraryName, WalkedPagesKey } from '../engines/types';
+import type { EngineModule, EngineTools, InspectOutcome, LibraryName, PageWords, WalkedPagesKey } from '../engines/types';
+import type { OpenDocument } from '../engines/thumbnail';
 import type { FailureKind } from '../widget/state';
 import { partName, pictureExtension } from '../widget/format';
 import { isOneOf, treeReasons } from '../widget/form-limits';
@@ -9,7 +10,7 @@ import { itemPicturesHoldLimit } from '../widget/item-limits';
 import { outOfMemory } from '../widget/memory';
 import { fitsInOneZip, TooBigForZip } from '../widget/zip-limits';
 import { drawSet, inOrder, libraryOf } from './libraries';
-import { fieldMessages, fieldsPerMessage, isInspectOutcome, isPagePoints, isToWorker, settleHoldMs, type FromWorker, type PagePoints, type ThumbnailBox } from './messages';
+import { fieldMessages, fieldsPerMessage, isInspectOutcome, isPagePoints, isToWorker, maxPageWords, settleHoldMs, type FromWorker, type PagePoints, type ThumbnailBox } from './messages';
 
 /** A document kept open so that several pages can be drawn without reading the file again. */
 export type KeptDocument = {
@@ -21,6 +22,8 @@ export type KeptDocument = {
   size?(page: number): Promise<{ width: number; height: number }>;
   /** A page drawn at a preview's size, with PDF.js's canvases held to four times the preview's pixels. Left out as `size` is. */
   preview?(page: number, box: ThumbnailBox): Promise<Uint8Array>;
+  /** A page's text, for a tool whose engine reads its words (View PDF). Left out as `size` is. */
+  text?: OpenDocument['text'];
   /**
    * A PDF's page count and each page's object (`N G R`), as PDF.js found them, compared with the page-tree check's walk
    * (fix-page-tree-counts, design decision 5). Left out by a picture tool's document.
@@ -410,6 +413,7 @@ export function createHandler(deps: WorkerDeps) {
       // A preview never fails the tool: any problem gives no picture, and a page whose size cannot be read gives no size.
       let image: Uint8Array | null = null;
       let points: PagePoints | null = null;
+      let words: PageWords | undefined;
       waitingThumbnails.add(requestId);
       previewRequests.add(requestId);
       try {
@@ -436,9 +440,12 @@ export function createHandler(deps: WorkerDeps) {
             // Said before drawing, so a drawing the page ends at its time limit still leaves the page its size.
             deps.post({ type: 'preview-size', requestId, points });
             image = await doc.preview(data.page, data.box).catch(() => null);
+            // The page's words, from the same document; a page whose words cannot be read keeps its picture.
+            if (engine.pageWords && doc.text) words = await engine.pageWords({ text: doc.text }, data.page, maxPageWords).catch(() => undefined);
           });
           if (refused()) {
             image = null;
+            words = undefined;
             points = null;
           }
         }
@@ -450,11 +457,11 @@ export function createHandler(deps: WorkerDeps) {
       }
       const picture = image as Uint8Array | null;
       if (!picture) {
-        deps.post({ type: 'preview', requestId, image: null, points });
+        deps.post({ type: 'preview', requestId, image: null, points, ...(words ? { words } : {}) });
         return;
       }
       const moved = ownBuffers([picture]);
-      deps.post({ type: 'preview', requestId, image: moved.outputs[0]!, points }, moved.transfer);
+      deps.post({ type: 'preview', requestId, image: moved.outputs[0]!, points, ...(words ? { words } : {}) }, moved.transfer);
       return;
     }
     if (data.type === 'thumbnail') {

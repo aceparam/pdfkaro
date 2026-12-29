@@ -179,6 +179,7 @@ const handle = createHandler({
       render: (page, box) => doc.render(page, box),
       size: (page) => doc.size(page),
       preview: (page, box) => doc.preview(page, box),
+      text: (page, take) => doc.text(page, take),
       close: () => doc.close(),
     };
   },

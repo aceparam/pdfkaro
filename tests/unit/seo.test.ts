@@ -101,33 +101,36 @@ describe('jsonForScript', () => {
 });
 
 describe('sitemapPaths', () => {
+  // The launch build's hubs; Read and check joins them only in the full test build, with View PDF (add-picture-tools).
+  const sixHubs = ['/organise-pages', '/make-smaller-and-fix', '/convert-to-pdf', '/convert-from-pdf', '/edit-and-sign', '/protect'];
   const hubs = hubPages(groups, tools, tools, '/');
   const paths = sitemapPaths(hubs, tools, footerLinks);
   const written = footerLinks.filter((each) => each.written).map((link) => link.href);
 
-  it('lists the home page, the six hub pages, every tool page and, last, each written footer page', () => {
+  it('lists the home page, a hub page for each group with a tool, every tool page and, last, each written footer page', () => {
     expect(paths[0]).toBe('/');
-    expect(paths.slice(1, 7)).toEqual(['/organise-pages', '/make-smaller-and-fix', '/convert-to-pdf', '/convert-from-pdf', '/edit-and-sign', '/protect']);
+    expect(paths.slice(1, 8)).toEqual([...sixHubs, '/read-and-check']);
     for (const { page } of allPages(tools)) expect(paths).toContain(`/${page.slug}`);
-    expect(paths).toHaveLength(1 + 6 + allPages(tools).length + written.length);
+    expect(paths).toHaveLength(1 + 7 + allPages(tools).length + written.length);
     expect(written).toEqual(['/about']);
     expect(paths.slice(-written.length)).toEqual(written);
     expect(new Set(paths).size).toBe(paths.length);
   });
 
-  it('leaves out Read and check, the 404 page and every footer page not yet written', () => {
-    expect(paths).not.toContain('/read-and-check');
+  it('leaves out Read and check while its tools are held, the 404 page and every footer page not yet written', () => {
+    const launched = toolsInBuild(tools, false);
+    expect(sitemapPaths(hubPages(groups, launched, tools, '/'), launched, footerLinks)).not.toContain('/read-and-check');
     expect(paths).not.toContain('/404');
     for (const link of footerLinks.filter((each) => !each.written)) expect(paths).not.toContain(link.href);
   });
 
-  it('lists, in each build, the home page, the six hubs and the pages that build publishes, and no held page in the published build (hold-phase-2-tools)', () => {
+  it('lists, in each build, the home page, the hubs and the pages that build publishes, and no held page in the published build (hold-phase-2-tools)', () => {
     for (const all of [false, true]) {
       const published = toolsInBuild(tools, all);
       const built = sitemapPaths(hubPages(groups, published, tools, '/'), published, footerLinks);
       // Counts derived from the rule, never pinned: today 25 for the published build and 41 for the full test build.
-      expect(built, String(all)).toHaveLength(1 + 6 + allPages(published).length + written.length);
-      expect(built.slice(1, 7), String(all)).toEqual(['/organise-pages', '/make-smaller-and-fix', '/convert-to-pdf', '/convert-from-pdf', '/edit-and-sign', '/protect']);
+      expect(built, String(all)).toHaveLength(1 + (all ? 7 : 6) + allPages(published).length + written.length);
+      expect(built.slice(1, all ? 8 : 7), String(all)).toEqual([...sixHubs, ...(all ? ['/read-and-check'] : [])]);
       for (const link of footerLinks.filter((each) => !each.written)) expect(built).not.toContain(link.href);
     }
     const launch = sitemapPaths(hubPages(groups, toolsInBuild(tools, false), tools, '/'), toolsInBuild(tools, false), footerLinks);

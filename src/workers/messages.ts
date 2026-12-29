@@ -2,7 +2,7 @@
 // types, and the worker checks every message it receives against them.
 
 import { drainSteps } from '../widget/steps';
-import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types';
+import type { InspectOutcome, PageWords, PictureOutcome, Progress } from '../engines/types';
 import { outputExtensions, type NamedExtension, type OutputExtension } from '../widget/format';
 import {
   fieldCharacterRules,
@@ -100,6 +100,8 @@ export const boxLimits = { min: 16, max: 400 } as const;
 
 /** The smallest and largest side of a page preview's box, and its most pixels (add-page-placement, design decision 5). */
 export const previewLimits = { min: 16, max: 2048, pixels: 4_000_000 } as const;
+/** The most characters of one page's words View PDF is given, in UTF-16 units; the page is told when some are left out. */
+export const maxPageWords = 100_000;
 
 /** A page's size as shown, in points. */
 export type PagePoints = { width: number; height: number };
@@ -130,7 +132,8 @@ export type FromWorker =
   /** A preview's page size as shown, in points, said before it is drawn, so a drawing ended by the time limit keeps it. */
   | { type: 'preview-size'; requestId: number; points: PagePoints }
   /** A preview: PNG bytes or null, and the page's size as shown in points, or null when its size could not be read. */
-  | { type: 'preview'; requestId: number; image: Uint8Array | null; points: PagePoints | null }
+  /** `words` is the page's text, for a tool whose engine reads it (View PDF). */
+  | { type: 'preview'; requestId: number; image: Uint8Array | null; points: PagePoints | null; words?: PageWords }
   /**
    * A page PDF.js was asked to draw (a thumbnail's or a preview's, by `requestId`) is not the page the page-tree check
    * walked for that number (fix-page-tree-counts, design decision 5): the file `documentKey` names (the page's own id
@@ -482,6 +485,11 @@ const failureKinds: FailureKind[] = [
   'placement-refused',
 ];
 
+/** A page's words as an engine gives them: exactly its three keys, within the limit. */
+function isPageWords(value: unknown): value is PageWords {
+  return isRecord(value) && hasOnly(value, ['text', 'cut', 'unsure']) && typeof value.text === 'string' && value.text.length <= maxPageWords && typeof value.cut === 'boolean' && typeof value.unsure === 'boolean';
+}
+
 /**
  * A page's size in points: exactly a width and a height, each finite, from 1 to 10^8 (the page reading's own bounds).
  * The one rule: the worker checks PDF.js's size with it before it draws a preview, and the page checks the reply with it.
@@ -530,7 +538,7 @@ export function isFromWorker(value: unknown): value is FromWorker {
     case 'preview-size':
       return hasOnly(value, ['type', 'requestId', 'points']) && isPagePoints(value.points);
     case 'preview':
-      return hasOnly(value, ['type', 'requestId', 'image', 'points']) && (value.image === null || value.image instanceof Uint8Array) && (value.points === null || isPagePoints(value.points));
+      return hasOnly(value, ['type', 'requestId', 'image', 'points', 'words']) && (value.words === undefined || isPageWords(value.words)) && (value.image === null || value.image instanceof Uint8Array) && (value.points === null || isPagePoints(value.points));
     case 'prepared':
       return hasOnly(value, ['type', 'requestId']);
     case 'tree-mismatch':

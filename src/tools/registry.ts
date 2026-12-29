@@ -431,6 +431,12 @@ export type ToolWidgetWords = {
    * turns, and has an `unsupportedHeading` (the registry test).
    */
   formFields?: FormFieldsWords;
+  /**
+   * For a tool that shows the file's pages instead of making a new one (View PDF, add-picture-tools design decision 5):
+   * the page viewer takes the place of the options and the main button, and there is no job and no result, so the words
+   * for those are not shown. Its engine exports `pageWords`; it has no options and no next steps (the registry test).
+   */
+  viewer?: true;
   /** The main button, named after the result: "Merge and download". */
   actionLabel: string;
   /** While the result is written: "Writing the merged file". */
@@ -2420,6 +2426,48 @@ export const tools: Tool[] = [
         "Bookmarks, attached files, form fields, comments and the document's title, author and other details were removed, as they can repeat what was hidden. On pages without a box, fields and comments are drawn into the page, and links to web pages still work.",
         'The new file has no password and no restrictions, even if the file you chose had them. Your own file is not changed.',
       ],
+    },
+  },
+  {
+    id: 'pdf-viewer',
+    group: 'read',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-text', 'pdf-to-jpg', 'rotate-pdf', 'edit-pdf', 'compress-pdf'],
+    // It gives no file, so it has nothing to hand on.
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'pdf-viewer',
+        name: 'View PDF',
+        summary: 'Read a PDF on this page, a page at a time.',
+        title: 'View a PDF in your browser - PDFkaro',
+        description: 'Open a PDF and read it a page at a time, bigger or smaller, with the words of each page as text. The file is not uploaded.',
+        heading: 'View a PDF',
+        sentence: 'Read a PDF on this page, a page at a time. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      viewer: true,
+      actionLabel: 'View PDF',
+      writingLabel: 'Getting the page ready',
+      doneHeading: 'Your file is open',
+      failedHeading: 'The file could not be shown.',
+      tooFewFiles: 'Choose a PDF file to view.',
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      resultNotes: [],
     },
   },
 ];

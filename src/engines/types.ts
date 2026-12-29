@@ -2,6 +2,7 @@
 // bytes, never fetch, and never touch the page. What they need from outside,
 // such as a PDF library that has to be loaded, comes in through `tools`.
 
+import type { OpenDocument } from './thumbnail';
 import type { FieldCharacterRule, LeftReason, TreeReason, TurnedAwayReason } from '../widget/form-limits';
 
 /**
@@ -161,6 +162,11 @@ export type PictureOutcome =
 export type LibraryName = 'qpdf' | 'fflate' | 'pdflib' | 'pdfjs' | 'pictureThumbnail';
 
 /** What a file in src/engines/tools/ exports. Its name is the tool's id. */
+/** A page's words for a visitor who cannot see its picture: `cut` at the tool's limit, `unsure` when some may be missing. */
+export type PageWords = { text: string; cut: boolean; unsure: boolean };
+/** `limit` is the most characters given, in UTF-16 units (`maxPageWords` in src/workers/messages.ts). */
+export type PageWordsReader = (doc: Pick<OpenDocument, 'text'>, page: number, limit: number) => Promise<PageWords>;
+
 export type EngineModule = {
   run: Engine<Record<string, unknown>>;
   /**
@@ -200,4 +206,9 @@ export type EngineModule = {
    * inside the engine's own file.
    */
   drawThumbnail?: (file: Uint8Array, box: { width: number; height: number }, tools: EngineTools) => Promise<Uint8Array | 'shared'>;
+  /**
+   * Reads a page's words beside its preview (View PDF, add-picture-tools design decision 5), from the document already
+   * open. Exported exactly by a tool whose words say `viewer` (the registry test); for every other tool nothing is read.
+   */
+  pageWords?: PageWordsReader;
 };
