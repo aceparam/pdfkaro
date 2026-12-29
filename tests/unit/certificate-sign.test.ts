@@ -92,13 +92,14 @@ describe('the signature', () => {
 
   it('carries the authority’s certificate only when the file holds it, and never the key or the password', async () => {
     const { output } = await sign(fixture('text.pdf'));
+    // OpenSSL 3.0 writes "CN = ", later versions "CN=".
     const certificates = (cms: Buffer) => {
       writeFileSync(join(certificateDir, 'c.der'), cms);
-      return openssl('pkcs7', '-inform', 'DER', '-in', 'c.der', '-print_certs').toString().match(/^subject=.*/gm);
+      return openssl('pkcs7', '-inform', 'DER', '-in', 'c.der', '-print_certs').toString().match(/^subject=.*/gm)?.map((line) => line.replaceAll(' = ', '='));
     };
-    expect(certificates(signaturesIn(output)[0]!.cms)).toEqual(['subject=CN = Asha Example, O = PDFkaro tests', 'subject=O = PDFkaro tests, CN = Made-up Test Authority']);
+    expect(certificates(signaturesIn(output)[0]!.cms)).toEqual(['subject=CN=Asha Example, O=PDFkaro tests', 'subject=O=PDFkaro tests, CN=Made-up Test Authority']);
     const alone = await sign(fixture('text.pdf'), { certificate: packed('rsa') });
-    expect(certificates(signaturesIn(alone.output)[0]!.cms)).toEqual(['subject=CN = Asha Example, O = PDFkaro tests']);
+    expect(certificates(signaturesIn(alone.output)[0]!.cms)).toEqual(['subject=CN=Asha Example, O=PDFkaro tests']);
     const key = openssl('pkey', '-in', 'rsa.key', '-outform', 'DER');
     const all = Buffer.concat([Buffer.from(output), signaturesIn(output)[0]!.cms]);
     // A run of the private key's own numbers, past the public part.
