@@ -469,12 +469,16 @@ for (const [what, pattern, markers] of [
 // `import ${JSON.stringify(address)};` as text/javascript, and the worker started from that blob's
 // address. The one named exception is PDF.js's display file, whose own worker starts are never reached:
 // the site sets GlobalWorkerOptions.workerPort and never workerSrc or rendererSrc (a unit test checks).
+// The other is one place in node-forge's util.js: `estimateCores`, which counts processor cores for making keys and which
+// nothing on this site calls (no source names it, checked here, and node-forge's key-making files are not shipped).
 // No SharedWorker is started anywhere.
 // `new Worker(`, `new self.Worker(`, and a computed `new globalThis["Worker"](`, '…' or `…` form.
 const workerStart = /new\s+(?:[\w$]+(?:\.|\[\s*["'`](?=(?:Shared)?Worker["'`])))*(Shared)?Worker(?:["'`]\s*\])?\s*\(/g;
 const blobText = 'new Blob([`import ${JSON.stringify(';
 let helperStarts = 0;
 const helperFiles = [];
+let forgeStarts = 0;
+for (const name of [...engineSources, ...sources(join('src', 'workers')), ...sources(join('src', 'types'))]) if (readFileSync(name, 'utf8').includes('estimateCores')) problems.push(`${name} names node-forge's estimateCores, which starts a worker with no policy.`);
 for (const name of files.filter((each) => /\.m?js$/.test(each))) {
   const source = readFileSync(join(assets, name), 'utf8');
   for (const match of source.matchAll(workerStart)) {
@@ -483,6 +487,7 @@ for (const name of files.filter((each) => /\.m?js$/.test(each))) {
       continue;
     }
     if (pdfjsDisplay.includes(name)) continue;
+    if (name === certificates[0] && (forgeStarts += 1) === 1 && /\.estimateCores\s*=\s*function/.test(source.slice(Math.max(0, match.index - 1500), match.index))) continue;
     const before = source.slice(Math.max(0, match.index - 400), match.index);
     const blobAt = before.lastIndexOf(blobText);
     const between = blobAt === -1 ? '' : before.slice(blobAt);
