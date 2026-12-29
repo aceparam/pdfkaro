@@ -57,6 +57,23 @@ export function pagesAnswerer(folder, origin) {
   };
 }
 
+/**
+ * Gives back a step that stops a server at once: it takes no new connection and ends every open one, and never waits.
+ * A browser may keep a connection open after its page has loaded, and waiting for the server's own "closed" could then
+ * last for ever, as it did once in Firefox.
+ */
+export function stopsAtOnce(server) {
+  const open = new Set();
+  server.on('connection', (socket) => {
+    open.add(socket);
+    socket.once('close', () => open.delete(socket));
+  });
+  return () => {
+    server.close();
+    for (const socket of open) socket.destroy();
+  };
+}
+
 /** Starts the server. `origin` is the address the header rules are judged for: the one the site is built for.
  * @param {string} folder
  * @param {{ port?: number, host?: string, origin?: string, change?: (answer: Answer, address: string) => Answer }} [settings] */
@@ -68,17 +85,14 @@ export async function startPages(folder, { port = 0, host = 'localhost', origin 
     response.writeHead(answer.status, answer.headers);
     response.end(request.method === 'HEAD' || answer.body === null ? undefined : answer.body);
   });
+  const close = stopsAtOnce(server);
   await new Promise((done, fail) => {
     server.once('error', fail);
     server.listen(port, host, done);
   });
   return {
     origin: `http://${host}:${server.address().port}`,
-    close: () =>
-      new Promise((done) => {
-        server.closeAllConnections();
-        server.close(done);
-      }),
+    close,
   };
 }
 

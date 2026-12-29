@@ -3,7 +3,7 @@
 
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { startPages } from '../../scripts/serve-pages.mjs';
+import { startPages, stopsAtOnce } from '../../scripts/serve-pages.mjs';
 import { expect, test } from './fixtures';
 
 test.describe('framing @desktop', () => {
@@ -22,17 +22,15 @@ test.describe('framing @desktop', () => {
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(`<iframe id="as-served" src="${baseURL}/merge-pdf"></iframe><iframe id="open" src="${open.origin}/merge-pdf"></iframe>`);
     });
+    const stopOuter = stopsAtOnce(outer);
     await new Promise<void>((done) => outer.listen(0, '127.0.0.1', done));
     try {
       await page.goto(`http://127.0.0.1:${(outer.address() as AddressInfo).port}/`);
       await expect(page.frameLocator('#open').getByRole('heading', { level: 1 })).toHaveCount(1);
       await expect(page.frameLocator('#as-served').getByRole('heading', { level: 1, name: /merge/i })).toHaveCount(0);
     } finally {
-      await open.close();
-      await new Promise((done) => {
-        outer.closeAllConnections();
-        outer.close(done);
-      });
+      open.close();
+      stopOuter();
     }
   });
 });
