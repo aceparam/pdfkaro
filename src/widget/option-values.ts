@@ -11,6 +11,7 @@ import type { FieldCharacterRule } from './form-limits';
 export const optionValues: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
   'resize-pdf': { paper: ['a4', 'letter'] },
   'add-page-numbers': { position: ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'] },
+  'ocr-pdf': { language: ['english', 'hindi', 'telugu', 'spanish', 'french', 'german'] },
   'sign-pdf': {
     source: ['type', 'draw', 'picture'],
     page: ['last', 'first', 'every'],

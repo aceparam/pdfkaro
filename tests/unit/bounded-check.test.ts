@@ -10,7 +10,7 @@ import { allTools, options } from './engine-loads-helpers';
 import { qpdfOn } from './stamp-helpers';
 
 const engines = [
-  'rotate-pdf', 'add-page-numbers', 'watermark-pdf', 'sign-pdf', 'edit-pdf', 'crop-pdf', 'resize-pdf', 'grayscale-pdf',
+  'rotate-pdf', 'add-page-numbers', 'watermark-pdf', 'sign-pdf', 'edit-pdf', 'crop-pdf', 'resize-pdf', 'ocr-pdf', 'grayscale-pdf',
   'compress-pdf', 'compress-to-target', 'flatten-pdf', 'fill-pdf-form', 'split-pdf', 'extract-pdf-pages', 'delete-pdf-pages',
   'rearrange-pdf-pages', 'merge-pdf', 'protect-pdf', 'unlock-pdf', 'repair-pdf',
 ];

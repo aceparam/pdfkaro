@@ -20,6 +20,7 @@ export const privacyPhrases: Record<string, readonly string[]> = {
   'flatten-pdf': ['Flatten PDF', 'anything to flatten'],
   'webp-tiff-to-pdf': ['WebP', 'TIFF', 'HEIC'],
   'pdf-to-text': ['PDF to text', 'a text file', 'read its text'],
+  'ocr-pdf': ['OCR', 'make a scan searchable', 'the language you picked'],
   'extract-images': ['Extract images', 'exactly one picture this tool copies'],
   'fill-pdf-form': ['Fill a form', 'form answer', 'field names', 'your answers'],
   'edit-pdf': ['Edit PDF', 'where you place things', 'whiteout', 'each item', 'one page large'],

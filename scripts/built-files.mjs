@@ -13,6 +13,11 @@ export const engineIds = readdirSync(join('src', 'engines', 'tools'))
   .filter((name) => name.endsWith('.ts'))
   .map((name) => name.replace(/\.ts$/, ''));
 
+/** The languages OCR has data for, by Tesseract's names: one file each in src/workers/ocr-data/. */
+export const ocrLanguages = readdirSync(join('src', 'workers', 'ocr-data'))
+  .filter((name) => /^ocr-[a-z]+\.ts$/.test(name))
+  .map((name) => name.slice('ocr-'.length, -'.ts'.length));
+
 const loadedLaterList = [
   { name: 'ToolWorkspace', type: 'js', why: 'the tool widget after a pick: the list, problems, progress and the result' },
   { name: 'FilePicker', type: 'css', why: "a copy of the picker's styles, which the workspace chunk links; the page already has them" },
@@ -44,6 +49,9 @@ const loadedLaterList = [
   { name: 'marks', type: 'js', why: "the mark cleaning (src/widget/marks.ts), which PDF to text's engine and the form-field rules (fields.ts) import, so it is fetched with PDF to text's, Flatten PDF's and Fill a form's engines at every pick, whatever the file; a file of its own since two built files import it (add-fill-pdf-form)" },
   { name: 'ccitt', type: 'js', why: "the fax decoder (ccitt.ts) with the shared picture and work budgets (src/widget/budget.ts), which WebP and TIFF to PDF's and Extract images' engines import, so it is fetched with either engine at every pick on their pages, whatever the file; a file of its own since two engines import it, named for the fax decoder in astro.config.mjs" },
   { name: 'option-values', type: 'js', why: "each tool's accepted option values and its rules for texts, drawings, pictures and new passwords (option-values.ts), which Resize pages, Add page numbers, Watermark, Sign PDF and Protect's engines read; the bundler gives them a file of their own" },
+  { name: 'ocr', type: 'js', why: "Tesseract's loader and licence (add-ocr), which the worker loads at the start of every OCR job, whatever the file" },
+  { name: 'tesseract-core-simd-lstm', type: 'js', why: "Tesseract's own script, which starts its WebAssembly, loaded with the ocr chunk at the start of every OCR job" },
+  ...ocrLanguages.map((language) => ({ name: `ocr-${language}`, type: 'js', why: `Tesseract's data for one language (${language}), as one script, fetched by an OCR job only when the visitor picked a language read with it, whatever the file` })),
   ...engineIds.map((id) => ({ name: id, type: 'js', why: `the ${id} engine, which the worker loads` })),
 ].map((entry) => ({ ...entry, pattern: new RegExp(`^_astro/${entry.name.replaceAll('.', '\\.')}[.-][A-Za-z0-9_-]{8}\\.${entry.type}$`) }));
 

@@ -568,7 +568,7 @@ describe(`the Privacy page, ${draft.label}`, () => {
       expect(sentence).toBeDefined();
       // Built by the page's own rule, filtered to this build's tools (hold-phase-2-tools, design decision 7).
       const changing = published.filter((tool) => tool.widget?.noSmaller && tool.nextSteps.length > 0 && !ownSentence.has(tool.id));
-      const allNames = ['Compress PDF', 'Crop PDF', 'Resize pages to A4 or Letter', 'Grayscale PDF', 'Repair PDF', 'Flatten PDF', 'Remove a password'];
+      const allNames = ['Compress PDF', 'Crop PDF', 'Resize pages to A4 or Letter', 'Grayscale PDF', 'Repair PDF', 'Flatten PDF', 'Make a scan searchable (OCR)', 'Remove a password'];
       expect(changing.map((tool) => tool.pages[0]!.name).sort()).toEqual(allNames.filter((name) => published.some((tool) => tool.pages[0]!.name === name)).sort());
       for (const tool of changing) expect(sentence).toContain(tool.pages[0]!.name);
       for (const name of allNames.filter((each) => !changing.some((tool) => tool.pages[0]!.name === each))) expect(sentence).not.toContain(name);
@@ -721,6 +721,26 @@ describe(`the Privacy page, ${draft.label}`, () => {
 
     it('says the second worker also reads text', () => {
       expect(section('What happens to your file').text).toContain('To read a PDF, draw its pages or read its text, the tool’s worker starts a second worker');
+    });
+  });
+
+  describeWhere('ocr-pdf')('OCR guard', () => {
+    // add-ocr, design decision 4.
+    it('names OCR as the registry does, and says where the words go', () => {
+      const name = registryTools.find((each) => each.id === 'ocr-pdf')?.pages[0]?.name;
+      const paragraph = section('What happens to your file').paragraphs.find((each) => each.startsWith(name!));
+      expect(paragraph).toBeDefined();
+      for (const words of ['in the tool’s worker', 'language data that come from this site', 'anyone who has the file can find and copy them', 'are not sent anywhere', 'Part of a page hidden by a crop is not read']) expect(paragraph).toContain(words);
+    });
+
+    it('says following a link under the result tells that a page had no text', () => {
+      expect(section('Who serves the site').text).toContain('on Make a scan searchable (OCR), that it had a page with no text on which words were read;');
+    });
+
+    it('says the host can tell which language was picked, and that it does not follow the file', () => {
+      const paragraph = section('Who serves the site').paragraphs.find((each) => each.startsWith('When you make a scan searchable'));
+      expect(paragraph).toContain(by('GitHub can tell which language that was'));
+      expect(paragraph).toContain('the same data is asked for whatever the file holds');
     });
   });
 

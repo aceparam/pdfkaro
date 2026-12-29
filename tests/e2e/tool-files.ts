@@ -39,7 +39,14 @@ export const libraryFiles: Record<LibraryName, RegExp> = {
   pdflib: new RegExp(`^pdflib-${hash}\\.js$`),
   pdfjs: new RegExp(`^(pdf-${hash}\\.js|pdf\\.worker\\.min-${hash}\\.mjs|pdfjs-data-${hash}\\.js|thumbnail-${hash}\\.js)$`),
   pictureThumbnail: new RegExp(`^picture-thumbnail-${hash}\\.js$`),
+  ocr: new RegExp(`^(ocr-${hash}\\.js|tesseract-core-simd-lstm-${hash}\\.(js|wasm))$`),
 };
+
+/**
+ * The data an OCR job asks for beside its libraries: that of the language the visitor picked, whatever the file (add-ocr).
+ * English, the page's own first choice, unless a test picks another.
+ */
+export const ocrData = (names: readonly string[] = ['eng']) => names.map((name) => new RegExp(`^ocr-${name}-${hash}\\.js$`));
 
 /** The files every tool page fetches after a pick: the workspace, a copy of the picker's styles, and the worker. */
 export const sharedFiles = new RegExp(`^(ToolWorkspace\\.${hash}\\.js|FilePicker\\.${hash}\\.css|tool\\.worker-${hash}\\.js)$`);
@@ -96,7 +103,7 @@ export type ToolFiles = {
 };
 
 /** The tool's files, read from the running test's build (or `root`). */
-export function toolFiles(toolId: string, root?: string): ToolFiles {
+export function toolFiles(toolId: string, root?: string, ocrNames?: readonly string[]): ToolFiles {
   const files = built(root);
   const engine = engineFor(toolId);
   const chunk = files.find((name) => new RegExp(`^${toolId}-${hash}\\.js$`).test(name));
@@ -110,6 +117,7 @@ export function toolFiles(toolId: string, root?: string): ToolFiles {
   // check:worker) came with the page, before the pick.
   if (placementTools.has(toolId)) for (const name of files.filter((each) => placerFiles.test(each))) pick.add(name);
   const job = [...filesOf(engine.loads.job, files, root)].filter((name) => !pick.has(name));
+  if (engine.loads.job.includes('ocr')) for (const pattern of ocrData(ocrNames)) job.push(...files.filter((name) => pattern.test(name)));
   return {
     all: [...pick, ...job].map(address).sort(),
     pick: [...pick].map(address).sort(),

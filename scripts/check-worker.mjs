@@ -2,8 +2,9 @@
 // worker only when its tool runs, and no engine's code lands in the worker
 // file itself. Run after a build.
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { ocrLanguages } from './built-files.mjs';
 
 // The built folder: dist by default, or the one named (dist-all for the full test build, hold-phase-2-tools).
 const builtDir = process.argv[2] ?? 'dist';
@@ -63,6 +64,8 @@ const lateSources = [
   // The shared zlib writer's fixed sentences (fix-zlib-writer) are named too, so the check fails if they are reworded away.
   { what: 'the shared zlib steps (zlib.ts)', path: join('src', 'engines', 'zlib.ts'), markers: ['A zlib stream was not the length it was given.', 'A zlib stream was given more data after its end.'] },
   { what: "Repair PDF's pre-pass (rebuild.ts)", path: join('src', 'engines', 'rebuild.ts') },
+  { what: 'the OCR driver (ocr.ts)', path: join('src', 'engines', 'ocr.ts') },
+  { what: "OCR's invisible text (ocr-text.ts)", path: join('src', 'engines', 'ocr-text.ts') },
   { what: 'the early listing estimate (listing-estimate.ts)', path: join('src', 'engines', 'listing-estimate.ts') },
   { what: 'the filter check at reading (stream-filters.ts)', path: join('src', 'engines', 'stream-filters.ts') },
 ];
@@ -93,6 +96,27 @@ for (const name of files.filter((each) => engineIds.some((id) => new RegExp(`^${
   if (source.includes('Invalid factory url') || source.includes('pdfjsVersion')) problems.push(`${name} holds code from PDF.js.`);
 }
 if (worker.includes('data:application/octet-stream;base64') || worker.includes('data:font/')) problems.push("The worker file holds PDF.js's helper data.");
+
+// Tesseract (add-ocr) loads late, from this site alone: its loader, its script and one file for each language, none of
+// them in the worker's own file or in an engine's, and no address on another host in any of them. The names of the
+// hosts tesseract.js fetches from by default are looked for everywhere, so that package can never slip in.
+const tesseractFiles = ['ocr', 'tesseract-core-simd-lstm', ...ocrLanguages.map((language) => `ocr-${language}`)];
+for (const name of tesseractFiles) {
+  const found = files.filter((each) => new RegExp(`^${name}-[A-Za-z0-9_-]{8}\\.js$`).test(each));
+  if (found.length !== 1) problems.push(`Expected ${name} as one file of its own in ${assets}, found ${found.length}.`);
+  for (const each of found) {
+    // The licence's own web addresses are words, not places to fetch from.
+    const source = readFileSync(join(assets, each), 'utf8').replace(/https?:\/\/www\.apache\.org\/licenses\/[A-Z0-9.-]*/g, '');
+    if (/https?:\/\//.test(source)) problems.push(`${each} holds an address on another host.`);
+  }
+}
+if (files.filter((name) => /^tesseract-core.*\.wasm$/.test(name)).length !== 1) problems.push(`Expected one build of Tesseract's WebAssembly in ${assets}.`);
+if (worker.includes('TessBaseAPI')) problems.push("The worker file holds Tesseract's code or its driver.");
+for (const name of files.filter((each) => /\.m?js$/.test(each))) {
+  if (/jsdelivr|unpkg|projectnaptha/i.test(readFileSync(join(assets, name), 'utf8'))) problems.push(`${name} names a host tesseract.js fetches from.`);
+}
+// The most one file may be on the host the site is meant for (Cloudflare Pages: 25 MiB).
+for (const name of files) if (statSync(join(assets, name)).size > 25 * 1024 * 1024) problems.push(`${name} is over 25 MiB, more than the host takes.`);
 
 // fflate's zip step loads late, from a file of its own, never inside the worker file.
 const fflate = files.filter((name) => /^fflate-[A-Za-z0-9_-]{8}\.js$/.test(name));
@@ -318,7 +342,7 @@ for (const name of importersOf(join(enginesDir, 'resample'))) {
 for (const name of engineSources) {
   if (/\bimport\s*\(/.test(readFileSync(name, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))) problems.push(`${name} calls import(); engine and thumbnail code fetches nothing.`);
 }
-const workerSourceAllowed = new Set(['fflate', '../engines/qpdf', '@neslinesli93/qpdf-wasm', './pdfjs-data', './pdflib', 'pdfjs-dist', '../engines/thumbnail', '../engines/picture-thumbnail']);
+const workerSourceAllowed = new Set(['fflate', '../engines/qpdf', '@neslinesli93/qpdf-wasm', './pdfjs-data', './pdflib', './ocr', 'pdfjs-dist', '../engines/thumbnail', '../engines/picture-thumbnail']);
 const workerSource = readFileSync(join('src', 'workers', 'tool.worker.ts'), 'utf8');
 for (const [, specifier] of workerSource.matchAll(/\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g)) {
   // The harness tools' test engine, imported only under the harness build's flag (add-page-placement), which the

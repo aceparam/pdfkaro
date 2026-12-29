@@ -160,6 +160,7 @@ describe('the accepted values of an option', () => {
     const six = ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'];
     expect(optionValues).toEqual({
       'resize-pdf': { paper: ['a4', 'letter'] },
+      'ocr-pdf': { language: ['english', 'hindi', 'telugu', 'spanish', 'french', 'german'] },
       'add-page-numbers': { position: six },
       'sign-pdf': { source: ['type', 'draw', 'picture'], page: ['last', 'first', 'every'], position: six },
     });

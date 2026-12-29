@@ -2277,4 +2277,76 @@ export const tools: Tool[] = [
       ],
     },
   },
+  {
+    // The first row of "Read and check" (add-ocr): Tesseract reads each page that has no text, in the browser, and the words
+    // go into the new file as an invisible layer over the page's picture. The values are also in option-values.ts, which the
+    // engine reads; which language data the browser fetches follows the visitor's choice, never the file.
+    id: 'ocr-pdf',
+    group: 'read',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-text', 'rotate-pdf', 'split-pdf', 'compress-pdf', 'jpg-to-pdf'],
+    nextSteps: ['pdf-to-text', 'compress-pdf', 'split-pdf'],
+    pages: [
+      {
+        slug: 'ocr-pdf',
+        name: 'Make a scan searchable (OCR)',
+        summary: 'Read the words in a scanned PDF, so you can search and copy them.',
+        title: 'OCR: make a scanned PDF searchable - PDFkaro',
+        description: 'Read the words in a scanned PDF with OCR, so you can search and copy them. The file stays on your device and is not uploaded.',
+        heading: 'Make a scanned PDF searchable',
+        sentence: 'Read the words in a scanned PDF (OCR), so you can search and copy them. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Read the pages and download',
+      writingLabel: 'Writing the searchable file',
+      doneHeading: 'Your searchable file is ready',
+      failedHeading: 'The pages were not read.',
+      tooFewFiles: 'Choose a scanned PDF file to read.',
+      outputSuffix: 'searchable',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or split the file first and read the parts.',
+      // PDF.js's bounds (add-thumbnail-cap): a page with too much drawing on it stops the job.
+      pageTooLargeAction: 'read',
+      // The engine's OutputTooLarge (src/widget/zip-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
+      outputTooLarge: { problem: 'This file has too many words to add', advice: 'Use Split PDF first, then read the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      options: [
+        {
+          kind: 'choice',
+          key: 'language',
+          legend: 'Language of the pages',
+          initial: 'english',
+          choices: [
+            { value: 'english', label: 'English' },
+            { value: 'hindi', label: 'Hindi, with any English words' },
+            { value: 'telugu', label: 'Telugu, with any English words' },
+            { value: 'spanish', label: 'Spanish' },
+            { value: 'french', label: 'French' },
+            { value: 'german', label: 'German' },
+          ],
+        },
+      ],
+      noSmaller: {
+        heading: 'No words were added.',
+        advice: 'No new file was made. Every page already has text, or no words could be read on the pages that have none. If the pages are in another language, press Start again, choose the file and pick that language.',
+      },
+      resultNotes: [
+        'Some words may be wrong or missing. Check any name, number or date before you rely on it.',
+        'The words are invisible, over their places in the picture, so the pages look the same as before. Pages that already had text, and pages where no words were found, are left as they were.',
+        "Links, form fields, notes, bookmarks, attached files and the document's details are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid. The new file has no password and no restrictions, even if the file you chose had them.",
+      ],
+    },
+  },
 ];
