@@ -186,3 +186,13 @@ describe('the new file', { timeout: 60_000 }, () => {
     await expect(engine.run([file.slice()], {}, () => {}, allTools)).rejects.toMatchObject({ name: 'AnswerRefused' });
   });
 });
+
+describe('the multilingual file', { timeout: 60_000 }, () => {
+  it('takes titles in its own scripts and keeps every page as it was', async () => {
+    const file = fixture('multilingual.pdf');
+    const output = await answer(engine, file, { 'New bookmark to page 1': 'हिन्दी', 'New bookmark to page 3': 'العربية', 'New bookmark to page 4': '简体中文' });
+    expect((await readOutline(output)).map(({ title, page }) => [title, page])).toEqual([['हिन्दी', 1], ['العربية', 3], ['简体中文', 4]]);
+    expect(await texts(output)).toEqual(await texts(file));
+    expect(await pageStreams(output)).toEqual(await pageStreams(file));
+  });
+});
