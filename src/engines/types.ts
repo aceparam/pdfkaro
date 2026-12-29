@@ -155,10 +155,11 @@ export type PictureOutcome =
 /**
  * A library the worker can load for an engine, by name. Each covers one or more keys of `tools`
  * (`toolLibrary` in src/workers/libraries.ts): `'pdfjs'` is PDF.js, its worker, its helper data and the
- * thumbnail step; `'pictureThumbnail'` is the picture thumbnail step. Defined here, beside the engines,
+ * thumbnail step; `'pictureThumbnail'` is the picture thumbnail step; `'ocr'` is Tesseract, without any language's
+ * data, which follows the visitor's choice (add-ocr). Defined here, beside the engines,
  * because engines must not import worker code.
  */
-export type LibraryName = 'qpdf' | 'fflate' | 'pdflib' | 'pdfjs' | 'pictureThumbnail';
+export type LibraryName = 'qpdf' | 'fflate' | 'pdflib' | 'pdfjs' | 'pictureThumbnail' | 'ocr';
 
 /** What a file in src/engines/tools/ exports. Its name is the tool's id. */
 export type EngineModule = {

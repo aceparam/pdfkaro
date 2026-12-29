@@ -275,6 +275,12 @@ export type StampSteps<Run = unknown> = {
    */
   sharedBytes?: number;
   /**
+   * The size in bytes of every page's drawing instructions together, for a tool whose layers are long (OCR's invisible
+   * text, add-ocr), counted by the tool before it draws. The budget of the new file, and of the update that carries them
+   * as base64, is raised by that much. Left out, layers are taken to fit the budget's 2 KB a page.
+   */
+  layerBytes?: number;
+  /**
    * Page keys removed from each page drawn on, in the same update, from `leavableKeys` only; any other is refused before
    * anything is read. Pages not drawn on keep every key. Left out, nothing is removed.
    */
@@ -321,7 +327,7 @@ export async function stampPages<Run>(tools: EngineTools, source: PlainSource, a
   const chosen = steps.only ? read.pages.flatMap((page, index) => (steps.only!(index, total) ? [{ page, index }] : [])) : read.pages.map((page, index) => ({ page, index }));
   // Refused before anything is written, so a tool's mistake can never hand back the plain copy as if it were drawn on.
   if (chosen.length === 0) throw new Error('No page was chosen to draw on.');
-  const limit = sizeLimit(plainBytes, steps.budget === 'chosen' ? chosen.length : total);
+  const limit = sizeLimit(plainBytes, steps.budget === 'chosen' ? chosen.length : total) + Math.ceil(Math.max(0, steps.layerBytes ?? 0) / 3) * 4;
   const shared = Math.max(0, steps.sharedBytes ?? 0);
   // The update carries shared streams as base64, a third larger than the file will hold them, once.
   const updateLimit = shared > 0 ? limit + sharedText(shared) - shared : limit;
