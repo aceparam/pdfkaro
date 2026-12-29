@@ -153,12 +153,20 @@ export type PictureOutcome =
   | { kind: 'over-budget'; work: number };
 
 /**
+ * What reading a certificate file gives the page (Sign with a certificate): who it signs as, who gave it, and its dates in
+ * milliseconds with where today falls; or why it cannot be used. Never its key, its password or the certificate itself.
+ */
+export type CertificateOutcome =
+  | { kind: 'ready'; name: string; issuer: string; from: number; until: number; dates: 'current' | 'early' | 'expired' }
+  | { kind: 'needs-password' | 'wrong-password' | 'damaged' | 'unsupported' | 'no-key' | 'not-for-signing' };
+
+/**
  * A library the worker can load for an engine, by name. Each covers one or more keys of `tools`
  * (`toolLibrary` in src/workers/libraries.ts): `'pdfjs'` is PDF.js, its worker, its helper data and the
- * thumbnail step; `'pictureThumbnail'` is the picture thumbnail step. Defined here, beside the engines,
+ * thumbnail step; `'pictureThumbnail'` is the picture thumbnail step; `'certificates'` is node-forge's certificate reader. Defined here, beside the engines,
  * because engines must not import worker code.
  */
-export type LibraryName = 'qpdf' | 'fflate' | 'pdflib' | 'pdfjs' | 'pictureThumbnail';
+export type LibraryName = 'qpdf' | 'fflate' | 'pdflib' | 'pdfjs' | 'pictureThumbnail' | 'certificates';
 
 /** What a file in src/engines/tools/ exports. Its name is the tool's id. */
 export type EngineModule = {
@@ -188,6 +196,8 @@ export type EngineModule = {
    * (`kindPictureRule` and `itemPictureOutcome` in src/engines/item-pictures.ts); left out for a picture option.
    */
   inspectPicture?: (key: string, bytes: Uint8Array, tools: EngineTools, kind?: string) => Promise<PictureOutcome>;
+  /** Reads the certificate file chosen beside the PDF, at the time `now` (Sign with a certificate, the one tool that has one). */
+  inspectCertificate?: (bytes: Uint8Array, password: string | undefined, tools: EngineTools, now: number) => Promise<CertificateOutcome>;
   /**
    * The reading outcomes this engine may give beyond the shared ones. The worker refuses an undeclared one as the
    * engine's failure, so it never needs the registry; the registry test requires the matching words (`tooLarge`,

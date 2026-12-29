@@ -8,7 +8,7 @@ import type { EngineModule, LibraryName } from '../engines/types';
 export type { LibraryName };
 
 /** The order libraries are started in, whatever the tool: the same for every file. */
-export const libraryOrder: readonly LibraryName[] = ['qpdf', 'fflate', 'pdflib', 'pdfjs', 'pictureThumbnail'];
+export const libraryOrder: readonly LibraryName[] = ['qpdf', 'fflate', 'pdflib', 'pdfjs', 'pictureThumbnail', 'certificates'];
 
 /**
  * Every key of the worker's `tools`, with the library it belongs to. `'always'` marks a key that runs inside
@@ -26,6 +26,7 @@ export const toolLibrary = {
   decodePicture: 'always',
   inflateStream: 'always',
   decryptAesCbc: 'always',
+  certificates: 'certificates',
 } as const satisfies Record<string, LibraryName | 'always'>;
 
 /** A key of the worker's `tools`. */

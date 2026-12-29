@@ -2,7 +2,7 @@
 // types, and the worker checks every message it receives against them.
 
 import { drainSteps } from '../widget/steps';
-import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types';
+import type { CertificateOutcome, InspectOutcome, PictureOutcome, Progress } from '../engines/types';
 import { outputExtensions, type NamedExtension, type OutputExtension } from '../widget/format';
 import {
   fieldCharacterRules,
@@ -34,6 +34,8 @@ export type ToWorker =
    * item of that kind in the placement `key` (add-placement-pictures).
    */
   | { type: 'inspect-picture'; requestId: number; toolId: string; key: string; file: Blob; kind?: string }
+  /** Reads the certificate file chosen for the tool's certificate option, with its password if one was typed. */
+  | { type: 'inspect-certificate'; requestId: number; toolId: string; file: Blob; password?: string }
   | {
       type: 'run';
       requestId: number;
@@ -50,6 +52,8 @@ export type ToWorker =
        * order, the held copy for an item whose kind holds a picture, `null` for any other. A Blob may repeat.
        */
       itemPictures?: ItemPictures;
+      /** The certificate chosen for the tool's certificate option, by its key, with its password if it has one. */
+      certificate?: CertificateChoice;
     }
   | { type: 'thumbnail'; requestId: number; toolId: string; file: Blob; password?: string; page: number; box: ThumbnailBox; documentKey: string }
   /**
@@ -75,6 +79,9 @@ export type ToWorker =
    * and never opens its document. Carries no file and no password.
    */
   | { type: 'drop-thumbnail'; requestId: number; toolId: string };
+
+/** A chosen certificate file as a run carries it. */
+export type CertificateChoice = { key: string; file: Blob; password?: string };
 
 /**
  * The cleaned base of the input's name, the word for each file inside a zip, and
@@ -113,6 +120,7 @@ export type FromWorker =
   /** Up to `fieldsPerMessage` of a form's fields, in order, before its `inspected` message. */
   | { type: 'form-fields'; requestId: number; fields: unknown[] }
   | { type: 'picture-inspected'; requestId: number; outcome: PictureOutcome }
+  | { type: 'certificate-inspected'; requestId: number; outcome: CertificateOutcome }
   | { type: 'progress'; requestId: number; progress: Progress }
   /**
    * `parts` says how many files the one output, a zip, holds. `kept`, only `true`: the engine left some parts of the
@@ -169,6 +177,9 @@ const isZipNaming = (value: unknown) =>
 /** A run's item pictures: the placement's pictures key, and each item's held copy or null, in item order. */
 export type ItemPictures = { key: string; files: (Blob | null)[] };
 
+/** The most characters of a certificate's name: the engine cuts one at 120 (`nameLength` in src/engines/certificate.ts). */
+const maxCertificateName = 120;
+
 /** The most pictures one run may carry. */
 export const maxPictures = 4;
 
@@ -206,6 +217,10 @@ function isItemPictures(value: unknown): boolean {
   return true;
 }
 
+/** A run's certificate: left out, or exactly a plain key, a Blob and at most a password. */
+const isCertificate = (value: unknown) =>
+  value === undefined || (isRecord(value) && hasOnly(value, ['key', 'file', 'password']) && isKey(value.key) && isBlob(value.file) && isOptionalString(value.password));
+
 /** True when a message the worker received has the shape of a `ToWorker` message. Anything else is ignored. */
 export function isToWorker(value: unknown): value is ToWorker {
   if (!isRecord(value) || typeof value.requestId !== 'number' || typeof value.toolId !== 'string') return false;
@@ -216,6 +231,7 @@ export function isToWorker(value: unknown): value is ToWorker {
   if (value.type === 'forget') return hasOnly(value, ['type', 'requestId', 'toolId', 'documentKey']) && isDocumentKey(value.documentKey);
   if (value.type === 'inspect') return isBlob(value.file) && isOptionalString(value.password) && (value.documentKey === undefined || isDocumentKey(value.documentKey));
   if (value.type === 'inspect-picture') return isKey(value.key) && isBlob(value.file) && (value.kind === undefined || isKey(value.kind));
+  if (value.type === 'inspect-certificate') return hasOnly(value, ['type', 'requestId', 'toolId', 'file', 'password']) && isBlob(value.file) && isOptionalString(value.password);
   if (value.type === 'run') {
     return (
       Array.isArray(value.files) &&
@@ -226,6 +242,7 @@ export function isToWorker(value: unknown): value is ToWorker {
       isRecord(value.options) &&
       isPictures(value.pictures) &&
       isItemPictures(value.itemPictures) &&
+      isCertificate(value.certificate) &&
       (value.zip === undefined || isZipNaming(value.zip))
     );
   }
@@ -459,6 +476,16 @@ function isPictureOutcome(value: unknown): boolean {
   return value.kind === 'damaged' || value.kind === 'unsupported';
 }
 
+const certificateProblems = ['needs-password', 'wrong-password', 'damaged', 'unsupported', 'no-key', 'not-for-signing'];
+/** A certificate's outcome: when ready, exactly two clean names of at most `maxCertificateName` characters, its dates, and where today falls; else its kind alone. */
+export function isCertificateOutcome(value: unknown): value is CertificateOutcome {
+  if (!isRecord(value)) return false;
+  if (value.kind !== 'ready') return hasOnly(value, ['kind']) && certificateProblems.includes(value.kind as string);
+  const name = (each: unknown) => typeof each === 'string' && isCleanWithin(each, maxCertificateName);
+  const time = (each: unknown) => Number.isSafeInteger(each) && Math.abs(each as number) <= 8.64e15;
+  return hasOnly(value, ['kind', 'name', 'issuer', 'from', 'until', 'dates']) && name(value.name) && name(value.issuer) && time(value.from) && time(value.until) && ['current', 'early', 'expired'].includes(value.dates as string);
+}
+
 const failureKinds: FailureKind[] = [
   'engine-load',
   'engine',
@@ -506,6 +533,8 @@ export function isFromWorker(value: unknown): value is FromWorker {
       return hasExactly(value, ['type', 'requestId', 'fields']) && isFullArray(value.fields, fieldsPerMessage) && value.fields.length > 0;
     case 'picture-inspected':
       return isPictureOutcome(value.outcome);
+    case 'certificate-inspected':
+      return isCertificateOutcome(value.outcome);
     case 'progress':
       // The kept note is never progress: the worker turns it into a flag on `done`.
       return isRecord(value.progress) && typeof value.progress.stage === 'string' && value.progress.stage !== 'kept';
