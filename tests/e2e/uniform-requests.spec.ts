@@ -340,6 +340,23 @@ const inputs: Record<string, Input[]> = {
     failingJob,
     { label: 'pages-500.pdf, 100 items of every kind on five pages', files: ['pages-500.pdf'], job: true, items: 'many', expect: 'done' },
   ],
+  // The details tools (add-details-tools): the same files whatever a file's details, bookmarks or pictures are. A Remove
+  // metadata job starts one qpdf per batch of JPG data (named in its design and the Privacy draft); the files are the same.
+  '/edit-pdf-metadata': [
+    ...pdfPicks,
+    ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })),
+    { label: 'grey-only.pdf', files: ['grey-only.pdf'], job: true, expect: 'done' },
+    failingJob,
+  ],
+  '/add-header-footer-to-pdf': [...pdfPicks, ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })), failingJob],
+  '/bates-numbering': [...pdfPicks, ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })), failingJob],
+  '/pdf-bookmarks': [...pdfPicks, ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })), failingJob],
+  '/remove-pdf-metadata': [
+    ...pdfPicks,
+    ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })),
+    { label: 'compress-scans.pdf (JPGs)', files: ['compress-scans.pdf'], job: true, expect: 'done' },
+    failingJob,
+  ],
   '/protect-pdf': [...pdfPicks, ...pdfJobs],
   '/unlock-pdf': [
     ...pdfPicks,
@@ -412,6 +429,10 @@ async function getReady(page: Page, slug: string, input: Input): Promise<void> {
   if (slug === '/delete-pdf-pages') await page.getByRole('button', { name: 'Delete page 1', exact: true }).click();
   if (slug === '/rotate-pdf') await page.getByRole('button', { name: 'Turn page 1 right', exact: true }).click();
   if (slug === '/watermark-pdf') await page.getByRole('textbox', { name: 'Watermark text' }).fill(typedText);
+  if (slug === '/add-header-footer-to-pdf') await page.getByRole('textbox', { name: 'Header text' }).fill(typedText);
+  if (slug === '/bates-numbering') await page.getByRole('textbox', { name: 'First number, with any letters before it' }).fill(`${typedText}1`);
+  if (slug === '/edit-pdf-metadata') await page.getByLabel('Title', { exact: true }).fill(typedText);
+  if (slug === '/pdf-bookmarks') await page.getByLabel('New bookmark to page 1', { exact: true }).fill(typedText);
   if (slug === '/resize-pdf' && input.paper === 'letter') await page.getByRole('radio', { name: 'Letter, 8.5 by 11 inches', exact: true }).check();
   if (slug === '/protect-pdf') {
     await page.getByLabel('New password', { exact: true }).fill(newPassword);

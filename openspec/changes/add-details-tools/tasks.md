@@ -12,11 +12,11 @@
 ## 3. Tests
 
 - [x] 3.1 Unit tests: results read back by PDF.js and qpdf, crafted and damaged files, protected files, the multilingual file, every fixture through the engine-loads tests
-- [ ] 3.2 End-to-end tests at phone and desktop size, with the no-upload test, and the uniform-requests inputs
-- [ ] 3.3 Screenshots at 360 and 1280 pixels looked at
+- [x] 3.2 End-to-end tests at phone and desktop size, with the no-upload test, and the uniform-requests inputs
+- [x] 3.3 Screenshots at 360 and 1280 pixels looked at
 
 ## 4. Checks
 
-- [ ] 4.1 Lint, type check, both builds with their checks, `npm run spec`
+- [x] 4.1 Lint, type check, both builds with their checks, `npm run spec`
 - [ ] 4.2 Review panel, stage 2, before a pull request
 - [ ] 4.3 Hand checks and page text review by the owner (issue #7)
