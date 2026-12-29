@@ -22,6 +22,7 @@ export type PreparedForm = {
   formKey: string;
   starts: readonly (string | null)[];
   fillable: boolean;
+  // Also true with an 'any-letters' text box (add-details-tools): the character note is said for both.
   hasStandardText: boolean;
 };
 
@@ -41,7 +42,7 @@ export function* prepareFormSteps(fileId: string, fields: readonly FormField[], 
     const field = fields[index]!;
     starts.push(field.kind === 'text' ? cleanText(field.value) : null);
     if (field.kind !== 'left') fillable = true;
-    if (field.kind === 'text' && field.characters === 'standard-font') hasStandardText = true;
+    if (field.kind === 'text' && (field.characters === 'standard-font' || field.characters === 'any-letters')) hasStandardText = true;
     yield;
   }
   return { fileId, fields, formKey, starts, fillable, hasStandardText };
@@ -166,9 +167,9 @@ export function requiredLabel(label: string, required: boolean | undefined): str
   return required ? `${label} (required)` : label;
 }
 
-/** Tied to the main button while an answer has a problem: "“Email address” on page 2 needs a change." */
-export function needsChangeSentence(label: string, page: number): string {
-  return `“${label}” on page ${number(page)} needs a change.`;
+/** Tied to the main button while an answer has a problem: "“Email address” on page 2 needs a change.", or with no page for a tool that shows none. */
+export function needsChangeSentence(label: string, page: number, pageHeadings?: false): string {
+  return pageHeadings === false ? `“${label}” needs a change.` : `“${label}” on page ${number(page)} needs a change.`;
 }
 
 /** "This answer has 10 characters. Use 9 or fewer." (the shape of a text option's sentence). */

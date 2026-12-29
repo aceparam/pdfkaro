@@ -374,11 +374,11 @@ export const entryCharge = 64;
 
 /**
  * Writes an --update-from-json file into qpdf's memory as /update.json, in pieces, each counted against `limit` before
- * it goes in, so an update past the budget stops with `OutputLimit` before qpdf runs. `entry` adds one object; `close`
- * ends the file. Flatten PDF writes through it; the other update writers (stamp.ts, Resize pages, Grayscale PDF) keep
+ * it goes in, so an update past the budget stops with `OutputLimit` before qpdf runs. `entry` adds one object; `trailer`
+ * replaces the trailer whole (add-details-tools); `close` ends the file. Flatten PDF writes through it; the other update writers (stamp.ts, Resize pages, Grayscale PDF) keep
  * their own for now.
  */
-export function pageUpdateWriter(qpdf: Pick<Qpdf, 'append'>, max: number, limit: number): { entry(id: string, entry: unknown): void; close(): void } {
+export function pageUpdateWriter(qpdf: Pick<Qpdf, 'append'>, max: number, limit: number): { entry(id: string, entry: unknown): void; trailer(value: Dict): void; close(): void } {
   const encoder = new TextEncoder();
   let written = 0;
   let first = true;
@@ -392,6 +392,10 @@ export function pageUpdateWriter(qpdf: Pick<Qpdf, 'append'>, max: number, limit:
   return {
     entry(id, entry) {
       append(`${first ? '' : ','}${entryText(id, entry)}`);
+      first = false;
+    },
+    trailer(value) {
+      append(`${first ? '' : ','}"trailer":${JSON.stringify({ value })}`);
       first = false;
     },
     close() {
