@@ -161,7 +161,8 @@ describe('the published tools', () => {
     });
 
     it(`${build}: still finds nothing for words no tool has`, () => {
-      for (const phrase of ['zzz', 'remove zzz', '.*', '(']) expect(shown(phrase), phrase).toEqual([]);
+      // '(zzz', not '(': a tool's name can hold a bracket, as "Make a scan searchable (OCR)" does (add-ocr).
+      for (const phrase of ['zzz', 'remove zzz', '.*', '(zzz', '[']) expect(shown(phrase), phrase).toEqual([]);
     });
   }
 });
