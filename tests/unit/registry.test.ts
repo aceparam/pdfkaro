@@ -341,10 +341,10 @@ describe('Images to PDF', () => {
       // Remove a password (Unlock PDF) also names a file it cannot read: one protected with a certificate. Repair PDF
       // names the same, and says what to try with a file it finds no page in.
       // Flatten PDF names a file it reads but will not flatten, with its own heading (add-flatten-pdf).
-      if (!['unlock-pdf', 'repair-pdf', 'flatten-pdf'].includes(each.id)) expect(each.widget?.unsupportedAdvice).toBeUndefined();
+      if (!['unlock-pdf', 'repair-pdf', 'flatten-pdf', 'certificate-sign'].includes(each.id)) expect(each.widget?.unsupportedAdvice).toBeUndefined();
       // Fill a form names a file it reads but turns away, with each reason's own advice (add-fill-pdf-form).
       // Edit metadata and Edit bookmarks use the same list, so they have one too (add-details-tools).
-      if (!['flatten-pdf', 'fill-pdf-form', 'edit-metadata', 'edit-bookmarks'].includes(each.id)) expect(each.widget?.unsupportedHeading).toBeUndefined();
+      if (!['flatten-pdf', 'fill-pdf-form', 'edit-metadata', 'edit-bookmarks', 'certificate-sign'].includes(each.id)) expect(each.widget?.unsupportedHeading).toBeUndefined();
       if (each.id !== 'repair-pdf') expect(each.widget?.damagedAdvice).toBeUndefined();
     }
   });
@@ -1489,6 +1489,11 @@ function optionProblems(
       problems.push(...newPasswordProblems(tool.id, option, passwords));
     } else if (option.kind === 'placement') {
       problems.push(...placementProblems(tool.id, option, placements));
+    } else if (option.kind === 'certificate') {
+      if (option !== options[0]) problems.push(`${option.key}: a certificate is not the first option, where focus goes`);
+      const words = [option.label, option.pickLabel, option.againLabel, option.hint, option.emptySentence, option.passwordSentence, ...Object.values(option.problems), ...Object.values(option.dates).flatMap((each) => [each.heading, each.advice])];
+      if (words.some((each) => !plain(each))) problems.push(`${option.key}: some words are empty or not plain`);
+      if (Object.values(option.dates).some((each) => !each.advice.includes('{date}'))) problems.push(`${option.key}: a dates notice does not say the day`);
     } else {
       problems.push(`${(option as { key: string }).key}: unknown kind`);
     }
@@ -2154,6 +2159,24 @@ describe('drawings', () => {
   });
 });
 
+describe('certificates (add-certificate-signing)', () => {
+  const sign = tools.find((each) => each.id === 'certificate-sign')!;
+  const option = sign.widget!.options![0] as Extract<ToolOption, { kind: 'certificate' }>;
+  const wrong = (options: ToolOption[]) => optionProblems({ ...sign, widget: { ...sign.widget!, options } as Tool['widget'] }, {});
+
+  it('is held, and sound as the registry has it', () => {
+    expect(sign).toMatchObject({ held: true, group: 'protect', phase: 3, runsIn: 'browser' });
+    expect(optionProblems(sign, {})).toEqual([]);
+  });
+
+  it('fails with empty words, a notice with no day, a key in use, or another option before it', () => {
+    expect(wrong([{ ...option, problems: { ...option.problems, 'no-key': '' } }])).toContain('certificate: some words are empty or not plain');
+    expect(wrong([{ ...option, dates: { ...option.dates, early: { heading: 'Early.', advice: 'Not yet.' } } }])).toContain('certificate: a dates notice does not say the day');
+    expect(wrong([{ ...option, key: 'passwords' }])).toContain('passwords: the key is one the worker sends');
+    expect(wrong([{ kind: 'choice', key: 'a', legend: 'A', choices: [], initial: '' }, option])).toContain('certificate: a certificate is not the first option, where focus goes');
+  });
+});
+
 describe('pictures', () => {
   const way: ToolOption = { kind: 'choice', key: 'way', legend: 'How', choices: [{ value: 'draw', label: 'Draw it' }, { value: 'picture', label: 'Use a picture' }], initial: 'draw' };
   const picture: PictureOption = {
@@ -2549,7 +2572,7 @@ describe('group hub pages', () => {
       );
     });
 
-    it('show the launch words on the six partly held groups in the published build, and the own words in the full build', () => {
+    it('show the launch words on the partly held groups in the published build, and the own words in the full build', () => {
       const launchHubs = hubPages(groups, launch, tools, '/');
       for (const id of ['organise', 'smaller', 'to-pdf', 'from-pdf', 'edit', 'protect'] as const) {
         const group = groups.find((each) => each.id === id)!;
@@ -2557,7 +2580,7 @@ describe('group hub pages', () => {
         expect(hubPages(groups, tools, tools, '/').find((hub) => hub.id === id), id).toMatchObject({ title: group.title, description: group.description, sentence: group.sentence });
       }
       const protect = groups.find((each) => each.id === 'protect')!;
-      // The words the published "Protect" page had before a held tool joined its group (add-details-tools, add-picture-tools).
+      // The words the published "Protect" page had before a held tool joined its group (add-details-tools, add-picture-tools, add-certificate-signing).
       expect(launchHubs.find((hub) => hub.id === 'protect')).toMatchObject({
         title: 'Add or remove a PDF password - PDFkaro',
         description: 'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
@@ -3239,6 +3262,7 @@ describe('next steps', () => {
       'pdf-info': [],
       'compare-pdf': [],
       'ocr-pdf': ['pdf-to-text', 'compress-pdf', 'split-pdf'],
+      'certificate-sign': ['pdf-to-jpg'],
     });
   });
 

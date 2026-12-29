@@ -11,6 +11,8 @@ import type { EngineModule, EngineTools, InspectOutcome, LibraryName } from '../
 import { libraryOf, libraryOrder } from '../../src/workers/libraries';
 import { isInspectOutcome } from '../../src/workers/messages';
 import { declared, splitWalked } from '../../src/workers/worker-core';
+import { certificateLibrary } from '../../src/workers/certificates';
+import { certificatePassword, packed, person } from '../certificates';
 import { nodeDecryptAesCbc } from './listing-estimate-helpers';
 import { ocrFromDisk } from './ocr-helpers';
 import { makeQpdf } from './stamp-helpers';
@@ -45,7 +47,18 @@ export const allTools: EngineTools = {
   inflateStream: async () => ({ start: () => new DecompressionStream('deflate') }),
   decryptAesCbc: async () => ({ decrypt: nodeDecryptAesCbc }),
   ocr: async () => ocrFromDisk(),
+  certificates: async () => ({ certificateLibrary }),
 };
+
+let madeCertificate: Uint8Array | undefined;
+/** A made-up person's certificate file, made once with openssl when a job first needs it. */
+function certificateFile(): Uint8Array {
+  if (!madeCertificate) {
+    person('loads');
+    madeCertificate = packed('loads');
+  }
+  return madeCertificate;
+}
 
 /** A `tools` that records the library behind each key asked for. Unknown keys are recorded as themselves. */
 function recording(): { tools: EngineTools; asked: Set<string> } {
@@ -125,6 +138,7 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'pdf-viewer': () => ({}),
   'protect-pdf': () => ({ newPassword: 'a new one' }),
   'unlock-pdf': () => ({}),
+  'certificate-sign': () => ({ certificate: { bytes: certificateFile().slice(), password: certificatePassword } }),
   'images-to-pdf': () => ({}),
   'webp-tiff-to-pdf': () => ({}),
   'scan-to-pdf': () => ({ look: 'black-white' }),
@@ -198,6 +212,13 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
     for (const { dir, name } of [...pictureFixtures.map((each) => ({ dir: pictureDir, name: each })), ...pdfFixtures.map((each) => ({ dir: fixtureDir, name: each }))]) {
       const bytes = read(dir, name);
       problems.push(...(await step(rows, id, 'inspectPicture', name, engine.loads.read, async (tools) => (await engine.inspectPicture!('picture', bytes, tools)).kind)));
+    }
+  }
+  if (engine.inspectCertificate) {
+    // The certificate itself, and files that are not one: the library is asked for whatever the file holds.
+    const inputs = [{ name: 'a certificate', bytes: certificateFile().slice() }, ...pdfFixtures.slice(0, 3).map((name) => ({ name, bytes: read(fixtureDir, name) }))];
+    for (const { name, bytes } of inputs) {
+      problems.push(...(await step(rows, id, 'inspectCertificate', name, engine.loads.read, async (tools) => (await engine.inspectCertificate!(bytes, certificatePassword, tools, Date.now())).kind)));
     }
   }
   if (id === 'sign-pdf') {

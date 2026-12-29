@@ -3,7 +3,10 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
 import { hasRefusedCharacter } from '../../src/widget/form-limits';
-import { tools, type DrawingOption, type NewPasswordOption, type PictureOption, type TextOption, type ToolOption } from '../../src/tools/registry';
+import { maxCertificateFile as engineLimit } from '../../src/engines/certificate';
+import { maxCertificateFile } from '../../src/widget/item-limits';
+import type { CertificateEntry } from '../../src/widget/state';
+import { tools, type CertificateOption, type DrawingOption, type NewPasswordOption, type PictureOption, type TextOption, type ToolOption } from '../../src/tools/registry';
 import {
   acceptedDrawing,
   acceptedPassword,
@@ -33,6 +36,9 @@ import {
 } from '../../src/widget/option-values';
 import {
   itemPicturesToSend,
+  certificateLine,
+  certificateNotice,
+  certificateReadingSentence,
   chosenPicture,
   chosenValue,
   drawnLines,
@@ -1968,5 +1974,42 @@ describe('the shared rules of add-details-tools', () => {
     expect(keys('footer')).toEqual(['where', 'footer', 'footerPlace']);
     expect(keys('both')).toEqual(['where', 'header', 'headerPlace', 'footer', 'footerPlace']);
     expect(optionsToSend(options, { where: 'footer', header: 'SECRET', footer: 'Page foot' })).toEqual({ where: 'footer', footer: 'Page foot', footerPlace: 'centre' });
+  });
+});
+
+describe('a certificate (add-certificate-signing)', () => {
+  const option = tools.find((tool) => tool.id === 'certificate-sign')!.widget!.options![0] as CertificateOption;
+  const details = { name: 'Asha Example', issuer: 'Test Authority', from: Date.UTC(2024, 0, 1), until: Date.UTC(2044, 0, 1), dates: 'current' as const };
+  const hold = (certificate: CertificateEntry | null) => optionsHold('certificate-sign', [option], {}, { certificate });
+
+  it('holds the main button until one is ready, saying why', () => {
+    expect(hold(null)).toEqual({ key: 'certificate', kind: 'empty', sentence: option.emptySentence });
+    expect(hold({ name: 'me.p12', status: 'reading' })?.sentence).toBe(certificateReadingSentence);
+    expect(hold({ name: 'me.p12', status: 'needs-password' })?.sentence).toBe(option.passwordSentence);
+    expect(hold({ name: 'me.p12', status: 'wrong-password' })?.sentence).toBe(option.passwordSentence);
+    expect(hold({ name: 'me.p12', status: 'needs-password', checking: true })?.sentence).toBe(certificateReadingSentence);
+    for (const status of ['damaged', 'unsupported', 'no-key', 'not-for-signing'] as const) expect(hold({ name: 'me.p12', status })).toEqual({ key: 'certificate', kind: 'damaged', sentence: `me.p12 ${option.problems[status]}` });
+    expect(hold({ name: 'me.p12', status: 'ready', details })).toBeNull();
+  });
+
+  it('is not sent among the options, which name neither the file nor its password', () => {
+    expect(optionsToSend([option], {})).toEqual({});
+  });
+
+  it('says whom it signs as, and its last day; a name or issuer left out is said so', () => {
+    expect(certificateLine({ name: 'me.p12', status: 'ready', details })).toBe('me.p12 signs as Asha Example. Issued by Test Authority, valid until 1 January 2044.');
+    expect(certificateLine({ name: 'me.p12', status: 'ready', details: { ...details, name: '', issuer: '' } })).toBe('me.p12 signs as a person it does not name. Issued by an issuer it does not name, valid until 1 January 2044.');
+  });
+
+  it('warns of dates past or not started, and holds nothing back', () => {
+    const entry = (dates: 'expired' | 'early' | 'current') => ({ name: 'me.p12', status: 'ready' as const, details: { ...details, dates } });
+    expect(certificateNotice(option, entry('current'))).toBeNull();
+    expect(certificateNotice(option, entry('expired'))).toMatchObject({ heading: 'This certificate has expired.', advice: expect.stringContaining('1 January 2044') });
+    expect(certificateNotice(option, entry('early'))).toMatchObject({ advice: expect.stringContaining('1 January 2024') });
+    expect(hold(entry('expired'))).toBeNull();
+  });
+
+  it('is turned away unread past the size the engine reads', () => {
+    expect(maxCertificateFile).toBe(engineLimit);
   });
 });

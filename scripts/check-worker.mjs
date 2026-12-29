@@ -70,6 +70,9 @@ const lateSources = [
   { what: "OCR's invisible text (ocr-text.ts)", path: join('src', 'engines', 'ocr-text.ts') },
   { what: 'the early listing estimate (listing-estimate.ts)', path: join('src', 'engines', 'listing-estimate.ts') },
   { what: 'the filter check at reading (stream-filters.ts)', path: join('src', 'engines', 'stream-filters.ts') },
+  { what: 'the incremental update (incremental.ts)', path: join('src', 'engines', 'incremental.ts') },
+  { what: 'the signature step (cms.ts)', path: join('src', 'engines', 'cms.ts') },
+  { what: 'the certificate reader (certificate.ts)', path: join('src', 'engines', 'certificate.ts') },
 ];
 for (const { what, path, markers } of lateSources) {
   const source = readFileSync(path, 'utf8');
@@ -170,6 +173,21 @@ else {
 }
 for (const name of [workers[0], ...files.filter((each) => engineIds.some((id) => new RegExp(`^${id}-[A-Za-z0-9_-]{8}\\.js$`).test(each)))]) {
   if (readFileSync(join(assets, name), 'utf8').includes(pdflibSentence)) problems.push(`${name} holds pdf-lib's code.`);
+}
+// node-forge's parts that read a certificate file (Sign with a certificate) load late, from one file of their own, which
+// no other file imports; its engine takes them from its tools. The words mark forge's DER reader; its network, TLS and
+// random parts are never in it.
+const certificates = files.filter((name) => /^certificates-[A-Za-z0-9_-]{8}\.js$/.test(name));
+const forgeMarker = 'Too few bytes to parse DER.';
+if (certificates.length !== 1) problems.push(`Expected the certificate library as one file of its own in ${assets}, found ${certificates.length}.`);
+else {
+  if (!worker.includes(`import(\`./${certificates[0]}\`)`) && !worker.includes(`import("./${certificates[0]}")`)) problems.push(`The worker does not load ${certificates[0]} with import(), so it is not loaded late.`);
+  const library = readFileSync(join(assets, certificates[0]), 'utf8');
+  if (!library.includes(forgeMarker)) problems.push(`${certificates[0]} does not hold node-forge's "${forgeMarker}", so this check would find nothing.`);
+  if (/XMLHttpRequest|\bfetch\(|WebSocket|\beval\(|new Function\(|TLS_RSA/.test(library)) problems.push(`${certificates[0]} holds node-forge code that reaches the network or runs generated code.`);
+  for (const name of files.filter((each) => /\.m?js$/.test(each) && each !== certificates[0])) {
+    if (readFileSync(join(assets, name), 'utf8').includes(forgeMarker)) problems.push(`${name} holds node-forge's code.`);
+  }
 }
 // The drawing step (stamp.ts, for Add page numbers, then Watermark and Sign PDF) takes pdf-lib from its tools too,
 // and the page reading and page update steps it shares with Crop PDF and Resize pages (pages.ts) use no pdf-lib at
@@ -344,7 +362,7 @@ for (const name of importersOf(join(enginesDir, 'resample'))) {
 for (const name of engineSources) {
   if (/\bimport\s*\(/.test(readFileSync(name, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))) problems.push(`${name} calls import(); engine and thumbnail code fetches nothing.`);
 }
-const workerSourceAllowed = new Set(['fflate', '../engines/qpdf', '@neslinesli93/qpdf-wasm', './pdfjs-data', './pdflib', './ocr', 'pdfjs-dist', '../engines/thumbnail', '../engines/picture-thumbnail']);
+const workerSourceAllowed = new Set(['fflate', '../engines/qpdf', '@neslinesli93/qpdf-wasm', './pdfjs-data', './pdflib', './ocr', './certificates', 'pdfjs-dist', '../engines/thumbnail', '../engines/picture-thumbnail']);
 const workerSource = readFileSync(join('src', 'workers', 'tool.worker.ts'), 'utf8');
 for (const [, specifier] of workerSource.matchAll(/\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g)) {
   // The harness tools' test engine, imported only under the harness build's flag (add-page-placement), which the
@@ -477,12 +495,16 @@ for (const [what, pattern, markers] of [
 // `import ${JSON.stringify(address)};` as text/javascript, and the worker started from that blob's
 // address. The one named exception is PDF.js's display file, whose own worker starts are never reached:
 // the site sets GlobalWorkerOptions.workerPort and never workerSrc or rendererSrc (a unit test checks).
+// The other is one place in node-forge's util.js: `estimateCores`, which counts processor cores for making keys and which
+// nothing on this site calls (no source names it, checked here, and node-forge's key-making files are not shipped).
 // No SharedWorker is started anywhere.
 // `new Worker(`, `new self.Worker(`, and a computed `new globalThis["Worker"](`, '…' or `…` form.
 const workerStart = /new\s+(?:[\w$]+(?:\.|\[\s*["'`](?=(?:Shared)?Worker["'`])))*(Shared)?Worker(?:["'`]\s*\])?\s*\(/g;
 const blobText = 'new Blob([`import ${JSON.stringify(';
 let helperStarts = 0;
 const helperFiles = [];
+let forgeStarts = 0;
+for (const name of [...engineSources, ...sources(join('src', 'workers')), ...sources(join('src', 'types'))]) if (readFileSync(name, 'utf8').includes('estimateCores')) problems.push(`${name} names node-forge's estimateCores, which starts a worker with no policy.`);
 for (const name of files.filter((each) => /\.m?js$/.test(each))) {
   const source = readFileSync(join(assets, name), 'utf8');
   for (const match of source.matchAll(workerStart)) {
@@ -491,6 +513,7 @@ for (const name of files.filter((each) => /\.m?js$/.test(each))) {
       continue;
     }
     if (pdfjsDisplay.includes(name)) continue;
+    if (name === certificates[0] && (forgeStarts += 1) === 1 && /\.estimateCores\s*=\s*function/.test(source.slice(Math.max(0, match.index - 1500), match.index))) continue;
     const before = source.slice(Math.max(0, match.index - 400), match.index);
     const blobAt = before.lastIndexOf(blobText);
     const between = blobAt === -1 ? '' : before.slice(blobAt);

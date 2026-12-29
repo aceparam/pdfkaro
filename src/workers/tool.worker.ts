@@ -130,6 +130,8 @@ const tools = {
       return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-CBC', iv: iv as BufferSource }, imported, data as BufferSource));
     },
   }),
+  // node-forge's parts that read a certificate file, and Web Crypto (Sign with a certificate); their own chunk.
+  certificates: () => import('./certificates'),
 } satisfies Record<ToolKey, () => Promise<unknown>>;
 
 // Each library's files, by name, loaded for a step before any file is read (worker-core's `ready`): the same
@@ -144,6 +146,7 @@ const libraries: Record<LibraryName, () => Promise<unknown>> = {
   // Tesseract's script and WebAssembly. A language's data is not here: which one is the visitor's choice, and the engine
   // asks for it as its first step, before it reads the file.
   ocr: () => import('./ocr').then(({ loadCore }) => loadCore(absolute)),
+  certificates: () => import('./certificates'),
 };
 
 // PDF.js runs its own worker, started from this one, once. If it fails, PDF.js

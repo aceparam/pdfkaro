@@ -40,6 +40,7 @@ export const libraryFiles: Record<LibraryName, RegExp> = {
   pdfjs: new RegExp(`^(pdf-${hash}\\.js|pdf\\.worker\\.min-${hash}\\.mjs|pdfjs-data-${hash}\\.js|thumbnail-${hash}\\.js)$`),
   pictureThumbnail: new RegExp(`^picture-thumbnail-${hash}\\.js$`),
   ocr: new RegExp(`^(ocr-${hash}\\.js|tesseract-core-simd-lstm-${hash}\\.(js|wasm))$`),
+  certificates: new RegExp(`^certificates-${hash}\\.js$`),
 };
 
 /**

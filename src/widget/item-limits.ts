@@ -13,3 +13,6 @@ export const pictureJobWorkLimit = 2 * 1024 * 1024 * 1024;
 
 /** The most distinct item picture bytes the worker reads for one job; past it the job stops for lack of memory. */
 export const itemPicturesHoldLimit = 4 * 1024 * 1024 * 1024;
+
+/** The largest certificate file the page hands on to be read: the engine's own limit (src/engines/certificate.ts; a test holds the two equal). */
+export const maxCertificateFile = 1024 * 1024;

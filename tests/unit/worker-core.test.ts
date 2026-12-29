@@ -686,7 +686,7 @@ describe('loading one fixed set before any file is read', () => {
         });
       });
     };
-    const libraries = { qpdf: make('qpdf'), fflate: make('fflate'), pdflib: make('pdflib'), pdfjs: make('pdfjs'), pictureThumbnail: make('pictureThumbnail') };
+    const libraries = { qpdf: make('qpdf'), fflate: make('fflate'), pdflib: make('pdflib'), pdfjs: make('pdfjs'), pictureThumbnail: make('pictureThumbnail'), certificates: make('certificates') };
     const release = async (...names: string[]) => {
       for (const name of names) {
         releases.get(name)?.();

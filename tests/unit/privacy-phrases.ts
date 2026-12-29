@@ -40,4 +40,5 @@ export const privacyPhrases: Record<string, readonly string[]> = {
   'edit-bookmarks': ['Edit bookmarks', 'your file’s bookmarks'],
   'remove-metadata': ['Remove metadata', 'how much JPG picture data'],
   'redact-pdf': ['Redact PDF', 'where you place things', 'painted black', 'one page large'],
+  'certificate-sign': ['Sign with a certificate', 'your certificate file', 'the key that signs', 'no other site is asked'],
 };

@@ -10,7 +10,7 @@ import { itemPicturesHoldLimit } from '../widget/item-limits';
 import { outOfMemory } from '../widget/memory';
 import { fitsInOneZip, TooBigForZip } from '../widget/zip-limits';
 import { drawSet, inOrder, libraryOf } from './libraries';
-import { fieldMessages, fieldsPerMessage, isInspectOutcome, isPagePoints, isToWorker, maxPageWords, settleHoldMs, type FromWorker, type PagePoints, type ThumbnailBox } from './messages';
+import { fieldMessages, fieldsPerMessage, isCertificateOutcome, isInspectOutcome, isPagePoints, isToWorker, maxPageWords, settleHoldMs, type FromWorker, type PagePoints, type ThumbnailBox } from './messages';
 
 /** A document kept open so that several pages can be drawn without reading the file again. */
 export type KeptDocument = {
@@ -552,6 +552,14 @@ export function createHandler(deps: WorkerDeps) {
         deps.post({ type: 'picture-inspected', requestId, outcome });
         return;
       }
+      if (data.type === 'inspect-certificate') {
+        // A tool with no certificate reader calls every certificate file damaged, so nothing unread is ever called ready.
+        const inspectCertificate = engine.inspectCertificate;
+        const outcome = inspectCertificate ? await guarded(async () => inspectCertificate(await bytesOf(data.file), data.password, tools, Date.now())) : { kind: 'damaged' as const };
+        if (!isCertificateOutcome(outcome)) throw new Error('The engine gave an outcome of the wrong shape.');
+        deps.post({ type: 'certificate-inspected', requestId, outcome });
+        return;
+      }
       if (data.type === 'inspect') {
         const inspect = engine.inspect;
         // A tool with no reader of its own is ready with 0 pages; a form engine must read, so for it that is a failure below.
@@ -607,13 +615,16 @@ export function createHandler(deps: WorkerDeps) {
         }
         pictureBytes[data.itemPictures.key] = data.itemPictures.files.map((entry) => (entry === null ? null : read.get(entry)!));
       }
+      // The certificate's bytes and its password go to the engine together, under the option's key.
+      const { certificate } = data;
+      const signing = certificate ? { [certificate.key]: { bytes: await bytesOf(certificate.file), password: certificate.password } } : {};
       let outputs: Uint8Array[];
       // The kept note is remembered for this job's `done`, never posted as progress (bound-stream-unpacking).
       let kept = false;
       try {
         outputs = await engine.run(
           files,
-          { ...data.options, ...pictureBytes, passwords: data.passwords },
+          { ...data.options, ...pictureBytes, ...signing, passwords: data.passwords },
           (signal) => {
             if (signal.stage === 'kept') kept = true;
             else deps.post({ type: 'progress', requestId, progress: signal });
