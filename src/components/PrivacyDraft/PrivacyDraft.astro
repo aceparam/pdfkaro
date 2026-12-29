@@ -181,6 +181,24 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
   turn it down.
 </p>
 
+{/* Draft words for the owner (add-certificate-signing, design decision 7): tied to src/hooks/useToolRun.ts, tests/unit/run-job.test.ts and tests/e2e/digitally-sign-pdf.spec.ts (nothing sent, kept and forgotten). */}
+{shows('certificate-sign') && (
+  <>
+    <h3>Your certificate, in Sign with a certificate</h3>
+    <p>
+      Sign with a certificate asks for your certificate file, which also holds the key that signs, and for its password. Both go to the tool’s worker, inside your browser, to read the certificate and to sign. The second
+      worker does not get them. They are not sent anywhere, and no other site is asked about your certificate.
+    </p>
+    <p>
+      The page keeps the certificate file and its password through Cancel and a failed job, and when you choose another PDF in its place. It forgets both when the job has made the signed file, when you choose
+      another certificate or leave it out, when you press “Start again”, when you remove the PDF, and when you leave the page.
+    </p>
+    <p>
+      The signed file holds your certificate, with your name and anything else written in it, and the time on your device. Anyone who has the file can read them. It does not hold the key that signs, or its password.
+    </p>
+  </>
+)}
+
 <h2>Text, drawings and pictures</h2>
 <p>
   Watermark asks for the text to draw. Sign PDF asks for your name, a drawing of your signature or a picture of it. What you give goes to the tool’s worker with the job, as your file does, and is drawn into

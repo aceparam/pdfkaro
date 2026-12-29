@@ -241,6 +241,24 @@ describe('the too-large outcome, the browser reason and a file\'s cost, in their
   });
 });
 
+describe('a certificate chosen to sign with', () => {
+  const p12 = new Blob(['0']);
+  const ask = (changes: object) => ({ type: 'inspect-certificate', requestId: 1, toolId: 'certificate-sign', file: p12, ...changes });
+  const run = (certificate: unknown) => ({ type: 'run', requestId: 2, toolId: 'certificate-sign', files: [file], passwords: [undefined], options: {}, certificate });
+  const ready = { kind: 'ready', name: 'Asha', issuer: 'Authority', from: 1, until: 2, dates: 'current' };
+  const answer = (outcome: unknown) => ({ type: 'certificate-inspected', requestId: 1, outcome });
+
+  it('accepts a read, with or without a password, a run and each outcome', () => {
+    for (const good of [ask({}), ask({ password: 'x' }), run(undefined), run({ key: 'certificate', file: p12 }), run({ key: 'certificate', file: p12, password: 'x' })]) expect(isToWorker(good)).toBe(true);
+    for (const outcome of [ready, ...['needs-password', 'wrong-password', 'damaged', 'unsupported', 'no-key', 'not-for-signing'].map((kind) => ({ kind }))]) expect(isFromWorker(answer(outcome)), JSON.stringify(outcome)).toBe(true);
+  });
+
+  it('ignores any other shape', () => {
+    for (const bad of [ask({ file: 'x' }), ask({ password: 7 }), ask({ toolId: '../evil' }), run({ key: '__proto__', file: p12 }), run({ key: 'certificate', file: 'x' }), run({ key: 'certificate', file: p12, password: 7 }), run('x')]) expect(isToWorker(bad), JSON.stringify(bad)).toBe(false);
+    for (const outcome of [{ kind: 'fine' }, { ...ready, dates: 'soon' }, { ...ready, from: 'x' }, { ...ready, name: 7 }, null]) expect(isFromWorker(answer(outcome)), JSON.stringify(outcome)).toBe(false);
+  });
+});
+
 describe('pictures chosen for an option', () => {
   const picture = new Blob(['\x89PNG']);
   const run = (pictures: unknown) => ({ type: 'run', requestId: 2, toolId: 'test-picture', files: [file], passwords: [undefined], options: {}, pictures });

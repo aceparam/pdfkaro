@@ -39,6 +39,7 @@ export const libraryFiles: Record<LibraryName, RegExp> = {
   pdflib: new RegExp(`^pdflib-${hash}\\.js$`),
   pdfjs: new RegExp(`^(pdf-${hash}\\.js|pdf\\.worker\\.min-${hash}\\.mjs|pdfjs-data-${hash}\\.js|thumbnail-${hash}\\.js)$`),
   pictureThumbnail: new RegExp(`^picture-thumbnail-${hash}\\.js$`),
+  certificates: new RegExp(`^certificates-${hash}\\.js$`),
 };
 
 /** The files every tool page fetches after a pick: the workspace, a copy of the picker's styles, and the worker. */

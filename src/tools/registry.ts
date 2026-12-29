@@ -305,11 +305,41 @@ export type PlacementOption = {
 };
 
 /**
+ * The visitor's own certificate file (.p12 or .pfx) and its password (add-certificate-signing), for a tool that signs with
+ * it. The registry holds only words; what a file must be is in src/engines/certificate.ts, whose worker reads it. The file
+ * and its password are never held in the widget's state. At most one in a tool, and only where the engine has
+ * `inspectCertificate` (the registry test).
+ */
+export type CertificateOption = {
+  kind: 'certificate';
+  /** The key the engine receives. No page preset uses it. */
+  key: string;
+  /** Above the button, naming the field: "Your certificate". */
+  label: string;
+  /** The button before a pick: "Choose a certificate file". */
+  pickLabel: string;
+  /** The button once one is chosen: "Choose another certificate". */
+  againLabel: string;
+  /** Under the button, read with it. */
+  hint: string;
+  /** Tied to the main button until one is chosen: "Choose your certificate file first." */
+  emptySentence: string;
+  /** Tied to the main button while its password is asked for: "Type the certificate's password first." */
+  passwordSentence: string;
+  /** After the file's name, for each reason it cannot be used. */
+  problems: Record<'damaged' | 'unsupported' | 'no-key' | 'not-for-signing', string>;
+  /** The notices for a certificate whose dates have passed or not started; `{date}` stands for the day. The job still runs. */
+  dates: Record<'expired' | 'early', { heading: string; advice: string }>;
+  /** Shown only while the earlier choice `key` holds `value` (src/widget/options.ts). Left out, always shown. */
+  when?: OptionCondition;
+};
+
+/**
  * An option a tool's working area shows once its file has been read, below the file and above
- * the main button, in registry order: a choice, a text, a drawing, a picture, a new password or a placement. One with
+ * the main button, in registry order: a choice, a text, a drawing, a picture, a new password, a placement or a certificate. One with
  * a condition (`when`) is shown, held and sent only while its condition holds.
  */
-export type ToolOption = ChoiceOption | TextOption | DrawingOption | PictureOption | NewPasswordOption | PlacementOption;
+export type ToolOption = ChoiceOption | TextOption | DrawingOption | PictureOption | NewPasswordOption | PlacementOption | CertificateOption;
 
 /**
  * A form tool's own words (add-form-fields, design decision 10), for a tool whose engine declares `'form-fields'`:
@@ -648,11 +678,17 @@ export const groups: Group[] = [
     id: 'protect',
     name: 'Protect',
     slug: 'protect',
-    title: 'Add or remove a PDF password - PDFkaro',
+    title: 'PDF passwords and signatures - PDFkaro',
     description:
-      'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
-    sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
+      'Add or remove a PDF password, or sign a PDF with your certificate. Files stay on your device. This site does not upload them or any password.',
+    sentence: 'Tools that add a password to a PDF, remove a password or restrictions, or sign a PDF with your own certificate.',
     claimsDevice: true,
+    launchWords: {
+      title: 'Add or remove a PDF password - PDFkaro',
+      description:
+        'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
+      sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
+    },
   },
   {
     // No published tool yet, so no hub page. Its first tool's change rewrites these words.
@@ -2274,6 +2310,87 @@ export const tools: Tool[] = [
       resultNotes: [
         'The file now opens without a password, and its print, copy and edit restrictions are removed. Anyone who has this copy can open it.',
         'Pages, text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid.',
+      ],
+    },
+  },
+  {
+    // "Protect": a digital signature made with the visitor's own certificate file, added after the file's own bytes
+    // (src/engines/incremental.ts). Page text, a draft for the owner's review.
+    id: 'certificate-sign',
+    group: 'protect',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['sign-pdf', 'protect-pdf', 'unlock-pdf', 'flatten-pdf', 'fill-pdf-form', 'compress-pdf'],
+    // Every tool that gives a PDF writes it again, which breaks the signature, so none is offered here.
+    nextSteps: ['pdf-to-jpg'],
+    pages: [
+      {
+        slug: 'digitally-sign-pdf',
+        name: 'Sign with a certificate',
+        summary: 'Add a digital signature to a PDF with your own certificate file.',
+        title: 'Sign a PDF with your certificate file - PDFkaro',
+        description: 'Add a digital signature to a PDF with your own .p12 or .pfx certificate. The PDF, the certificate and its password are not uploaded.',
+        heading: 'Sign a PDF with a certificate',
+        sentence:
+          'Add a digital signature to a PDF with your own certificate file. Your file stays on your device. This site does not upload the PDF, the certificate or its password.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Sign and download',
+      writingLabel: 'Writing the signed file',
+      doneHeading: 'Your signed file is ready',
+      failedHeading: 'The file was not signed.',
+      tooFewFiles: 'Choose a PDF file to sign.',
+      outputSuffix: 'signed',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      unsupportedHeading: 'cannot be signed by this tool.',
+      unsupportedAdvice:
+        'It is protected with a certificate, or it already has a digital signature that this tool would break: one that allows no changes, or one in a file with a password or restrictions. Ask whoever sent it for a copy without these.',
+      options: [
+        {
+          kind: 'certificate',
+          key: 'certificate',
+          label: 'Your certificate',
+          pickLabel: 'Choose a certificate file',
+          againLabel: 'Choose another certificate',
+          hint: 'A file ending in .p12 or .pfx that holds your certificate and its private key. It is used on this page only and is not sent anywhere.',
+          emptySentence: 'Choose your certificate file first.',
+          passwordSentence: 'Open your certificate with its password first.',
+          problems: {
+            damaged: 'could not be read. Choose a .p12 or .pfx certificate file.',
+            unsupported: 'uses a kind of key or protection this tool cannot read. Save it again from the program that made it, or ask whoever gave it to you for an RSA certificate.',
+            'no-key': 'holds no private key that goes with its certificate, so it cannot sign. Export it again with its private key.',
+            'not-for-signing': 'holds a certificate that is not meant for signing documents. Choose another certificate.',
+          },
+          dates: {
+            expired: {
+              heading: 'This certificate has expired.',
+              advice: 'It was valid until {date}. You can still sign with it, but PDF readers may show the signature as not valid.',
+            },
+            early: {
+              heading: 'This certificate is not valid yet.',
+              advice: 'It is valid from {date}. You can still sign with it, but PDF readers may show the signature as not valid.',
+            },
+          },
+        },
+      ],
+      resultNotes: [
+        'The signature covers the whole file. If the file is changed after this, PDF readers can tell. Other tools on this site write the file again, which breaks the signature.',
+        "Nothing is drawn on the pages. PDF readers show the signature in their signature panel. Whether they trust it depends on who issued your certificate.",
+        'Your certificate, with your name and anything else in it, is now part of the file. Your private key and its password are not.',
+        'If the file you chose had a password or restrictions, the signed file has none.',
       ],
     },
   },

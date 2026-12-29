@@ -378,6 +378,32 @@ describe('a drawing in the state', () => {
   });
 });
 
+describe('the certificate chosen to sign with', () => {
+  const listing = play(add('a'), { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 2 } });
+  const details = { name: 'Asha Example', issuer: 'Test Authority', from: 0, until: 1, dates: 'current' as const };
+  const held = reducer(listing, { type: 'certificate-set', entry: { name: 'me.p12', status: 'ready', details } });
+
+  it('starts with none, and holds its name, status and details', () => {
+    expect(initialState.certificate).toBeNull();
+    expect(held.certificate).toEqual({ name: 'me.p12', status: 'ready', details });
+  });
+
+  it('is kept through a job, Cancel, a failure and another PDF', () => {
+    const after = (...actions: Action[]) => actions.reduce(reducer, held).certificate;
+    expect(after({ type: 'started' }, { type: 'back-to-files' })).toEqual(held.certificate);
+    expect(after({ type: 'started' }, { type: 'failed', failure: 'engine' }, { type: 'back-to-files' })).toEqual(held.certificate);
+    expect(after(add('b'), { type: 'removed', id: 'a' })).toEqual(held.certificate);
+  });
+
+  it('is forgotten by a null entry at any step, by Start again and with the last file; and set only while listing', () => {
+    const working = reducer(held, { type: 'started' });
+    expect(reducer(working, { type: 'certificate-set', entry: null }).certificate).toBeNull();
+    expect(reducer(working, { type: 'certificate-set', entry: { name: 'other.p12', status: 'reading' } })).toBe(working);
+    expect(reducer(held, { type: 'reset' }).certificate).toBeNull();
+    expect(reducer(held, { type: 'removed', id: 'a' }).certificate).toBeNull();
+  });
+});
+
 describe('a picture chosen for an option', () => {
   const listing = play(add('a'), { type: 'inspected', id: 'a', outcome: { kind: 'ready', pages: 2 } });
   const chosen: Action = { type: 'picture-chosen', key: 'picture', name: 'signature.png', size: 5000, status: 'reading' };

@@ -10,7 +10,7 @@
 // holding the button back until both hold the same password its rule takes. Its
 // value is never in the widget's state: useToolRun holds it, and passes it in.
 
-import type { ChoiceOption, DrawingOption, NewPasswordOption, PictureOption, PlacementKind, PlacementOption, TextOption, ToolOption } from '../tools/registry';
+import type { CertificateOption, ChoiceOption, DrawingOption, NewPasswordOption, PictureOption, PlacementKind, PlacementOption, TextOption, ToolOption } from '../tools/registry';
 import { formatSize, number } from './format';
 import {
   cleanText,
@@ -40,7 +40,7 @@ import {
   type TextTable,
 } from './option-values';
 import type { HeldContent } from './held-content';
-import type { ItemPictureEntry, PictureEntry, State } from './state';
+import type { CertificateEntry, ItemPictureEntry, PictureEntry, State } from './state';
 
 /** What each option holds, by option key: a choice's value, a text as typed, or a drawing's lines. `{}` is every option at its start. */
 export type Choices = Readonly<Record<string, string | Drawing | readonly Place[] | readonly PlacedContent[] | readonly HeldContent[]>>;
@@ -62,6 +62,8 @@ export type Held = {
   drawings?: DrawingTable;
   pictures?: Readonly<Record<string, PictureEntry>>;
   pictureTable?: PictureTable;
+  /** The certificate option's chosen file (the state's). */
+  certificate?: CertificateEntry | null;
   newPasswords?: NewPasswords;
   passwordTable?: PasswordTable;
   typing?: ReadonlySet<string>;
@@ -194,7 +196,7 @@ export function optionsToSend(options: readonly ToolOption[] | undefined, choice
         });
       }
     }
-    // A picture's bytes go beside the files (`picturesToSend`), never in the options.
+    // A certificate and its password go beside the files too; a picture's bytes go beside the files (`picturesToSend`), never in the options.
   }
   return sent;
 }
@@ -357,7 +359,7 @@ export type HoldIds = {
 export function holdErrorId(hold: OptionHold, options: readonly ToolOption[], ids: HoldIds): string {
   if (holdsUnderButton(hold)) return ids.tied;
   const kind = options.find((option) => option.key === hold.key)?.kind;
-  if (kind === 'picture') return ids.picture(hold.key);
+  if (kind === 'picture' || kind === 'certificate') return ids.picture(hold.key);
   if (kind === 'new-password') return hold.field === 'again' ? ids.againPassword(hold.key) : ids.firstPassword(hold.key);
   if (kind === 'placement' && ids.placement) return ids.placement(hold.key);
   return ids.text(hold.key);
@@ -437,6 +439,14 @@ export function optionsHold(tool: string, options: readonly ToolOption[] | undef
       if (entry.status === 'ready') continue;
       if (entry.status === 'reading') return { key: option.key, kind: 'reading', sentence: pictureReadingSentence };
       return { key: option.key, kind: entry.status, sentence: pictureSentence(option, entry) ?? option.emptySentence };
+    }
+    if (option.kind === 'certificate') {
+      const entry = held.certificate ?? null;
+      if (entry?.status === 'ready') continue;
+      if (entry === null) return { key: option.key, kind: 'empty', sentence: option.emptySentence };
+      if (entry.status === 'reading' || entry.checking) return { key: option.key, kind: 'reading', sentence: certificateReadingSentence };
+      const problem = certificateProblem(option, entry);
+      return problem === null ? { key: option.key, kind: 'empty', sentence: option.passwordSentence } : { key: option.key, kind: 'damaged', sentence: problem };
     }
     if (option.kind !== 'text') continue;
     const rule = textRule(tool, option.key, held.texts);
@@ -526,6 +536,43 @@ export function pictureLine(entry: PictureEntry | undefined): string | null {
   if (entry.status === 'ready') return `${entry.name}, ${formatSize(entry.size)}.`;
   if (entry.status === 'reading') return `${entry.name}, Getting ready.`;
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// A certificate (add-certificate-signing). Its bytes and password never reach the state: useToolRun holds them.
+
+/** Tied to the main button while a certificate is being read. */
+export const certificateReadingSentence = 'The certificate is still being read.';
+
+/** The one sentence for a certificate that cannot be used, naming its file, or null when it can or its password is asked for. */
+export function certificateProblem(option: Pick<CertificateOption, 'problems'>, entry: CertificateEntry): string | null {
+  const { status } = entry;
+  return status === 'reading' || status === 'ready' || status === 'needs-password' || status === 'wrong-password' ? null : `${entry.name} ${option.problems[status]}`;
+}
+
+const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** A day in words, in universal time as certificates are dated: "1 January 2044". No `Intl`, whose first use is slow on a phone. */
+export function dayWords(at: number): string {
+  const day = new Date(at);
+  return `${day.getUTCDate()} ${months[day.getUTCMonth()]} ${day.getUTCFullYear()}`;
+}
+
+/** The line naming a chosen certificate, and once read who it signs as, who gave it and until when; none for a problem. */
+export function certificateLine(entry: CertificateEntry | null): string | null {
+  if (entry === null) return null;
+  if (entry.status === 'reading') return `${entry.name}, Getting ready.`;
+  if (entry.status === 'needs-password' || entry.status === 'wrong-password') return `${entry.name} needs its password.`;
+  if (entry.status !== 'ready' || entry.details === undefined) return null;
+  const { name, issuer, until } = entry.details;
+  return `${entry.name} signs as ${name || 'a person it does not name'}. Issued by ${issuer || 'an issuer it does not name'}, valid until ${dayWords(until)}.`;
+}
+
+/** The notice for a certificate whose dates have passed or not started, or null. It holds nothing back. */
+export function certificateNotice(option: Pick<CertificateOption, 'dates'>, entry: CertificateEntry | null): { heading: string; advice: string } | null {
+  if (entry?.status !== 'ready' || entry.details === undefined || entry.details.dates === 'current') return null;
+  const { dates, from, until } = entry.details;
+  const { heading, advice } = option.dates[dates];
+  return { heading, advice: advice.replace('{date}', dayWords(dates === 'early' ? from : until)) };
 }
 
 /**

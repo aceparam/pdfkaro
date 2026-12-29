@@ -11,6 +11,9 @@ import { browserNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixel
 import { gridItems, pageOf } from '../../widget/items';
 import { nextStepsFor } from '../../widget/next-steps';
 import {
+  certificateLine,
+  certificateNotice,
+  certificateProblem,
   chosenPicture,
   chosenValue,
   drawnLines,
@@ -110,6 +113,11 @@ const noHold = () => {};
 /** A page with no next steps (the harness page): one empty list, so the default never changes between renders. */
 const noNextSteps: NextStepItem[] = [];
 type Placer = typeof import('../PagePlacer/PagePlacer').PagePlacer;
+/** What the certificate field offers in the system's chooser: by extension too, as few systems know the type. */
+const certificateTypes = ['.p12', '.pfx', 'application/x-pkcs12'];
+/** By the certificate's password field, and said, after a wrong one. */
+const wrongCertificatePassword = 'That password did not open the certificate. Check it and try again.';
+
 /** A placed item's picture field (add-placement-pictures): its own chunk and stylesheet, fetched with the placer's by a tool whose placement has a kind that holds a picture. */
 const slotLoad = loadOnce(async () => {
   const module = await import('../ItemPictureSlot/ItemPictureSlot');
@@ -504,8 +512,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // What the rules read besides the choices: the pictures chosen, the new passwords as typed, and which are being typed.
   // Its own dependencies are those the hold depends on, so the memo below follows the same values as before.
   const heldNow = useCallback(
-    (changes: Partial<Held> = {}): Held => ({ pictures: state.pictures, newPasswords: run.newPasswords, typing, placementErrors, itemPictures: state.itemPictures, itemPictureSentence: slotModule?.itemPictureSentence, ...changes }),
-    [state.pictures, run.newPasswords, typing, placementErrors, state.itemPictures, slotModule],
+    (changes: Partial<Held> = {}): Held => ({ pictures: state.pictures, certificate: state.certificate, newPasswords: run.newPasswords, typing, placementErrors, itemPictures: state.itemPictures, itemPictureSentence: slotModule?.itemPictureSentence, ...changes }),
+    [state.pictures, state.certificate, run.newPasswords, typing, placementErrors, state.itemPictures, slotModule],
   );
 
   // A shown text that holds the main button back: empty, too long, or with characters its rule does not take.
@@ -566,11 +574,31 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
       if (said) setAnnouncement(said);
     }
   }, [showOptions, drawnOptions, state.pictures, setAnnouncement]);
+  // A certificate: the line naming whom it signs as, or what is wrong, is said once when the worker answers. Its password
+  // field takes focus when it is asked for or refused, as a protected file's does; once the certificate opens, focus goes
+  // back to its button, which reads the line.
+  const certificateField = useRef<HTMLInputElement | null>(null);
+  const certificateSaid = useRef<unknown>(null);
+  useEffect(() => {
+    const entry = state.certificate;
+    const option = drawnOptions.find((each) => each.kind === 'certificate');
+    if (!showOptions || !option || entry === null || entry.status === 'reading' || entry.checking || certificateSaid.current === entry) return;
+    certificateSaid.current = entry;
+    if (entry.status === 'needs-password' || entry.status === 'wrong-password') certificateField.current?.focus();
+    else if (document.activeElement === document.body) optionRef.current?.focus();
+    const said = entry.status === 'wrong-password' ? wrongCertificatePassword : (certificateProblem(option, entry) ?? certificateLine(entry));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the worker's answer reaches the page through the state, so it is said here
+    if (said) setAnnouncement(said);
+  }, [showOptions, drawnOptions, state.certificate, setAnnouncement]);
   const pictureNoticeId = (key: string) => `${fieldId(key)}-notice`;
   const pictureNotices = showOptions
     ? drawnOptions.flatMap((option) => {
-        if (option.kind !== 'picture') return [];
-        const notice = pictureNotice(option, chosenPicture(option, state.pictures), pictureRule(toolId, option.key));
+        const notice =
+          option.kind === 'certificate'
+            ? certificateNotice(option, state.certificate)
+            : option.kind === 'picture'
+              ? pictureNotice(option, chosenPicture(option, state.pictures), pictureRule(toolId, option.key))
+              : null;
         return notice ? [{ key: option.key, notice }] : [];
       })
     : [];
@@ -1181,6 +1209,35 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
                     onPick={(file) => void run.pickPicture(option.key, file)}
                     focusRef={index === 0 ? optionRef : undefined}
                   />
+                ) : option.kind === 'certificate' ? (
+                  // The picture field's own parts, for a file of another kind; the worker says what it is. Always the
+                  // first option (the registry test), so it is where focus goes once the PDF is read.
+                  <div key={option.key}>
+                    <PictureField
+                      option={option}
+                      id={fieldId(option.key)}
+                      types={certificateTypes}
+                      picked={state.certificate !== null}
+                      chosen={certificateLine(state.certificate)}
+                      error={state.certificate ? certificateProblem(option, state.certificate) : null}
+                      onPick={(file) => void run.pickCertificate(option.key, file)}
+                      focusRef={optionRef}
+                    />
+                    {state.certificate && (state.certificate.status === 'needs-password' || state.certificate.status === 'wrong-password') ? (
+                      <PasswordField
+                        fileName={state.certificate.name}
+                        error={state.certificate.status === 'wrong-password' ? wrongCertificatePassword : undefined}
+                        onSubmit={(password) => void run.submitCertificatePassword(password)}
+                        onLeaveOut={() => {
+                          run.removeCertificate();
+                          optionRef.current?.focus();
+                        }}
+                        inputRef={certificateField}
+                        openLabel="Open the certificate"
+                        leaveLabel="Leave this certificate out"
+                      />
+                    ) : null}
+                  </div>
                 ) : option.kind === 'placement' ? (
                   // Its code is its own chunk, started at the first pick; until it arrives the area waits, with no
                   // control to press. With no rule (which the registry test forbids) it holds the main button back.

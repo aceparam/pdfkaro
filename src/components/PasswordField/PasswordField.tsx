@@ -11,6 +11,8 @@ type Props = {
   onLeaveOut(): void;
   /** The words of the button that goes on without this file: "Leave this file out", or "Choose another file" when it is the only one. */
   leaveLabel?: string;
+  /** The words of the button that tries the password: "Open the file", or a certificate's own. */
+  openLabel?: string;
   inputRef?: Ref<HTMLInputElement>;
 };
 
@@ -21,7 +23,7 @@ type Props = {
  * but never passed back as `value`, which React would write into the HTML `value`
  * attribute, putting the password in the markup.
  */
-export function PasswordField({ fileName, error, onSubmit, onLeaveOut, inputRef, leaveLabel = 'Leave this file out' }: Props) {
+export function PasswordField({ fileName, error, onSubmit, onLeaveOut, inputRef, leaveLabel = 'Leave this file out', openLabel = 'Open the file' }: Props) {
   const [value, setValue] = useState('');
   const id = useId();
   const submit = () => {
@@ -53,7 +55,7 @@ export function PasswordField({ fileName, error, onSubmit, onLeaveOut, inputRef,
       </div>
       <div className="actions">
         <button type="button" className="button" onClick={submit}>
-          Open the file
+          {openLabel}
         </button>
         <button type="button" className="button-secondary" onClick={onLeaveOut}>
           {leaveLabel}

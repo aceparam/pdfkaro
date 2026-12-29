@@ -61,6 +61,15 @@ describe('runJob', () => {
     expect(progress).toEqual([{ stage: 'reading', unit: 'file', done: 0, total: 1 }]);
   });
 
+  it('hands a chosen certificate to the client, by itself', async () => {
+    const { job } = setUp(async () => ({ outputs: [new Uint8Array([1])] }));
+    const seen: unknown[] = [];
+    const client: Job['client'] = { run: async (...args) => (seen.push(args.at(-1)), { outputs: [new Uint8Array([1])] }) };
+    const certificate = { key: 'certificate', file: new Blob(['0']), password: 'x' };
+    await runJob({ ...job, client, certificate });
+    expect(seen).toEqual([certificate]);
+  });
+
   it('a zip of several files: the zip and how many it holds', async () => {
     const output = new Uint8Array([9]);
     const { job } = setUp(async () => ({ outputs: [output], parts: 3 }));

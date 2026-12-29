@@ -825,10 +825,10 @@ describe(`the Privacy page, ${draft.label}`, () => {
       if (problem) throw new Error(problem);
     });
 
-    it('names exactly the tools that take a new password, and Remove a password', () => {
+    it('names exactly the tools that take a new password or a certificate, and Remove a password', () => {
       // Remove a password (id unlock-pdf) is the one tool whose job is the input file's own password, which every
       // tool asks for when a PDF needs one; it has no option for it, so it is listed by id.
-      const problem = namesProblem(section('Passwords').text, published, ['new-password'], ['unlock-pdf']);
+      const problem = namesProblem(section('Passwords').text, published, ['new-password', 'certificate'], ['unlock-pdf']);
       if (problem) throw new Error(problem);
     });
 
