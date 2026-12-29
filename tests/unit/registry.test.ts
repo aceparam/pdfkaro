@@ -703,7 +703,7 @@ describe('the verb for a page with too much drawing', () => {
       if (drawsThroughPdfjs(source)) drawing.push(each.id);
       if (/\bPageTooLarge\b/.test(source) || drawsThroughPdfjs(source)) expect(each.widget?.pageTooLargeAction, each.id).toMatch(/^[a-z][a-z ]+[a-z]$/);
     }
-    expect(drawing.sort()).toEqual(['crop-pdf', 'pdf-to-images', 'pdf-to-text']);
+    expect(drawing.sort()).toEqual(['crop-pdf', 'pdf-to-images', 'pdf-to-text', 'redact-pdf']);
     // Type-only imports from the drawing step do not count.
     for (const id of ['compress-pdf', 'compress-to-target', 'webp-tiff-to-pdf']) {
       const source = readFileSync(join(__dirname, '../../src/engines/tools', `${id}.ts`), 'utf8');
@@ -718,6 +718,7 @@ describe('the verb for a page with too much drawing', () => {
     expect(tools.find((each) => each.id === 'pdf-to-images')?.widget?.pageTooLargeAction).toBe('convert');
     expect(tools.find((each) => each.id === 'pdf-to-text')?.widget?.pageTooLargeAction).toBe('convert');
     expect(tools.find((each) => each.id === 'crop-pdf')?.widget?.pageTooLargeAction).toBe('crop');
+    expect(tools.find((each) => each.id === 'redact-pdf')?.widget?.pageTooLargeAction).toBe('redact');
   });
 });
 
@@ -2497,16 +2498,19 @@ describe('group hub pages', () => {
       );
     });
 
-    it('show the launch words on the five partly held groups in the published build, and the own words in the full build', () => {
+    it('show the launch words on the six partly held groups in the published build, and the own words in the full build', () => {
       const launchHubs = hubPages(groups, launch, tools, '/');
-      for (const id of ['organise', 'smaller', 'to-pdf', 'from-pdf', 'edit'] as const) {
+      for (const id of ['organise', 'smaller', 'to-pdf', 'from-pdf', 'edit', 'protect'] as const) {
         const group = groups.find((each) => each.id === id)!;
         expect(launchHubs.find((hub) => hub.id === id), id).toMatchObject(group.launchWords!);
         expect(hubPages(groups, tools, tools, '/').find((hub) => hub.id === id), id).toMatchObject({ title: group.title, description: group.description, sentence: group.sentence });
       }
-      const protect = groups.find((each) => each.id === 'protect')!;
-      expect(protect.launchWords).toBeUndefined();
-      expect(launchHubs.find((hub) => hub.id === 'protect')).toMatchObject({ sentence: protect.sentence });
+      // The words the published "Protect" page had before a held tool joined its group (add-picture-tools).
+      expect(launchHubs.find((hub) => hub.id === 'protect')).toMatchObject({
+        title: 'Add or remove a PDF password - PDFkaro',
+        description: 'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
+        sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
+      });
     });
   });
 });
@@ -2763,8 +2767,8 @@ describe('placements (add-page-placement)', async () => {
     for (const tool of harnessTools) expect(problems(tool as unknown as Tool, optionPlacements), tool.id).toEqual([]);
     const known = [...tools.map((tool) => tool.id), ...harnessTools.map((tool) => tool.id)];
     for (const id of Object.keys(optionPlacements)) expect(known).toContain(id);
-    // Edit PDF is the one published tool with a placement (add-edit-pdf).
-    expect(tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement')).map((tool) => tool.id)).toEqual(['edit-pdf']);
+    // Edit PDF and Redact PDF have a placement (add-edit-pdf, add-picture-tools).
+    expect(tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement')).map((tool) => tool.id)).toEqual(['edit-pdf', 'redact-pdf']);
   });
 
   it('pass for a sound entry, first or after a choice, with its own refused sentence', () => {
@@ -2868,9 +2872,9 @@ describe('placement kinds (add-placement-contents)', async () => {
     expect(problems(entry([plainPlacement]), table(plainRule))).toEqual([]);
     expect(harnessTools.map((tool) => tool.id)).toEqual(['harness-placement', 'harness-placement-shape', 'harness-placement-kinds', 'harness-placement-pictures']);
     for (const tool of harnessTools) expect(problems(tool as unknown as Tool, optionPlacements), tool.id).toEqual([]);
-    // Edit PDF is the one published tool with a placement, and its kinds are sound (add-edit-pdf).
+    // Edit PDF, with kinds, and Redact PDF, with none, are the tools with a placement, and both are sound.
     const published = tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement'));
-    expect(published.map((tool) => tool.id)).toEqual(['edit-pdf']);
+    expect(published.map((tool) => tool.id)).toEqual(['edit-pdf', 'redact-pdf']);
     for (const tool of published) expect(problems(tool, optionPlacements), tool.id).toEqual([]);
   });
 
@@ -3160,6 +3164,7 @@ describe('next steps', () => {
       'edit-pdf': ['sign-pdf', 'compress-pdf', 'protect-pdf'],
       'protect-pdf': ['compress-pdf'],
       'unlock-pdf': ['compress-pdf', 'merge-pdf', 'split-pdf'],
+      'redact-pdf': ['protect-pdf', 'compress-pdf'],
     });
   });
 

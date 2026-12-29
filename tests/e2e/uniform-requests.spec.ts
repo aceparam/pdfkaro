@@ -340,6 +340,8 @@ const inputs: Record<string, Input[]> = {
     failingJob,
     { label: 'pages-500.pdf, 100 items of every kind on five pages', files: ['pages-500.pdf'], job: true, items: 'many', expect: 'done' },
   ],
+  // Redact PDF fetches the placer at every pick, and qpdf, fflate and PDF.js in every job, whatever the page and how many boxes.
+  '/redact-pdf': [...pdfPicks, lyingTree, ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const }))],
   '/protect-pdf': [...pdfPicks, ...pdfJobs],
   '/unlock-pdf': [
     ...pdfPicks,
@@ -435,6 +437,10 @@ async function getReady(page: Page, slug: string, input: Input): Promise<void> {
       await expect(page.locator('.pp-box')).toHaveCount((n % 20) + 1);
       if (kind === 'text') await page.getByRole('textbox', { name: 'Words' }).fill(typedText);
     }
+  }
+  if (slug === '/redact-pdf') {
+    await page.getByRole('button', { name: 'Add a box to this page' }).click();
+    await expect(page.locator('.pp-box')).toHaveCount(1);
   }
   // Fill a form: the first check box ticked, else the first text field typed in, the same for every form.
   if (slug === '/fill-pdf-form' && input.boxes) {

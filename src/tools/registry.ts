@@ -648,11 +648,18 @@ export const groups: Group[] = [
     id: 'protect',
     name: 'Protect',
     slug: 'protect',
-    title: 'Add or remove a PDF password - PDFkaro',
-    description:
-      'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
-    sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
+    // Blacking out added with Redact PDF (add-picture-tools), drafts for the owner.
+    title: 'Protect a PDF - PDFkaro',
+    description: 'Add a password to a PDF, remove one, or black out words, in your browser. This site does not upload the file or the password.',
+    sentence: 'Tools that add a password to a PDF, remove a password or restrictions, or black out words and pictures.',
     claimsDevice: true,
+    // The add-search-basics hub words, which name only the published jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
+    launchWords: {
+      title: 'Add or remove a PDF password - PDFkaro',
+      description:
+        'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
+      sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
+    },
   },
   {
     // No published tool yet, so no hub page. Its first tool's change rewrites these words.
@@ -2274,6 +2281,71 @@ export const tools: Tool[] = [
       resultNotes: [
         'The file now opens without a password, and its print, copy and edit restrictions are removed. Anyone who has this copy can open it.',
         'Pages, text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid.',
+      ],
+    },
+  },
+  {
+    // The third row of "Protect" (add-picture-tools): pages with a black box are replaced by a picture of themselves
+    // with the box painted in, and everything that can repeat a hidden word is left out of the new file. The placement's
+    // rule is in src/widget/option-values.ts. Every word here is a draft for the owner's review.
+    id: 'redact-pdf',
+    group: 'protect',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['protect-pdf', 'edit-pdf', 'delete-pdf-pages', 'extract-pdf-pages', 'compress-pdf'],
+    nextSteps: ['protect-pdf', 'compress-pdf'],
+    pages: [
+      {
+        slug: 'redact-pdf',
+        name: 'Redact PDF',
+        summary: 'Black out words or pictures so they are gone from the file.',
+        title: 'Redact a PDF in your browser - PDFkaro',
+        description: 'Put black boxes over words or pictures in a PDF. What is under them is removed from the new file. The file is not uploaded.',
+        heading: 'Redact a PDF',
+        sentence: 'Put black boxes over what must not be seen. What is under them is removed, not only covered. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Redact and download',
+      writingLabel: 'Writing the redacted file',
+      doneHeading: 'Your redacted file is ready',
+      failedHeading: 'The file was not redacted.',
+      tooFewFiles: 'Choose a PDF file to redact.',
+      outputSuffix: 'redacted',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or use Split PDF first and redact the parts.',
+      pageTooLargeAction: 'redact',
+      // The engine's OutputTooLarge (src/widget/zip-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
+      outputTooLarge: { problem: 'The pages with boxes make pictures that are too large together', advice: 'Use Split PDF first, then redact the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      options: [
+        {
+          kind: 'placement',
+          key: 'places',
+          label: 'Where to put the black boxes',
+          hint: 'Go to a page and press Add a box to this page. Drag the box over what must be hidden, or tap the page to move the chosen box there, and drag its corner to change its size. With a keyboard, press Tab to reach a box and use the arrow keys, or type where it goes in millimetres. Cover each place a word is shown: only what is under a box is hidden.',
+          itemName: 'box',
+          itemsName: 'boxes',
+          itemWithArticle: 'a box',
+          addLabel: 'Add a box to this page',
+          emptySentence: 'Add a box to a page first.',
+        },
+      ],
+      resultNotes: [
+        'Open the new file and look at every page before you send it. Words you did not cover are still there.',
+        'Each page with a box is now a picture, so its text cannot be searched, selected or read aloud. A page this tool could not read with certainty was made a picture too.',
+        "Bookmarks, attached files, form fields, comments and the document's title, author and other details were removed, as they can repeat what was hidden. On pages without a box, fields and comments are drawn into the page, and links to web pages still work.",
+        'The new file has no password and no restrictions, even if the file you chose had them. Your own file is not changed.',
       ],
     },
   },

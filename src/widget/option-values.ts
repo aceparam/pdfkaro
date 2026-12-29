@@ -436,6 +436,8 @@ export const optionPlacements: PlacementTable = {
       },
     },
   },
+  // Black boxes (add-picture-tools): one plain kind, about a line of text to start with.
+  'redact-pdf': { places: { maxItems: 100, minSide: 6, initial: { width: 144, height: 24 }, keepShape: false } },
   // `typeof` first: Node (the end-to-end tests read the engines, and so this file, with no bundler) defines no flag, and
   // reads no harness line. The bundler and Vitest replace the flag itself.
   ...(typeof __PDFKARO_HARNESS__ !== 'undefined' && __PDFKARO_HARNESS__
