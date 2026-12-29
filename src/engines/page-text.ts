@@ -26,7 +26,7 @@ export type TextLimits = { maxBytes: number; maxWork: number; heldPieces: number
  * What a tool that needs more than the text follows as it is written (PDF to Markdown): each piece as it is added, and
  * each line that is not empty as it ends, by the bytes it takes in the file. PDF to text gives none.
  */
-export type TextWatch = { piece(piece: TextPiece): void; line(from: number, to: number): void };
+export type TextWatch = { piece?(piece: TextPiece): void; line(from: number, to: number): void };
 
 const encoder = new TextEncoder();
 
@@ -234,7 +234,7 @@ export class TextFile {
 
   private addPiece(piece: TextPiece): void {
     const raw = piece.str;
-    this.watch?.piece(piece);
+    this.watch?.piece?.(piece);
     // Before any copy is made: a piece too big for what is left, counted at the fewest bytes it can take, is refused here.
     const least = leastBytes(raw);
     if (this.length + least > this.limits.maxBytes - this.records) this.tooLarge();
