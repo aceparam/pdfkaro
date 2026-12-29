@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withPolicy } from './scripts/csp.mjs';
 import { pdfkaroGuardedPdfjs } from './scripts/pdfjs-guard-plugin.mjs';
+import { addOffline, offlineMode } from './scripts/offline.mjs';
 import { harnessGuard, harnessReport, reportProblems } from './scripts/harness-guard.mjs';
 import { allToolsOrigin, defaultOrigin, isSiteBase, isSiteOrigin } from './src/site.ts';
 
@@ -112,6 +113,15 @@ const holdsPicker = (ids) => (ids ?? []).some((id) => id.replaceAll('\\', '/').e
 // picker's name too.
 const pickerChunkNames = new Set();
 
+// Offline support (add-offline-support): off unless PDFKARO_OFFLINE is "on" or "remove". It runs before the policy step,
+// and its script is a file of the site's own, so every page keeps the same policy.
+const offline = offlineMode(process.env.PDFKARO_OFFLINE);
+if (offline !== 'off' && harness) throw new Error('PDFKARO_OFFLINE cannot be set for the harness build.');
+const offlineFiles = () => ({
+  name: 'pdfkaro-offline',
+  hooks: { 'astro:build:done': ({ dir }) => addOffline(fileURLToPath(dir), base, offline) },
+});
+
 // Static HTML, one file per page, so /merge-pdf is served with no trailing slash.
 export default defineConfig({
   site: origin,
@@ -193,11 +203,13 @@ export default defineConfig({
     // PDF.js's Type 1 fonts and decoders, bundled as data for thumbnails (src/workers/pdfjs-data.ts).
     assetsInclude: ['**/*.pfb', '**/*.wasm'],
   },
-  integrations: [react(), cspMeta(), ...(harness ? [harnessPages()] : [])],
+  integrations: [react(), offlineFiles(), cspMeta(), ...(harness ? [harnessPages()] : [])],
   // The harness build writes to its own folder, so it never empties dist/ under a running server.
   ...(harness ? { outDir: './dist-harness' } : {}),
   // The full test build writes to its own folder too.
   ...(allTools ? { outDir: './dist-all' } : {}),
+  // A build with offline support writes to its own folder, unless it is the one for Cloudflare, below.
+  ...(offline !== 'off' ? { outDir: './dist-offline' } : {}),
   // And the build for Cloudflare.
   ...(host === 'cloudflare' ? { outDir: './dist-cloudflare' } : {}),
 });

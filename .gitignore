@@ -8,4 +8,5 @@ dist-harness/
 dist-all/
 dist-base-all/
 dist-cloudflare/
+dist-offline/
 pdfkaro-cloudflare.zip*

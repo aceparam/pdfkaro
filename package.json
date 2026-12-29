@@ -19,6 +19,8 @@
     "check:csp": "node scripts/check-csp.mjs",
     "check:seo": "node scripts/check-seo.mjs",
     "build:harness": "PDFKARO_HARNESS=1 astro build",
+    "build:offline": "PDFKARO_OFFLINE=on SITE_ORIGIN=http://localhost:4570 astro build",
+    "e2e:offline": "playwright test --config playwright.offline.config.ts",
     "build:all": "PDFKARO_ALL_TOOLS=1 astro build",
     "build:cloudflare": "node scripts/build-cloudflare.mjs",
     "check:live": "node scripts/check-live.mjs",
