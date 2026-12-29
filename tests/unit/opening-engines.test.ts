@@ -20,7 +20,7 @@ import { makeQpdf } from './stamp-helpers';
 
 const fixtureDir = join(__dirname, '../fixtures');
 const fixture = (name: string) => new Uint8Array(readFileSync(join(fixtureDir, name)));
-const pdfIds = engineIds.filter((id) => id !== 'images-to-pdf' && id !== 'webp-tiff-to-pdf');
+const pdfIds = engineIds.filter((id) => id !== 'images-to-pdf' && id !== 'webp-tiff-to-pdf' && id !== 'scan-to-pdf');
 
 /**
  * Every qpdf call's arguments, across every instance the tools start, and for each whether the instance had been

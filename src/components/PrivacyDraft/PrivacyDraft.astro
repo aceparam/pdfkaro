@@ -132,6 +132,13 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
     setting that forbids copying is not followed. The zip file records the time of the job.
   </p>
 )}
+{/* Draft words for the owner (add-picture-tools): tied to FilePicker.tsx (the `capture` input, no live camera), scan-to-pdf.ts, tests/unit/scan-to-pdf.test.ts (details, black and white) and tests/e2e/scan-to-pdf.spec.ts (no upload). */}
+{shows('scan-to-pdf') && (
+  <p>
+    On the Scan to PDF page, “Take a photo” asks your phone to open its own camera. The page does not get the live picture, only the photo you accept, and handles it as it handles a picture you
+    choose. The new PDF holds none of the photos’ details, such as the camera, the date and the place. Your phone may keep its own copy of a photo.
+  </p>
+)}
 {/* Draft words for the owner (add-heic-webp-tiff-to-pdf, task 6.3): tied to webp.ts, tiff.ts and webp-tiff-to-pdf.ts, and to tests/unit/webp-tiff-to-pdf.test.ts (details, profiles, pages, alpha) and tests/e2e/webp-tiff-to-pdf.spec.ts (a HEIC not sent, the same files fetched). */}
 {shows('webp-tiff-to-pdf') && (
   <p>

@@ -104,6 +104,7 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'unlock-pdf': () => ({}),
   'images-to-pdf': () => ({}),
   'webp-tiff-to-pdf': () => ({}),
+  'scan-to-pdf': () => ({ look: 'black-white' }),
 };
 
 export type Row = { engine: string; step: string; input: string; asked: string[]; outcome: string };

@@ -18,6 +18,7 @@ export const privacyPhrases: Record<string, readonly string[]> = {
     'could be read in the usual way',
   ],
   'flatten-pdf': ['Flatten PDF', 'anything to flatten'],
+  'scan-to-pdf': ['Scan to PDF'],
   'webp-tiff-to-pdf': ['WebP', 'TIFF', 'HEIC'],
   'pdf-to-text': ['PDF to text', 'a text file', 'read its text'],
   'extract-images': ['Extract images', 'exactly one picture this tool copies'],

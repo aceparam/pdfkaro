@@ -632,7 +632,7 @@ export function readyKey(state: Pick<State, 'files'>): string {
  *
  * Built for a tool that takes one file. In a tool of several files, adding a file or "Leave this
  * file out" (which puts focus on the summary) gives a new key with focus still free, so focus would
- * move to the options again: the change that first gives such a tool options must handle that.
+ * move to the options again: the workspace never asks there, and focus stays with the list (Scan to PDF).
  */
 export function focusMovesToOptions(hasOptions: boolean, keyNow: string, keyBefore: string, focusIsFree: boolean): boolean {
   return hasOptions && keyNow !== '' && keyNow !== keyBefore && focusIsFree;

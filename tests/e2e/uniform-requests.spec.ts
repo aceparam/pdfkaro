@@ -353,6 +353,7 @@ const inputs: Record<string, Input[]> = {
   '/image-to-pdf': imageInputs(),
   // A WebP, a TIFF, a damaged TIFF, a HEIC, a page too large and a text file: the same files after every pick
   // (add-heic-webp-tiff-to-pdf). A HEIC is refused on the page and never sent to the worker.
+  '/scan-to-pdf': imageInputs(),
   '/webp-to-pdf': webpTiffInputs(),
   '/tiff-to-pdf': webpTiffInputs(),
 };

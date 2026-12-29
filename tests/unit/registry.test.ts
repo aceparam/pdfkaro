@@ -334,7 +334,7 @@ describe('Images to PDF', () => {
   it('leaves the other tools without the new words, so they are unchanged', () => {
     for (const each of tools) {
       // WebP and TIFF to PDF has Image to PDF's words, and its own (add-heic-webp-tiff-to-pdf, tested below).
-      if (each.id === 'images-to-pdf' || each.id === 'webp-tiff-to-pdf') continue;
+      if (each.id === 'images-to-pdf' || each.id === 'webp-tiff-to-pdf' || each.id === 'scan-to-pdf') continue;
       expect(each.widget?.refusedAdvice).toBeUndefined();
       expect(each.widget?.listPages).toBeUndefined();
       // Remove a password (Unlock PDF) also names a file it cannot read: one protected with a certificate. Repair PDF
@@ -1122,9 +1122,10 @@ describe('PDF to JPG and PDF to PNG', () => {
   it('is one tool with two pages under Convert from PDF, taking one PDF, after Flatten PDF, each page setting its format', () => {
     expect(tool).toMatchObject({ group: 'from-pdf', runsIn: 'browser', phase: 1, accepts: ['application/pdf'] });
     const ids = tools.map((each) => each.id);
-    // The first entry of the next group, after WebP and TIFF to PDF, the catalogue's last browser row of "Convert to
-    // PDF" built so far (add-heic-webp-tiff-to-pdf), which follows Flatten PDF.
-    expect(ids.indexOf('pdf-to-images')).toBe(ids.indexOf('webp-tiff-to-pdf') + 1);
+    // The first entry of the next group, after Scan to PDF, the catalogue's last row of "Convert to PDF"
+    // (add-picture-tools), which follows WebP and TIFF to PDF, which follows Flatten PDF.
+    expect(ids.indexOf('pdf-to-images')).toBe(ids.indexOf('scan-to-pdf') + 1);
+    expect(ids.indexOf('scan-to-pdf')).toBe(ids.indexOf('webp-tiff-to-pdf') + 1);
     expect(ids.indexOf('webp-tiff-to-pdf')).toBe(ids.indexOf('flatten-pdf') + 1);
     expect(tool.pages.map(({ slug, name, preset }) => ({ slug, name, preset }))).toEqual([
       { slug: 'pdf-to-jpg', name: 'PDF to JPG', preset: { format: 'jpg' } },
@@ -3154,6 +3155,7 @@ describe('next steps', () => {
       'repair-pdf': ['compress-pdf', 'merge-pdf', 'split-pdf'],
       'flatten-pdf': ['compress-pdf', 'merge-pdf', 'protect-pdf'],
       'webp-tiff-to-pdf': ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
+      'scan-to-pdf': ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
       'pdf-to-images': ['image-to-pdf'],
       'pdf-to-text': [],
       'extract-images': ['image-to-pdf'],

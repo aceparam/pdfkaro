@@ -156,9 +156,10 @@ describe('a test entry with a choice', () => {
 describe('the accepted values of an option', () => {
   const values = { 'test-options': { position: ['bottom-centre', 'bottom-right', 'top-right'] } };
 
-  it("lists Resize pages' two papers, Add page numbers' six places and Sign PDF's three choices, and no other tool", () => {
+  it("lists Scan to PDF's two looks, Resize pages' two papers, Add page numbers' six places and Sign PDF's three choices, and no other tool", () => {
     const six = ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'];
     expect(optionValues).toEqual({
+      'scan-to-pdf': { look: ['taken', 'black-white'] },
       'resize-pdf': { paper: ['a4', 'letter'] },
       'add-page-numbers': { position: six },
       'sign-pdf': { source: ['type', 'draw', 'picture'], page: ['last', 'first', 'every'], position: six },

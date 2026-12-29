@@ -455,7 +455,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const filesRead = readyKey(state);
   const filesReadBefore = useRef('');
   useEffect(() => {
-    if (!filesRead) return;
+    // A tool of several files with options (Scan to PDF): focus stays with the list, so adding a picture never moves it.
+    if (!filesRead || words.multiple) return;
     const before = filesReadBefore.current;
     filesReadBefore.current = filesRead;
     const active = document.activeElement;
@@ -466,7 +467,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
     else if (placerFocusRef.current) placerFocusRef.current.focus();
     // The placer's chunk has not arrived yet: its add button takes focus as soon as it is drawn.
     else if (hasPlacement) focusPending.current = true;
-  }, [filesRead, showOptions, form, formHasFields, hasPlacement]);
+  }, [filesRead, showOptions, form, formHasFields, hasPlacement, words.multiple]);
   useEffect(() => {
     if (!Placer || !focusPending.current) return;
     focusPending.current = false;
@@ -1358,6 +1359,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
               {pages ? null : (
                 <FilePicker label={words.addLabel} accepts={accepts} multiple={words.multiple} onFiles={add} look="secondary" inputRef={addRef} />
               )}
+              {words.cameraLabel ? <FilePicker label={words.cameraLabel} accepts={accepts} multiple={false} onFiles={add} look="secondary" camera /> : null}
               <button
                 ref={mainRef}
                 id={`${toolId}-main`}

@@ -358,6 +358,11 @@ export type ToolWidgetWords = {
   pickerLabel: string;
   /** The picker once files are listed: "Add more files". */
   addLabel: string;
+  /**
+   * A second picker beside the first and beside "Add more", which asks a phone for its camera (Scan to PDF,
+   * add-picture-tools design decision 4): "Take a photo". Shown only on a screen used by touch. Left out, no such picker.
+   */
+  cameraLabel?: string;
   /** Under the picker: "You can also drop files anywhere on this page, or paste them." */
   dropHint: string;
   /** What a refused file is not: "a PDF", as in "notes.txt is not a PDF, so it was not added." */
@@ -1568,6 +1573,74 @@ export const tools: Tool[] = [
       itemControls: true,
       outputs: 'one',
       resultNotes: ['The pictures’ details, such as the camera, the date and the place, are not copied into the PDF.'],
+    },
+  },
+  {
+    // Scan to PDF (add-picture-tools, design decision 4): photos of pages from the phone's camera or its pictures.
+    id: 'scan-to-pdf',
+    group: 'to-pdf',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['image/jpeg', 'image/png'],
+    related: ['jpg-to-pdf', 'merge-pdf', 'compress-pdf', 'rotate-pdf', 'rearrange-pdf-pages'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
+    pages: [
+      {
+        slug: 'scan-to-pdf',
+        name: 'Scan to PDF',
+        summary: 'Turn photos of paper pages into one PDF.',
+        title: 'Scan to PDF with a phone camera - PDFkaro',
+        description: 'Take photos of paper pages and turn them into one PDF, one page each. The photos stay on your device and are not uploaded.',
+        heading: 'Scan to PDF',
+        sentence: 'Take a photo of each paper page and turn the photos into one PDF. Files stay on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose pictures',
+      addLabel: 'Add more pictures',
+      cameraLabel: 'Take a photo',
+      dropHint: 'On a phone, “Take a photo” opens the camera. You can also choose photos you have already taken, drop them on this page, or paste them.',
+      acceptsName: 'a JPG or PNG picture',
+      refusedAdvice: 'To add a picture of another kind, save it as a JPG or PNG first.',
+      unsupportedAdvice: 'Open it in a photo app, save a copy as a JPG, and add the copy.',
+      damagedAdvice: 'Open it in a photo app, save a copy, and add the copy.',
+      tooLarge: {
+        row: 'Too large to convert',
+        work: 'would take this tool past what it can convert in one go.',
+        workAloneAdvice: 'Save a copy with fewer pixels, and add the copy.',
+        pixelsLimit: 'This tool can convert pictures of up to 100 million pixels.',
+        pixelsAdvice: 'Open it in a photo app, save a smaller copy, and add the copy.',
+      },
+      listNote: 'Each picture becomes one page, in this order.',
+      listPages: false,
+      options: [
+        {
+          kind: 'choice',
+          key: 'look',
+          legend: 'How the pages should look',
+          initial: 'taken',
+          choices: [
+            { value: 'taken', label: 'As taken, in colour' },
+            { value: 'black-white', label: 'Black and white, for pages of text' },
+          ],
+        },
+      ],
+      actionLabel: 'Convert and download',
+      writingLabel: 'Writing the PDF',
+      doneHeading: 'Your PDF is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a picture to convert.',
+      // The extension changes, so no word is added: IMG_2041.jpg gives IMG_2041.pdf.
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: true,
+      resultPages: 'sum',
+      memoryAdvice: 'Try fewer pictures, or smaller ones.',
+      items: 'files',
+      itemControls: true,
+      outputs: 'one',
+      resultNotes: ['The pages are pictures, so the words on them cannot be searched or copied.', 'The photos’ details, such as the camera, the date and the place, are not copied into the PDF.'],
     },
   },
   {
