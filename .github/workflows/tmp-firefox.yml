@@ -1,0 +1,29 @@
+# Temporary: runs one test in Firefox. Removed as soon as it has answered.
+name: Temporary Firefox check
+on:
+  push:
+    branches: [claude/fervent-curie-3if62o]
+permissions:
+  contents: read
+jobs:
+  firefox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ASTRO_TELEMETRY_DISABLED: 1
+      E2E_HOST: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: SITE_ORIGIN=https://example.com npm run build:cloudflare
+      - run: npx playwright install --with-deps firefox
+      - name: New test
+        run: npm run e2e -- e2e/cloudflare --project=firefox --repeat-each 10 --trace off
+      - name: Old test, for its cause
+        if: always()
+        continue-on-error: true
+        run: DEBUG=pw:api npm run e2e -- tmp/old-cloudflare --project=firefox --trace off
