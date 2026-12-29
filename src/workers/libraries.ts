@@ -38,6 +38,7 @@ export function libraryOf(key: string): LibraryName | 'always' | undefined {
 
 /** The thumbnail code a tool's pick starts: from how its thumbnails are drawn, never from a file. */
 export function drawSet(engine: Pick<EngineModule, 'thumbnails'>): readonly LibraryName[] {
+  if (engine.thumbnails === 'none') return [];
   return engine.thumbnails === 'picture' ? ['pictureThumbnail'] : ['pdfjs'];
 }
 

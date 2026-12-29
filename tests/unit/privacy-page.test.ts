@@ -510,7 +510,7 @@ describe(`the Privacy page, ${draft.label}`, () => {
     const wantedPictureSentences = (tools: readonly Pick<Tool, 'id' | 'nextSteps'>[]) =>
       pictureSentences.filter((_, index) => tools.some((tool) => tool.id === pictureToolIds[index] && tool.nextSteps.length > 0));
     // Tools that give no new file when there is nothing to change, but whose single-file meaning has its own sentence.
-    const ownSentence = new Set(['extract-images', 'compress-to-target']);
+    const ownSentence = new Set(['extract-images', 'compress-to-target', 'text-to-pdf']);
     const changeWords = by('a job gives a new file only when there was something to change, so following a link there can tell GitHub that your file had something to change');
     const unlockWords = 'on Remove a password, that it had a password or restrictions.';
     const linking = by('Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing.');
@@ -548,6 +548,11 @@ describe(`the Privacy page, ${draft.label}`, () => {
       expect(nextParagraph()).toContain('On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that size, so following one says nothing about that.');
       const target = registryTools.find((tool) => tool.id === 'compress-to-target')!;
       expect(target.pages.map((page) => page.name)).toEqual(['Compress PDF to 100 KB', 'Compress PDF to 200 KB', 'Compress PDF to 500 KB', 'Compress PDF to 1 MB', 'Compress PDF to 2 MB']);
+    });
+
+    itWhere('text-to-pdf')('says a link on the Text to PDF and Markdown to PDF pages means the file had words that could be written', () => {
+      expect(nextParagraph()).toContain('On Text to PDF and Markdown to PDF, it means your file held words, and only letters the tool can write.');
+      expect(registryTools.find((tool) => tool.id === 'text-to-pdf')?.pages.map((page) => page.name)).toEqual(['Text to PDF', 'Markdown to PDF']);
     });
 
     it('says the time of the request tells roughly when the job finished', () => {

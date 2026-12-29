@@ -1,5 +1,7 @@
 import { useId, type Ref } from 'react';
 import { nextStepsHeading, nextStepsSentence, type NextStepLink } from '../../widget/next-steps';
+import type { ReportView } from '../../widget/report';
+import { Report } from '../Report/Report';
 import styles from './Result.module.css';
 
 type Props = {
@@ -16,6 +18,10 @@ type Props = {
   advice?: string;
   /** With a file still over the page's target: the sentence naming its size and the target, said with the heading. */
   sentence?: string;
+  /** For a tool whose result the page shows (PDF file info, Compare two PDFs): the new text file's words, after Download. */
+  report?: ReportView;
+  /** With a report on more than one file: their names, in the order the report counts them. */
+  reportFiles?: string[];
   /** Shown with a file only: a new file's notes are about that file. */
   notes: string[];
   /**
@@ -38,7 +44,7 @@ type Props = {
  * The finished file, or the words for a job that gave none. Nothing downloads
  * until the visitor presses Download, and with no file there is no Download.
  */
-export function Result({ heading, file, advice, sentence, notes, afterAdvice, nextSteps = [], onBack, onStartAgain, headingRef }: Props) {
+export function Result({ heading, file, advice, sentence, report, reportFiles, notes, afterAdvice, nextSteps = [], onBack, onStartAgain, headingRef }: Props) {
   const adviceId = useId();
   const sentenceId = useId();
   const afterId = useId();
@@ -66,6 +72,7 @@ export function Result({ heading, file, advice, sentence, notes, afterAdvice, ne
           <a className={`button ${styles.download}`} href={file.href} download={file.name}>
             Download
           </a>
+          {report ? <Report report={report} files={reportFiles} /> : null}
           {notes.map((note) => (
             <p key={note} className={styles.note}>
               {note}

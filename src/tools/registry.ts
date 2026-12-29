@@ -68,7 +68,7 @@ export type ToolPage = {
 };
 
 /** The widget words a page may say differently from its tool's. */
-export type PageWords = Partial<Pick<ToolWidgetWords, 'actionLabel' | 'resultNotes' | 'outputExtension'>>;
+export type PageWords = Partial<Pick<ToolWidgetWords, 'pickerLabel' | 'tooFewFiles' | 'actionLabel' | 'resultNotes' | 'outputExtension'>>;
 
 /**
  * When an option is shown: only while the earlier choice `key` of the same tool holds `value`, or one of several values.
@@ -515,6 +515,13 @@ export type ToolWidgetWords = {
    * to try when the smallest file made is still over the target, with `{target}` standing for the page's label.
    */
   sizeTarget?: { overAdvice: string };
+  /**
+   * For a tool whose result the page shows as well as the download (PDF file info, Compare two PDFs): its engine gives
+   * one text file in the lines of src/widget/report.ts, and the page shows the start of it under Download.
+   */
+  showsReport?: true;
+  /** For a tool whose files have nothing to draw (its engine's `thumbnails` is 'none'): its rows keep no room for a picture. */
+  noPictures?: true;
   /** Plain notes shown with the result, such as what was not carried over. */
   resultNotes: string[];
   /**
@@ -618,10 +625,11 @@ export const groups: Group[] = [
     id: 'to-pdf',
     name: 'Convert to PDF',
     slug: 'convert-to-pdf',
-    title: 'Convert pictures to PDF - PDFkaro',
-    // WebP and TIFF added with WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf), drafts for the owner.
-    description: 'Turn JPG, PNG, WebP and TIFF pictures into one PDF, in your browser. The pictures stay on your device and are not uploaded.',
-    sentence: 'Tools that turn JPG, PNG, WebP and TIFF pictures into a PDF.',
+    title: 'Convert pictures and text to PDF - PDFkaro',
+    // WebP and TIFF added with WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf), text and Markdown with Text and
+    // Markdown to PDF (add-text-tools), drafts for the owner.
+    description: 'Turn JPG, PNG, WebP and TIFF pictures, text files or Markdown into a PDF. The files stay on your device and are not uploaded.',
+    sentence: 'Tools that turn JPG, PNG, WebP and TIFF pictures, text files and Markdown into a PDF.',
     claimsDevice: true,
     // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
     launchWords: {
@@ -639,7 +647,7 @@ export const groups: Group[] = [
     // drafts for the owner.
     title: 'Convert a PDF to pictures or text - PDFkaro',
     description: 'Turn a PDF into pictures or text, or save the pictures inside it, in your browser. The file stays on your device and is not uploaded.',
-    sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, or save the pictures inside it.',
+    sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, as plain text or Markdown, or save the pictures inside it.',
     claimsDevice: true,
     // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
     launchWords: {
@@ -683,14 +691,14 @@ export const groups: Group[] = [
     },
   },
   {
-    // No published tool yet, so no hub page. Its first tool's change rewrites these words.
+    // Its tools are held (add-text-tools), so the published build has no hub page for it. Drafts for the owner.
     id: 'read',
     name: 'Read and check',
     slug: 'read-and-check',
     title: 'Read and check a PDF - PDFkaro',
-    description: 'Tools that read a PDF and tell you about it.',
-    sentence: 'Tools that read a PDF and tell you about it.',
-    claimsDevice: false,
+    description: 'See what a PDF holds, such as its page count and sizes, or compare the text of two PDFs. The files stay on your device and are not uploaded.',
+    sentence: 'Tools that show what a PDF holds, or compare the text of two PDFs.',
+    claimsDevice: true,
   },
 ];
 
@@ -1844,6 +1852,89 @@ export const tools: Tool[] = [
     },
   },
   {
+    // Text or Markdown to PDF (add-text-tools): one tool with two pages, each setting how the file is read through its
+    // preset. Western European letters only until issue #20; a file with others is turned away, naming them.
+    id: 'text-to-pdf',
+    group: 'to-pdf',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['text/plain', 'text/markdown'],
+    related: ['text-to-pdf', 'markdown-to-pdf', 'pdf-to-text', 'pdf-to-markdown', 'merge-pdf', 'add-page-numbers-to-pdf'],
+    nextSteps: ['add-page-numbers-to-pdf', 'merge-pdf', 'protect-pdf'],
+    pages: [
+      {
+        slug: 'text-to-pdf',
+        name: 'Text to PDF',
+        summary: 'Turn a plain text file into a PDF.',
+        title: 'Convert text to PDF in your browser - PDFkaro',
+        description: 'Turn a plain text file into a PDF with A4 or Letter pages. The file stays on your device and is not uploaded.',
+        heading: 'Convert text to PDF',
+        sentence: 'Turn a plain text file into a PDF you can print. Your file stays on your device.',
+        preset: { format: 'text' },
+      },
+      {
+        slug: 'markdown-to-pdf',
+        name: 'Markdown to PDF',
+        summary: 'Turn a Markdown file into a PDF with headings and lists.',
+        title: 'Convert Markdown to PDF in your browser - PDFkaro',
+        description: 'Turn a Markdown file into a PDF with headings, lists and links. The file stays on your device and is not uploaded.',
+        heading: 'Convert Markdown to PDF',
+        sentence: 'Turn a Markdown file into a PDF with headings, lists and links. Your file stays on your device.',
+        preset: { format: 'markdown' },
+        words: {
+          pickerLabel: 'Choose a Markdown file',
+          tooFewFiles: 'Choose a Markdown file to convert.',
+          resultNotes: [
+            'Pictures are not put into the PDF, only their descriptions. Tables are kept as they were typed.',
+            'The PDF has no title or author, and its headings are not marked for screen readers.',
+          ],
+        },
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a text file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a text file',
+      refusedAdvice: 'To convert a document from a word processor, save it as plain text (UTF-8) first.',
+      unsupportedAdvice: 'It can write English and most Western European languages for now, not other scripts or emoji. Take those characters out, or print the file to PDF from the program that opens it.',
+      damagedAdvice: 'It may be saved in an older encoding. Open it in a text editor, save it as UTF-8, and choose it again.',
+      listPages: false,
+      noPictures: true,
+      actionLabel: 'Convert and download',
+      writingLabel: 'Writing the PDF',
+      doneHeading: 'Your PDF is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a text file to convert.',
+      // The extension changes, so no word is added: notes.txt gives notes.pdf.
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Split the text into smaller files and convert them one at a time.',
+      outputTooLarge: { problem: 'This file would make more than 10,000 pages', advice: 'Split the text into smaller files and convert them one at a time.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The values are also listed in src/widget/option-values.ts, which the engine reads.
+      options: [
+        {
+          kind: 'choice',
+          key: 'paper',
+          legend: 'Paper size',
+          initial: 'a4',
+          choices: [
+            { value: 'a4', label: 'A4, 210 by 297 mm' },
+            { value: 'letter', label: 'Letter, 8.5 by 11 inches' },
+          ],
+        },
+      ],
+      noSmaller: { heading: 'There are no words in this file.', advice: 'No PDF was made. Check that you chose the right file.' },
+      resultNotes: ['The PDF has no title or author, and it is not marked up for screen readers.'],
+    },
+  },
+  {
     // Scan to PDF (add-picture-tools, design decision 4): photos of pages from the phone's camera or its pictures.
     id: 'scan-to-pdf',
     group: 'to-pdf',
@@ -2097,6 +2188,61 @@ export const tools: Tool[] = [
         'Each picture comes out once and whole, at its stored size, possibly sideways. That includes parts a page hides: outside a crop, under a box or a redaction mark not yet applied, or in a hidden layer. Where a page’s drawing could not be read, every picture the page lists comes out, even one it may not show.',
         'Some kinds of pictures are not copied out. The list is below the tool.',
         'Transparency is not kept: see-through parts may show black, white or whatever the file stores there, which can be part of the picture the PDF hides.',
+      ],
+    },
+  },
+  {
+    // PDF to Markdown (add-text-tools): PDF to text's reading, with headings told by the size of their letters.
+    id: 'pdf-to-markdown',
+    group: 'from-pdf',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-text', 'markdown-to-pdf', 'pdf-to-jpg', 'extract-pdf-pages', 'split-pdf'],
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'pdf-to-markdown',
+        name: 'PDF to Markdown',
+        summary: 'Copy the text of a PDF into a Markdown file, with its headings and lists.',
+        title: 'Convert PDF to Markdown in your browser - PDFkaro',
+        description: 'Copy the text of a PDF into a Markdown file, with headings, paragraphs and lists. The file stays on your device and is not uploaded.',
+        heading: 'Convert PDF to Markdown',
+        sentence: 'Copy the text of a PDF into a Markdown file, with its headings and lists. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Convert to Markdown and download',
+      writingLabel: 'Writing the Markdown file',
+      doneHeading: 'Your Markdown file is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a PDF file to convert.',
+      // The extension changes, so no word is added: report.pdf gives report.md.
+      outputSuffix: '',
+      outputExtension: 'md',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and convert the parts.',
+      pageTooLargeAction: 'convert',
+      outputTooLarge: { problem: 'This file has too much text to copy', advice: 'Use Split PDF first, then convert the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      noSmaller: {
+        heading: 'No text was found in this file.',
+        advice: 'A scan or a photo of pages holds pictures of words, not text. Text in Chinese, Japanese or Korean in some files cannot be read by this tool either.',
+      },
+      resultNotes: [
+        'The PDF itself was not changed.',
+        'Headings, paragraphs and lists are worked out from the size and place of the letters, so some may be wrong. Read the file through before you use it.',
+        'Tables, columns, bold and italic letters, links and pictures are not marked. Their words are kept as plain text.',
+        'Letters in Hindi, Telugu, Arabic and other scripts with joined letters may be missing (each shown as the replacement mark �) or out of order.',
       ],
     },
   },
@@ -3063,6 +3209,102 @@ export const tools: Tool[] = [
         'Removed: the title, author, subject, keywords, dates and program names; every longer metadata record (XMP); the old file ID; stored page thumbnails; data programs kept with a page; and, in most JPG pictures, camera details, places, dates and comments.',
         'Still in the file: everything the pages show, comments and form fields with any names and dates in them, bookmarks, tags, attached files with their own details, scripts, and details inside other kinds of picture. Look through the file before you share it.',
         'Earlier saved versions stored inside the file are not kept, and a digital signature will no longer be valid. A PDF/A mark is gone too. The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // The first tool of "Read and check" (add-text-tools): what a PDF holds and says about itself, shown on the page and
+    // given as a text file.
+    id: 'pdf-info',
+    group: 'read',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['compare-pdf', 'pdf-to-text', 'compress-pdf', 'unlock-pdf', 'protect-pdf'],
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'pdf-info',
+        name: 'Page count and file info',
+        summary: 'See the page count, page sizes and details of a PDF.',
+        title: 'Check a PDF’s page count and details - PDFkaro',
+        description: 'See a PDF’s page count, page sizes, title, author, dates and restrictions. The file stays on your device and is not uploaded.',
+        heading: 'Check a PDF’s page count and details',
+        sentence: 'See how many pages a PDF has, their sizes, and what the file says about itself. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Show the file’s details',
+      writingLabel: 'Writing the list',
+      doneHeading: 'The file’s details',
+      failedHeading: 'The file could not be checked to the end.',
+      tooFewFiles: 'Choose a PDF file to check.',
+      // The extension changes too: report.pdf gives report-info.txt.
+      outputSuffix: 'info',
+      outputExtension: 'txt',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      showsReport: true,
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      resultNotes: ['The PDF itself was not changed. Download gives this list as a text file.', 'A signature is only counted here, not checked. This list does not say whether it is valid.'],
+    },
+  },
+  {
+    // Compare two PDFs (add-text-tools): the text of two files as wholes, so a page put in or taken out is found once.
+    id: 'compare-pdf',
+    group: 'read',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-info', 'pdf-to-text', 'merge-pdf', 'extract-pdf-pages'],
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'compare-pdf',
+        name: 'Compare two PDFs',
+        summary: 'See which lines of text differ between two PDFs.',
+        title: 'Compare the text of two PDFs - PDFkaro',
+        description: 'See which lines of text were added or removed between two PDFs, page by page. Both files stay on your device and are not uploaded.',
+        heading: 'Compare two PDFs',
+        sentence: 'See which lines of text were removed or added between two PDFs. Files stay on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose two PDF files',
+      addLabel: 'Add another file',
+      dropHint: 'You can also drop files anywhere on this page, or paste them.',
+      acceptsName: 'a PDF',
+      listNote: 'The first file is taken as the older one. Its lines are “Removed” and the second file’s are “Added”.',
+      actionLabel: 'Compare and show',
+      writingLabel: 'Writing the list',
+      doneHeading: 'The comparison is ready',
+      failedHeading: 'The comparison did not finish.',
+      tooFewFiles: 'Choose two PDF files to compare.',
+      outputSuffix: 'compared',
+      outputExtension: 'txt',
+      minFiles: 2,
+      maxFiles: { count: 2, sentence: 'This tool compares two files. Remove the others first.' },
+      multiple: true,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or compare only some of the pages with Extract pages first.',
+      pageTooLargeAction: 'compare',
+      outputTooLarge: { problem: 'These files have too much text to compare', advice: 'Use Split PDF first, then compare the parts.' },
+      showsReport: true,
+      items: 'files',
+      itemControls: true,
+      outputs: 'one',
+      resultNotes: [
+        'Only text is compared. Pictures, drawings, fonts, colours and layout are not.',
+        'The text file has the same list. It says “first file” and “second file”, not their names.',
       ],
     },
   },

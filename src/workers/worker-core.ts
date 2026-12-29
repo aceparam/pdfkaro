@@ -135,6 +135,7 @@ export function declared(engine: Pick<EngineModule, 'outcomes'> & Partial<Pick<E
   const form = engine.outcomes?.includes('form-fields') === true;
   // A file too large inside to check its page tree (fix-page-tree-counts): only from an engine whose reading loads qpdf,
   // the one program that lists the tree. Not a form reason: the form gate below stays on `turnedAwayReasons`.
+  if (outcome.kind === 'unsupported' && outcome.reason === 'characters') return engine.outcomes?.includes('characters') === true;
   if (outcome.kind === 'unsupported' && isOneOf(treeReasons, outcome.reason)) return engine.loads?.read.includes('qpdf') === true;
   if (outcome.kind === 'ready' && Object.hasOwn(outcome, 'fields') !== form) return false;
   if (outcome.kind === 'too-large') return engine.outcomes?.includes('too-large') === true;
@@ -477,7 +478,8 @@ export function createHandler(deps: WorkerDeps) {
         // An engine that draws its own files' thumbnails (WebP and TIFF to PDF) is asked first, inside its own file;
         // it hands a JPG or PNG on to the shared drawer. A drawing of its own that asked for what the engine did not
         // declare gives no thumbnail, never the shared drawer's (stage 2).
-        let ownImage: Uint8Array | 'shared' | null = 'shared';
+        // A tool whose files have no pages to draw (Text and Markdown to PDF) gives none.
+        let ownImage: Uint8Array | 'shared' | null = engine?.thumbnails === 'none' ? null : 'shared';
         if (engine?.drawThumbnail) {
           const drawThumbnail = engine.drawThumbnail;
           const own = gated([...engine.loads.read, ...drawSet(engine)]);

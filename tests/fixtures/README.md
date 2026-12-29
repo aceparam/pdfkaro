@@ -1426,3 +1426,13 @@ Run by `tests/unit/harness-engine.test.ts` (add-placement-pictures, task 6.1). T
 | Every PDF here, with a box and a photo holding `pictures/wide.jpg` | Its report, the photo listed as `picture jpeg 2000 1500` (`password.pdf` and `compress-password.pdf` with `open-sesame`), except `damaged-cut.pdf`, `damaged-xref.pdf`, `not-a-pdf.pdf` and `compress-json-bomb.pdf`, which fail as the engine's reading of the file (the item pictures are checked first and pass) |
 | `mixed.pdf` with a photo holding each picture in `pictures/` | Ready pictures listed with their size as shown (`turn-1.jpg` to `turn-8.jpg` and `turn-6.png` 160 by 100, `huge.jpg` and `huge.png` 16,000 by 16,000, `text-bomb.png` 1 by 1); `arithmetic.jpg`, `broken.jpg`, `broken.png`, `data-bomb.png`, `zero-size.png`, `p3.icc` and `scan-g4.tif` refused with `PictureRefused` before the file is read |
 | `mixed.pdf` with a photo holding `item-pictures/bomb.png` or `narrow.png` | `bomb.png` refused with `PictureRefused` from its header, nothing inflated; `narrow.png` listed as `picture png 2000 10` |
+
+### Text files (`text/`, add-text-tools)
+
+Written by hand, read by Text and Markdown to PDF and by its page.
+
+| File | Outcome |
+| --- | --- |
+| `notes.txt`, `notes.md` | One-page PDFs; the picture named in `notes.md` is not fetched |
+| `hindi.txt` | Turned away when read, its first characters named |
+| `latin1.txt` | Turned away as damaged, with advice to save it as UTF-8: it is not UTF-8 |

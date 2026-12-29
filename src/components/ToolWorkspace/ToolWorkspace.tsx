@@ -7,7 +7,7 @@ import { createToolWorker } from '../../hooks/tool-worker';
 import { useFileDrop } from '../../hooks/useFileDrop';
 import { useToolRun } from '../../hooks/useToolRun';
 import { fileCount, formatSize, number, pageCount, progressLine, resultDetail, resultNotesFor, showMoreLabel, shownAnnouncement } from '../../widget/format';
-import { browserNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, unsupportedRow, workingLine } from '../../widget/failures';
+import { browserNotice, charactersNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, unsupportedRow, workingLine } from '../../widget/failures';
 import { gridItems, pageOf } from '../../widget/items';
 import { nextStepsFor } from '../../widget/next-steps';
 import {
@@ -339,6 +339,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         ? tooLargeNotice(problem.name, problem.tooLarge, words)
         : problem.status === 'unsupported' && problem.browser
           ? browserNotice(problem.name, words)
+          : problem.status === 'unsupported' && problem.characters
+            ? charactersNotice(problem.name, problem.characters, words)
           : problem.status === 'damaged' || problem.status === 'unsupported'
             ? unreadableNotice(problem.name, problem.status, words, repairHref !== undefined, problem.turnedAway, problem.tooManyParts === true)
             : undefined;
@@ -988,6 +990,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
       <Result
         heading={words.doneHeading}
         file={{ name: state.result.name, detail: resultDetail(state.result), href: result.url }}
+        report={result.report}
+        reportFiles={words.multiple ? state.files.map((file) => file.name) : undefined}
         notes={resultNotesFor(words, state.result.kept)}
         nextSteps={steps}
         // A form tool's way back to its answers, kept after the result (Fill a form, stage 2 UX), and a placement tool's
@@ -1006,6 +1010,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
           layout={pages ? 'grid' : 'rows'}
           onMove={onMove}
           total={pageMoves ? filePages : undefined}
+          noPictures={words.noPictures}
           turns={turns}
           onRemove={removeFile}
           onMoved={(title, place, of) => setAnnouncement(`${title} moved to place ${number(place)} of ${number(of)}.`)}

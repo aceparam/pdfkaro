@@ -58,6 +58,8 @@ type Props = {
    * batches. It sets the last item's end, how far an item can move, and the count a move announces.
    */
   total?: number;
+  /** Whether items have no picture to come, such as text files: no blank paper is kept for one. */
+  noPictures?: boolean;
   /** An item to move focus to when it appears: its toggle, or the item itself. Asked once; `onFocused` says it is done. */
   focusId?: string | null;
   onFocused?(): void;
@@ -89,6 +91,7 @@ type ItemProps = GridItem & {
   pressed: boolean;
   /** Whether a pressed toggle draws the cut line. */
   drawsCut: boolean;
+  noPicture: boolean;
   /** For a page that turns: its turn in quarters and the caption that says it; undefined when pages do not turn. */
   turn?: number;
   turnCaption?: string;
@@ -98,21 +101,23 @@ type ItemProps = GridItem & {
  * One item. Memoised, with plain props and stable callbacks, so that a
  * thumbnail arriving draws only its own item again, even in a list of 500 pages.
  */
-const PageItem = memo(function PageItem({ id, title, detail, thumbnail, first, last, controls, grid, actions, toggleLabel, toggleName, pressed, drawsCut, turn, turnCaption }: ItemProps) {
+const PageItem = memo(function PageItem({ id, title, detail, thumbnail, first, last, controls, grid, actions, toggleLabel, toggleName, pressed, drawsCut, noPicture, turn, turnCaption }: ItemProps) {
   const item = { id, title, detail, thumbnail };
   const rowRef = useCallback((element: HTMLLIElement | null) => actions.setRow(id, element), [actions, id]);
   const content = (
     <>
       {/* A picture of the page, decorative: the name beside it says what it is. Until it is drawn, blank paper. */}
-      <div className={styles.slot} aria-hidden="true">
-        <div className={styles.picture}>
-          {item.thumbnail ? (
-            <img className={`${styles.thumb}${turn ? ` ${styles[`turn${turn}`]}` : ''}`} src={item.thumbnail} alt="" draggable={false} />
-          ) : (
-            <div className={`${styles.blank}${turn ? ` ${styles[`turn${turn}`]}` : ''}`} />
-          )}
+      {noPicture ? null : (
+        <div className={styles.slot} aria-hidden="true">
+          <div className={styles.picture}>
+            {item.thumbnail ? (
+              <img className={`${styles.thumb}${turn ? ` ${styles[`turn${turn}`]}` : ''}`} src={item.thumbnail} alt="" draggable={false} />
+            ) : (
+              <div className={`${styles.blank}${turn ? ` ${styles[`turn${turn}`]}` : ''}`} />
+            )}
+          </div>
         </div>
-      </div>
+      )}
       <div className={grid ? `${styles.caption}${turn !== undefined ? ` ${styles.turnCaption}` : ''}` : styles.about}>
         {/* A page that turns says how far in words: the picture is hidden from screen readers, and half a turn of blank paper looks like none. */}
         <div className={grid ? undefined : styles.title}>{turnCaption ?? item.title}</div>
@@ -285,7 +290,7 @@ const Chunk = memo(
  * touch screen, and by mouse drag. A button that cannot be used stays
  * focusable and is marked unavailable.
  */
-export function PageGrid({ items, onMove, onRemove, onMoved, onVisible, controls = true, layout = 'rows', toggle, turns, total, focusId, onFocused }: Props) {
+export function PageGrid({ items, onMove, onRemove, onMoved, onVisible, controls = true, layout = 'rows', toggle, turns, total, noPictures = false, focusId, onFocused }: Props) {
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const rows = useRef(new Map<string, HTMLLIElement>());
   const reported = useRef(new Set<string>());
@@ -441,6 +446,7 @@ export function PageGrid({ items, onMove, onRemove, onMoved, onVisible, controls
     toggleName: toggle && !toggle.skip?.has(item.id) ? toggle.name(item.title) : undefined,
     pressed: toggle?.pressed.has(item.id) ?? false,
     drawsCut: toggle?.drawsCut ?? false,
+    noPicture: noPictures,
     turn: turns ? turns.of(item.id) : undefined,
     turnCaption: turns ? turns.caption(item.title, turns.of(item.id)) : undefined,
   });

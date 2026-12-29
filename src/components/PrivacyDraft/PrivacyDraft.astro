@@ -153,6 +153,31 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
     not followed.
   </p>
 )}
+{/* Draft words for the owner (add-text-tools, design decision 9): tied to pdf-to-markdown.ts, pdf-info.ts, compare-pdf.ts, text-to-pdf.ts and markdown.ts, their unit tests and tests/e2e/text-tools.spec.ts (nothing sent). */}
+{shows('pdf-to-markdown') && (
+  <p>
+    PDF to Markdown makes its file in the page and its workers. The file and its text are not sent anywhere. It copies the words drawn on the pages, including words a page hides, such as invisible or white text and text under
+    a box or a redaction mark not yet applied. A file’s setting that forbids copying text is not followed.
+  </p>
+)}
+{shows('pdf-info') && (
+  <p>
+    Page count and file info makes its list in the page and its workers, and the list is not sent anywhere. The list and the text file you can save hold what the PDF says about itself, such as its title, author, dates and
+    programs.
+  </p>
+)}
+{shows('compare-pdf') && (
+  <p>
+    Compare two PDFs reads both files in the page and its workers. Neither file, nor the list of what differs, is sent anywhere. The text file you can save holds words from both files, including words a page hides, such as
+    text under a box or a redaction mark not yet applied. It does not hold the names of the files.
+  </p>
+)}
+{shows('text-to-pdf') && (
+  <p>
+    Text to PDF and Markdown to PDF make the PDF in the page and its worker, and your text is not sent anywhere. The tool opens no address in a Markdown file: a picture is not fetched, and a link only goes into the PDF,
+    where anyone who has the PDF can read it.
+  </p>
+)}
 {/* Draft words for the owner (add-extract-images, design decision 10): tied to extract-images.ts, png.ts and picture.ts's jpegForPdf, and to tests/unit/extract-images-fixtures.test.ts (markers, chunks, whole pictures, the fallback) and tests/e2e/extract-images.spec.ts (nothing sent). */}
 {shows('extract-images') && (
   <p>
@@ -359,7 +384,8 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
   Under the result of a job that gave one file, some tools link to other tools. No link is shown for a zip{shows('pdf-to-text') && ', a text file'} or a job that gave no new file. Following one asks {host.name} for that tool’s
   page, like any link. {host.name} can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file, and from the time of the request, roughly
   when the job finished. On Split PDF, one file means your file had one page. On PDF to JPG and PNG, one picture means your file had one page.{shows('extract-images') && ' On Extract images, it means your file held exactly one picture this tool copies; the link is the same for a JPG and a PNG.'}{shows('compress-to-target') &&
-    ' On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that size, so following one says nothing about that.'} On {changeNames}, a job gives a new
+    ' On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that size, so following one says nothing about that.'}{shows('text-to-pdf') &&
+    ' On Text to PDF and Markdown to PDF, it means your file held words, and only letters the tool can write.'} On {changeNames}, a job gives a new
   file only when there was something to change, so following a link there can tell {host.name} that your file had something to change; on Remove a password, that it had a password or restrictions.
   Your browser could leave out the address it sends, but {host.name} could still link the requests by your IP address and their timing. Nothing of your
   file goes with it: not its contents, not its name and not a password. You choose the downloaded file again on the new page.

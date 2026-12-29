@@ -55,8 +55,8 @@ describe('zip naming on a run', () => {
   });
 
   it('accepts the extensions of the closed set, or none, and refuses any other', () => {
-    for (const extension of ['pdf', 'jpg', 'png', 'txt', undefined]) expect(isToWorker(run({ stem: 'report', partSuffix: 'page', extension })), String(extension)).toBe(true);
-    for (const extension of ['zip', 'JPG', 'jpeg', 'exe', 'TXT', 'text', 'md', 'jpg/../x', '.jpg', '', 7, null]) {
+    for (const extension of ['pdf', 'jpg', 'png', 'txt', 'md', undefined]) expect(isToWorker(run({ stem: 'report', partSuffix: 'page', extension })), String(extension)).toBe(true);
+    for (const extension of ['zip', 'JPG', 'jpeg', 'exe', 'TXT', 'text', 'MD', 'jpg/../x', '.jpg', '', 7, null]) {
       expect(isToWorker(run({ stem: 'report', partSuffix: 'page', extension })), JSON.stringify(extension)).toBe(false);
     }
   });
@@ -69,7 +69,7 @@ describe('zip naming on a run', () => {
   });
 
   it("never adds 'picture' to the closed list of output or zip extensions", () => {
-    expect(zipExtensions).toEqual(['pdf', 'jpg', 'png', 'txt']);
+    expect(zipExtensions).toEqual(['pdf', 'jpg', 'png', 'txt', 'md']);
   });
 
   it('accepts a reply that says how many files the zip holds, only above one', () => {

@@ -105,6 +105,11 @@ export type InspectOutcome =
    * check (fix-page-tree-counts); only an engine whose reading loads qpdf may give it.
    */
   | { kind: 'unsupported'; reason?: 'browser' | TurnedAwayReason | TreeReason }
+  /**
+   * A text file holding characters the tool cannot write (add-text-tools): the first of them, at most five code points,
+   * and how many more kinds there are; only an engine that declares `'characters'` may give it.
+   */
+  | { kind: 'unsupported'; reason: 'characters'; characters: number[]; more: number }
   /** Too large to convert, found from headers before any decoding; only an engine that declares `'too-large'` may give it. */
   | TooLargeOutcome;
 
@@ -123,7 +128,7 @@ export type FileCost = { work: number; decodes: number };
  * `form-fields`: every ready outcome carries the file's form fields and form key, and the engine may turn a file away
  * for a `TurnedAwayReason` (add-form-fields); an engine that does not declare it may give neither.
  */
-export type DeclaredOutcome = 'too-large' | 'unsupported-browser' | 'shared-budget' | 'form-fields';
+export type DeclaredOutcome = 'too-large' | 'unsupported-browser' | 'shared-budget' | 'form-fields' | 'characters';
 
 /**
  * The key of the one internal field a PDF tool's reading adds beside a ready outcome (fix-page-tree-counts, design
@@ -180,10 +185,11 @@ export type EngineModule = {
   inspect?: Inspector;
   /**
    * How the worker draws this tool's thumbnails. Left out, a file is a PDF drawn by PDF.js;
-   * `'picture'`, a JPG or PNG drawn by the browser's own image decoder (Image to PDF).
+   * `'picture'`, a JPG or PNG drawn by the browser's own image decoder (Image to PDF); `'none'`, a file with
+   * nothing to draw, so no drawing code is fetched for it (Text and Markdown to PDF).
    * Chosen by tool, never by a file's bytes, so a PDF tool never hands a file to the image decoder.
    */
-  thumbnails?: 'picture';
+  thumbnails?: 'picture' | 'none';
   /**
    * Reads a picture chosen for one of the tool's picture options, by its key, before the job: one line,
    * `pictureOutcome` with the tool's rule. Every tool with a picture option exports it (the registry test);

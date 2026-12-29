@@ -63,6 +63,7 @@ const lateSources = [
   { what: 'the shared decoder (decode.ts)', path: join('src', 'engines', 'decode.ts'), markers: ['asciihex'] },
   // The shared zlib writer's fixed sentences (fix-zlib-writer) are named too, so the check fails if they are reworded away.
   { what: 'the shared zlib steps (zlib.ts)', path: join('src', 'engines', 'zlib.ts'), markers: ['A zlib stream was not the length it was given.', 'A zlib stream was given more data after its end.'] },
+  { what: 'the shared text steps (page-text.ts)', path: join('src', 'engines', 'page-text.ts') },
   { what: "Repair PDF's pre-pass (rebuild.ts)", path: join('src', 'engines', 'rebuild.ts') },
   { what: 'the early listing estimate (listing-estimate.ts)', path: join('src', 'engines', 'listing-estimate.ts') },
   { what: 'the filter check at reading (stream-filters.ts)', path: join('src', 'engines', 'stream-filters.ts') },
@@ -519,14 +520,16 @@ const workerLoads = staticClosure(workers[0]);
 for (const id of engineIds) {
   const chunk = files.find((name) => new RegExp(`^${id}-[A-Za-z0-9_-]{8}\\.js$`).test(name));
   if (!chunk) continue;
-  // How the engine draws its thumbnails: `export const thumbnails = 'picture'`, with or without a type. Any other
+  // How the engine draws its thumbnails: `export const thumbnails = 'picture'` or `'none'` (Text and Markdown to PDF,
+  // whose files have nothing to draw, add-text-tools), with or without a type. Any other
   // mention of `thumbnails` as an export is a form this check does not know, so it fails rather than guess.
   const source = readFileSync(join('src', 'engines', 'tools', `${id}.ts`), 'utf8');
-  const declared = /export\s+const\s+thumbnails\s*(?::\s*[^=;]+)?=\s*(['"])picture\1\s*(?:as\s+const\s*)?;/.test(source);
+  const declared = /export\s+const\s+thumbnails\s*(?::\s*[^=;]+)?=\s*(['"])(picture|none)\1\s*(?:as\s+const\s*)?;/.exec(source)?.[2];
   if (!declared && /export\s+(?:const|let|var|function|\{[^}]*\bthumbnails\b)[^;]*\bthumbnails\b/.test(source)) {
     problems.push(`The ${id} engine exports thumbnails in a form check-worker.mjs cannot read.`);
   }
-  const kind = declared ? 'picture' : 'pdf';
+  if (declared === 'none') continue;
+  const kind = declared ?? 'pdf';
   const already = new Set([...workerLoads, ...staticClosure(chunk)]);
   for (const draw of drawChunks[kind]) {
     for (const brought of staticClosure(draw)) {
@@ -651,15 +654,17 @@ for (const id of engineIds) {
 }
 
 // PDF to text (add-pdf-to-text) reads text with PDF.js in its job, and since fix-page-tree-counts its job loads qpdf
-// through `tools` to walk the page tree first: its engine file holds its own sentence, and neither it nor anything it
+// through `tools` to walk the page tree first. Its steps are shared with PDF to Markdown and Compare two PDFs in
+// page-text.ts (add-text-tools), one built file that holds their own sentence; neither the engine nor anything it
 // imports statically holds the qpdf library (only the qpdf wrapper, through inspect), pdf-lib or fflate. Its file is
 // found by name; the qpdf library by the script loader it carries.
 const textEngine = files.find((name) => /^pdf-to-text-[A-Za-z0-9_-]{8}\.js$/.test(name));
 const textSentence = 'The text did not take the bytes it was counted at.';
 if (!textEngine) problems.push('PDF to text has no engine file of its own.');
 else {
-  if (!readFileSync(join('src', 'engines', 'tools', 'pdf-to-text.ts'), 'utf8').includes(textSentence)) problems.push(`src/engines/tools/pdf-to-text.ts no longer holds "${textSentence}", so this check would find nothing.`);
-  if (!readFileSync(join(assets, textEngine), 'utf8').includes(textSentence)) problems.push(`${textEngine} does not hold PDF to text's own sentence ("${textSentence}").`);
+  if (!readFileSync(join('src', 'engines', 'page-text.ts'), 'utf8').includes(textSentence)) problems.push(`src/engines/page-text.ts no longer holds "${textSentence}", so this check would find nothing.`);
+  const holders = files.filter((name) => /\.m?js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes(textSentence));
+  if (holders.length !== 1 || !staticClosure(textEngine).has(holders[0])) problems.push(`Expected the shared text steps ("${textSentence}") in one file that ${textEngine} imports, found them in ${holders.length === 0 ? 'none' : holders.join(', ')}.`);
   const qpdfLibrary = files.filter((name) => /^qpdf-[A-Za-z0-9_-]{8}\.js$/.test(name) && readFileSync(join(assets, name), 'utf8').includes('document.currentScript'));
   if (qpdfLibrary.length !== 1) problems.push(`Expected the qpdf library as one file, found ${qpdfLibrary.length}.`);
   const brought = [...staticClosure(textEngine)].filter((name) => name !== workers[0] && !workerLoads.has(name));

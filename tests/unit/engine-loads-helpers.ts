@@ -23,6 +23,9 @@ const pictureFixtures = readdirSync(pictureDir).filter((name) => /\.(jpe?g|png|t
 // WebP and TIFF to PDF also gets every file in webp-tiff/ (HEIC included, though its page never sends one).
 const webpTiffDir = join(fixtureDir, 'webp-tiff');
 const webpTiffFixtures = readdirSync(webpTiffDir).sort();
+// Text and Markdown to PDF gets the text files, and every PDF as a file that is not text.
+const textDir = join(fixtureDir, 'text');
+const textFixtures = readdirSync(textDir).sort();
 const read = (dir: string, name: string) => new Uint8Array(readFileSync(join(dir, name)));
 const password = 'open-sesame';
 const withPassword = new Set(['password.pdf', 'compress-password.pdf']);
@@ -75,7 +78,7 @@ function formAnswers(outcome: InspectOutcome | undefined): Record<string, unknow
 }
 
 /** Whether a tool's job needs two files: these tests give it a second one. */
-export const takesTwo = (id: string): boolean => id === 'merge-pdf' || id === 'interleave-pdf';
+export const takesTwo = (id: string): boolean => id === 'merge-pdf' || id === 'interleave-pdf' || id === 'compare-pdf';
 
 /** A valid option set for each tool's job, from the page count its reading gave (1 when it gave none), and for a form tool its reading. */
 export const options: Record<string, (pages: number, outcome?: InspectOutcome) => Record<string, unknown>> = {
@@ -100,6 +103,10 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'pdf-to-images': () => ({ format: 'jpg' }),
   'pdf-to-text': () => ({}),
   'extract-images': () => ({}),
+  'pdf-to-markdown': () => ({}),
+  'pdf-info': () => ({}),
+  'compare-pdf': () => ({}),
+  'text-to-pdf': () => ({ format: 'markdown', paper: 'a4' }),
   'add-page-numbers': () => ({ position: 'bottom-centre' }),
   'watermark-pdf': () => ({ text: 'DRAFT' }),
   'sign-pdf': () => ({ source: 'type', name: 'Ann Lee', page: 'last', position: 'bottom-right' }),
@@ -144,6 +151,7 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
   const pictureTool = engine.thumbnails === 'picture';
   const inputs = [
     ...(id === 'webp-tiff-to-pdf' ? webpTiffFixtures.map((name) => ({ dir: webpTiffDir, name })) : []),
+    ...(id === 'text-to-pdf' ? textFixtures.map((name) => ({ dir: textDir, name })) : []),
     ...(pictureTool ? pictureFixtures.map((name) => ({ dir: pictureDir, name })) : []),
     ...pdfFixtures.map((name) => ({ dir: fixtureDir, name })),
   ];

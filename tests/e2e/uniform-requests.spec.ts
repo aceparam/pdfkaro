@@ -327,6 +327,25 @@ const inputs: Record<string, Input[]> = {
     { label: 'chinese-unembedded.pdf (a character map asked for; no text; no new file)', files: ['chinese-unembedded.pdf'], job: true, expect: 'no-file' },
     { label: 'three pages, page 2 past the bounds (the job fails)', files: [capThree], job: true },
   ],
+  // The text tools (add-text-tools): the same reading and text steps as PDF to text, and jobs that give a file, none or a
+  // failure. Compare two PDFs takes two files; Text and Markdown to PDF loads nothing to read a file with.
+  '/pdf-to-markdown': [
+    ...pdfPicks,
+    ...pdfJobs,
+    { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
+    { label: 'scanned.pdf (no text; no new file)', files: ['scanned.pdf'], job: true, expect: 'no-file' },
+    { label: 'three pages, page 2 past the bounds (the job fails)', files: [capThree], job: true },
+  ],
+  '/pdf-info': [...pdfPicks, ...pdfJobs, lyingTree, failingJob, { label: 'form.pdf', files: ['form.pdf'], job: true, expect: 'done' }, { label: 'images.pdf', files: ['images.pdf'], job: true, expect: 'done' }],
+  '/compare-pdf': [
+    ...pdfPicks,
+    { label: 'text.pdf + rich.pdf', files: ['text.pdf', 'rich.pdf'], job: true, expect: 'done' },
+    { label: 'text.pdf twice (the same)', files: ['text.pdf', 'text.pdf'], job: true, expect: 'done' },
+    { label: 'scanned.pdf + chinese-unembedded.pdf (no text)', files: ['scanned.pdf', 'chinese-unembedded.pdf'], job: true, expect: 'done' },
+    { label: 'text.pdf + three pages, page 2 past the bounds (the job fails)', files: ['text.pdf', capThree], job: true },
+  ],
+  '/text-to-pdf': textInputs(),
+  '/markdown-to-pdf': textInputs(),
   // Extract images reads every picture a page draws (add-extract-images, 7.2): the same files after every pick, a
   // multilingual file included, and after jobs that give files (a zip of JPGs and a PNG; every kind) or none (text
   // only; a JPEG 2000 picture left out), and one stopped at the listing's cap. How many qpdf instances a job makes
@@ -399,6 +418,16 @@ const inputs: Record<string, Input[]> = {
   '/webp-to-pdf': webpTiffInputs(),
   '/tiff-to-pdf': webpTiffInputs(),
 };
+
+function textInputs(): Input[] {
+  return [
+    { label: 'hindi.txt (letters it cannot write)', files: ['text/hindi.txt'], job: false },
+    { label: 'latin1.txt (not UTF-8)', files: ['text/latin1.txt'], job: false },
+    { label: 'text.pdf (wrong kind)', files: ['text.pdf'], job: false },
+    { label: 'notes.txt', files: ['text/notes.txt'], noThumbnail: true, job: true, expect: 'done' },
+    { label: 'notes.md (with a picture and a link)', files: ['text/notes.md'], noThumbnail: true, job: true, expect: 'done' },
+  ];
+}
 
 function webpTiffInputs(): Input[] {
   return [
@@ -526,7 +555,9 @@ function asPicked(name: string): { name: string; mimeType: string; buffer: Buffe
           ? 'image/tiff'
           : base.endsWith('.heic')
             ? 'image/heic'
-            : 'application/pdf';
+            : /\.(txt|md)$/.test(base)
+              ? 'text/plain'
+              : 'application/pdf';
   pickCount += 1;
   return { name: `qz7pick${pickCount}x${base}`, mimeType: type, buffer: readFileSync(fixture(name)) };
 }
@@ -535,7 +566,7 @@ function asPicked(name: string): { name: string; mimeType: string; buffer: Buffe
 const pickShown = (page: Page) =>
   page
     .locator('astro-island img')
-    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool|Cannot be filled in by this tool|Too large to convert|Cannot be read in this browser|Too many parts to check/))
+    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool|Cannot be filled in by this tool|Too large to convert|Cannot be read in this browser|Holds characters this tool cannot write yet|Too many parts to check/))
     .or(page.getByLabel(/^Password for /))
     .or(page.getByRole('status').filter({ hasText: /is not a|is a HEIC photo/ }))
     .or(page.locator('p:not([role=status])', { hasText: /is already .+ or smaller, so there is nothing to do here/ }))
@@ -576,7 +607,7 @@ async function runInput(browser: Browser, log: HostLog, slug: string, input: Inp
     let from = begin();
     await picker(page).setInputFiles(picked);
     // Read only once the pick has shown its outcome, so nothing it asks for later is missed.
-    await expect(input.noThumbnail ? page.locator('astro-island ol > li', { hasText: /\d pages?, / }) : pickShown(page)).toBeVisible({ timeout: limit });
+    await expect(input.noThumbnail ? page.locator('astro-island ol > li', { hasText: /\d pages?, |\d (bytes|KB)$/ }) : pickShown(page)).toBeVisible({ timeout: limit });
     await end('the pick', from, files.pick);
 
     if (input.held) {

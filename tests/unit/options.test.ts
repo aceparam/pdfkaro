@@ -166,6 +166,7 @@ describe('the accepted values of an option', () => {
       'pages-per-sheet': { count: ['2', '4', '6', '9'], paper: ['a4', 'letter'] },
       'pdf-booklet': { paper: ['a4', 'letter'] },
       'interleave-pdf': { second: ['last-first', 'first-first'] },
+      'text-to-pdf': { paper: ['a4', 'letter'] },
       'add-page-numbers': { position: six },
       'sign-pdf': { source: ['type', 'draw', 'picture'], page: ['last', 'first', 'every'], position: six },
       'header-footer': { where: ['header', 'footer', 'both'], headerPlace: ['left', 'centre', 'right'], footerPlace: ['left', 'centre', 'right'] },

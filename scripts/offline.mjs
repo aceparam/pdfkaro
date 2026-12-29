@@ -33,6 +33,9 @@ export function servedNames(names) {
  * The site files each page needs before anything is chosen: what its HTML names, and what those scripts import at their
  * top, followed to the end. The first visit loads them before the worker is there, so the worker is told.
  * `read` gives a built file's text by its name.
+ * @param {string[]} names
+ * @param {(name: string) => string} read
+ * @returns {Record<string, string[]>}
  */
 export function pageNeeds(names, read) {
   const scripts = names.filter((name) => /^_astro\/.+\.m?js$/.test(name));

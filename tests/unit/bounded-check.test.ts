@@ -14,6 +14,7 @@ const engines = [
   'compress-pdf', 'compress-to-target', 'flatten-pdf', 'fill-pdf-form', 'split-pdf', 'extract-pdf-pages', 'delete-pdf-pages',
   'rearrange-pdf-pages', 'merge-pdf', 'protect-pdf', 'unlock-pdf', 'repair-pdf',
   'add-blank-pages', 'pages-per-sheet', 'pdf-booklet', 'interleave-pdf',
+  'pdf-info',
 ];
 
 const shapes = {
@@ -59,6 +60,11 @@ describe('jobs on a drawing named many times', () => {
         expect(id === 'crop-pdf' ? spent() : ms).toBeLessThan(5_000);
         // qpdf's own --check would read the drawing again (the fixture loops run it on every ordinary output); here
         // each output must open and count its pages.
+        // Page count and file info gives a text file (add-text-tools), which must hold the count.
+        if (id === 'pdf-info') {
+          expect(new TextDecoder().decode(outputs[0])).toMatch(/^Pages: \d+$/m);
+          return;
+        }
         for (const output of outputs) {
           const counted = await qpdfOn(output, [...(id === 'protect-pdf' ? ['--password=a new one'] : []), '--show-npages']);
           expect([0, 3]).toContain(counted.code);

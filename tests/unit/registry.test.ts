@@ -334,7 +334,8 @@ describe('Images to PDF', () => {
   it('leaves the other tools without the new words, so they are unchanged', () => {
     for (const each of tools) {
       // WebP and TIFF to PDF has Image to PDF's words, and its own (add-heic-webp-tiff-to-pdf, tested below).
-      if (each.id === 'images-to-pdf' || each.id === 'webp-tiff-to-pdf' || each.id === 'scan-to-pdf') continue;
+      // So have Text and Markdown to PDF, whose files are not PDFs either (add-text-tools), and Scan to PDF (add-picture-tools).
+      if (each.id === 'images-to-pdf' || each.id === 'webp-tiff-to-pdf' || each.id === 'scan-to-pdf' || each.id === 'text-to-pdf') continue;
       expect(each.widget?.refusedAdvice).toBeUndefined();
       expect(each.widget?.listPages).toBeUndefined();
       // Remove a password (Unlock PDF) also names a file it cannot read: one protected with a certificate. Repair PDF
@@ -532,8 +533,9 @@ describe('Compress PDF', () => {
       // Remove a password (Unlock PDF) gives no new file for a file with nothing to remove.
       // Crop PDF gives no new file when no page is cut; Resize pages when every page is already the chosen size.
       // Grayscale PDF gives no new file when nothing in the file would be turned grey; Repair PDF when it finds no damage.
-      // Flatten PDF when it has nothing to flatten; PDF to text when no text is found; Extract images when no picture can be copied out.
-      if (!['unlock-pdf', 'crop-pdf', 'resize-pdf', 'compress-to-target', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf', 'pdf-to-text', 'extract-images'].includes(each.id)) expect(each.widget?.noSmaller).toBeUndefined();
+      // Flatten PDF when it has nothing to flatten; PDF to text when no text is found; Extract images when no picture can be copied out;
+      // PDF to Markdown when no text is found; Text and Markdown to PDF for a file with no words (add-text-tools).
+      if (!['unlock-pdf', 'crop-pdf', 'resize-pdf', 'compress-to-target', 'grayscale-pdf', 'repair-pdf', 'flatten-pdf', 'pdf-to-text', 'extract-images', 'pdf-to-markdown', 'text-to-pdf'].includes(each.id)) expect(each.widget?.noSmaller).toBeUndefined();
     }
   });
 });
@@ -697,14 +699,16 @@ describe('the verb for a page with too much drawing', () => {
     // An engine can stop with it when its source names it, or when it opens documents through the drawing step, whose
     // PDF.js bounds throw it (add-thumbnail-cap). A value import only: `import type` brings no `openDocument` with it.
     const drawsThroughPdfjs = (source: string) =>
-      /^import\s+(?!type\b)\{[^}]*(?<![\w ]type\s)\bopenDocument\b[^}]*\}\s+from\s+'\.\.\/thumbnail';/m.test(source);
+      /^import\s+(?!type\b)\{[^}]*(?<![\w ]type\s)\bopenDocument\b[^}]*\}\s+from\s+'\.\.\/thumbnail';/m.test(source) ||
+      // The shared text reading opens them for the tools that read text (page-text.ts, add-text-tools).
+      /^import\s+(?!type\b)\{[^}]*\breadText\b[^}]*\}\s+from\s+'\.\.\/page-text';/m.test(source);
     const drawing: string[] = [];
     for (const each of tools.filter((tool) => tool.runsIn === 'browser')) {
       const source = readFileSync(join(__dirname, '../../src/engines/tools', `${each.id}.ts`), 'utf8');
       if (drawsThroughPdfjs(source)) drawing.push(each.id);
       if (/\bPageTooLarge\b/.test(source) || drawsThroughPdfjs(source)) expect(each.widget?.pageTooLargeAction, each.id).toMatch(/^[a-z][a-z ]+[a-z]$/);
     }
-    expect(drawing.sort()).toEqual(['crop-pdf', 'pdf-to-images', 'pdf-to-text', 'redact-pdf']);
+    expect(drawing.sort()).toEqual(['compare-pdf', 'crop-pdf', 'pdf-to-images', 'pdf-to-markdown', 'pdf-to-text', 'redact-pdf']);
     // Type-only imports from the drawing step do not count.
     for (const id of ['compress-pdf', 'compress-to-target', 'webp-tiff-to-pdf']) {
       const source = readFileSync(join(__dirname, '../../src/engines/tools', `${id}.ts`), 'utf8');
@@ -1125,9 +1129,10 @@ describe('PDF to JPG and PDF to PNG', () => {
     expect(tool).toMatchObject({ group: 'from-pdf', runsIn: 'browser', phase: 1, accepts: ['application/pdf'] });
     const ids = tools.map((each) => each.id);
     // The first entry of the next group, after Scan to PDF, the catalogue's last row of "Convert to PDF"
-    // (add-picture-tools), which follows WebP and TIFF to PDF, which follows Flatten PDF.
+    // (add-picture-tools), which follows Text and Markdown to PDF (add-text-tools), then WebP and TIFF to PDF.
     expect(ids.indexOf('pdf-to-images')).toBe(ids.indexOf('scan-to-pdf') + 1);
-    expect(ids.indexOf('scan-to-pdf')).toBe(ids.indexOf('webp-tiff-to-pdf') + 1);
+    expect(ids.indexOf('scan-to-pdf')).toBe(ids.indexOf('text-to-pdf') + 1);
+    expect(ids.indexOf('text-to-pdf')).toBe(ids.indexOf('webp-tiff-to-pdf') + 1);
     expect(ids.indexOf('webp-tiff-to-pdf')).toBe(ids.indexOf('flatten-pdf') + 1);
     expect(tool.pages.map(({ slug, name, preset }) => ({ slug, name, preset }))).toEqual([
       { slug: 'pdf-to-jpg', name: 'PDF to JPG', preset: { format: 'jpg' } },
@@ -1199,6 +1204,12 @@ describe('PDF to JPG and PDF to PNG', () => {
         for (const page of each.pages) expect(page.words).toBeUndefined();
         continue;
       }
+      // PDF to Markdown gives Markdown, and the two tools that show a report give it as text (add-text-tools).
+      if (['pdf-to-markdown', 'pdf-info', 'compare-pdf'].includes(each.id)) {
+        expect(each.widget?.outputExtension).toBe(each.id === 'pdf-to-markdown' ? 'md' : 'txt');
+        for (const page of each.pages) expect(page.words).toBeUndefined();
+        continue;
+      }
       // Extract images gives pictures of two kinds, each named by what it holds (add-extract-images, design decision 11).
       if (each.id === 'extract-images') {
         expect(each.widget?.outputExtension).toBe('picture');
@@ -1210,6 +1221,11 @@ describe('PDF to JPG and PDF to PNG', () => {
         // Compress to a target size's pages name only their own main button, and still give PDFs.
         if (each.id === 'compress-to-target') {
           expect(Object.keys(page.words ?? {})).toEqual(['actionLabel']);
+          continue;
+        }
+        // Markdown to PDF names its own picker, its own words for no file and its own result notes, and still gives a PDF.
+        if (page.slug === 'markdown-to-pdf') {
+          expect(Object.keys(page.words ?? {})).toEqual(['pickerLabel', 'tooFewFiles', 'resultNotes']);
           continue;
         }
         expect(page.words).toBeUndefined();
@@ -1287,9 +1303,9 @@ describe('PDF to text (add-pdf-to-text)', () => {
 
   it('is listed on the Convert from PDF hub after PDF to JPG and PDF to PNG, before Extract images, whose words now name the pictures inside a PDF too, still under the limits', () => {
     const hub = hubPages(groups, tools, tools, '/').find((each) => each.slug === 'convert-from-pdf')!;
-    expect(hub.items.map((item) => item.name)).toEqual(['PDF to JPG', 'PDF to PNG', 'PDF to text', 'Extract images']);
+    expect(hub.items.map((item) => item.name)).toEqual(['PDF to JPG', 'PDF to PNG', 'PDF to text', 'Extract images', 'PDF to Markdown']);
     expect(hub.title).toBe('Convert a PDF to pictures or text - PDFkaro');
-    expect(hub.sentence).toBe('Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, or save the pictures inside it.');
+    expect(hub.sentence).toBe('Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, as plain text or Markdown, or save the pictures inside it.');
     expect(hub.description).toBe(
       'Turn a PDF into pictures or text, or save the pictures inside it, in your browser. The file stays on your device and is not uploaded.',
     );
@@ -1371,13 +1387,16 @@ describe('Extract images (add-extract-images)', () => {
 describe('the words for an output past what a tool makes at once', () => {
   it('are given by every tool whose engine can stop with OutputTooLarge, PDF to text among them', () => {
     for (const each of tools.filter((tool) => tool.runsIn === 'browser')) {
-      const source = readFileSync(`src/engines/tools/${each.id}.ts`, 'utf8');
+      const own = readFileSync(`src/engines/tools/${each.id}.ts`, 'utf8');
+      // The shared text file stops with it too, for every tool that writes through it (page-text.ts, add-text-tools).
+      const source = /from '\.\.\/page-text'/.test(own) ? own + readFileSync('src/engines/page-text.ts', 'utf8') : own;
       if (/\bOutputTooLarge\b/.test(source)) {
         expect(each.widget?.outputTooLarge?.problem, each.id).toMatch(/^[A-Z][^.!]+[^.]$/);
         expect(each.widget?.outputTooLarge?.advice, each.id).toMatch(/^[A-Z][^!]+\.$/);
       }
     }
-    expect(readFileSync('src/engines/tools/pdf-to-text.ts', 'utf8')).toMatch(/\bOutputTooLarge\b/);
+    expect(readFileSync('src/engines/page-text.ts', 'utf8')).toMatch(/\bnew OutputTooLarge\(/);
+    expect(readFileSync('src/engines/tools/pdf-to-text.ts', 'utf8')).toMatch(/from '\.\.\/page-text'/);
   });
 });
 
@@ -2602,7 +2621,7 @@ describe('WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf)', () => {
 
   it('updates the Convert to PDF hub words', () => {
     const hub = groups.find((group) => group.id === 'to-pdf')!;
-    expect(hub.sentence).toBe('Tools that turn JPG, PNG, WebP and TIFF pictures into a PDF.');
+    expect(hub.sentence).toBe('Tools that turn JPG, PNG, WebP and TIFF pictures, text files and Markdown into a PDF.');
     expect(hub.description.length).toBeLessThan(155);
   });
 });
@@ -3171,9 +3190,11 @@ describe('next steps', () => {
       'flatten-pdf': ['compress-pdf', 'merge-pdf', 'protect-pdf'],
       'webp-tiff-to-pdf': ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
       'scan-to-pdf': ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
+      'text-to-pdf': ['add-page-numbers-to-pdf', 'merge-pdf', 'protect-pdf'],
       'pdf-to-images': ['image-to-pdf'],
       'pdf-to-text': [],
       'extract-images': ['image-to-pdf'],
+      'pdf-to-markdown': [],
       'add-page-numbers': ['compress-pdf', 'protect-pdf', 'sign-pdf'],
       'watermark-pdf': ['compress-pdf', 'protect-pdf', 'add-page-numbers-to-pdf'],
       'sign-pdf': ['compress-pdf', 'protect-pdf', 'merge-pdf'],
@@ -3192,6 +3213,8 @@ describe('next steps', () => {
       'remove-metadata': ['protect-pdf', 'compress-pdf'],
       'redact-pdf': ['protect-pdf', 'compress-pdf'],
       'pdf-viewer': [],
+      'pdf-info': [],
+      'compare-pdf': [],
     });
   });
 
@@ -3268,8 +3291,8 @@ describe('the page layout tools (add-page-layout-tools)', () => {
     expect(tool('add-blank-pages').widget!.itemToggle).toEqual({ kind: 'blank-after', label: 'Blank page after' });
   });
 
-  it('only Interleave has a most-files rule: exactly two', () => {
-    expect(tools.filter((each) => each.widget?.maxFiles).map((each) => each.id)).toEqual(['interleave-pdf']);
+  it('only Interleave and Compare have a most-files rule: exactly two', () => {
+    expect(tools.filter((each) => each.widget?.maxFiles).map((each) => each.id)).toEqual(['interleave-pdf', 'compare-pdf']);
     expect(tool('interleave-pdf').widget).toMatchObject({ minFiles: 2, maxFiles: { count: 2 }, multiple: true, itemControls: true });
   });
 
