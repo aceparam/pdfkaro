@@ -21,6 +21,10 @@ export type ReportView = { rows: ReportRow[]; more: boolean };
 /** Said under the rows when the file holds more than they show. A draft for the owner. */
 export const reportMoreSentence = 'Only the first part is shown here. The text file has all of it.';
 
+/** The labels of a line only the first file has, and one only the second has: the page strikes the first through and underlines the second. */
+export const removedLabel = 'Removed';
+export const addedLabel = 'Added';
+
 /** The most values and headings shown on the page, the most letters of one, and the most bytes read for them. */
 export const shownRows = 300;
 export const shownLetters = 1_000;

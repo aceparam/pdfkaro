@@ -19,6 +19,7 @@ describe('nextStepsFor', () => {
       jpg: ['JPG only', 'Image to PDF'],
       png: ['Image to PDF'],
       txt: [],
+      md: [],
     };
     for (const extension of outputExtensions) {
       const links = nextStepsFor(mixed, extension);

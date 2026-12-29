@@ -49,8 +49,14 @@ describe('the lines two texts do not share', () => {
       expect(edits).toBeGreaterThanOrEqual(shortest(a, b));
       // With the shared start and end taken off, no kind once in both: only the greedy search runs, which finds the fewest.
       const [one, other] = [a.slice(), b.slice()];
-      while (one.length > 0 && other.length > 0 && one[0] === other[0]) [one.shift(), other.shift()];
-      while (one.length > 0 && other.length > 0 && one.at(-1) === other.at(-1)) [one.pop(), other.pop()];
+      while (one.length > 0 && other.length > 0 && one[0] === other[0]) {
+        one.shift();
+        other.shift();
+      }
+      while (one.length > 0 && other.length > 0 && one.at(-1) === other.at(-1)) {
+        one.pop();
+        other.pop();
+      }
       const count = (list: number[], kind: number) => list.filter((each) => each === kind).length;
       if ([...Array(kinds).keys()].some((kind) => count(one, kind) === 1 && count(other, kind) === 1)) continue;
       expect(edits).toBe(shortest(a, b));

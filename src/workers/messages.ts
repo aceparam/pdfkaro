@@ -418,6 +418,16 @@ export function isInspectOutcome(value: unknown, form: 'full' | 'shape' = 'full'
     case 'damaged':
       return hasOnly(value, ['kind']);
     case 'unsupported':
+      // The characters a text file holds that cannot be written: one to five code points, and how many more kinds.
+      if (value.reason === 'characters')
+        return (
+          hasOnly(value, ['kind', 'reason', 'characters', 'more']) &&
+          Array.isArray(value.characters) &&
+          value.characters.length >= 1 &&
+          value.characters.length <= 5 &&
+          value.characters.every((point) => isWhole(point, 0) && point <= 0x10ffff) &&
+          isWhole(value.more, 0)
+        );
       return (
         hasOnly(value, ['kind', 'reason']) &&
         (value.reason === undefined || value.reason === 'browser' || isOneOf(turnedAwayReasons, value.reason) || isOneOf(treeReasons, value.reason))

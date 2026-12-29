@@ -11,12 +11,12 @@ import { countJob, spendOpening } from '../../src/engines/inspect';
 import { OpeningAllowance } from '../../src/engines/opening';
 import type { Qpdf } from '../../src/engines/qpdf';
 import type { EngineModule, EngineTools, InspectOutcome } from '../../src/engines/types';
-import { allTools, engineIds, options } from './engine-loads-helpers';
+import { allTools, engineIds, options, takesTwo } from './engine-loads-helpers';
 import { makeQpdf } from './stamp-helpers';
 
 const fixtureDir = join(__dirname, '../fixtures');
 const fixture = (name: string) => new Uint8Array(readFileSync(join(fixtureDir, name)));
-const pdfIds = engineIds.filter((id) => id !== 'images-to-pdf' && id !== 'webp-tiff-to-pdf');
+const pdfIds = engineIds.filter((id) => id !== 'images-to-pdf' && id !== 'webp-tiff-to-pdf' && id !== 'text-to-pdf');
 // One plain file, one of 500 pages, one form, one whose object streams are encrypted (the key call), one damaged.
 const files: [string, string | undefined][] = [
   ['text.pdf', undefined],
@@ -82,7 +82,7 @@ describe('every opening of the visitor\'s bytes spends from the allowance', () =
       });
       expect(reading.openings, `${id} reading ${name}`).toBe(reading.spends);
       const pages = outcome?.kind === 'ready' ? outcome.pages : 1;
-      const list = id === 'merge-pdf' ? [file, file] : [file];
+      const list = takesTwo(id) ? [file, file] : [file];
       const job = await measured(file, (tools) => engine.run(list, { ...options[id]!(pages, outcome), passwords: list.map(() => password) }, () => {}, tools));
       expect(job.openings, `${id} job ${name}`).toBe(job.spends);
     }

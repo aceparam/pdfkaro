@@ -1,6 +1,8 @@
 // Whether a file is of a type a tool accepts, from its first bytes. It runs on
 // the page before any engine loads, so a wrong file is turned away at once.
 
+import { startsAsText } from './text-file';
+
 /** How many bytes from the start of a file the check reads. */
 export const sniffLength = 1024;
 
@@ -23,6 +25,9 @@ export const isJpeg = (bytes: Uint8Array): boolean => startsWith(bytes, [0xff, 0
 /** Whether bytes start with the PNG signature; also names a picture output (format.ts). */
 export const isPng = (bytes: Uint8Array): boolean => startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
+/** Whether a file starts as plain text and as none of the other types the site knows (some PDFs start with plain letters). */
+const isText = (bytes: Uint8Array): boolean => startsAsText(bytes) && !Object.entries(checks).some(([type, check]) => !type.startsWith('text/') && check(bytes));
+
 // The first bytes of each type the site knows. A PDF reader allows junk before
 // "%PDF-", so a PDF is looked for anywhere in the first 1024 bytes.
 const checks: Record<string, (bytes: Uint8Array) => boolean> = {
@@ -33,6 +38,9 @@ const checks: Record<string, (bytes: Uint8Array) => boolean> = {
   'image/webp': (bytes) => startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50,
   // "II*\0" (little-endian) or "MM\0*" (big-endian). BigTIFF ("II+\0") is not taken here.
   'image/tiff': (bytes) => startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a]),
+  // Text has no mark of its own: whether the first bytes read as text (text-file.ts). Markdown is text too.
+  'text/plain': isText,
+  'text/markdown': isText,
 };
 
 /** Whether the site has a first-bytes check for a media type: every type a tool accepts must have one (the registry test). */
@@ -42,12 +50,14 @@ export function hasFirstBytesCheck(type: string): boolean {
 
 /**
  * The extensions the picker adds for types some systems do not know, so their file dialogs still offer the file.
- * Only WebP and TIFF: the picker is shared (Sign PDF's picture field too), so JPG, PNG and PDF get none and every
+ * Only WebP, TIFF and text files (a .md file has no type on most systems): the picker is shared (Sign PDF's picture field too), so JPG, PNG and PDF get none and every
  * other page's `accept` attribute is unchanged. Used only for that attribute; files are still taken by first bytes.
  */
 const pickerExtensions: Readonly<Record<string, readonly string[]>> = {
   'image/webp': ['.webp'],
   'image/tiff': ['.tif', '.tiff'],
+  'text/plain': ['.txt', '.text'],
+  'text/markdown': ['.md', '.markdown'],
 };
 
 /** The picker's `accept` attribute: the tool's types, then the extensions for those that need them. */

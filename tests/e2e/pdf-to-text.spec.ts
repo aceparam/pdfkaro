@@ -210,7 +210,7 @@ test.describe('the page', () => {
     for (const where of ['/', '/convert-from-pdf']) {
       await page.goto(where);
       const links = await page.locator('a[href^="/pdf-to-"]').evaluateAll((all) => all.map((link) => link.getAttribute('href')));
-      expect(links, where).toEqual(['/pdf-to-jpg', '/pdf-to-png', '/pdf-to-text']);
+      expect(links, where).toEqual(['/pdf-to-jpg', '/pdf-to-png', '/pdf-to-text', '/pdf-to-markdown']);
     }
   });
 });

@@ -51,6 +51,8 @@ export type FileEntry = {
   turnedAway?: TurnedAwayReason;
   /** For an `unsupported` PDF too large inside to check its page tree (fix-page-tree-counts): the shared words, no Repair link. */
   tooManyParts?: true;
+  /** For an `unsupported` text file: the first characters the tool cannot write, and how many more kinds (add-text-tools). */
+  characters?: { points: number[]; more: number };
 };
 
 export type Step = 'empty' | 'listing' | 'working' | 'done' | 'failed';
@@ -354,7 +356,7 @@ function step(state: State, action: Action): State {
       const files = state.files.map((file): FileEntry => {
         if (file.id !== action.id) return file;
         return {
-          ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', 'tooManyParts', ...(outcome.kind === 'wrong-password' ? [] : (['askedAgain'] as const))]),
+          ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', 'tooManyParts', 'characters', ...(outcome.kind === 'wrong-password' ? [] : (['askedAgain'] as const))]),
           status: statusFor[outcome.kind],
           checking: false,
           pages: outcome.kind === 'ready' ? outcome.pages : file.pages,
@@ -364,6 +366,7 @@ function step(state: State, action: Action): State {
           ...(outcome.kind === 'unsupported' && outcome.reason === 'browser' ? { browser: true as const } : {}),
           ...(turnedAway ? { turnedAway } : {}),
           ...(outcome.kind === 'unsupported' && isOneOf(treeReasons, outcome.reason) ? { tooManyParts: true as const } : {}),
+          ...(outcome.kind === 'unsupported' && outcome.reason === 'characters' ? { characters: { points: outcome.characters, more: outcome.more } } : {}),
         };
       });
       // The same form read again (its password typed again after a result): its answers and the batch shown are kept.
@@ -444,7 +447,7 @@ function step(state: State, action: Action): State {
       const at = action.file - 1;
       // A number that does not name a listed file: the failure sentence instead.
       if (!Number.isSafeInteger(action.file) || at < 0 || at >= state.files.length) return { ...state, step: 'failed', progress: null, failure: 'file-damaged' };
-      const files = state.files.map((file, index): FileEntry => (index === at ? { ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', 'tooManyParts']), status: 'damaged', checking: false } : file));
+      const files = state.files.map((file, index): FileEntry => (index === at ? { ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', 'tooManyParts', 'characters']), status: 'damaged', checking: false } : file));
       return { ...state, step: 'listing', progress: null, fraction: 0, failure: null, failedPage: null, failedLimit: null, result: null, files: withBudget(files) };
     }
     case 'back-to-files':

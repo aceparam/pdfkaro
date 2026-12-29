@@ -22,7 +22,7 @@ export const nextStepsSentence = 'Download the file first. Then open one of thes
 /**
  * The next steps a result shows for a file of `extension`: those of `steps` (the page's list, built at build time by
  * `nextStepItems`) whose accepted types include the file's type, in order, at most three. None for a zip (owner, 12 Nov
- * 2026, "A zip result shows no next steps for now"); a text file gets none because no tool takes its type.
+ * 2026, "A zip result shows no next steps for now"); a text or Markdown file gets none because no tool that gives one names a step (registry.ts).
  */
 export function nextStepsFor(steps: readonly NextStepItem[], extension: OutputExtension | 'zip'): NextStepLink[] {
   if (extension === 'zip') return [];

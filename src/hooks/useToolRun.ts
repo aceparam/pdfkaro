@@ -14,6 +14,7 @@ import type { HeldContent } from '../widget/held-content';
 import { orderToSend } from '../widget/order';
 import { turnRules } from '../widget/turns';
 import { toggleRules } from '../widget/toggles';
+import { readReport, type ReportView } from '../widget/report';
 import { addressesShown, emptyQueue, finished, finishedPreview, forget, next, nextPreview, previewKey, started, startedPreview, stop, want, wantPreview, type PreviewAsk } from '../widget/thumbnails';
 import { ToolClient, ToolError, type WorkerLike } from '../workers/client';
 import type { PagePoints } from '../workers/messages';
@@ -32,7 +33,8 @@ function endLingering(): void {
 if (typeof window !== 'undefined') window.addEventListener('pagehide', endLingering);
 import { forgetItemFiles, JobTurn, runJob } from './run-job';
 
-export type ToolRunResult = { url: string; name: string };
+/** The finished download's address and name, and, for a tool whose result the page shows, what it shows of it (add-text-tools). */
+export type ToolRunResult = { url: string; name: string; report?: ReportView };
 
 /**
  * What the page shows of the one file's page preview (add-page-placement): its page; still being drawn, drawn (with its
@@ -866,6 +868,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       // outputs are pictures of either kind, what the one picture holds (the worker has checked it is one).
       const named = downloadExtension(extension, output, zipped);
       if (named === undefined) throw new ToolError('engine');
+      const report = words.showsReport ? readReport(output) : undefined;
       const blob = new Blob([output as BlobPart], { type: outputType(named) });
       const name = outputName(inputs[0]!.name, words.outputSuffix, named);
       const url = URL.createObjectURL(blob);
@@ -877,7 +880,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         return;
       }
       resultUrl.current = url;
-      setResult({ url, name });
+      setResult({ url, name, ...(report ? { report } : {}) });
       dispatch({
         type: 'finished',
         result: {
@@ -894,7 +897,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       if (error instanceof ToolError && error.kind === 'cancelled') return;
       dispatch({ type: 'failed', failure: error instanceof ToolError && error.kind !== 'cancelled' ? error.kind : 'engine' });
     }
-  }, [getClient, onProgress, releaseResult, forgetDrawing, forgetNewPasswords, words.outputSuffix, words.outputs, words.partSuffix, words.outputExtension, words.noSmaller, words.resultWas, words.options, preset, jobOption, resultPageCount]);
+  }, [getClient, onProgress, releaseResult, forgetDrawing, forgetNewPasswords, words.outputSuffix, words.outputs, words.partSuffix, words.outputExtension, words.noSmaller, words.resultWas, words.showsReport, words.options, preset, jobOption, resultPageCount]);
 
   const toggleMark = useCallback((page: number) => dispatch({ type: 'toggled', page }), []);
   const movePage = useCallback((page: number, to: number) => dispatch({ type: 'page-moved', page, to }), []);

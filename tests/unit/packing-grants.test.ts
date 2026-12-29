@@ -30,9 +30,11 @@ const pdfs = ['compress-lossless.pdf', 'compress-kinds.pdf', 'extract-kinds.pdf'
 const inputs: Record<string, () => Uint8Array[][]> = {
   'images-to-pdf': () => [[read('pictures', 'alpha.png'), read('pictures', 'screenshot.png'), read('pictures', 'details.jpg')]],
   'webp-tiff-to-pdf': () => [[read('webp-tiff', 'alpha-lossless.webp')], [read('webp-tiff', 'bilevel-none.tif')], [read('webp-tiff', 'rgba-associated.tif')]],
+  'text-to-pdf': () => [[read('text', 'notes.md')]],
+  'compare-pdf': () => [pdfs.slice(0, 2).map((name) => read(name))],
   'merge-pdf': () => [pdfs.slice(0, 2).map((name) => read(name))],
 };
-const optionsFor: Record<string, Record<string, unknown>> = { 'watermark-pdf': { text: 'DRAFT' } };
+const optionsFor: Record<string, Record<string, unknown>> = { 'watermark-pdf': { text: 'DRAFT' }, 'text-to-pdf': { format: 'markdown', paper: 'a4' } };
 const granted = new Set(['compress-pdf', 'compress-to-target', 'grayscale-pdf']);
 
 /** The levels of every Deflate made while `call` runs, and every `use()` answer of every grant. */

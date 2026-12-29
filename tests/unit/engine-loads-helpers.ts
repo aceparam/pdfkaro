@@ -23,6 +23,9 @@ const pictureFixtures = readdirSync(pictureDir).filter((name) => /\.(jpe?g|png|t
 // WebP and TIFF to PDF also gets every file in webp-tiff/ (HEIC included, though its page never sends one).
 const webpTiffDir = join(fixtureDir, 'webp-tiff');
 const webpTiffFixtures = readdirSync(webpTiffDir).sort();
+// Text and Markdown to PDF gets the text files, and every PDF as a file that is not text.
+const textDir = join(fixtureDir, 'text');
+const textFixtures = readdirSync(textDir).sort();
 const read = (dir: string, name: string) => new Uint8Array(readFileSync(join(dir, name)));
 const password = 'open-sesame';
 const withPassword = new Set(['password.pdf', 'compress-password.pdf']);
@@ -93,6 +96,10 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'pdf-to-images': () => ({ format: 'jpg' }),
   'pdf-to-text': () => ({}),
   'extract-images': () => ({}),
+  'pdf-to-markdown': () => ({}),
+  'pdf-info': () => ({}),
+  'compare-pdf': () => ({}),
+  'text-to-pdf': () => ({ format: 'markdown', paper: 'a4' }),
   'add-page-numbers': () => ({ position: 'bottom-centre' }),
   'watermark-pdf': () => ({ text: 'DRAFT' }),
   'sign-pdf': () => ({ source: 'type', name: 'Ann Lee', page: 'last', position: 'bottom-right' }),
@@ -103,6 +110,9 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'images-to-pdf': () => ({}),
   'webp-tiff-to-pdf': () => ({}),
 };
+
+/** Whether a tool's job needs two files: these tests give it a second one. */
+export const takesTwo = (id: string): boolean => id === 'merge-pdf' || id === 'compare-pdf';
 
 export type Row = { engine: string; step: string; input: string; asked: string[]; outcome: string };
 
@@ -128,6 +138,7 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
   const pictureTool = engine.thumbnails === 'picture';
   const inputs = [
     ...(id === 'webp-tiff-to-pdf' ? webpTiffFixtures.map((name) => ({ dir: webpTiffDir, name })) : []),
+    ...(id === 'text-to-pdf' ? textFixtures.map((name) => ({ dir: textDir, name })) : []),
     ...(pictureTool ? pictureFixtures.map((name) => ({ dir: pictureDir, name })) : []),
     ...pdfFixtures.map((name) => ({ dir: fixtureDir, name })),
   ];
@@ -163,8 +174,8 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
     } else {
       passesCheck({ kind: 'ready', pages: 0 }, name);
     }
-    const files = id === 'merge-pdf' ? [bytes.slice(), read(fixtureDir, 'text.pdf')] : [bytes.slice()];
-    const passwords = id === 'merge-pdf' ? [given, undefined] : [given];
+    const files = takesTwo(id) ? [bytes.slice(), read(fixtureDir, 'text.pdf')] : [bytes.slice()];
+    const passwords = takesTwo(id) ? [given, undefined] : [given];
     problems.push(...(await step(rows, id, 'run', name, engine.loads.job, async (tools) => runOutcome(await engine.run(files, { ...options[id]!(pages, readOutcome), passwords }, () => {}, tools)))));
   }
   if (engine.inspectPicture) {

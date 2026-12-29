@@ -12,7 +12,7 @@ import { countOpening, readPdf } from '../../src/engines/inspect';
 import { OpeningAllowance, openingBudget, readingOpenings } from '../../src/engines/opening';
 import { OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import type { EngineModule, EngineTools } from '../../src/engines/types';
-import { allTools, engineIds, options } from './engine-loads-helpers';
+import { allTools, engineIds, options, takesTwo } from './engine-loads-helpers';
 import { a6, basePlain, buildPdf, dictShape, MiB, objstm, rc4V4A5, unitsOf } from './opening-helpers';
 import { inspect as repairInspect } from '../../src/engines/tools/repair-pdf';
 import { damagedCopy } from './repair-helpers';
@@ -20,7 +20,7 @@ import { makeQpdf } from './stamp-helpers';
 
 const fixtureDir = join(__dirname, '../fixtures');
 const fixture = (name: string) => new Uint8Array(readFileSync(join(fixtureDir, name)));
-const pdfIds = engineIds.filter((id) => id !== 'images-to-pdf' && id !== 'webp-tiff-to-pdf');
+const pdfIds = engineIds.filter((id) => id !== 'images-to-pdf' && id !== 'webp-tiff-to-pdf' && id !== 'text-to-pdf');
 
 /**
  * Every qpdf call's arguments, across every instance the tools start, and for each whether the instance had been
@@ -264,8 +264,9 @@ describe('/Encrypt or /ID in an object stream (T1)', () => {
 describe('every job on a file over its count', () => {
   it.each(pdfIds)('%s stops before any qpdf call opens the file', async (id) => {
     const engine = (await import(`../../src/engines/tools/${id}.ts`)) as EngineModule;
-    const { tools, calls } = capturing();
-    const files = id === 'merge-pdf' ? [fixture('text.pdf'), a6()] : [a6()];
+    const file = a6();
+    const { tools, calls, onVisitor } = capturing(allTools, file);
+    const files = takesTwo(id) ? [fixture('text.pdf'), file] : [file];
     const error = await engine.run(files, { ...options[id]!(1), passwords: [] }, () => {}, tools).then(
       () => undefined,
       (failure: Error) => failure,
@@ -274,7 +275,8 @@ describe('every job on a file over its count', () => {
     if (id === 'repair-pdf') expect(error!.name).toBe('RepairFailed');
     else expect(error).toBeInstanceOf(OutputLimit);
     // No qpdf call at all: the count makes none on a file with no encryption, and Merge PDF counts every file first.
-    expect(calls, id).toEqual([]);
+    // Compare two PDFs counts and reads its files in turn, so the first is opened; the one over its count never is.
+    expect(id === 'compare-pdf' ? onVisitor : calls, id).toEqual([]);
   }, 60_000);
 });
 
