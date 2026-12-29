@@ -62,6 +62,7 @@ const lateSources = [
   { what: 'the shared decoder (decode.ts)', path: join('src', 'engines', 'decode.ts'), markers: ['asciihex'] },
   // The shared zlib writer's fixed sentences (fix-zlib-writer) are named too, so the check fails if they are reworded away.
   { what: 'the shared zlib steps (zlib.ts)', path: join('src', 'engines', 'zlib.ts'), markers: ['A zlib stream was not the length it was given.', 'A zlib stream was given more data after its end.'] },
+  { what: 'the shared text steps (page-text.ts)', path: join('src', 'engines', 'page-text.ts') },
   { what: "Repair PDF's pre-pass (rebuild.ts)", path: join('src', 'engines', 'rebuild.ts') },
   { what: 'the early listing estimate (listing-estimate.ts)', path: join('src', 'engines', 'listing-estimate.ts') },
   { what: 'the filter check at reading (stream-filters.ts)', path: join('src', 'engines', 'stream-filters.ts') },
@@ -518,14 +519,16 @@ const workerLoads = staticClosure(workers[0]);
 for (const id of engineIds) {
   const chunk = files.find((name) => new RegExp(`^${id}-[A-Za-z0-9_-]{8}\\.js$`).test(name));
   if (!chunk) continue;
-  // How the engine draws its thumbnails: `export const thumbnails = 'picture'`, with or without a type. Any other
+  // How the engine draws its thumbnails: `export const thumbnails = 'picture'` or `'none'` (Text and Markdown to PDF,
+  // whose files have nothing to draw, add-text-tools), with or without a type. Any other
   // mention of `thumbnails` as an export is a form this check does not know, so it fails rather than guess.
   const source = readFileSync(join('src', 'engines', 'tools', `${id}.ts`), 'utf8');
-  const declared = /export\s+const\s+thumbnails\s*(?::\s*[^=;]+)?=\s*(['"])picture\1\s*(?:as\s+const\s*)?;/.test(source);
+  const declared = /export\s+const\s+thumbnails\s*(?::\s*[^=;]+)?=\s*(['"])(picture|none)\1\s*(?:as\s+const\s*)?;/.exec(source)?.[2];
   if (!declared && /export\s+(?:const|let|var|function|\{[^}]*\bthumbnails\b)[^;]*\bthumbnails\b/.test(source)) {
     problems.push(`The ${id} engine exports thumbnails in a form check-worker.mjs cannot read.`);
   }
-  const kind = declared ? 'picture' : 'pdf';
+  if (declared === 'none') continue;
+  const kind = declared ?? 'pdf';
   const already = new Set([...workerLoads, ...staticClosure(chunk)]);
   for (const draw of drawChunks[kind]) {
     for (const brought of staticClosure(draw)) {

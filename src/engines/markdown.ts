@@ -398,10 +398,10 @@ export function* blocks(text: string, drawable: (point: number) => boolean): Gen
       // An item with nothing before its words shows its mark on a line of its own.
       if (mark !== undefined) yield { kind: 'paragraph', runs: [], close: openClose, ...place() };
       openClose = lastWasItem && !blank;
-      const level: Level = { indent: lead, content: lead + item[1]!.length + space, bullet, count: sibling ? sibling.count + 1 : count };
-      if (levels.length < 64) levels.push(level);
-      else levels[levels.length - 1] = level;
-      mark = bullet ? '\u2022' : `${level.count}${item[1]!.at(-1)}`;
+      const entry: Level = { indent: lead, content: lead + item[1]!.length + space, bullet, count: sibling ? sibling.count + 1 : count };
+      if (levels.length < 64) levels.push(entry);
+      else levels[levels.length - 1] = entry;
+      mark = bullet ? '\u2022' : `${entry.count}${item[1]!.at(-1)}`;
       lastWasItem = true;
       blank = false;
       first = false;
