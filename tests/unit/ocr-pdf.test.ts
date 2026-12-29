@@ -15,6 +15,7 @@ import { inspect, languageData, loads, run } from '../../src/engines/tools/ocr-p
 import { run as watermark } from '../../src/engines/tools/watermark-pdf';
 import type { EngineSignal, EngineTools } from '../../src/engines/types';
 import { optionValues } from '../../src/widget/option-values';
+import { repeatedDrawing } from './bounded-check-helpers';
 import { ocrFromDisk, scanOf } from './ocr-helpers';
 import { changed, fixture, jsonOf, makeQpdf, open, password, pageStreams, pictures, qpdfOn, texts } from './stamp-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
@@ -243,6 +244,10 @@ describe('files with nothing to add, protected and damaged files', () => {
     for (const language of [undefined, 'klingon', '__proto__', 'eng', ['english']]) await expect(run([fixture('scanned.pdf')], { language }, () => {}, toolsWith())).rejects.toThrow('The language is not valid.');
     await expect(ocr(fixture('not-a-pdf.pdf'))).rejects.toThrow();
     await expect(run([fixture('text.pdf'), fixture('text.pdf')], { language: 'english' }, () => {}, toolsWith())).rejects.toThrow('OCR takes one file.');
+  }, 60_000);
+
+  it('a page with too much drawing stops the job, naming the page, as PDF.js stops drawing it', async () => {
+    await expect(ocr(repeatedDrawing({ resources: 'shared', form: true }))).rejects.toMatchObject({ name: 'PageTooLarge', page: 1 });
   }, 60_000);
 
   it('a hostile page of noise ends, with a bounded layer, and a page 1 point high is not a fault', async () => {

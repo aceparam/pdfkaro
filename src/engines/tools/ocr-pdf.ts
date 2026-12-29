@@ -53,24 +53,21 @@ export const languageData: Readonly<Record<string, readonly string[]>> = {
 /** The most that all pages' invisible text may take together, in bytes before it is packed: about 2,000 pages full of small print. */
 export const mostLayerBytes = 128 * 1024 * 1024;
 
-class HasText extends Error {}
-
-/** Whether PDF.js finds any letter in the page's own drawing, visible or not. Stops at the first. */
+/**
+ * Whether PDF.js finds any letter in the page's own drawing, visible or not. The page's text is read to its end, within
+ * PDF.js's bounds, and never cut short: PDF.js does not answer a stop that crosses the end of a short page, so in a
+ * browser the job would wait for ever (found by tests/e2e/ocr-pdf.spec.ts).
+ */
 async function hasText(doc: OpenDocument, page: number): Promise<boolean> {
-  try {
-    await doc.text(page, (pieces) => {
-      if (pieces.some((piece) => /\S/u.test(piece.str))) throw new HasText();
-    });
-    return false;
-  } catch (error) {
-    if (error instanceof HasText) return true;
-    throw error;
-  }
+  let found = false;
+  await doc.text(page, (pieces) => {
+    found ||= pieces.some((piece) => /\S/u.test(piece.str));
+  });
+  return found;
 }
 
-/** One page's invisible text, or '' when it gets none. */
+/** The invisible text of one page that has none, or '' when no words are read on it. */
 async function readOne(doc: OpenDocument, reader: Reader, page: number, place: { width: number; height: number }): Promise<string> {
-  if (await hasText(doc, page)) return '';
   const drawn = await doc.draw(page, { scale: readingScale, maxPixels: readingPixels, format: 'png' });
   // PDF.js and qpdf must agree on the page's shape, or the words would land in the wrong places.
   const perPixel = place.width / drawn.width;
@@ -124,7 +121,11 @@ async function readEvery(
       for (let index = start; index < Math.min(total, start + runPages); index++) {
         // Said before the page is read, as reading it is the slow part.
         progress(index + 1);
+        // PDF.js keeps every page's fonts for the document until told not to, as PDF to text says. The browser lets go of the
+        // pictures it unpacks a while later: Chromium's memory levels off at about 700 MB more after 60 scanned pages.
+        if (index % 50 === 49) await doc.tidy();
         await expectWalkedPage(doc, index + 1, ids);
+        if (await hasText(doc, index + 1)) continue;
         const layer = await readOne(doc, reader, index + 1, pages[index]!.place);
         if (layer === '') continue;
         held += layer.length;

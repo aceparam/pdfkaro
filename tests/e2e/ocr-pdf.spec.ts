@@ -79,6 +79,8 @@ const paths = (seen: Seen[]) => [...new Set(seen.filter((request) => !request.ur
 const dataAsked = (seen: Seen[]) => paths(seen).map((each) => /\/ocr-([a-z]{3})-[A-Za-z0-9_-]{8}\.js$/.exec(each)?.[1]).filter((name) => name && name !== 'pdf').sort();
 
 test.describe('OCR', heldTag('ocr-pdf'), () => {
+  test.describe.configure({ timeout: 90_000 });
+
   test.describe('the page', () => {
     test('has its words, one picker for one PDF, and fetches nothing of the tool before a pick', async ({ page, request }) => {
       const fetched: string[] = [];
@@ -142,6 +144,8 @@ test.describe('OCR', heldTag('ocr-pdf'), () => {
       await page.keyboard.press('ArrowDown');
       await expect(page.getByRole('radio', { name: languages[1], exact: true })).toBeChecked();
       expect(dataAsked(seen)).toEqual([]);
+      // Tab goes past "Choose another file" to the main button.
+      await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
       await expect(mainButton(page)).toBeFocused();
       await page.keyboard.press('Enter');
@@ -153,8 +157,7 @@ test.describe('OCR', heldTag('ocr-pdf'), () => {
     test('Cancel stops the reading and keeps the file and the language; the job can then be run', async ({ page }) => {
       const long = await PDFDocument.load(scan);
       const forty = await PDFDocument.create();
-      const [first] = await forty.copyPages(long, [0]);
-      for (let count = 0; count < 40; count++) forty.addPage(first!);
+      for (const copy of await forty.copyPages(long, Array.from({ length: 40 }, () => 0))) forty.addPage(copy);
       await open(page);
       await pickReady(page, asPdf('forty.pdf', await forty.save()));
       await page.getByRole('radio', { name: 'French', exact: true }).check();

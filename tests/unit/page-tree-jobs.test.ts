@@ -9,9 +9,11 @@ import type { PdfjsModule } from '../../src/engines/thumbnail';
 import { run as addNumbers } from '../../src/engines/tools/add-page-numbers';
 import { run as crop } from '../../src/engines/tools/crop-pdf';
 import { run as edit } from '../../src/engines/tools/edit-pdf';
+import { run as ocr } from '../../src/engines/tools/ocr-pdf';
 import { run as toImages } from '../../src/engines/tools/pdf-to-images';
 import { run as toText } from '../../src/engines/tools/pdf-to-text';
 import type { Engine, EngineTools } from '../../src/engines/types';
+import { ocrFromDisk } from './ocr-helpers';
 import { tools as stampTools } from './stamp-helpers';
 import { tools } from './thumbnail-helpers';
 
@@ -61,6 +63,13 @@ describe('jobs that draw with PDF.js compare its pages with the walk (task 5.2)'
   it('Crop PDF stops when PDF.js finds another page object than the page reading', async () => {
     const given: EngineTools = { ...allTools, pdfjs: async () => lyingPdfjs({ swap: 2 }) };
     await expect((crop as Engine<Record<string, unknown>>)([fixture('text.pdf')], { passwords: [undefined] }, () => {}, given)).rejects.toThrow('The pages could not be read.');
+  });
+
+  it('OCR stops when PDF.js counts other pages, or finds another page object (add-ocr)', async () => {
+    for (const lie of [{ count: 2 }, { swap: 2 }]) {
+      const given: EngineTools = { ...allTools, ocr: async () => ocrFromDisk(), pdfjs: async () => lyingPdfjs(lie) };
+      await expect((ocr as Engine<Record<string, unknown>>)([fixture('text.pdf')], { language: 'english', passwords: [undefined] }, () => {}, given), JSON.stringify(lie)).rejects.toThrow('The pages could not be read.');
+    }
   });
 
   it.each([

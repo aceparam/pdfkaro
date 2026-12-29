@@ -12,13 +12,13 @@ import { cleanWord } from './ocr-text';
 /** The parts of Tesseract's word walker used here. Levels are Tesseract's own numbers (`levels`). */
 type Walker = {
   Begin(): void;
-  Next(level: number): boolean;
-  Empty(level: number): boolean;
-  IsAtFinalElement(level: number, element: number): boolean;
-  GetUTF8Text(level: number): string;
-  Confidence(level: number): number;
-  getBoundingBox(level: number): { x0: number; y0: number; x1: number; y1: number };
-  getBaseline(level: number): { x0: number; y0: number; x1: number; y1: number; has_baseline: boolean };
+  Next(part: number): boolean;
+  Empty(part: number): boolean;
+  IsAtFinalElement(part: number, element: number): boolean;
+  GetUTF8Text(part: number): string;
+  Confidence(part: number): number;
+  getBoundingBox(part: number): { x0: number; y0: number; x1: number; y1: number };
+  getBaseline(part: number): { x0: number; y0: number; x1: number; y1: number; has_baseline: boolean };
   getRowAttributes(): { row_height: number };
 };
 

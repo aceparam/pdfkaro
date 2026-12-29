@@ -10,7 +10,8 @@
 6. **Which way up.** Tesseract's own way of telling needs its old engine and more data. Instead a page that has words but is on average less than 70 sure is read three more times, turned, and another way is taken only when it is at least 70 sure and 10 surer. A page read well the first time costs nothing more. The page itself is never turned.
 7. **The layer** is written as Tesseract's own PDF writer does it: text mode 3, one font (GlyphLessFont, 572 bytes, Apache-2.0) whose one shape is blank, two-byte codes equal to UTF-16, and a `/ToUnicode` map that says so, each word stretched to its width along the line's slope. So Hindi and Telugu come back letter for letter with no font for them in the file. It goes on through `stampPages`, which leaves the page's own content, tags and links as they are. Words less than 30 sure are left out, as are controls and direction marks.
 8. **Sizes.** Script and WebAssembly about 1.2 MB packed by the host; English 3.9 MB, Hindi 1.9, Telugu 2.2, Spanish 2.7, French 0.9, German 1.7 (base64). No file is near the 25 MB a Cloudflare file may have. Nothing is added before a pick, and nothing at the pick beyond the engine itself.
-9. **Bounds.** A page is drawn at 300 pixels to the inch, at most 9 million pixels, and one picture is held at a time. PDF.js's own bounds stop a page with too much drawing (`page-too-large`). At most 20,000 words a page and 128 MB of layers a job (about 2,000 pages of small print), then `output-too-large`. PDF.js's document is opened afresh every 2,000 pages. There is no time limit: progress names the page and Cancel ends the worker.
+9. **Bounds.** A page is drawn at 300 pixels to the inch, at most 9 million pixels, and one picture is held at a time. PDF.js's own bounds stop a page with too much drawing (`page-too-large`). At most 20,000 words a page and 128 MB of layers a job (about 2,000 pages of small print), then `output-too-large`. PDF.js's document is opened afresh every 2,000 pages. There is no time limit: progress names the page and Cancel ends the worker. Measured in Chromium: about 4 s a dense A4 page; the page's memory grows by about 700 MB over the first 60 pages, as the browser lets go of pictures late, then stays level to page 300. Tesseract itself does not grow (176 MB).
+   Looking for text reads a page's text to its end. Stopping at the first letter was built first and hung in Chromium: PDF.js does not answer a stop that crosses the end of a short page.
 10. **`layerBytes`.** The drawing step's budget is 2 KB a page, for a line of text. OCR counts its layers first and raises the budget by exactly that much.
 11. **Errors** hold no words read from a page; Tesseract's own notes are dropped, not logged.
 
@@ -27,4 +28,5 @@ Hostile file: the reading checks every PDF tool runs, PDF.js's bounds, and the b
 
 ## Departures
 
+- Tesseract's script names Node's own modules; a small build plugin in `astro.config.mjs` gives it empty ones of its own, so qpdf's file, and what the other tools fetch, stay as they were.
 - Vite copies the language and WebAssembly files of a held tool into the published build as files no page names, as for every held tool.
