@@ -16,7 +16,7 @@ import { makeQpdf } from './stamp-helpers';
 
 const fixtureDir = join(__dirname, '../fixtures');
 const fixture = (name: string) => new Uint8Array(readFileSync(join(fixtureDir, name)));
-const pdfIds = engineIds.filter((id) => id !== 'images-to-pdf' && id !== 'webp-tiff-to-pdf');
+const pdfIds = engineIds.filter((id) => id !== 'images-to-pdf' && id !== 'webp-tiff-to-pdf' && id !== 'scan-to-pdf');
 // One plain file, one of 500 pages, one form, one whose object streams are encrypted (the key call), one damaged.
 const files: [string, string | undefined][] = [
   ['text.pdf', undefined],

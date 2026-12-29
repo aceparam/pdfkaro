@@ -363,6 +363,11 @@ export type ToolWidgetWords = {
   pickerLabel: string;
   /** The picker once files are listed: "Add more files". */
   addLabel: string;
+  /**
+   * A second picker beside the first and beside "Add more", which asks a phone for its camera (Scan to PDF,
+   * add-picture-tools design decision 4): "Take a photo". Shown only on a screen used by touch. Left out, no such picker.
+   */
+  cameraLabel?: string;
   /** Under the picker: "You can also drop files anywhere on this page, or paste them." */
   dropHint: string;
   /** What a refused file is not: "a PDF", as in "notes.txt is not a PDF, so it was not added." */
@@ -431,6 +436,12 @@ export type ToolWidgetWords = {
    * turns, and has an `unsupportedHeading` (the registry test).
    */
   formFields?: FormFieldsWords;
+  /**
+   * For a tool that shows the file's pages instead of making a new one (View PDF, add-picture-tools design decision 5):
+   * the page viewer takes the place of the options and the main button, and there is no job and no result, so the words
+   * for those are not shown. Its engine exports `pageWords`; it has no options and no next steps (the registry test).
+   */
+  viewer?: true;
   /** The main button, named after the result: "Merge and download". */
   actionLabel: string;
   /** While the result is written: "Writing the merged file". */
@@ -658,12 +669,12 @@ export const groups: Group[] = [
     id: 'protect',
     name: 'Protect',
     slug: 'protect',
-    title: 'Protect a PDF or remove its metadata - PDFkaro',
-    // Metadata added with Remove metadata (add-details-tools), a draft for the owner.
-    description: 'Add or remove a PDF password, or remove the metadata in a PDF. The file stays on your device. Neither it nor the password is uploaded.',
-    sentence: 'Tools that add a password to a PDF, remove a password or restrictions, or remove its metadata.',
+    // Metadata and blacking out added with Remove metadata (add-details-tools) and Redact PDF (add-picture-tools), drafts for the owner.
+    title: 'Protect a PDF or black out words - PDFkaro',
+    description: 'Add or remove a PDF password, black out words, or remove metadata. The file stays on your device. Neither it nor the password is uploaded.',
+    sentence: 'Tools that add a password to a PDF, remove a password or restrictions, black out words and pictures, or remove its metadata.',
     claimsDevice: true,
-    // The words of before Remove metadata, which name only Phase 1 jobs (hold-phase-2-tools).
+    // The add-search-basics hub words, which name only the published jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
     launchWords: {
       title: 'Add or remove a PDF password - PDFkaro',
       description:
@@ -1833,6 +1844,74 @@ export const tools: Tool[] = [
     },
   },
   {
+    // Scan to PDF (add-picture-tools, design decision 4): photos of pages from the phone's camera or its pictures.
+    id: 'scan-to-pdf',
+    group: 'to-pdf',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['image/jpeg', 'image/png'],
+    related: ['jpg-to-pdf', 'merge-pdf', 'compress-pdf', 'rotate-pdf', 'rearrange-pdf-pages'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
+    pages: [
+      {
+        slug: 'scan-to-pdf',
+        name: 'Scan to PDF',
+        summary: 'Turn photos of paper pages into one PDF.',
+        title: 'Scan to PDF with a phone camera - PDFkaro',
+        description: 'Take photos of paper pages and turn them into one PDF, one page each. The photos stay on your device and are not uploaded.',
+        heading: 'Scan to PDF',
+        sentence: 'Take a photo of each paper page and turn the photos into one PDF. Files stay on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose pictures',
+      addLabel: 'Add more pictures',
+      cameraLabel: 'Take a photo',
+      dropHint: 'On a phone, “Take a photo” opens the camera. You can also choose photos you have already taken, drop them on this page, or paste them.',
+      acceptsName: 'a JPG or PNG picture',
+      refusedAdvice: 'To add a picture of another kind, save it as a JPG or PNG first.',
+      unsupportedAdvice: 'Open it in a photo app, save a copy as a JPG, and add the copy.',
+      damagedAdvice: 'Open it in a photo app, save a copy, and add the copy.',
+      tooLarge: {
+        row: 'Too large to convert',
+        work: 'would take this tool past what it can convert in one go.',
+        workAloneAdvice: 'Save a copy with fewer pixels, and add the copy.',
+        pixelsLimit: 'This tool can convert pictures of up to 100 million pixels.',
+        pixelsAdvice: 'Open it in a photo app, save a smaller copy, and add the copy.',
+      },
+      listNote: 'Each picture becomes one page, in this order.',
+      listPages: false,
+      options: [
+        {
+          kind: 'choice',
+          key: 'look',
+          legend: 'How the pages should look',
+          initial: 'taken',
+          choices: [
+            { value: 'taken', label: 'As taken, in colour' },
+            { value: 'black-white', label: 'Black and white, for pages of text' },
+          ],
+        },
+      ],
+      actionLabel: 'Convert and download',
+      writingLabel: 'Writing the PDF',
+      doneHeading: 'Your PDF is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a picture to convert.',
+      // The extension changes, so no word is added: IMG_2041.jpg gives IMG_2041.pdf.
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: true,
+      resultPages: 'sum',
+      memoryAdvice: 'Try fewer pictures, or smaller ones.',
+      items: 'files',
+      itemControls: true,
+      outputs: 'one',
+      resultNotes: ['The pages are pictures, so the words on them cannot be searched or copied.', 'The photos’ details, such as the camera, the date and the place, are not copied into the PDF.'],
+    },
+  },
+  {
     // The first two rows of "Convert from PDF", one tool with two pages by the agent's choice, after the
     // owner's Image to PDF decision (13 Nov 2026). Each page sets the format through its preset.
     id: 'pdf-to-images',
@@ -2875,6 +2954,71 @@ export const tools: Tool[] = [
     },
   },
   {
+    // The third row of "Protect" (add-picture-tools): pages with a black box are replaced by a picture of themselves
+    // with the box painted in, and everything that can repeat a hidden word is left out of the new file. The placement's
+    // rule is in src/widget/option-values.ts. Every word here is a draft for the owner's review.
+    id: 'redact-pdf',
+    group: 'protect',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['protect-pdf', 'edit-pdf', 'delete-pdf-pages', 'extract-pdf-pages', 'compress-pdf'],
+    nextSteps: ['protect-pdf', 'compress-pdf'],
+    pages: [
+      {
+        slug: 'redact-pdf',
+        name: 'Redact PDF',
+        summary: 'Black out words or pictures so they are gone from the file.',
+        title: 'Redact a PDF in your browser - PDFkaro',
+        description: 'Put black boxes over words or pictures in a PDF. What is under them is removed from the new file. The file is not uploaded.',
+        heading: 'Redact a PDF',
+        sentence: 'Put black boxes over what must not be seen. What is under them is removed, not only covered. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Redact and download',
+      writingLabel: 'Writing the redacted file',
+      doneHeading: 'Your redacted file is ready',
+      failedHeading: 'The file was not redacted.',
+      tooFewFiles: 'Choose a PDF file to redact.',
+      outputSuffix: 'redacted',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or use Split PDF first and redact the parts.',
+      pageTooLargeAction: 'redact',
+      // The engine's OutputTooLarge (src/widget/zip-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
+      outputTooLarge: { problem: 'The pages with boxes make pictures that are too large together', advice: 'Use Split PDF first, then redact the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      options: [
+        {
+          kind: 'placement',
+          key: 'places',
+          label: 'Where to put the black boxes',
+          hint: 'Go to a page and press Add a box to this page. Drag the box over what must be hidden, or tap the page to move the chosen box there, and drag its corner to change its size. With a keyboard, press Tab to reach a box and use the arrow keys, or type where it goes in millimetres. Cover each place a word is shown: only what is under a box is hidden.',
+          itemName: 'box',
+          itemsName: 'boxes',
+          itemWithArticle: 'a box',
+          addLabel: 'Add a box to this page',
+          emptySentence: 'Add a box to a page first.',
+        },
+      ],
+      resultNotes: [
+        'Open the new file and look at every page before you send it. Words you did not cover are still there.',
+        'Each page with a box is now a picture, so its text cannot be searched, selected or read aloud. A page this tool could not read with certainty was made a picture too.',
+        "Bookmarks, attached files, form fields, comments and the document's title, author and other details were removed, as they can repeat what was hidden. On pages without a box, fields and comments are drawn into the page, and links to web pages still work.",
+        'The new file has no password and no restrictions, even if the file you chose had them. Your own file is not changed.',
+      ],
+    },
+  },
+  {
     // Remove metadata (add-details-tools, design decision 7): what a PDF stores about itself, taken out; the pages look the
     // same. Every word here is a draft for the owner's review.
     id: 'remove-metadata',
@@ -2920,6 +3064,48 @@ export const tools: Tool[] = [
         'Still in the file: everything the pages show, comments and form fields with any names and dates in them, bookmarks, tags, attached files with their own details, scripts, and details inside other kinds of picture. Look through the file before you share it.',
         'Earlier saved versions stored inside the file are not kept, and a digital signature will no longer be valid. A PDF/A mark is gone too. The new file has no password and no restrictions, even if the file you chose had them.',
       ],
+    },
+  },
+  {
+    id: 'pdf-viewer',
+    group: 'read',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-text', 'pdf-to-jpg', 'rotate-pdf', 'edit-pdf', 'compress-pdf'],
+    // It gives no file, so it has nothing to hand on.
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'pdf-viewer',
+        name: 'View PDF',
+        summary: 'Read a PDF on this page, a page at a time.',
+        title: 'View a PDF in your browser - PDFkaro',
+        description: 'Open a PDF and read it a page at a time, bigger or smaller, with the words of each page as text. The file is not uploaded.',
+        heading: 'View a PDF',
+        sentence: 'Read a PDF on this page, a page at a time. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      viewer: true,
+      actionLabel: 'View PDF',
+      writingLabel: 'Getting the page ready',
+      doneHeading: 'Your file is open',
+      failedHeading: 'The file could not be shown.',
+      tooFewFiles: 'Choose a PDF file to view.',
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      resultNotes: [],
     },
   },
 ];

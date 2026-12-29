@@ -46,6 +46,8 @@ export const sharedFiles = new RegExp(`^(ToolWorkspace\\.${hash}\\.js|FilePicker
 
 /** The page placer's code and styles, fetched at every pick by a tool with a placement. */
 export const placerFiles = new RegExp(`^PagePlacer\\.${hash}\\.(js|css)$`);
+/** The page viewer's code and styles, fetched at every pick by a tool whose words say `viewer` (View PDF). */
+export const viewerFiles = new RegExp(`^PageViewer\\.${hash}\\.(js|css)$`);
 /** The tools with a placement, by id, read from the registry. */
 const placementTools = new Set(tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement')).map((tool) => tool.id));
 
@@ -109,6 +111,7 @@ export function toolFiles(toolId: string, root?: string): ToolFiles {
   // The placer's two files alone: what its code imports (React, the JSX runtime and the bundler's runtime, held to that by
   // check:worker) came with the page, before the pick.
   if (placementTools.has(toolId)) for (const name of files.filter((each) => placerFiles.test(each))) pick.add(name);
+  if (tools.find((tool) => tool.id === toolId)?.widget?.viewer) for (const name of files.filter((each) => viewerFiles.test(each))) pick.add(name);
   const job = [...filesOf(engine.loads.job, files, root)].filter((name) => !pick.has(name));
   return {
     all: [...pick, ...job].map(address).sort(),

@@ -150,7 +150,14 @@ export type Measured =
   | { kind: 'unsafe'; refused?: true; error?: unknown };
 
 /** How to draw a whole page: at `scale` (1 is 72 pixels to the inch), at most `maxPixels`, as JPG or PNG. */
-export type DrawOptions = { scale: number; maxPixels: number; format: 'jpg' | 'png'; quality?: number };
+export type DrawOptions = {
+  scale: number;
+  maxPixels: number;
+  format: 'jpg' | 'png';
+  quality?: number;
+  /** Changes the drawn page before it is saved as a picture, on its canvas and at its size (Redact PDF's black boxes). */
+  over?: (made: CanvasAndContext, size: { width: number; height: number }) => void;
+};
 
 /** A drawn page: the picture's bytes and its size in pixels. */
 export type Drawn = { bytes: Uint8Array; width: number; height: number };
@@ -576,9 +583,10 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
   function drawPage(
     pdfPage: Awaited<ReturnType<typeof pageOf>>,
     scale: number,
-    { maxPixels, format, quality, annotationMode }: Omit<DrawOptions, 'scale'> & { annotationMode: number },
+    { maxPixels, format, quality, over, annotationMode }: Omit<DrawOptions, 'scale'> & { annotationMode: number },
   ): Promise<Drawn> {
     return paint(pdfPage, scale, maxPixels, annotationMode, async (made, size) => {
+      over?.(made, size);
       let bytes: Uint8Array;
       if (format === 'png') bytes = await canvases.png(made.canvas);
       else if (canvases.jpeg) bytes = await canvases.jpeg(made.canvas, quality ?? 0.85);

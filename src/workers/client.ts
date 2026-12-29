@@ -10,7 +10,7 @@
 // a slow link), the worker is retired, not ended: the client stops using it,
 // and it ends itself once its set has settled, or on the visitor's own end.
 
-import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types';
+import type { InspectOutcome, PageWords, PictureOutcome, Progress } from '../engines/types';
 import type { FailureKind } from '../widget/state';
 import { browserPace, runInSlices, type Pace } from '../widget/listing';
 import { maxFields } from '../widget/form-limits';
@@ -55,8 +55,8 @@ export class ToolError extends Error {
  * worker was ended for another reason, or the preview was dropped while it waited for the set), to be asked for again.
  */
 export type PreviewResult =
-  | { kind: 'drawn'; image: Uint8Array; points: PagePoints | null }
-  | { kind: 'not-drawn'; points: PagePoints | null }
+  | { kind: 'drawn'; image: Uint8Array; points: PagePoints | null; words?: PageWords }
+  | { kind: 'not-drawn'; points: PagePoints | null; words?: PageWords }
   | { kind: 'timed-out'; points: PagePoints | null }
   | { kind: 'stopped' };
 
@@ -267,7 +267,7 @@ export class ToolClient {
    */
   async preview(file: Blob, password: string | undefined, page: number, box: ThumbnailBox, documentKey: string, onSize?: (points: PagePoints) => void): Promise<PreviewResult> {
     const worker = this.ensureWorker();
-    const reply = this.send<{ image: Uint8Array | null; points: PagePoints | null }>({ type: 'preview', requestId: 0, toolId: this.toolId, file, password, page, box, documentKey });
+    const reply = this.send<{ image: Uint8Array | null; points: PagePoints | null; words?: PageWords }>({ type: 'preview', requestId: 0, toolId: this.toolId, file, password, page, box, documentKey });
     reply.catch(() => {});
     const requestId = this.nextId - 1;
     if (onSize) this.previewSizeHandlers.set(requestId, onSize);
@@ -302,8 +302,9 @@ export class ToolClient {
       if (dropped) return { kind: 'stopped' };
       // The limit gave up because the worker ended: the reply has been answered by then, and says how.
       if (answer === null) return await reply.then(() => ({ kind: 'stopped' }) as PreviewResult, ended);
-      if (answer.image) return { kind: 'drawn', image: answer.image, points: answer.points };
-      return { kind: 'not-drawn', points: answer.points };
+      const words = answer.words ? { words: answer.words } : {};
+      if (answer.image) return { kind: 'drawn', image: answer.image, points: answer.points, ...words };
+      return { kind: 'not-drawn', points: answer.points, ...words };
     } catch (error) {
       return timedOut ? { kind: 'timed-out', points: this.previewSizes.get(requestId) ?? null } : ended(error);
     } finally {
@@ -519,7 +520,7 @@ export class ToolClient {
           this.dropWatch.resolve('dropped');
           this.dropWatch = null;
         }
-        request.resolve({ image: data.image, points: data.points });
+        request.resolve({ image: data.image, points: data.points, ...(data.words ? { words: data.words } : {}) });
         return;
       case 'thumbnail':
         this.settle(data.requestId);

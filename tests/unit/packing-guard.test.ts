@@ -107,7 +107,8 @@ async function captured(id: string, name: string): Promise<Captured[]> {
     if (outcome.kind === 'ready') pages = Math.max(1, outcome.pages);
   }
   const files = takesTwo(id) ? [bytes.slice(), fixture('text.pdf')] : [bytes.slice()];
-  await engine.run(files, { ...options[id]!(pages, outcome), passwords: takesTwo(id) ? [given, undefined] : [given] } as never, () => {}, tools);
+  // View PDF has no job (add-picture-tools, design decision 5): its reading is still checked.
+  if (id !== 'pdf-viewer') await engine.run(files, { ...options[id]!(pages, outcome), passwords: takesTwo(id) ? [given, undefined] : [given] } as never, () => {}, tools);
   return calls;
 }
 

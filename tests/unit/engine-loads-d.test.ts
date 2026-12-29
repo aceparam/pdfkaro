@@ -17,7 +17,8 @@ describe('engines ask only for what they declare', () => {
       const ran = new Set(checked.rows.filter((row) => row.step === 'run').map((row) => row.input.split(',')[0]));
       for (const name of pdfFixtures) expect(ran.has(name), `${id} ran ${name}`).toBe(true);
       // And the job really ran: at least one fixture gave a file, so the libraries were asked for on the way.
-      expect(checked.rows.some((row) => row.step === 'run' && / files?$/.test(row.outcome)), `${id} gave no file for any fixture`).toBe(true);
+      // View PDF has no job (add-picture-tools, design decision 5): it gives a file for none.
+      expect(checked.rows.some((row) => row.step === 'run' && / files?$/.test(row.outcome)), `${id} gave no file for any fixture`).toBe(id !== 'pdf-viewer');
     });
   }
   it('writes the report when asked', () => report('d', rows));

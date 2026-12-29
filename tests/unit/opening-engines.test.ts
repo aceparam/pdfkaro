@@ -20,7 +20,7 @@ import { makeQpdf } from './stamp-helpers';
 
 const fixtureDir = join(__dirname, '../fixtures');
 const fixture = (name: string) => new Uint8Array(readFileSync(join(fixtureDir, name)));
-const pdfIds = engineIds.filter((id) => id !== 'images-to-pdf' && id !== 'webp-tiff-to-pdf');
+const pdfIds = engineIds.filter((id) => id !== 'images-to-pdf' && id !== 'webp-tiff-to-pdf' && id !== 'scan-to-pdf');
 
 /**
  * Every qpdf call's arguments, across every instance the tools start, and for each whether the instance had been
@@ -272,6 +272,8 @@ describe('every job on a file over its count', () => {
     );
     expect(error, id).toBeInstanceOf(Error);
     if (id === 'repair-pdf') expect(error!.name).toBe('RepairFailed');
+    // View PDF has no job at all: its run refuses at once.
+    else if (id === 'pdf-viewer') expect(error!.message).toBe('This tool makes no file.');
     else expect(error).toBeInstanceOf(OutputLimit);
     // No qpdf call at all: the count makes none on a file with no encryption, and Merge PDF counts every file first.
     expect(calls, id).toEqual([]);

@@ -334,7 +334,7 @@ describe('Images to PDF', () => {
   it('leaves the other tools without the new words, so they are unchanged', () => {
     for (const each of tools) {
       // WebP and TIFF to PDF has Image to PDF's words, and its own (add-heic-webp-tiff-to-pdf, tested below).
-      if (each.id === 'images-to-pdf' || each.id === 'webp-tiff-to-pdf') continue;
+      if (each.id === 'images-to-pdf' || each.id === 'webp-tiff-to-pdf' || each.id === 'scan-to-pdf') continue;
       expect(each.widget?.refusedAdvice).toBeUndefined();
       expect(each.widget?.listPages).toBeUndefined();
       // Remove a password (Unlock PDF) also names a file it cannot read: one protected with a certificate. Repair PDF
@@ -704,7 +704,7 @@ describe('the verb for a page with too much drawing', () => {
       if (drawsThroughPdfjs(source)) drawing.push(each.id);
       if (/\bPageTooLarge\b/.test(source) || drawsThroughPdfjs(source)) expect(each.widget?.pageTooLargeAction, each.id).toMatch(/^[a-z][a-z ]+[a-z]$/);
     }
-    expect(drawing.sort()).toEqual(['crop-pdf', 'pdf-to-images', 'pdf-to-text']);
+    expect(drawing.sort()).toEqual(['crop-pdf', 'pdf-to-images', 'pdf-to-text', 'redact-pdf']);
     // Type-only imports from the drawing step do not count.
     for (const id of ['compress-pdf', 'compress-to-target', 'webp-tiff-to-pdf']) {
       const source = readFileSync(join(__dirname, '../../src/engines/tools', `${id}.ts`), 'utf8');
@@ -719,6 +719,7 @@ describe('the verb for a page with too much drawing', () => {
     expect(tools.find((each) => each.id === 'pdf-to-images')?.widget?.pageTooLargeAction).toBe('convert');
     expect(tools.find((each) => each.id === 'pdf-to-text')?.widget?.pageTooLargeAction).toBe('convert');
     expect(tools.find((each) => each.id === 'crop-pdf')?.widget?.pageTooLargeAction).toBe('crop');
+    expect(tools.find((each) => each.id === 'redact-pdf')?.widget?.pageTooLargeAction).toBe('redact');
   });
 });
 
@@ -1123,9 +1124,10 @@ describe('PDF to JPG and PDF to PNG', () => {
   it('is one tool with two pages under Convert from PDF, taking one PDF, after Flatten PDF, each page setting its format', () => {
     expect(tool).toMatchObject({ group: 'from-pdf', runsIn: 'browser', phase: 1, accepts: ['application/pdf'] });
     const ids = tools.map((each) => each.id);
-    // The first entry of the next group, after WebP and TIFF to PDF, the catalogue's last browser row of "Convert to
-    // PDF" built so far (add-heic-webp-tiff-to-pdf), which follows Flatten PDF.
-    expect(ids.indexOf('pdf-to-images')).toBe(ids.indexOf('webp-tiff-to-pdf') + 1);
+    // The first entry of the next group, after Scan to PDF, the catalogue's last row of "Convert to PDF"
+    // (add-picture-tools), which follows WebP and TIFF to PDF, which follows Flatten PDF.
+    expect(ids.indexOf('pdf-to-images')).toBe(ids.indexOf('scan-to-pdf') + 1);
+    expect(ids.indexOf('scan-to-pdf')).toBe(ids.indexOf('webp-tiff-to-pdf') + 1);
     expect(ids.indexOf('webp-tiff-to-pdf')).toBe(ids.indexOf('flatten-pdf') + 1);
     expect(tool.pages.map(({ slug, name, preset }) => ({ slug, name, preset }))).toEqual([
       { slug: 'pdf-to-jpg', name: 'PDF to JPG', preset: { format: 'jpg' } },
@@ -2513,7 +2515,7 @@ describe('group hub pages', () => {
         expect(hubPages(groups, tools, tools, '/').find((hub) => hub.id === id), id).toMatchObject({ title: group.title, description: group.description, sentence: group.sentence });
       }
       const protect = groups.find((each) => each.id === 'protect')!;
-      // Remove metadata is held (add-details-tools), so the published page keeps the words it had before.
+      // The words the published "Protect" page had before a held tool joined its group (add-details-tools, add-picture-tools).
       expect(launchHubs.find((hub) => hub.id === 'protect')).toMatchObject({
         title: 'Add or remove a PDF password - PDFkaro',
         description: 'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
@@ -2776,8 +2778,8 @@ describe('placements (add-page-placement)', async () => {
     for (const tool of harnessTools) expect(problems(tool as unknown as Tool, optionPlacements), tool.id).toEqual([]);
     const known = [...tools.map((tool) => tool.id), ...harnessTools.map((tool) => tool.id)];
     for (const id of Object.keys(optionPlacements)) expect(known).toContain(id);
-    // Edit PDF is the one published tool with a placement (add-edit-pdf).
-    expect(tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement')).map((tool) => tool.id)).toEqual(['edit-pdf']);
+    // Edit PDF and Redact PDF have a placement (add-edit-pdf, add-picture-tools).
+    expect(tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement')).map((tool) => tool.id)).toEqual(['edit-pdf', 'redact-pdf']);
   });
 
   it('pass for a sound entry, first or after a choice, with its own refused sentence', () => {
@@ -2881,9 +2883,9 @@ describe('placement kinds (add-placement-contents)', async () => {
     expect(problems(entry([plainPlacement]), table(plainRule))).toEqual([]);
     expect(harnessTools.map((tool) => tool.id)).toEqual(['harness-placement', 'harness-placement-shape', 'harness-placement-kinds', 'harness-placement-pictures']);
     for (const tool of harnessTools) expect(problems(tool as unknown as Tool, optionPlacements), tool.id).toEqual([]);
-    // Edit PDF is the one published tool with a placement, and its kinds are sound (add-edit-pdf).
+    // Edit PDF, with kinds, and Redact PDF, with none, are the tools with a placement, and both are sound.
     const published = tools.filter((tool) => tool.widget?.options?.some((option) => option.kind === 'placement'));
-    expect(published.map((tool) => tool.id)).toEqual(['edit-pdf']);
+    expect(published.map((tool) => tool.id)).toEqual(['edit-pdf', 'redact-pdf']);
     for (const tool of published) expect(problems(tool, optionPlacements), tool.id).toEqual([]);
   });
 
@@ -3114,6 +3116,11 @@ function nextStepProblems(tool: Tool, all: readonly Tool[]): string[] {
         problems.push(`${tool.id} ${page.slug}: next step ${slug} takes none of what the page gives (${gives.join(', ')})`);
       }
     }
+    // A viewer gives no file (View PDF), so it names no step at all.
+    if (tool.widget?.viewer) {
+      if (steps.length > 0) problems.push(`${tool.id}: gives no file but names a next step`);
+      continue;
+    }
     if (gives.includes('pdf') && shown.length === 0) problems.push(`${tool.id} ${page.slug}: gives a PDF but names no published next step`);
     if (gives.some((extension) => extension === 'jpg' || extension === 'png') && !shown.includes('image-to-pdf')) {
       problems.push(`${tool.id} ${page.slug}: gives a picture but does not name a published Image to PDF`);
@@ -3163,6 +3170,7 @@ describe('next steps', () => {
       'repair-pdf': ['compress-pdf', 'merge-pdf', 'split-pdf'],
       'flatten-pdf': ['compress-pdf', 'merge-pdf', 'protect-pdf'],
       'webp-tiff-to-pdf': ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
+      'scan-to-pdf': ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
       'pdf-to-images': ['image-to-pdf'],
       'pdf-to-text': [],
       'extract-images': ['image-to-pdf'],
@@ -3182,6 +3190,8 @@ describe('next steps', () => {
       'pdf-booklet': ['compress-pdf', 'protect-pdf'],
       'interleave-pdf': ['rearrange-pdf-pages', 'delete-pdf-pages', 'compress-pdf'],
       'remove-metadata': ['protect-pdf', 'compress-pdf'],
+      'redact-pdf': ['protect-pdf', 'compress-pdf'],
+      'pdf-viewer': [],
     });
   });
 

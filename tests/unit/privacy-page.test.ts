@@ -389,6 +389,22 @@ describe(`the Privacy page, ${draft.label}`, () => {
     });
   });
 
+  describeWhere('redact-pdf')('Redact PDF guard', () => {
+    it('says what is gone, what stays and what is not hidden, as the tool page does', () => {
+      const text = section('What happens to your file').text;
+      for (const words of ['what the box covers is not in the new file', 'Words you did not cover, on any page, stay', 'The new file is named after your file.']) expect(text).toContain(words);
+      const toolText = readFileSync(new URL('../../src/content/tools/redact-pdf.md', import.meta.url), 'utf8');
+      for (const words of ['Bookmarks, attached files, scripts, form fields, comments, accessibility tags, layer names', "The file's name is not changed either", 'Anything without a box over it']) expect(toolText).toContain(words);
+      expect(section('Text, drawings and pictures').text).toContain('Redact PDF asks where to put each black box.');
+    });
+  });
+  describeWhere('pdf-viewer')('View PDF guard', () => {
+    it('says that no file is made and how long the page, its words and a password are held', () => {
+      const text = section('How long the page holds your file').text;
+      expect(text).toContain('and in View PDF, the workers keep the file open');
+      for (const words of ['View PDF makes no new file.', 'the picture and the words of one page of your file at a time', 'until you replace the file or leave the page']) expect(text).toContain(words);
+    });
+  });
   describeWhere('edit-pdf')('Edit PDF guard', () => {
     const edit = registryTools.find((tool) => tool.id === 'edit-pdf');
     const name = edit?.pages[0]?.name ?? 'Edit PDF';
@@ -415,7 +431,7 @@ describe(`the Privacy page, ${draft.label}`, () => {
 
     it('widens the kept-open sentence to a tool that shows one page large, and names Start again among the preview address’s moments', () => {
       const text = section('How long the page holds your file').text;
-      expect(text).toContain('In tools that show every page of one file, or one page large to place things on it, the workers keep the file open');
+      expect(text).toContain('In tools that show every page of one file, or one page large to place things on it, and in View PDF, the workers keep the file open');
       expect(text).toContain('In the other tools, the workers keep nothing open between one picture and the next.');
       const preview = section('How long the page holds your file').paragraphs.find((paragraph) => paragraph.includes('temporary address'));
       expect(preview).toBeDefined();

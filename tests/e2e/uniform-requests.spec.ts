@@ -380,6 +380,10 @@ const inputs: Record<string, Input[]> = {
     { label: 'compress-scans.pdf (JPGs)', files: ['compress-scans.pdf'], job: true, expect: 'done' },
     failingJob,
   ],
+  // Redact PDF fetches the placer at every pick, and qpdf, fflate and PDF.js in every job, whatever the page and how many boxes.
+  '/redact-pdf': [...pdfPicks, lyingTree, ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const }))],
+  // View PDF has no job: every file is a pick only, and its viewer is fetched whatever the file.
+  '/pdf-viewer': [...pdfPicks, lyingTree, failingJob, ...asPicks(pdfJobs)],
   '/protect-pdf': [...pdfPicks, ...pdfJobs],
   '/unlock-pdf': [
     ...pdfPicks,
@@ -391,6 +395,7 @@ const inputs: Record<string, Input[]> = {
   '/image-to-pdf': imageInputs(),
   // A WebP, a TIFF, a damaged TIFF, a HEIC, a page too large and a text file: the same files after every pick
   // (add-heic-webp-tiff-to-pdf). A HEIC is refused on the page and never sent to the worker.
+  '/scan-to-pdf': imageInputs(),
   '/webp-to-pdf': webpTiffInputs(),
   '/tiff-to-pdf': webpTiffInputs(),
 };
@@ -480,6 +485,10 @@ async function getReady(page: Page, slug: string, input: Input): Promise<void> {
       await expect(page.locator('.pp-box')).toHaveCount((n % 20) + 1);
       if (kind === 'text') await page.getByRole('textbox', { name: 'Words' }).fill(typedText);
     }
+  }
+  if (slug === '/redact-pdf') {
+    await page.getByRole('button', { name: 'Add a box to this page' }).click();
+    await expect(page.locator('.pp-box')).toHaveCount(1);
   }
   // Fill a form: the first check box ticked, else the first text field typed in, the same for every form.
   if (slug === '/fill-pdf-form' && input.boxes) {

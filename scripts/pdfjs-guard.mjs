@@ -45,6 +45,8 @@
 // 5. Run the page-tree agreement test (tests/unit/page-tree-agreement.test.ts): for every file the page-tree check
 //    passes, PDF.js and qpdf must find the same page object for every page number. A failure there means PDF.js now
 //    finds pages differently (linearization, counts, /Parent), a design question for the page-tree check.
+// 6. Run tests/unit/older-browsers.test.ts. It fails when PDF.js calls a newer built-in that
+//    src/workers/older-browsers.ts neither adds nor the test lists as not needed.
 
 /** The `pdfjs-dist` version these places were written for. */
 export const pdfjsVersion = '6.5.438';
@@ -90,8 +92,9 @@ const limitKeys = ['unpacked', 'pictures', 'readingUnits', 'nameUnits', 'keptUni
 /** Said at the top of the shipped file, and in the guarded source: the file is changed (Apache-2.0 §4(b)). */
 export const changedFileNotice = `/*
  * This file was changed by PDFkaro: bounds on PDF.js's work for one drawing and one document were added to PDF.js
- * ${pdfjsVersion} at build time (scripts/pdfjs-guard.mjs), a file's linearization dictionary is ignored, and the
- * result was minified again.
+ * ${pdfjsVersion} at build time (scripts/pdfjs-guard.mjs), a file's linearization dictionary is ignored, built-in
+ * functions older browsers lack are added where missing (src/workers/older-browsers.ts), and the result was minified
+ * again.
  */`;
 
 /** Checks the bounds: exactly the known keys, each a number, a bound at least 1 (or Infinity), a weight finite and at least 1. */

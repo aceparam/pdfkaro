@@ -110,10 +110,14 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'bates-numbering': () => ({ first: 'ABC001', position: 'bottom-right' }),
   'edit-bookmarks': (_, outcome) => formAnswers(outcome),
   'remove-metadata': () => ({}),
+  // A box inside the smallest page of the set (32 by 8 points).
+  'redact-pdf': () => ({ places: [{ page: 1, left: 100, top: 100, width: 600, height: 600 }] }),
+  'pdf-viewer': () => ({}),
   'protect-pdf': () => ({ newPassword: 'a new one' }),
   'unlock-pdf': () => ({}),
   'images-to-pdf': () => ({}),
   'webp-tiff-to-pdf': () => ({}),
+  'scan-to-pdf': () => ({ look: 'black-white' }),
 };
 
 export type Row = { engine: string; step: string; input: string; asked: string[]; outcome: string };

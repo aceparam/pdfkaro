@@ -27,7 +27,7 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 
 <h2>In short</h2>
 <ul>
-  <li>Every tool on this site does its work inside your browser, on your device. Your files are not uploaded, and neither is any password, text, {shows('fill-pdf-form') && 'form answer, '}drawing or picture you give a tool{shows('edit-pdf') && ', or where you place things on a page'}.</li>
+  <li>Every tool on this site does its work inside your browser, on your device. Your files are not uploaded, and neither is any password, text, {shows('fill-pdf-form') && 'form answer, '}drawing or picture you give a tool{(shows('edit-pdf') || shows('redact-pdf')) && ', or where you place things on a page'}.</li>
   <li>There are no accounts. The site sets no cookies and writes nothing to your browser’s storage.{host.cookies}</li>
   <li>There are no adverts, and no analytics or tracking scripts.</li>
 </ul>
@@ -88,6 +88,14 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
   <p>
     Edit PDF does not remove what a whiteout covers. What is under a whiteout stays in the new file, where anyone who has the file can get it back: ordinary PDF readers can find, select and copy the
     covered text, and screen readers read it aloud. Links, form fields with their values, and notes are not covered, and still show and work. Stored page thumbnails are removed from the pages with items.
+  </p>
+)}
+{/* Draft words for the owner (add-picture-tools, design decisions 2 and 3): tied to tests/unit/redact-pdf.test.ts (a file that says its word in every place, searched after). */}
+{shows('redact-pdf') && (
+  <p>
+    Redact PDF replaces each page with a box by a picture of the page with the box painted black in it, so what the box covers is not in the new file. It also leaves out bookmarks, attached files, scripts, tags, layer names and the
+    title, author and other details, and draws the fields and comments of other pages into them. Words you did not cover, on any page, stay, and so does text that does not show on a page without a box. The new file
+    is named after your file.
   </p>
 )}
 {/* Draft words for the owner (add-grayscale-pdf): tied to its design, section 10, and to tests/unit/grayscale-pdf.test.ts (pictures' data and colour values unchanged). */}
@@ -154,6 +162,13 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
     setting that forbids copying is not followed. The zip file records the time of the job.
   </p>
 )}
+{/* Draft words for the owner (add-picture-tools): tied to FilePicker.tsx (the `capture` input, no live camera), scan-to-pdf.ts, tests/unit/scan-to-pdf.test.ts (details, black and white) and tests/e2e/scan-to-pdf.spec.ts (no upload). */}
+{shows('scan-to-pdf') && (
+  <p>
+    On the Scan to PDF page, “Take a photo” asks your phone to open its own camera. The page does not get the live picture, only the photo you accept, and handles it as it handles a picture you
+    choose. The new PDF holds none of the photos’ details, such as the camera, the date and the place. Your phone may keep its own copy of a photo.
+  </p>
+)}
 {/* Draft words for the owner (add-heic-webp-tiff-to-pdf, task 6.3): tied to webp.ts, tiff.ts and webp-tiff-to-pdf.ts, and to tests/unit/webp-tiff-to-pdf.test.ts (details, profiles, pages, alpha) and tests/e2e/webp-tiff-to-pdf.spec.ts (a HEIC not sent, the same files fetched). */}
 {shows('webp-tiff-to-pdf') && (
   <p>
@@ -170,15 +185,29 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
   open another page in the same tab. Switching to another tab keeps it.
 </p>
 <p>
-  In tools that show every page of one file{shows('edit-pdf') && ', or one page large to place things on it'}, the workers keep the file open, with its password if it has one, to draw the pictures of its pages. They close it when you remove or replace the file,
+  In tools that show every page of one file{(shows('edit-pdf') || shows('redact-pdf')) && ', or one page large to place things on it'}{shows('pdf-viewer') && ', and in View PDF'}, the workers keep the file open, with its password if it has one, to draw the pictures of its pages. They close it when you remove or replace the file,
   before each job, and when the workers are closed. In the other tools, the workers keep nothing open between one picture and the next.
 </p>
+{/* Draft words for the owner (add-picture-tools, design decision 5): tied to pdf-viewer.ts and useToolRun.ts, and tests/e2e/pdf-viewer.spec.ts (nothing sent, the picture's address, the password while the file is listed). */}
+{shows('pdf-viewer') && (
+  <p>
+    View PDF makes no new file. The page holds the picture and the words of one page of your file at a time, and lets go of them when you show another page, choose another file or leave the page. As
+    there is no job, it keeps the file’s password, if it has one, until you replace the file or leave the page.
+  </p>
+)}
 {/* Draft words for the owner (add-edit-pdf, design decision 6, carried forward from add-page-placement): each moment checked in tests/e2e/edit-pdf.spec.ts ("the preview's address stops loading"), in its own context with the policy bypassed. */}
 {shows('edit-pdf') && (
   <p>
     Edit PDF shows one page large, to place things on it. The workers draw that picture from the copy they keep open, and the page shows it through a temporary address inside your browser. The page
     keeps that address while a job runs and after the new file is made, so the page shows again when you go back to your file, also while a password is asked for again. It forgets the address when
     you show another page of the file, when you choose another file in its place, when you press “Start again” and when you leave the page.
+  </p>
+)}
+{/* Draft words for the owner (add-picture-tools): the same shared preview as Edit PDF's. */}
+{shows('redact-pdf') && (
+  <p>
+    Redact PDF shows one page large, to place boxes on it, and draws each page with a box as a picture. The page forgets the large picture when you show another page, when you choose another file in its place, when you press
+    “Start again” and when you leave the page.
   </p>
 )}
 <p>The new file is held in the same way until you start another job, press “Start again” or leave the page.</p>
@@ -230,6 +259,14 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
     keeps them through Cancel, a failed job and “Go back to your file”, and after the new file is made, so “Go back to your file” shows them again. It forgets them when you choose another file in its
     place, when you press “Start again”, when the file is read again, and when you leave the page, with one exception: after the new file is made, if you go back to a file that has a password and
     type its password again, they are kept.
+  </p>
+)}
+{/* Draft words for the owner (add-picture-tools): the shared placement's keeping, tied to src/widget/state.ts and tests/unit/state.test.ts. */}
+{shows('redact-pdf') && (
+  <p>
+    Redact PDF asks where to put each black box. The places are used only by the page and by the tool’s fresh worker that writes the new file. The page keeps them through Cancel, a failed job and “Go back to your file”. It forgets them when you
+    choose another file in its place, when you press “Start again”, when the file is read again, and when you leave the page, with one exception: after the new file is made, if you go back to a file that has a password and type
+    its password again, they are kept.
   </p>
 )}
 <p>A drawing goes as a list of points. The page does not turn it into a picture. A picture you choose is read by the tool’s worker, like your file.</p>

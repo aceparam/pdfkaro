@@ -8,10 +8,15 @@ import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?pdfkaro-guarded';
 import type { EngineModule, LibraryName } from '../engines/types';
 import type { ToolKey } from './libraries';
 import type { FromWorker } from './messages';
+import { addMissingBuiltIns } from './older-browsers';
 import { createPdfjsLoader, type NestedWorker } from './pdfjs-loader';
 import { createSpareQpdf } from './spare-qpdf';
 import { workerFromBlob } from './start-worker';
 import { createHandler } from './worker-core';
+
+// Before PDF.js is asked for, whose display code runs in this worker: the built-ins it calls that an older browser lacks.
+// Its own worker's file starts with the same step (scripts/pdfjs-guard-plugin.mjs).
+addMissingBuiltIns(self);
 
 // Lazy: each engine stays its own file and is fetched only when its tool runs.
 const engines = import.meta.glob<EngineModule>('../engines/tools/*.ts');
@@ -174,6 +179,7 @@ const handle = createHandler({
       render: (page, box) => doc.render(page, box),
       size: (page) => doc.size(page),
       preview: (page, box) => doc.preview(page, box),
+      text: (page, take) => doc.text(page, take),
       close: () => doc.close(),
     };
   },

@@ -7,11 +7,14 @@
 //   named like PDF.js's own minified worker;
 // - dev (`mode: 'serve'`, registered in `vite.plugins` with `apply: 'serve'`, so it never takes part in a build):
 //   serves the guarded, unminified source at one fixed address under the base.
+// Either way the file starts with src/workers/older-browsers.ts's one function, run once, so PDF.js's worker finds the
+// built-ins it calls in an older browser too (add-picture-tools, design decision 1).
 // The guard throws when PDF.js differs at any place, so either way the site never runs PDF.js unguarded.
 
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { minify } from 'vite';
+import { addMissingBuiltIns } from '../src/workers/older-browsers.ts';
 import { changedFileNotice, guardPdfjsWorker } from './pdfjs-guard.mjs';
 
 const require = createRequire(import.meta.url);
@@ -28,10 +31,13 @@ function noticeOf(source) {
   return licence + version;
 }
 
-/** PDF.js's worker source, guarded, without its source-map comment (the map is not shipped beside it). */
+/** The built-ins older browsers lack, added in the worker's first statement. */
+const fallbacks = `(${addMissingBuiltIns.toString()})(globalThis);\n`;
+
+/** PDF.js's worker source, guarded, after the built-ins older browsers lack, without its source-map comment (the map is not shipped beside it). */
 function guardedSource() {
   const source = readFileSync(require.resolve('pdfjs-dist/build/pdf.worker.mjs'), 'utf8');
-  return { source, guarded: guardPdfjsWorker(source).replace(/\n\/\/# sourceMappingURL=\S+\s*$/, '\n') };
+  return { source, guarded: fallbacks + guardPdfjsWorker(source).replace(/\n\/\/# sourceMappingURL=\S+\s*$/, '\n') };
 }
 
 /** The shipped file: the notices, then the guarded worker minified. */

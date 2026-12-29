@@ -160,6 +160,7 @@ describe('the accepted values of an option', () => {
   it("lists each tool's choices, and no other tool", () => {
     const six = ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'];
     expect(optionValues).toEqual({
+      'scan-to-pdf': { look: ['taken', 'black-white'] },
       'resize-pdf': { paper: ['a4', 'letter'] },
       'add-blank-pages': { first: ['no', 'yes'] },
       'pages-per-sheet': { count: ['2', '4', '6', '9'], paper: ['a4', 'letter'] },

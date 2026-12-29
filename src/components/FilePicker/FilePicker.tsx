@@ -16,6 +16,8 @@ type Props = {
   id?: string;
   /** Ids of the paragraphs read with the button, in order, joined into its `aria-describedby`. Empty ones are left out. */
   describedBy?: readonly (string | null | undefined)[];
+  /** Asks a phone for one photo from its back camera; shown only on a screen used by touch. */
+  camera?: boolean;
 };
 
 /**
@@ -23,7 +25,7 @@ type Props = {
  * keyboard, and files chosen before the page's script has loaded are taken as
  * soon as it has. The input is emptied after each pick, so it never holds files.
  */
-export function FilePicker({ label, accepts, multiple, onFiles, look = 'main', inputRef, id, describedBy }: Props) {
+export function FilePicker({ label, accepts, multiple, onFiles, look = 'main', inputRef, id, describedBy, camera }: Props) {
   const ownRef = useRef<HTMLInputElement | null>(null);
   const ref = inputRef ?? ownRef;
 
@@ -71,7 +73,7 @@ export function FilePicker({ label, accepts, multiple, onFiles, look = 'main', i
   const described = (describedBy ?? []).filter((each): each is string => typeof each === 'string' && each !== '').join(' ');
 
   return (
-    <label className={`${look === 'main' ? 'button' : 'button-secondary'} ${styles.picker}`}>
+    <label className={`${look === 'main' ? 'button' : 'button-secondary'} ${styles.picker}${camera ? ` ${styles.camera}` : ''}`}>
       <input
         ref={ref}
         id={id}
@@ -79,6 +81,7 @@ export function FilePicker({ label, accepts, multiple, onFiles, look = 'main', i
         type="file"
         accept={acceptAttribute(accepts)}
         multiple={multiple}
+        capture={camera ? 'environment' : undefined}
         aria-describedby={described || undefined}
         onChange={(event) => takeLater(event.currentTarget)}
       />

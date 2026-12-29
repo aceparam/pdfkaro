@@ -9,6 +9,7 @@ import type { FontCharacterRule } from './form-limits';
 
 /** Each tool's accepted values for each option, by tool id and option key. */
 export const optionValues: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  'scan-to-pdf': { look: ['taken', 'black-white'] },
   'resize-pdf': { paper: ['a4', 'letter'] },
   'add-blank-pages': { first: ['no', 'yes'] },
   'pages-per-sheet': { count: ['2', '4', '6', '9'], paper: ['a4', 'letter'] },
@@ -458,6 +459,8 @@ export const optionPlacements: PlacementTable = {
       },
     },
   },
+  // Black boxes (add-picture-tools): one plain kind, about a line of text to start with.
+  'redact-pdf': { places: { maxItems: 100, minSide: 6, initial: { width: 144, height: 24 }, keepShape: false } },
   // `typeof` first: Node (the end-to-end tests read the engines, and so this file, with no bundler) defines no flag, and
   // reads no harness line. The bundler and Vitest replace the flag itself.
   ...(typeof __PDFKARO_HARNESS__ !== 'undefined' && __PDFKARO_HARNESS__
