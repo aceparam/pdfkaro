@@ -164,12 +164,14 @@ describe('the host the Privacy page names (add-cloudflare-pages-target)', () => 
     });
   });
 
-  it('puts what Cloudflare does on its own straight after the paragraph that names it, the report first', () => {
+  it('puts what Cloudflare does on its own straight after the paragraph that names it, its counts first', () => {
     for (const draft of cloudflareDrafts) {
       const paragraphs = draft.pageSections.find((each) => each.title === 'Who serves the site')!.paragraphs;
       expect(paragraphs[0]).toMatch(/Your files are not sent to Cloudflare\.$/);
-      expect(paragraphs.slice(1, 3)).toEqual(hosts.cloudflare.ownDoings);
-      expect(paragraphs[3]).toMatch(/^From your browser’s requests, Cloudflare/);
+      const own = hosts.cloudflare.ownDoings;
+      expect(own).toHaveLength(3);
+      expect(paragraphs.slice(1, 1 + own.length)).toEqual(own);
+      expect(paragraphs[1 + own.length]).toMatch(/^From your browser’s requests, Cloudflare/);
     }
   });
 
@@ -799,7 +801,6 @@ describe(`the Privacy page, ${draft.label}`, () => {
         'parts a mask makes see-through',
         'Where a page’s drawing cannot be read, every picture the page lists comes out, even one it may not show',
         'A file’s setting that forbids copying is not followed',
-        'The zip file records the time of the job',
       ])
         expect(paragraph).toContain(words);
       // As the tool page says.

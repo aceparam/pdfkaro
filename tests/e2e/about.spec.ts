@@ -27,8 +27,8 @@ test('the page and its metadata show no name, contact address or repository', as
 test('the home page and a tool page link to it from the footer', async ({ page }) => {
   for (const path of ['/', '/merge-pdf']) {
     await page.goto(path);
-    await expect(page.locator('footer a')).toHaveText(['About']);
-    await page.locator('footer a').click();
+    await expect(page.locator('footer a')).toHaveText(['About', 'Privacy']);
+    await page.locator('footer').getByRole('link', { name: 'About' }).click();
     await expect(page).toHaveURL('/about');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('About');
   }

@@ -14,12 +14,12 @@ CI SHALL make, after the published build and the harness build and never beside 
 #### Scenario: The full test build's site checks
 
 - **WHEN** the full test build is checked
-- **THEN** a test confirms that its home page, hub pages and sitemap list every declared tool, that Merge PDF's damaged notice links to Repair PDF, and unit tests confirm that the Privacy draft, which is not built until the owner approves it, holds every tool's paragraph
+- **THEN** a test confirms that its home page, hub pages and sitemap list every declared tool, that Merge PDF's damaged notice links to Repair PDF, and the Privacy page holds every tool's paragraph
 
 #### Scenario: The published build's site checks
 
 - **WHEN** the published build is tested end to end
-- **THEN** the home page, hubs and sitemap list the 17 Phase 1 pages only, `/repair-pdf` and every other held address answer with the 404 page, and no PDF tool's damaged notice shows the Repair sentence or link
+- **THEN** the home page, hubs and sitemap list the pages of the tools that are not held only, every held address answers with the 404 page, and a PDF tool's damaged notice shows the Repair link only where Repair PDF is published
 
 #### Scenario: Page weight of held pages
 

@@ -688,7 +688,7 @@ export const groups: Group[] = [
     claimsDevice: true,
   },
   {
-    // Its tools are held (add-text-tools), so the published build has no hub page for it. Drafts for the owner.
+    // Published since release-tools. Drafts for the owner.
     id: 'read',
     name: 'Read and check',
     slug: 'read-and-check',
@@ -1495,7 +1495,7 @@ export const tools: Tool[] = [
       {
         slug: 'compress-pdf-to-100kb',
         name: 'Compress PDF to 100 KB',
-        summary: 'Make a PDF 100 KB or smaller.',
+        summary: 'Make a PDF 100 KB or smaller, if its pictures allow it.',
         title: 'Compress a PDF to 100 KB in your browser - PDFkaro',
         description:
           'Make a PDF 100 KB or smaller for a strict upload limit, by shrinking its pictures step by step. The file stays on your device and is not uploaded.',
@@ -1507,7 +1507,7 @@ export const tools: Tool[] = [
       {
         slug: 'compress-pdf-to-200kb',
         name: 'Compress PDF to 200 KB',
-        summary: 'Make a PDF 200 KB or smaller.',
+        summary: 'Make a PDF 200 KB or smaller, if its pictures allow it.',
         title: 'Compress a PDF to 200 KB in your browser - PDFkaro',
         description:
           'Get a scanned PDF down to 200 KB or smaller for an online form, by shrinking its pictures. The file stays on your device and is not uploaded.',
@@ -1519,7 +1519,7 @@ export const tools: Tool[] = [
       {
         slug: 'compress-pdf-to-500kb',
         name: 'Compress PDF to 500 KB',
-        summary: 'Make a PDF 500 KB or smaller.',
+        summary: 'Make a PDF 500 KB or smaller, if its pictures allow it.',
         title: 'Compress a PDF to 500 KB in your browser - PDFkaro',
         description:
           'Make a PDF 500 KB or smaller, shrinking only its pictures and keeping text and drawings as they are. The file stays on your device and is not uploaded.',
@@ -1531,7 +1531,7 @@ export const tools: Tool[] = [
       {
         slug: 'compress-pdf-to-1mb',
         name: 'Compress PDF to 1 MB',
-        summary: 'Make a PDF 1 MB or smaller.',
+        summary: 'Make a PDF 1 MB or smaller, if its pictures allow it.',
         title: 'Compress a PDF to 1 MB in your browser - PDFkaro',
         description:
           'Bring a PDF of photos or scans to 1 MB or smaller by shrinking its pictures until it fits. The file stays on your device and is not uploaded.',
@@ -1543,7 +1543,7 @@ export const tools: Tool[] = [
       {
         slug: 'compress-pdf-to-2mb',
         name: 'Compress PDF to 2 MB',
-        summary: 'Make a PDF 2 MB or smaller.',
+        summary: 'Make a PDF 2 MB or smaller, if its pictures allow it.',
         title: 'Compress a PDF to 2 MB in your browser - PDFkaro',
         description:
           'Make a large PDF 2 MB or smaller, with pictures kept as sharp as the size allows. The file stays on your device and is not uploaded.',
@@ -2704,7 +2704,7 @@ export const tools: Tool[] = [
           'too-many-fields': 'It has more details than this tool can list.',
           'too-large-to-check': 'This file is too large inside for this tool to check.',
         },
-        treeAdvice: 'Open it in a PDF reader, print it to a new PDF, and try that copy.',
+        treeAdvice: 'Open it in a PDF reader, print it to a new PDF, and try that copy. The copy will not have the old details, so type them again.',
         // The details belong to the whole file, so no page is named.
         pageHeadings: false,
       },
@@ -2954,7 +2954,7 @@ export const tools: Tool[] = [
           'too-many-fields': 'Its pages and bookmarks together come to more than 2,000, more than this tool can list. Split the file first, and change the bookmarks of the parts.',
           'too-large-to-check': 'Its list of bookmarks is damaged, or the file is too large inside for this tool to check.',
         },
-        treeAdvice: 'Open it in a PDF reader, print it to a new PDF, and try that copy.',
+        treeAdvice: 'Its bookmarks cannot be changed here. A PDF editor on a computer may be able to.',
       },
       // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026).
       resultNotes: [
@@ -3092,7 +3092,7 @@ export const tools: Tool[] = [
       {
         slug: 'redact-pdf',
         name: 'Redact PDF',
-        summary: 'Black out words or pictures so they are gone from the file.',
+        summary: 'Black out parts of a page, so what is under the box is removed.',
         title: 'Redact a PDF in your browser - PDFkaro',
         description: 'Put black boxes over words or pictures in a PDF. What is under them is removed from the new file. The file is not uploaded.',
         heading: 'Redact a PDF',
@@ -3398,7 +3398,7 @@ export const tools: Tool[] = [
         name: 'Compare two PDFs',
         summary: 'See which lines of text differ between two PDFs.',
         title: 'Compare the text of two PDFs - PDFkaro',
-        description: 'See which lines of text were added or removed between two PDFs, page by page. Both files stay on your device and are not uploaded.',
+        description: 'See which lines of text were added or removed between two PDFs, and on which pages. Both files stay on your device and are not uploaded.',
         heading: 'Compare two PDFs',
         sentence: 'See which lines of text were removed or added between two PDFs. Files stay on your device.',
       },

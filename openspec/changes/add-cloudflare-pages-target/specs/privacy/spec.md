@@ -92,8 +92,8 @@ Each paragraph, sentence or phrase of the Privacy page that names a tool, or spe
 
 #### Scenario: The launch draft
 
-- **WHEN** the published build makes `/privacy` while the eleven Phase 2 tools are held
-- **THEN** it names no held tool and none of their pages (Crop PDF, Resize pages, the Compress PDF to 100 KB to 2 MB pages, Grayscale PDF, Repair PDF, Flatten PDF, WebP to PDF and TIFF to PDF, PDF to text, Extract images, Fill a form, Edit PDF), says nothing of form answers, placed items, whiteout, the Repair link or a text file result, and keeps every sentence about the Phase 1 tools, passwords, text, drawings, pictures, the browser, the policy and the host
+- **WHEN** the published build makes `/privacy` while some tools are held
+- **THEN** it names no held tool and none of their pages, says nothing of an input or result only a held tool has, and keeps every sentence about the published tools, passwords, text, drawings, pictures, the browser, the policy and the host
 
 #### Scenario: Lists of tools in one sentence
 

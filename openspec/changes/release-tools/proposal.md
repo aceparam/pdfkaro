@@ -9,13 +9,14 @@ It releases tools of `SPEC.md` "Tool catalogue", phases 2 and 3, and meets "Whol
 ## What Changes
 
 - 27 tools on 33 pages lose their `held` mark. The published site has 41 tools on 50 pages, and a "Read and check" group.
-- Pages per sheet and Booklet stay held: they hold the whole plain copy of a file for the job, 1.2 to 1.6 GB on a 110 MB file.
+- Pages per sheet and Booklet stay held, as the owner was told: they hold the whole plain copy of a file for the job.
+- Insert blank pages and Interleave two scans let their copies go before the last write. Before that they used more memory than any other tool.
 - The Privacy page is finished, built, linked in the footer and in the sitemap. The draft line goes.
 - "Organise pages" shows words that name neither held job. The other groups' launch words go, as nothing in them is held.
 
 ## Not in this change
 
-Offline support, adverts, accounts and any server tool stay off. Changes, Known problems and Contact stay hidden. No tool's code changes.
+Offline support, adverts, accounts and any server tool stay off. Changes, Known problems and Contact stay hidden. No other tool's code changes.
 
 ## Capabilities
 
@@ -27,4 +28,4 @@ Offline support, adverts, accounts and any server tool stay off. Changes, Known 
 
 ## Impact
 
-`src/tools/registry.ts`, `src/site.ts`, `src/pages/privacy.astro`, the Privacy text, tests, `DEPLOY.md`. No dependency, request or engine changes. Every file is still processed in the browser.
+`src/tools/registry.ts`, `src/site.ts`, `src/pages/privacy.astro`, the Privacy text, tests, `DEPLOY.md`. Two engines let memory go sooner, with the same output. No dependency or request changes. Every file is still processed in the browser.

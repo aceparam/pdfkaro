@@ -343,8 +343,7 @@ test.describe('dark mode', () => {
 });
 
 // hold-phase-2-tools (design decision 9): what each build publishes. Every expected list comes from the site's own rule
-// (`toolsInBuild`, through toolsOf in pages.ts), never a fixed count: today 17 tool pages in the published build and 33
-// in the full test build.
+// (`toolsInBuild`, through toolsOf in pages.ts), never a fixed count.
 const siteWideSentence = 'On every tool page, a file that cannot be used when you choose it starts no job';
 
 /** The tool pages the home page lists, as addresses, in order. */

@@ -563,7 +563,7 @@ describe('Compress to a target size', () => {
       const [key, label] = sizes[index]!;
       expect(page.preset).toEqual({ target: key });
       expect(page.name).toBe(`Compress PDF to ${label}`);
-      expect(page.summary).toBe(`Make a PDF ${label} or smaller.`);
+      expect(page.summary).toBe(`Make a PDF ${label} or smaller, if its pictures allow it.`);
       expect(page.title).toBe(`Compress a PDF to ${label} in your browser - PDFkaro`);
       expect(page.heading).toBe(`Compress a PDF to ${label}`);
       expect(page.sentence).toBe(`Make a PDF ${label} or smaller. Your file stays on your device.`);

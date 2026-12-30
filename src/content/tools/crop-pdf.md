@@ -28,7 +28,7 @@ A blank page is left as it is, and so is a page whose content already reaches it
 
 ### Is what I cut off gone?
 
-No. It is hidden, but it is still in the file. Anyone who has the file can get it back, and some programs can still find, copy or read aloud the text in it. Cropping is not a way to hide something private. This site has no tool yet that removes it for good.
+No. It is hidden, but it is still in the file. Anyone who has the file can get it back, and some programs can still find, copy or read aloud the text in it. Cropping is not a way to hide something private. Redact PDF removes it from a page you put a box on.
 
 ### Can I choose how much to cut?
 

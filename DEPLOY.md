@@ -88,7 +88,7 @@ Turn on an HTTPS-only (HSTS) rule only once the domain has worked for a while. I
 
 ## Before launch, beside the upload
 
-A working upload is not a launch. Still open:
+A working upload is not a launch. The upload of 30 December 2026 adds 27 tools to the 14 already live; Pages per sheet and Booklet are held back. Still open:
 
 - Changes, Known problems and Contact are not written, so they are not in the upload and nothing links to them. To show one, drop the `_` from its file name in `src/pages/` and set `hidden: false` and `written: true` for it in `src/site.ts`.
 - The Privacy page was written from the code by the agent. Read it before the upload: its text is in `src/components/PrivacyDraft/PrivacyDraft.astro`, with the words about Cloudflare in `hosts.ts` beside it.

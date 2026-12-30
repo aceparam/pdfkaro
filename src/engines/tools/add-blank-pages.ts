@@ -73,13 +73,19 @@ export function withBlanks(pages: number, after: readonly number[], first: boole
   return order;
 }
 
-export const run: Engine<Options> = async (files, options, onProgress, tools) => {
-  const file = files[0];
-  if (!file || files.length !== 1) throw new Error('Insert blank pages takes one file.');
-  const before = acceptedValue('add-blank-pages', 'first', options.first);
-  if (before === undefined) throw new Error('The blank page before page 1 is not valid.');
-  const first = before === 'yes';
-  onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
+/**
+ * The file with its blank pages at the end, and the order that puts them in their places. A step of its own, so the
+ * plain copy and the qpdf that joined it are let go before the last write starts another (release-tools: 1.5 GB to
+ * 1.3 GB on a 110 MB file).
+ */
+async function joinBlanks(
+  file: Uint8Array,
+  options: Options,
+  first: boolean,
+  allowance: PackAllowance,
+  onProgress: Parameters<Engine>[2],
+  tools: Parameters<Engine>[3],
+): Promise<{ joined: Uint8Array; order: number[] }> {
   const { plain, pages } = await plainCopy(tools, file, passwordFrom(options));
   const after = blanksAfter(pages, options.after);
   if (after.length === 0 && !first) throw new Error('No blank pages were asked for.');
@@ -106,15 +112,26 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   onProgress({ stage: 'writing', percent: 0 });
   const qpdf = await freshQpdf(tools, plain);
   qpdf.write('/blank.pdf', blanks);
-  const allowance = new PackAllowance(file.length);
   // Every stream in a plain copy is already packed, so what this write packs is at most the blank file.
-  const joined = callWithArgumentFile(qpdf, ['/in.pdf', '--remove-unreferenced-resources=no', '--pages', '.', '1-z', '/blank.pdf', wanted.join(','), '--', '/joined.pdf'], {
+  const written = callWithArgumentFile(qpdf, ['/in.pdf', '--remove-unreferenced-resources=no', '--pages', '.', '1-z', '/blank.pdf', wanted.join(','), '--', '/joined.pdf'], {
     pack: allowance.grant(blanks.length),
   });
-  if (!finished(joined.code)) throw new Error(`qpdf could not add the blank pages (exit ${joined.code}).`);
+  if (!finished(written.code)) throw new Error(`qpdf could not add the blank pages (exit ${written.code}).`);
   onProgress({ stage: 'writing', percent: 50 });
+  return { joined: qpdf.read('/joined.pdf'), order: withBlanks(pages, after, first) };
+}
+
+export const run: Engine<Options> = async (files, options, onProgress, tools) => {
+  const file = files[0];
+  if (!file || files.length !== 1) throw new Error('Insert blank pages takes one file.');
+  const before = acceptedValue('add-blank-pages', 'first', options.first);
+  if (before === undefined) throw new Error('The blank page before page 1 is not valid.');
+  const first = before === 'yes';
+  onProgress({ stage: 'reading', unit: 'file', done: 0, total: 1 });
+  const allowance = new PackAllowance(file.length);
+  const { joined, order } = await joinBlanks(file, options, first, allowance, onProgress, tools);
   // Every page is kept, so no resource is dropped and qpdf parses no drawing (bound-final-check).
-  const output = await writePages(tools, qpdf.read('/joined.pdf'), withBlanks(pages, after, first), 'no', allowance);
+  const output = await writePages(tools, joined, order, 'no', allowance);
   onProgress({ stage: 'writing', percent: 100 });
   return [output];
 };
