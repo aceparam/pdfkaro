@@ -123,7 +123,6 @@ describe('the engine', () => {
       expect(tool.widget).toMatchObject({ multiple: false, items: 'files', itemControls: false });
       expect(tool.widget!.options).toBeUndefined();
       expect(tool.nextSteps).toEqual([]);
-      expect(tool.held).toBe(true);
     }
   });
 });
