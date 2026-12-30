@@ -18,8 +18,12 @@ const firefoxMatch = /(csp|thumbnail-cap|listing-estimate|png-passthrough|openin
 // (heldTag in tests/e2e/pages.ts), and runs only in the all-* projects, against dist-all/; every other test runs only in
 // the published build's projects, so each test runs in exactly one build. `metadata.build` tells a test which build it
 // is reading. In CI the full build always exists; elsewhere its projects and server run only where dist-all/ is built.
-const published = { build: 'published' };
 const full = { build: 'all' };
+// E2E_ALL_TOOLS=1 with E2E_HOST=cloudflare: the upload holds every tool (build:cloudflare -- --all-tools), so every test
+// runs on it, held tools' tests included.
+const uploadHoldsAll = process.env.E2E_HOST === 'cloudflare' && process.env.E2E_ALL_TOOLS === '1';
+const published = uploadHoldsAll ? full : { build: 'published' };
+const heldTests = uploadHoldsAll ? [] : [/@held/];
 const allPort = process.env.ALL_PORT ?? new URL(allToolsOrigin).port;
 const allOrigin = `http://localhost:${allPort}`;
 
@@ -33,7 +37,7 @@ const allHere = !onCloudflare && (Boolean(process.env.CI) || existsSync('dist-al
 
 const otherEngines = [{ name: 'firefox', browser: firefox, device: devices['Desktop Firefox'] }]
   .filter(() => firefoxHere)
-  .map(({ name, device }) => ({ name, use: { ...device, viewport: { width: 1280, height: 800 } }, testMatch: firefoxMatch, testIgnore: hostOnly, grepInvert: /@held/, metadata: published }));
+  .map(({ name, device }) => ({ name, use: { ...device, viewport: { width: 1280, height: 800 } }, testMatch: firefoxMatch, testIgnore: hostOnly, grepInvert: heldTests, metadata: published }));
 
 const allProjects = allHere
   ? [
@@ -90,10 +94,10 @@ export default defineConfig({
   },
   projects: [
     // Tests tagged @desktop need a mouse or need to run only once.
-    { name: 'phone', use: { viewport: { width: 360, height: 740 } }, grepInvert: /@desktop|@held/, testIgnore: [...hostOnly, /performance\.spec\.ts/, /harness\//], metadata: published },
-    { name: 'desktop', use: { viewport: { width: 1280, height: 800 } }, grepInvert: /@held/, testIgnore: [...hostOnly, /performance\.spec\.ts/, /harness\//], metadata: published },
+    { name: 'phone', use: { viewport: { width: 360, height: 740 } }, grepInvert: [/@desktop/, ...heldTests], testIgnore: [...hostOnly, /performance\.spec\.ts/, /harness\//], metadata: published },
+    { name: 'desktop', use: { viewport: { width: 1280, height: 800 } }, grepInvert: heldTests, testIgnore: [...hostOnly, /performance\.spec\.ts/, /harness\//], metadata: published },
     // Timing checks run last, at phone size, once the other projects are done, so no other browser competes for the machine.
-    { name: 'performance', use: { viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, grepInvert: /@held/, dependencies: beforeTiming, metadata: published },
+    { name: 'performance', use: { viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, grepInvert: heldTests, dependencies: beforeTiming, metadata: published },
     ...otherEngines,
     ...allProjects,
     ...allTiming,

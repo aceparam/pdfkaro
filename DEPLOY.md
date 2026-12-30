@@ -20,6 +20,12 @@ npm ci
 SITE_ORIGIN=https://<the exact address> npm run build:cloudflare
 ```
 
+For every tool, the ones held back included, add the words below. The zip is then `pdfkaro-all-tools-cloudflare.zip`, so the two are not mixed up. Uploading it releases the held tools, which is the owner's decision.
+
+```bash
+SITE_ORIGIN=https://<the exact address> npm run build:cloudflare -- --all-tools
+```
+
 It builds into `dist-cloudflare/`, runs every check, and writes `pdfkaro-cloudflare.zip`. It prints the number of files, a SHA-256 to compare, and the pages that are not ready for launch. If any check fails there is no zip.
 
 ## 3. Upload it
@@ -90,6 +96,8 @@ A working upload is not a launch. Still open:
 - The licence.
 
 ## Old deployments
+
+To go back, open the project's **Deployments**, find the earlier production deployment, and choose **Rollback to this deployment** in its menu. Cloudflare deletes deployments older than 30 days, except the 100 newest. Uploading the earlier zip again does the same.
 
 Every deployment keeps its own public address. After an upload that fixes a security fault, delete the older deployments in the project's list.
 

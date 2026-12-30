@@ -30,12 +30,14 @@ describe('the build flags', () => {
   });
 
   it('take the host from PDFKARO_HOST: GitHub Pages when unset, Cloudflare for the published build at the root, nothing else', () => {
-    const plain = { allTools: false, harness: false, base: '/' };
+    const plain = { harness: false, base: '/' };
     expect(checkedHost(undefined, plain)).toBe('github');
-    expect(checkedHost(undefined, { allTools: true, harness: false, base: '/pdfkaro/all' })).toBe('github');
+    expect(checkedHost(undefined, { harness: false, base: '/pdfkaro/all' })).toBe('github');
     expect(checkedHost('cloudflare', plain)).toBe('cloudflare');
     for (const value of ['', 'github', 'Cloudflare', '1', 'constructor']) expect(() => checkedHost(value, plain), value).toThrow('PDFKARO_HOST');
-    for (const other of [{ allTools: true }, { harness: true }, { base: '/pdfkaro' }]) expect(() => checkedHost('cloudflare', { ...plain, ...other })).toThrow('at the root');
+    // The upload may hold every tool (build:cloudflare -- --all-tools).
+    expect(JSON.parse(buildFlags(false, true, 'cloudflare').__PDFKARO_ALL_TOOLS__)).toBe(true);
+    for (const other of [{ harness: true }, { base: '/pdfkaro' }]) expect(() => checkedHost('cloudflare', { ...plain, ...other })).toThrow('at the root');
     expect(JSON.parse(buildFlags(false, false, 'cloudflare').__PDFKARO_HOST__)).toBe('cloudflare');
     expect(() => buildFlags(false, false, 'constructor')).toThrow('host');
   });

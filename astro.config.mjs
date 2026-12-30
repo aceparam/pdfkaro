@@ -34,9 +34,9 @@ if (!isSiteBase(base)) {
 }
 
 // Who serves the build (npm run build:cloudflare, add-cloudflare-pages-target): it changes what the Privacy page says of
-// the host, and nothing else. A build for Cloudflare is the published build at the root of its address, never the
-// preview or a test build.
-const host = checkedHost(process.env.PDFKARO_HOST, { allTools, harness, base });
+// the host, and nothing else. A build for Cloudflare is at the root of its address, never the preview or the harness. It
+// may hold every tool, but only scripts/build-cloudflare.mjs --all-tools asks for that; it refuses the flag set by hand.
+const host = checkedHost(process.env.PDFKARO_HOST, { harness, base });
 
 // The origin goes in front of every absolute address the site writes: canonical tags,
 // social tags, the JSON-LD, the sitemap and robots.txt. With no setting it is the local
@@ -48,12 +48,12 @@ if (!isSiteOrigin(origin)) {
   );
 }
 
-/** The host from PDFKARO_HOST: GitHub Pages when unset, or "cloudflare" for a published build at the root. Anything else stops the build. */
-export function checkedHost(value, { allTools, harness, base }) {
+/** The host from PDFKARO_HOST: GitHub Pages when unset, or "cloudflare" for a build at the root. Anything else stops the build. */
+export function checkedHost(value, { harness, base }) {
   if (value === undefined) return 'github';
   if (value !== 'cloudflare') throw new Error(`PDFKARO_HOST must be unset or "cloudflare", not "${value}".`);
-  if (allTools || harness || base !== '/') {
-    throw new Error('PDFKARO_HOST=cloudflare builds the published site at the root of its address: unset PDFKARO_ALL_TOOLS, PDFKARO_HARNESS and SITE_BASE.');
+  if (harness || base !== '/') {
+    throw new Error('PDFKARO_HOST=cloudflare builds the site at the root of its address: unset PDFKARO_HARNESS and SITE_BASE.');
   }
   return value;
 }

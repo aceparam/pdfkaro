@@ -6,7 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, trun
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { refusal, zipMatches, zipOf } from '../../scripts/build-cloudflare.mjs';
+import { allToolsZipName, refusal, wantsAllTools, zipMatches, zipName, zipOf } from '../../scripts/build-cloudflare.mjs';
 import { folderProblems, maxFileBytes, maxFiles } from '../../scripts/check-cloudflare.mjs';
 import { checkLive } from '../../scripts/check-live.mjs';
 import { addressOf, answerFor, headersFor, parseHeaders } from '../../scripts/pages-rules.mjs';
@@ -146,6 +146,14 @@ describe('what the build command refuses', () => {
 
   it('refuses the settings of the preview and the test builds', () => {
     for (const name of ['SITE_BASE', 'PDFKARO_ALL_TOOLS', 'PDFKARO_HARNESS']) expect(refusal({ SITE_ORIGIN: trial, [name]: '1' }), name).toContain(name);
+  });
+
+  it('takes every tool only when asked in the exact word, under another zip name', () => {
+    expect(wantsAllTools([])).toBe(false);
+    expect(wantsAllTools(['--all-tools'])).toBe(true);
+    for (const args of [['--all'], ['all-tools'], [''], ['--all-tools', '--all-tools']]) expect(() => wantsAllTools(args)).toThrow('--all-tools');
+    expect(allToolsZipName).not.toBe(zipName);
+    expect(allToolsZipName.startsWith(`${zipName}.`)).toBe(false);
   });
 });
 

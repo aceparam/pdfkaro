@@ -22,8 +22,8 @@ export type BuildFolder = 'dist' | 'dist-all' | 'dist-cloudflare';
 
 /** The folder of a test's build: dist/ (dist-cloudflare/ when testing the upload) or dist-all/. */
 export function buildFolder(testInfo: Pick<TestInfo, 'project'>): BuildFolder {
-  if (buildOf(testInfo) === 'all') return 'dist-all';
-  return onCloudflare ? 'dist-cloudflare' : 'dist';
+  if (onCloudflare) return 'dist-cloudflare';
+  return buildOf(testInfo) === 'all' ? 'dist-all' : 'dist';
 }
 
 /** The tools a build publishes, by the site's own rule. */

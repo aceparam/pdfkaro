@@ -2,8 +2,10 @@
 // It sends nothing anywhere and signs in to nothing. DEPLOY.md says how to use what it makes.
 //
 //   SITE_ORIGIN=https://<your address> npm run build:cloudflare
+//   SITE_ORIGIN=https://<your address> npm run build:cloudflare -- --all-tools
 //
-// The published build only, into dist-cloudflare/, with the words for Cloudflare on the Privacy page and
+// The published build, or with --all-tools every declared tool, held ones included, under another zip name so the two
+// are never mixed up. Either goes into dist-cloudflare/, with the words for Cloudflare on the Privacy page and
 // deploy/cloudflare/_headers; then every check the ordinary build passes, and the upload's own.
 
 import { spawnSync } from 'node:child_process';
@@ -13,11 +15,20 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync } from 'fflate';
 import { footerLinks, isSiteOrigin } from '../src/site.ts';
+import { tools } from '../src/tools/registry.ts';
 import { folderProblems } from './check-cloudflare.mjs';
 import { filesUnder, isPagesDev } from './pages-rules.mjs';
 
 export const folder = 'dist-cloudflare';
 export const zipName = 'pdfkaro-cloudflare.zip';
+export const allToolsZipName = 'pdfkaro-all-tools-cloudflare.zip';
+
+/** Whether these arguments ask for every tool. Only the exact word does; anything else stops the build. */
+export function wantsAllTools(args) {
+  if (args.length === 0) return false;
+  if (args.length === 1 && args[0] === '--all-tools') return true;
+  throw new Error(`The only argument is --all-tools, not "${args.join(' ')}".`);
+}
 
 /** Another person's live site, seen on 22 Dec 2026: a build naming it would tell search engines our pages are theirs. */
 const notOurs = new Set(['https://pdfkaro.pages.dev']);
@@ -29,7 +40,7 @@ export function refusal(env) {
   if (!isSiteOrigin(origin) || !origin.startsWith('https://')) return `SITE_ORIGIN must be "https://" and a lower-case host, with nothing after it. It is "${origin}".`;
   if (notOurs.has(origin)) return `${origin} belongs to another site. Use the address Cloudflare shows for your own project.`;
   for (const name of ['SITE_BASE', 'PDFKARO_ALL_TOOLS', 'PDFKARO_HARNESS']) {
-    if (env[name]) return `${name} is set. The upload is the published site at the root of its address, so unset it.`;
+    if (env[name]) return `${name} is set. The upload is the published site at the root of its address, so unset it.${name === 'PDFKARO_ALL_TOOLS' ? ' For every tool, add -- --all-tools to the command.' : ''}`;
   }
   return null;
 }
@@ -58,7 +69,14 @@ function main() {
   const reason = refusal(process.env);
   if (reason) stop(reason);
   const origin = process.env.SITE_ORIGIN;
-  const env = { ...process.env, PDFKARO_HOST: 'cloudflare', ASTRO_TELEMETRY_DISABLED: '1' };
+  let allTools = false;
+  try {
+    allTools = wantsAllTools(process.argv.slice(2));
+  } catch (error) {
+    stop(error.message);
+  }
+  const zip = allTools ? allToolsZipName : zipName;
+  const env = { ...process.env, PDFKARO_HOST: 'cloudflare', ASTRO_TELEMETRY_DISABLED: '1', ...(allTools ? { PDFKARO_ALL_TOOLS: '1' } : {}) };
   const run = (what, args) => {
     // The program and its arguments as a list: no shell reads them.
     const result = spawnSync(process.execPath, args, { env, stdio: ['ignore', 'inherit', 'inherit'] });
@@ -67,7 +85,7 @@ function main() {
 
   // An earlier zip goes first, so a failed run never leaves one that looks new.
   rmSync(folder, { recursive: true, force: true });
-  for (const name of readdirSync('.').filter((each) => each === zipName || each.startsWith(`${zipName}.`))) rmSync(name);
+  for (const name of readdirSync('.').filter((each) => each === zip || each.startsWith(`${zip}.`))) rmSync(name);
 
   run('The build', [join('node_modules', 'astro', 'bin', 'astro.mjs'), 'build']);
   if (!existsSync(join(folder, 'index.html'))) stop(`The build made no ${folder}/index.html. No zip was made.`);
@@ -83,15 +101,17 @@ function main() {
 
   const files = new Map(filesUnder(folder).map((name) => [name, new Uint8Array(readFileSync(join(folder, name)))]));
   const bytes = zipOf(files);
-  const writing = `${zipName}.part`;
+  const writing = `${zip}.part`;
   writeFileSync(writing, bytes);
   if (!zipMatches(new Uint8Array(readFileSync(writing)), files)) {
     rmSync(writing);
     stop('The zip does not hold what the folder holds. It was removed.');
   }
-  renameSync(writing, zipName);
+  renameSync(writing, zip);
 
-  console.log(`\n${zipName}: ${files.size} files, ${bytes.length} bytes, for ${origin}`);
+  const shown = allTools ? tools : tools.filter((tool) => !tool.held);
+  console.log(`\n${zip}: ${files.size} files, ${bytes.length} bytes, for ${origin}`);
+  console.log(`${shown.length} tools on ${shown.flatMap((tool) => tool.pages).length} tool pages${allTools ? ', held tools included' : ''}.`);
   console.log(`SHA-256: ${createHash('sha256').update(bytes).digest('hex')}`);
   const names = (links) => links.map((link) => link.label).join(', ');
   const hidden = footerLinks.filter((link) => link.hidden);
