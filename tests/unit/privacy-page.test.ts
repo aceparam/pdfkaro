@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { describe, expect, it } from 'vitest';
+import { hosts, hostWords } from '../../src/components/PrivacyDraft/hosts';
 import PrivacyDraft from '../../src/components/PrivacyDraft/PrivacyDraft.astro';
 import { tools as registryTools, type Tool, type ToolOption } from '../../src/tools/registry';
 import { showsTool, toolsInBuild } from '../../src/tools/queries';
@@ -44,16 +45,22 @@ function sections(markup: string): Section[] {
 }
 
 /** The draft as one build renders it: its markup, its plain text and its sections. */
-type Draft = { label: string; published: Tool[]; markup: string; pageText: string; pageSections: Section[] };
+type Draft = { label: string; host: keyof typeof hosts; published: Tool[]; markup: string; pageText: string; pageSections: Section[] };
 
 const container = await AstroContainer.create();
 
-async function render(label: string, published: Tool[]): Promise<Draft> {
-  const markup = body(await container.renderToString(PrivacyDraft, { props: { published } }));
-  return { label, published, markup, pageText: plain(markup), pageSections: sections(markup) };
+async function render(label: string, published: Tool[], host: keyof typeof hosts = 'github'): Promise<Draft> {
+  const markup = body(await container.renderToString(PrivacyDraft, { props: { published, host: hosts[host] } }));
+  return { label, host, published, markup, pageText: plain(markup), pageSections: sections(markup) };
 }
 
 const drafts: Draft[] = [await render('the published build', toolsInBuild(registryTools, false)), await render('the full test build', toolsInBuild(registryTools, true))];
+// The same two served by Cloudflare (add-cloudflare-pages-target): every guard below runs on all four. The launch upload
+// is the first; the second keeps the held tools' words ready for their release.
+const cloudflareDrafts: Draft[] = [
+  await render('the published build for Cloudflare', toolsInBuild(registryTools, false), 'cloudflare'),
+  await render('every tool for Cloudflare', toolsInBuild(registryTools, true), 'cloudflare'),
+];
 
 /** Every phrase problem of a text for a build's published tools: phrases of tools it leaves out, and missing phrases of tools it shows. */
 function phraseProblems(text: string, published: readonly Tool[]): string[] {
@@ -114,9 +121,62 @@ describe('the Privacy page in both builds (hold-phase-2-tools)', () => {
   });
 });
 
-for (const draft of drafts) {
+describe('the host the Privacy page names (add-cloudflare-pages-target)', () => {
+  it('names GitHub nowhere when Cloudflare serves the build, and Cloudflare nowhere when GitHub does', () => {
+    for (const draft of cloudflareDrafts) expect(draft.pageText, draft.label).not.toMatch(/github/i);
+    for (const draft of drafts) expect(draft.pageText, draft.label).not.toMatch(/cloudflare/i);
+  });
+
+  it('keeps the preview\'s words about GitHub Pages', () => {
+    for (const { pageText } of drafts) {
+      expect(pageText).toContain('There are no accounts. The site sets no cookies and writes nothing to your browser’s storage. There are no adverts');
+      expect(pageText).toContain('own address, which on GitHub Pages is shared by every site of the same GitHub account. The site’s tests');
+      expect(pageText).toContain('This site is served by GitHub Pages, a service run by GitHub. Each time');
+      expect(pageText).toContain('the programs are about 10 minutes old, or if');
+    }
+  });
+
+  it('differs between hosts only in the words hosts.ts holds', () => {
+    cloudflareDrafts.forEach((draft, index) => {
+      let text = draft.pageText;
+      for (const words of [hosts.cloudflare.cookies, ...hosts.cloudflare.ownDoings.map((each) => ` ${each}`)]) {
+        expect(text.split(words)).toHaveLength(2);
+        text = text.replace(words, '');
+      }
+      text = text
+        .replace('this site’s own address.', `this site’s own address${hosts.github.sharedAddress}.`)
+        .replace(hosts.cloudflare.copiesAge, hosts.github.copiesAge)
+        .replaceAll('Cloudflare', 'GitHub');
+      expect(text).toBe(drafts[index]!.pageText);
+    });
+  });
+
+  it('puts what Cloudflare does on its own straight after the paragraph that names it, the report first', () => {
+    for (const draft of cloudflareDrafts) {
+      const paragraphs = draft.pageSections.find((each) => each.title === 'Who serves the site')!.paragraphs;
+      expect(paragraphs[0]).toMatch(/Your files are not sent to Cloudflare\.$/);
+      expect(paragraphs.slice(1, 3)).toEqual(hosts.cloudflare.ownDoings);
+      expect(paragraphs[3]).toMatch(/^From your browser’s requests, Cloudflare/);
+    }
+  });
+
+  it('gives the age of copies that the uploaded headers set', () => {
+    const headers = readFileSync('deploy/cloudflare/_headers', 'utf8');
+    expect(headers).toMatch(/\/_astro\/\*\n {2}Cache-Control: public, max-age=86400\n/);
+    expect(hosts.cloudflare.copiesAge).toBe('about a day old');
+  });
+
+  it('has no words for a host it does not know', () => {
+    expect(() => hostWords('elsewhere')).toThrow('elsewhere');
+    expect(() => hostWords('constructor')).toThrow('constructor');
+  });
+});
+
+for (const draft of [...drafts, ...cloudflareDrafts]) {
 const { pageText, pageSections } = draft;
 const published = draft.published;
+/** A guard sentence, naming the company that serves this build where it says GitHub. */
+const by = (words: string) => words.replaceAll('GitHub', hosts[draft.host].name);
 const shows = (id: string) => showsTool(published, id);
 // A tool's own guards are registered only in a build that publishes the tool, so each runs once per build that ships its
 // words and none is reported as skipped where the words are rightly absent (the phrase guard above checks that).
@@ -329,6 +389,22 @@ describe(`the Privacy page, ${draft.label}`, () => {
     });
   });
 
+  describeWhere('redact-pdf')('Redact PDF guard', () => {
+    it('says what is gone, what stays and what is not hidden, as the tool page does', () => {
+      const text = section('What happens to your file').text;
+      for (const words of ['what the box covers is not in the new file', 'A page that uses the same stored picture or drawing becomes a picture too', 'Words you did not cover, on any page, stay', 'The new file is named after your file.']) expect(text).toContain(words);
+      const toolText = readFileSync(new URL('../../src/content/tools/redact-pdf.md', import.meta.url), 'utf8');
+      for (const words of ['Bookmarks, attached files, scripts, form fields, comments, accessibility tags, page labels, layer names', "The file's name is not changed", 'Anything without a box over it', 'Pages cut from one wide sheet can each hold the whole sheet']) expect(toolText).toContain(words);
+      expect(section('Text, drawings and pictures').text).toContain('Redact PDF asks where to put each black box.');
+    });
+  });
+  describeWhere('pdf-viewer')('View PDF guard', () => {
+    it('says that no file is made and how long the page, its words and a password are held', () => {
+      const text = section('How long the page holds your file').text;
+      expect(text).toContain('and in View PDF, the workers keep the file open');
+      for (const words of ['View PDF makes no new file.', 'the picture and the words of one page of your file at a time', 'until you replace the file or leave the page']) expect(text).toContain(words);
+    });
+  });
   describeWhere('edit-pdf')('Edit PDF guard', () => {
     const edit = registryTools.find((tool) => tool.id === 'edit-pdf');
     const name = edit?.pages[0]?.name ?? 'Edit PDF';
@@ -355,7 +431,7 @@ describe(`the Privacy page, ${draft.label}`, () => {
 
     it('widens the kept-open sentence to a tool that shows one page large, and names Start again among the preview address’s moments', () => {
       const text = section('How long the page holds your file').text;
-      expect(text).toContain('In tools that show every page of one file, or one page large to place things on it, the workers keep the file open');
+      expect(text).toContain('In tools that show every page of one file, or one page large to place things on it, and in View PDF, the workers keep the file open');
       expect(text).toContain('In the other tools, the workers keep nothing open between one picture and the next.');
       const preview = section('How long the page holds your file').paragraphs.find((paragraph) => paragraph.includes('temporary address'));
       expect(preview).toBeDefined();
@@ -434,10 +510,10 @@ describe(`the Privacy page, ${draft.label}`, () => {
     const wantedPictureSentences = (tools: readonly Pick<Tool, 'id' | 'nextSteps'>[]) =>
       pictureSentences.filter((_, index) => tools.some((tool) => tool.id === pictureToolIds[index] && tool.nextSteps.length > 0));
     // Tools that give no new file when there is nothing to change, but whose single-file meaning has its own sentence.
-    const ownSentence = new Set(['extract-images', 'compress-to-target']);
-    const changeWords = 'a job gives a new file only when there was something to change, so following a link there can tell GitHub that your file had something to change';
+    const ownSentence = new Set(['extract-images', 'compress-to-target', 'text-to-pdf']);
+    const changeWords = by('a job gives a new file only when there was something to change, so following a link there can tell GitHub that your file had something to change');
     const unlockWords = 'on Remove a password, that it had a password or restrictions.';
-    const linking = 'Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing.';
+    const linking = by('Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing.');
 
     /**
      * What is wrong with the next-steps paragraph for these tools: missing while a tool names a step, kept when none does,
@@ -474,12 +550,17 @@ describe(`the Privacy page, ${draft.label}`, () => {
       expect(target.pages.map((page) => page.name)).toEqual(['Compress PDF to 100 KB', 'Compress PDF to 200 KB', 'Compress PDF to 500 KB', 'Compress PDF to 1 MB', 'Compress PDF to 2 MB']);
     });
 
+    itWhere('text-to-pdf')('says a link on the Text to PDF and Markdown to PDF pages means the file had words that could be written', () => {
+      expect(nextParagraph()).toContain('On Text to PDF and Markdown to PDF, it means your file held words, and only letters the tool can write.');
+      expect(registryTools.find((tool) => tool.id === 'text-to-pdf')?.pages.map((page) => page.name)).toEqual(['Text to PDF', 'Markdown to PDF']);
+    });
+
     it('says the time of the request tells roughly when the job finished', () => {
       expect(nextParagraph()).toContain('from the time of the request, roughly when the job finished');
     });
 
     it('says GitHub can tell "for example through the address", in both paragraphs where Repair PDF is published', () => {
-      expect(nextParagraph()).toContain('GitHub can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file');
+      expect(nextParagraph()).toContain(by('GitHub can tell, for example through the address your browser sends with the request, that a job on that tool page gave one file'));
       if (shows('repair-pdf')) expect(repairParagraph()).toContain('for example through the address your browser sends with the request, on which tool page');
       else expect(repairParagraph()).toBeUndefined();
     });
@@ -508,7 +589,7 @@ describe(`the Privacy page, ${draft.label}`, () => {
       expect(sentence).toBeDefined();
       // Built by the page's own rule, filtered to this build's tools (hold-phase-2-tools, design decision 7).
       const changing = published.filter((tool) => tool.widget?.noSmaller && tool.nextSteps.length > 0 && !ownSentence.has(tool.id));
-      const allNames = ['Compress PDF', 'Crop PDF', 'Resize pages to A4 or Letter', 'Grayscale PDF', 'Repair PDF', 'Flatten PDF', 'Remove a password'];
+      const allNames = ['Compress PDF', 'Crop PDF', 'Resize pages to A4 or Letter', 'Grayscale PDF', 'Repair PDF', 'Flatten PDF', 'Make a scan searchable (OCR)', 'Remove a password'];
       expect(changing.map((tool) => tool.pages[0]!.name).sort()).toEqual(allNames.filter((name) => published.some((tool) => tool.pages[0]!.name === name)).sort());
       for (const tool of changing) expect(sentence).toContain(tool.pages[0]!.name);
       for (const name of allNames.filter((each) => !changing.some((tool) => tool.pages[0]!.name === each))) expect(sentence).not.toContain(name);
@@ -563,7 +644,7 @@ describe(`the Privacy page, ${draft.label}`, () => {
         'whether your file was damaged, waiting for its password or too large to check',
         'whether a job’s file had anything to flatten',
         'It does not depend on how many form fields or comments your file has',
-        'Starting a job tells GitHub that your file was not turned away',
+        by('Starting a job tells GitHub that your file was not turned away'),
         'Nothing of your file is sent',
       ])
         expect(paragraph).toContain(words);
@@ -622,7 +703,7 @@ describe(`the Privacy page, ${draft.label}`, () => {
     it('says what the number of requests for the PDF program can tell, and what starting a job tells', () => {
       const paragraph = section('Who serves the site').paragraphs.find((each) => each.startsWith('On the Fill a form page'));
       expect(paragraph).toBeDefined();
-      for (const words of ['whether your file was damaged, waiting for its password or too large inside to check when you chose it', 'It does not depend on how many form fields your file has', 'Starting a job tells GitHub that your file had a field to fill and that you changed one', 'During a job, the number of requests can also tell GitHub whether the file was turned away before the new file was written', 'Nothing of your file or your answers is sent'])
+      for (const words of ['whether your file was damaged, waiting for its password or too large inside to check when you chose it', 'It does not depend on how many form fields your file has', by('Starting a job tells GitHub that your file had a field to fill and that you changed one'), by('During a job, the number of requests can also tell GitHub whether the file was turned away before the new file was written'), 'Nothing of your file or your answers is sent'])
         expect(paragraph).toContain(words);
     });
   });
@@ -661,6 +742,26 @@ describe(`the Privacy page, ${draft.label}`, () => {
 
     it('says the second worker also reads text', () => {
       expect(section('What happens to your file').text).toContain('To read a PDF, draw its pages or read its text, the tool’s worker starts a second worker');
+    });
+  });
+
+  describeWhere('ocr-pdf')('OCR guard', () => {
+    // add-ocr, design decision 4.
+    it('names OCR as the registry does, and says where the words go', () => {
+      const name = registryTools.find((each) => each.id === 'ocr-pdf')?.pages[0]?.name;
+      const paragraph = section('What happens to your file').paragraphs.find((each) => each.startsWith(name!));
+      expect(paragraph).toBeDefined();
+      for (const words of ['in the tool’s worker', 'language data that come from this site', 'anyone who has the file can find and copy them', 'are not sent anywhere', 'Part of a page hidden by a crop is not read']) expect(paragraph).toContain(words);
+    });
+
+    it('says following a link under the result tells that a page had no text', () => {
+      expect(section('Who serves the site').text).toContain('on Make a scan searchable (OCR), that it had a page with no text on which words were read;');
+    });
+
+    it('says the host can tell which language was picked, and that it does not follow the file', () => {
+      const paragraph = section('Who serves the site').paragraphs.find((each) => each.startsWith('When you make a scan searchable'));
+      expect(paragraph).toContain(by('GitHub can tell which language that was'));
+      expect(paragraph).toContain('the same data is asked for whatever the file holds');
     });
   });
 
@@ -765,10 +866,10 @@ describe(`the Privacy page, ${draft.label}`, () => {
       if (problem) throw new Error(problem);
     });
 
-    it('names exactly the tools that take a new password, and Remove a password', () => {
+    it('names exactly the tools that take a new password or a certificate, and Remove a password', () => {
       // Remove a password (id unlock-pdf) is the one tool whose job is the input file's own password, which every
       // tool asks for when a PDF needs one; it has no option for it, so it is listed by id.
-      const problem = namesProblem(section('Passwords').text, published, ['new-password'], ['unlock-pdf']);
+      const problem = namesProblem(section('Passwords').text, published, ['new-password', 'certificate'], ['unlock-pdf']);
       if (problem) throw new Error(problem);
     });
 

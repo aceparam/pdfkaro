@@ -2,6 +2,7 @@
 // bytes, never fetch, and never touch the page. What they need from outside,
 // such as a PDF library that has to be loaded, comes in through `tools`.
 
+import type { OpenDocument } from './thumbnail';
 import type { FieldCharacterRule, LeftReason, TreeReason, TurnedAwayReason } from '../widget/form-limits';
 
 /**
@@ -104,6 +105,11 @@ export type InspectOutcome =
    * check (fix-page-tree-counts); only an engine whose reading loads qpdf may give it.
    */
   | { kind: 'unsupported'; reason?: 'browser' | TurnedAwayReason | TreeReason }
+  /**
+   * A text file holding characters the tool cannot write (add-text-tools): the first of them, at most five code points,
+   * and how many more kinds there are; only an engine that declares `'characters'` may give it.
+   */
+  | { kind: 'unsupported'; reason: 'characters'; characters: number[]; more: number }
   /** Too large to convert, found from headers before any decoding; only an engine that declares `'too-large'` may give it. */
   | TooLargeOutcome;
 
@@ -122,7 +128,7 @@ export type FileCost = { work: number; decodes: number };
  * `form-fields`: every ready outcome carries the file's form fields and form key, and the engine may turn a file away
  * for a `TurnedAwayReason` (add-form-fields); an engine that does not declare it may give neither.
  */
-export type DeclaredOutcome = 'too-large' | 'unsupported-browser' | 'shared-budget' | 'form-fields';
+export type DeclaredOutcome = 'too-large' | 'unsupported-browser' | 'shared-budget' | 'form-fields' | 'characters';
 
 /**
  * The key of the one internal field a PDF tool's reading adds beside a ready outcome (fix-page-tree-counts, design
@@ -153,12 +159,27 @@ export type PictureOutcome =
   | { kind: 'over-budget'; work: number };
 
 /**
+ * What reading a certificate file gives the page (Sign with a certificate): who it signs as, who gave it, and its dates in
+ * milliseconds with where today falls; or why it cannot be used. Never its key, its password or the certificate itself.
+ */
+export type CertificateOutcome =
+  | { kind: 'ready'; name: string; issuer: string; from: number; until: number; dates: 'current' | 'early' | 'expired' }
+  | { kind: 'needs-password' | 'wrong-password' | 'damaged' | 'unsupported' | 'no-key' | 'not-for-signing' };
+
+/**
  * A library the worker can load for an engine, by name. Each covers one or more keys of `tools`
  * (`toolLibrary` in src/workers/libraries.ts): `'pdfjs'` is PDF.js, its worker, its helper data and the
- * thumbnail step; `'pictureThumbnail'` is the picture thumbnail step. Defined here, beside the engines,
+ * thumbnail step; `'pictureThumbnail'` is the picture thumbnail step; `'ocr'` is Tesseract, without any language's
+ * data, which follows the visitor's choice (add-ocr); `'certificates'` is
+ * node-forge's certificate reader. Defined here, beside the engines,
  * because engines must not import worker code.
  */
-export type LibraryName = 'qpdf' | 'fflate' | 'pdflib' | 'pdfjs' | 'pictureThumbnail';
+export type LibraryName = 'qpdf' | 'fflate' | 'pdflib' | 'pdfjs' | 'pictureThumbnail' | 'ocr' | 'certificates';
+
+/** A page's words for a visitor who cannot see its picture: `cut` at the tool's limit, `unsure` when some may be missing. */
+export type PageWords = { text: string; cut: boolean; unsure: boolean };
+/** `limit` is the most characters given, in UTF-16 units (`maxPageWords` in src/workers/messages.ts). */
+export type PageWordsReader = (doc: Pick<OpenDocument, 'text'>, page: number, limit: number) => Promise<PageWords>;
 
 /** What a file in src/engines/tools/ exports. Its name is the tool's id. */
 export type EngineModule = {
@@ -174,10 +195,11 @@ export type EngineModule = {
   inspect?: Inspector;
   /**
    * How the worker draws this tool's thumbnails. Left out, a file is a PDF drawn by PDF.js;
-   * `'picture'`, a JPG or PNG drawn by the browser's own image decoder (Image to PDF).
+   * `'picture'`, a JPG or PNG drawn by the browser's own image decoder (Image to PDF); `'none'`, a file with
+   * nothing to draw, so no drawing code is fetched for it (Text and Markdown to PDF).
    * Chosen by tool, never by a file's bytes, so a PDF tool never hands a file to the image decoder.
    */
-  thumbnails?: 'picture';
+  thumbnails?: 'picture' | 'none';
   /**
    * Reads a picture chosen for one of the tool's picture options, by its key, before the job: one line,
    * `pictureOutcome` with the tool's rule. Every tool with a picture option exports it (the registry test);
@@ -188,6 +210,8 @@ export type EngineModule = {
    * (`kindPictureRule` and `itemPictureOutcome` in src/engines/item-pictures.ts); left out for a picture option.
    */
   inspectPicture?: (key: string, bytes: Uint8Array, tools: EngineTools, kind?: string) => Promise<PictureOutcome>;
+  /** Reads the certificate file chosen beside the PDF, at the time `now` (Sign with a certificate, the one tool that has one). */
+  inspectCertificate?: (bytes: Uint8Array, password: string | undefined, tools: EngineTools, now: number) => Promise<CertificateOutcome>;
   /**
    * The reading outcomes this engine may give beyond the shared ones. The worker refuses an undeclared one as the
    * engine's failure, so it never needs the registry; the registry test requires the matching words (`tooLarge`,
@@ -200,4 +224,9 @@ export type EngineModule = {
    * inside the engine's own file.
    */
   drawThumbnail?: (file: Uint8Array, box: { width: number; height: number }, tools: EngineTools) => Promise<Uint8Array | 'shared'>;
+  /**
+   * Reads a page's words beside its preview (View PDF, add-picture-tools design decision 5), from the document already
+   * open. Exported exactly by a tool whose words say `viewer` (the registry test); for every other tool nothing is read.
+   */
+  pageWords?: PageWordsReader;
 };

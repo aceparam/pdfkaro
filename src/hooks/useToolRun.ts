@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import type { PictureOutcome, Progress } from '../engines/types';
+import type { PageWords, PictureOutcome, Progress } from '../engines/types';
 import type { PlacementOption, ToolWidgetWords } from '../tools/registry';
 import { chooseFiles, isHeic, looksAccepted, sniffLength } from '../widget/accept';
 import { downloadExtension, outputName, outputType, stem } from '../widget/format';
@@ -11,9 +11,11 @@ import { answersToSend, prepareFormSteps } from '../widget/form-fields';
 import { itemPicturesToSend, jobOptions, picturesToReread, picturesToSend, placedContents, rereadPicture, type NewPasswordField, type NewPasswords } from '../widget/options';
 import { pictureRule, placementRule, type Drawing, type Place } from '../widget/option-values';
 import type { HeldContent } from '../widget/held-content';
+import { maxCertificateFile } from '../widget/item-limits';
 import { orderToSend } from '../widget/order';
 import { turnRules } from '../widget/turns';
 import { toggleRules } from '../widget/toggles';
+import { readReport, type ReportView } from '../widget/report';
 import { addressesShown, emptyQueue, finished, finishedPreview, forget, next, nextPreview, previewKey, started, startedPreview, stop, want, wantPreview, type PreviewAsk } from '../widget/thumbnails';
 import { ToolClient, ToolError, type WorkerLike } from '../workers/client';
 import type { PagePoints } from '../workers/messages';
@@ -32,7 +34,8 @@ function endLingering(): void {
 if (typeof window !== 'undefined') window.addEventListener('pagehide', endLingering);
 import { forgetItemFiles, JobTurn, runJob } from './run-job';
 
-export type ToolRunResult = { url: string; name: string };
+/** The finished download's address and name, and, for a tool whose result the page shows, what it shows of it (add-text-tools). */
+export type ToolRunResult = { url: string; name: string; report?: ReportView };
 
 /**
  * What the page shows of the one file's page preview (add-page-placement): its page; still being drawn, drawn (with its
@@ -43,6 +46,8 @@ export type PreviewState = {
   status: 'waiting' | 'drawn' | 'cannot-show' | 'cannot-read';
   url?: string;
   points?: PagePoints;
+  /** The page's words, for a tool that shows them (View PDF). */
+  words?: PageWords;
 };
 
 export type ToolRun = {
@@ -118,6 +123,12 @@ export type ToolRun = {
    * page-local token, and read in the worker under the item's kind.
    */
   pickItemPicture(key: string, index: number, file: File): Promise<void>;
+  /** Chooses a certificate file for the certificate option `key`, replacing any chosen before with its password. The worker reads it. */
+  pickCertificate(key: string, file: File): Promise<void>;
+  /** Tries a password on the chosen certificate. */
+  submitCertificatePassword(password: string): Promise<void>;
+  /** Forgets the chosen certificate and its password. */
+  removeCertificate(): void;
   start(): Promise<void>;
   cancel(): void;
   backToFiles(): void;
@@ -161,6 +172,12 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   // Each attempt has its own token, so an attempt that ends never clears the mark of a newer read of the same file.
   const picturesInFlight = useRef(new Map<string, { file: Blob }>());
   const pictureTickets = useRef(new Map<string, number>());
+  // The chosen certificate: a copy of its file with no name, and its password once typed. The one place they are held on
+  // the page. Kept through Cancel, a failure and "Choose another file"; forgotten when a job gives its file, by "Start
+  // again", when the last file is removed and on leaving the page. Each pick and each password is a new object, so an
+  // answer for an older one is dropped; `certificateInFlight` is the one the worker is reading.
+  const certificate = useRef<{ key: string; file: Blob; name: string; password?: string } | null>(null);
+  const certificateInFlight = useRef<object | null>(null);
   // Each new password's two fields, by option key: in a state of its own, so the fields redraw as typed, never in
   // the reducer; the ref is kept in step by the one setter, so `start` reads what is typed now. Kept through Cancel,
   // a failure and "Choose another file"; forgotten when a job finishes, by "Start again", when the last file is
@@ -230,7 +247,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const previewSizes = useRef(new Map<string, PagePoints>());
   const previewTicket = useRef(0);
   // A preview drawn but not yet given an address, by the same rule as the thumbnails' (`pendingThumbnails`).
-  const pendingPreview = useRef<{ fileId: string; page: number; token: number; image: Uint8Array; key: string } | null>(null);
+  const pendingPreview = useRef<{ fileId: string; page: number; token: number; image: Uint8Array; key: string; words?: PageWords } | null>(null);
   const forgetPreviewUrl = useCallback(() => {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = null;
@@ -328,13 +345,13 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
           queue.current = finishedPreview(queue.current, ask, 'drawn');
           // Given an address once a render with the list shown is committed (`pendingPreview`).
           if (latest()) {
-            pendingPreview.current = { fileId: ask.fileId, page: ask.page, token: ask.token, image: outcome.image, key };
+            pendingPreview.current = { fileId: ask.fileId, page: ask.page, token: ask.token, image: outcome.image, key, ...(outcome.words ? { words: outcome.words } : {}) };
             setPicturesDue((count) => count + 1);
           }
         } else {
           // Not drawn, or past the time limit: never asked again for this file; items can still be typed when its size is known.
           queue.current = finishedPreview(queue.current, ask, 'failed');
-          if (latest()) setPreview({ page: ask.page, status: points ? 'cannot-show' : 'cannot-read', ...(points ? { points } : {}) });
+          if (latest()) setPreview({ page: ask.page, status: points ? 'cannot-show' : 'cannot-read', ...(points ? { points } : {}), ...(outcome.kind === 'not-drawn' && outcome.words ? { words: outcome.words } : {}) });
         }
         pumpRef.current();
       });
@@ -430,7 +447,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         forgetPreviewUrl();
         const points = previewSizes.current.get(waiting.key);
         previewUrl.current = URL.createObjectURL(new Blob([waiting.image as BlobPart], { type: 'image/png' }));
-        setPreview({ page: waiting.page, status: 'drawn', url: previewUrl.current, ...(points ? { points } : {}) });
+        setPreview({ page: waiting.page, status: 'drawn', url: previewUrl.current, ...(points ? { points } : {}), ...(waiting.words ? { words: waiting.words } : {}) });
       }
       pendingPreview.current = null;
     }
@@ -519,6 +536,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       // and every worker of the page, retired ones included: the visitor's own action.
       if (files.current.size === 0) {
         pictures.current.clear();
+        certificate.current = null;
         forgetNewPasswords();
         client.current?.end();
       } else client.current?.forgetDocument(id);
@@ -773,12 +791,78 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     }
   }, [state.itemPictures, endReplacedRead]);
 
+  // Reads the held certificate in the worker, and shows the answer only if it is still the one held. A read cut short by
+  // the worker being ended is started again while listing, at most twice, as a picture's is (`rereadPicture`).
+  const readCertificate = useCallback(async () => {
+    const held = certificate.current;
+    if (held === null) return;
+    const { name, password } = held;
+    // While a password is tried its field stays, so what was typed is not lost.
+    dispatch({ type: 'certificate-set', entry: password === undefined ? { name, status: 'reading' } : { name, status: 'needs-password', checking: true } });
+    // One read at a time: an older one still running (a slow file) is ended, once the worker's own files have arrived.
+    if (certificateInFlight.current !== null) {
+      certificateInFlight.current = null;
+      await client.current?.endWhenSettled();
+    }
+    for (let tries = 0; certificate.current === held; tries += 1) {
+      certificateInFlight.current = held;
+      try {
+        const outcome = await getClient().inspectCertificate(held.file, password);
+        if (certificate.current !== held) return;
+        if (outcome.kind === 'ready') {
+          const { kind, ...details } = outcome;
+          dispatch({ type: 'certificate-set', entry: { name, status: kind, details } });
+        } else dispatch({ type: 'certificate-set', entry: { name, status: outcome.kind } });
+        return;
+      } catch (error) {
+        if (certificate.current !== held) return;
+        if (error instanceof ToolError && error.kind === 'cancelled') {
+          const step = rereadPicture({ status: 'reading' }, true, tries, stateRef.current.step === 'listing');
+          if (step === 'read-again') continue;
+          if (step === 'damaged') dispatch({ type: 'certificate-set', entry: { name, status: 'damaged' } });
+          return;
+        }
+        dispatch({ type: 'failed', failure: error instanceof ToolError && error.kind !== 'cancelled' ? error.kind : 'engine' });
+        return;
+      } finally {
+        if (certificateInFlight.current === held) certificateInFlight.current = null;
+      }
+    }
+  }, [getClient]);
+
+  const pickCertificate = useCallback(
+    async (key: string, file: File) => {
+      if (stateRef.current.step !== 'listing') return;
+      // No certificate file is this large: it is not read at all.
+      if (file.size > maxCertificateFile) {
+        certificate.current = null;
+        dispatch({ type: 'certificate-set', entry: { name: file.name, status: 'damaged' } });
+        return;
+      }
+      certificate.current = { key, file: file.slice(0, file.size), name: file.name };
+      await readCertificate();
+    },
+    [readCertificate],
+  );
+  const submitCertificatePassword = useCallback(
+    async (password: string) => {
+      if (stateRef.current.step !== 'listing' || certificate.current === null) return;
+      certificate.current = { ...certificate.current, password };
+      await readCertificate();
+    },
+    [readCertificate],
+  );
+  const removeCertificate = useCallback(() => {
+    certificate.current = null;
+    dispatch({ type: 'certificate-set', entry: null });
+  }, []);
+
   // How many pages the one result has: from the toggle kind when it knows (Extract: the pages chosen);
   // else 'sum' adds the inputs up and 'input' is the one input as it was, both the listed total.
   const resultPageCount = useCallback((): number | undefined => {
     const rules = words.itemToggle ? toggleRules[words.itemToggle.kind] : undefined;
     const listed = totals(stateRef.current).pages;
-    if (rules?.resultPages) return rules.resultPages(listed, stateRef.current.marks);
+    if (rules?.resultPages) return rules.resultPages(listed, stateRef.current.marks, stateRef.current.choices);
     return words.resultPages === 'none' ? undefined : listed;
   }, [words.itemToggle, words.resultPages]);
 
@@ -836,6 +920,8 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         // Each shown, ready picture beside the files; a hidden or unready one is not sent.
         pictures: picturesToSend(words.options, stateRef.current.choices, stateRef.current.pictures, pictures.current),
         ...(itemPictures ? { itemPictures } : {}),
+        // The main button waits until it is read, so a held one is a ready one. Its file's name stays here.
+        ...(certificate.current ? { certificate: { key: certificate.current.key, file: certificate.current.file, password: certificate.current.password } } : {}),
         hasNoSmallerWords: words.noSmaller !== undefined,
         forgetNewPasswords,
         // The listed files keep their status; the worker that held them opened was ended with the job, and no
@@ -844,6 +930,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
           // Which files had a password, so "Go back to your file" after the result asks for it again (Fill a form, stage 2 UX).
           forgottenPasswords.current = new Set(passwords.current.keys());
           passwords.current.clear();
+          if (certificate.current !== null) removeCertificate();
         },
       });
       if (outcome.kind === 'cancelled') return;
@@ -866,6 +953,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       // outputs are pictures of either kind, what the one picture holds (the worker has checked it is one).
       const named = downloadExtension(extension, output, zipped);
       if (named === undefined) throw new ToolError('engine');
+      const report = words.showsReport ? readReport(output) : undefined;
       const blob = new Blob([output as BlobPart], { type: outputType(named) });
       const name = outputName(inputs[0]!.name, words.outputSuffix, named);
       const url = URL.createObjectURL(blob);
@@ -877,7 +965,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
         return;
       }
       resultUrl.current = url;
-      setResult({ url, name });
+      setResult({ url, name, ...(report ? { report } : {}) });
       dispatch({
         type: 'finished',
         result: {
@@ -894,7 +982,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
       if (error instanceof ToolError && error.kind === 'cancelled') return;
       dispatch({ type: 'failed', failure: error instanceof ToolError && error.kind !== 'cancelled' ? error.kind : 'engine' });
     }
-  }, [getClient, onProgress, releaseResult, forgetDrawing, forgetNewPasswords, words.outputSuffix, words.outputs, words.partSuffix, words.outputExtension, words.noSmaller, words.resultWas, words.options, preset, jobOption, resultPageCount]);
+  }, [getClient, onProgress, releaseResult, forgetDrawing, forgetNewPasswords, removeCertificate, words.outputSuffix, words.outputs, words.partSuffix, words.outputExtension, words.noSmaller, words.resultWas, words.showsReport, words.options, preset, jobOption, resultPageCount]);
 
   const toggleMark = useCallback((page: number) => dispatch({ type: 'toggled', page }), []);
   const movePage = useCallback((page: number, to: number) => dispatch({ type: 'page-moved', page, to }), []);
@@ -939,6 +1027,7 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
   const backToFiles = useCallback(() => {
     const unread = stateRef.current.files.filter((file) => file.status === 'reading' || file.checking).map((file) => file.id);
     const unreadPictures = picturesToReread(stateRef.current);
+    const unreadCertificate = stateRef.current.certificate?.status === 'reading' || stateRef.current.certificate?.checking === true;
     // Back from a result: a file whose own password was forgotten when the job gave its file asks for it again.
     const again = stateRef.current.step === 'done' ? stateRef.current.files.filter((file) => forgottenPasswords.current.has(file.id)).map((file) => file.id) : [];
     forgottenPasswords.current = new Set();
@@ -947,8 +1036,10 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     void (async () => {
       for (const id of unread) await inspect(id);
       await rereadPictures(unreadPictures);
+      // The state may not be listing again yet, so what a failure left unread is read again whatever the step shows.
+      if (unreadCertificate) await readCertificate();
     })();
-  }, [inspect, rereadPictures]);
+  }, [inspect, rereadPictures, readCertificate]);
 
   // Forgets everything and ends every worker: "Start again" and leaving the page. On unmount alone (the picker came
   // back after a wrong-kind pick), a retired worker still finishing its set is left to finish (`lingering`).
@@ -970,6 +1061,8 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     inspectTickets.current.clear();
     pictures.current.clear();
     picturesInFlight.current.clear();
+    certificate.current = null;
+    certificateInFlight.current = null;
     forgetNewPasswords();
     for (const url of thumbnailUrls.current.values()) URL.revokeObjectURL(url);
     thumbnailUrls.current.clear();
@@ -996,5 +1089,5 @@ export function useToolRun({ toolId, accepts, words, preset, createWorker, onPro
     };
   }, [clear]);
 
-  return { state, result, thumbnails, showThumbnail, addFiles, waiting, removeWaiting, submitPassword, removeFile, moveFile, toggleMark, movePage, turnPage, turnAll, showMore, setAnswer, showMoreFields, setOption, setDrawing, setPlacement, preview, askPreview, failLoad, newPasswords, setNewPassword, pickPicture, pickItemPicture, start, cancel, backToFiles, clear };
+  return { state, result, thumbnails, showThumbnail, addFiles, waiting, removeWaiting, submitPassword, removeFile, moveFile, toggleMark, movePage, turnPage, turnAll, showMore, setAnswer, showMoreFields, setOption, setDrawing, setPlacement, preview, askPreview, failLoad, newPasswords, setNewPassword, pickPicture, pickItemPicture, pickCertificate, submitCertificatePassword, removeCertificate, start, cancel, backToFiles, clear };
 }

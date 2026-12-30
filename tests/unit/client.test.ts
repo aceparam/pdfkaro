@@ -147,6 +147,29 @@ describe('the tool client', () => {
   });
 });
 
+describe('a certificate chosen to sign with', () => {
+  const p12 = new Blob(['0']);
+
+  it('is read as a Blob with its password, answers with its outcome, and goes with a run only when there is one', async () => {
+    const { client, workers } = setup();
+    const asked = client.inspectCertificate(p12, 'x');
+    const sent = workers[0]?.sent[0];
+    expect(sent).toMatchObject({ type: 'inspect-certificate', password: 'x' });
+    expect(sent?.type === 'inspect-certificate' && sent.file).toBe(p12);
+    workers[0]?.reply({ type: 'certificate-inspected', requestId: sent?.requestId, outcome: { kind: 'wrong-password' } });
+    await expect(asked).resolves.toEqual({ kind: 'wrong-password' });
+    for (const certificate of [{ key: 'certificate', file: p12, password: 'x' }, undefined]) {
+      const again = setup();
+      const job = again.client.run([file], [undefined], {}, () => {}, undefined, undefined, undefined, certificate);
+      const message = again.workers[0]?.sent[0];
+      expect(message?.type === 'run' && message.certificate).toEqual(certificate);
+      expect(message && 'certificate' in message).toBe(certificate !== undefined);
+      again.client.end();
+      await expect(job).rejects.toMatchObject({ kind: 'cancelled' });
+    }
+  });
+});
+
 describe('a picture chosen for an option', () => {
   const picture = new File(['\x89PNG'], 'signature.png');
 

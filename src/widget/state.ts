@@ -2,7 +2,7 @@
 // shows: names, sizes, counts and statuses. It never holds a file's bytes or a
 // password; those stay in memory inside useToolRun.
 
-import type { FileCost, InspectOutcome, PictureOutcome, Progress, TurnedAwayReason } from '../engines/types';
+import type { CertificateOutcome, FileCost, InspectOutcome, PictureOutcome, Progress, TurnedAwayReason } from '../engines/types';
 import { overSharedBudget } from './budget';
 import type { Answer } from './form-answers';
 import { prepareForm, type AnswerLengths, type Answers, type PreparedForm } from './form-fields';
@@ -51,6 +51,8 @@ export type FileEntry = {
   turnedAway?: TurnedAwayReason;
   /** For an `unsupported` PDF too large inside to check its page tree (fix-page-tree-counts): the shared words, no Repair link. */
   tooManyParts?: true;
+  /** For an `unsupported` text file: the first characters the tool cannot write, and how many more kinds (add-text-tools). */
+  characters?: { points: number[]; more: number };
 };
 
 export type Step = 'empty' | 'listing' | 'working' | 'done' | 'failed';
@@ -95,6 +97,15 @@ export type PictureStatus = 'reading' | 'ready' | 'damaged' | 'unsupported' | 'o
 
 /** A picture chosen for an option: what the screen shows, never its bytes. `pixels` once it is ready. */
 export type PictureEntry = { name: string; size: number; pixels?: number; status: PictureStatus };
+
+/** What reading a certificate file gave: who it signs as, and its dates (add-certificate-signing). */
+export type CertificateDetails = Omit<Extract<CertificateOutcome, { kind: 'ready' }>, 'kind'>;
+
+/**
+ * The certificate file chosen for a tool's certificate option: its name and what the screen shows of it, never its bytes
+ * or its password, which useToolRun holds beside the files. `checking`: a password was typed and is being tried.
+ */
+export type CertificateEntry = { name: string; status: 'reading' | CertificateOutcome['kind']; checking?: boolean; details?: CertificateDetails };
 
 /**
  * A picture chosen for a placed item (add-placement-pictures, design decision 2), by its page-local token: its
@@ -196,6 +207,8 @@ export type State = {
    * which useToolRun holds beside the files. Kept and cleared as `choices` are. Never written to storage or the address.
    */
   pictures: Readonly<Record<string, PictureEntry>>;
+  /** The certificate option's chosen file (Sign with a certificate). Kept and cleared as `pictures` is, and cleared when a job gives a file. */
+  certificate: CertificateEntry | null;
   /**
    * Each placed item's picture, by its token (add-placement-pictures): kept and cleared exactly with the items whose
    * contents name the tokens, never its bytes. Never written to storage or the address.
@@ -268,6 +281,8 @@ export type Action =
   /** A picture was picked for an option: `reading` while the worker reads it, or `refused` when the page turned it away for its type. */
   | { type: 'picture-chosen'; key: string; name: string; size: number; status: 'reading' | 'refused' }
   | { type: 'picture-read'; key: string; outcome: PictureOutcome }
+  /** The chosen certificate's entry as useToolRun now has it, while listing; null forgets it, at any step. */
+  | { type: 'certificate-set'; entry: CertificateEntry | null }
   /** The visitor changed field `field` of the listed form (from 0). */
   /** `length`: the answer's `longAnswerLength`, counted once by the page, when it has one. */
   | { type: 'answer-set'; field: number; value: Answer; length?: number }
@@ -292,6 +307,7 @@ export const initialState: State = {
   turns: null,
   choices: {},
   pictures: {},
+  certificate: null,
   itemPictures: {},
   form: null,
   answers: {},
@@ -338,7 +354,7 @@ function step(state: State, action: Action): State {
       const added = action.files.map((file): FileEntry => ({ ...file, status: 'reading' }));
       // A new file starts its page marks, order and turns afresh, but keeps what the options show and the pictures chosen,
       // all but a placement's items, which name the pages of the file it replaces.
-      return { ...initialState, step: 'listing', files: [...state.files, ...added], refused: [], refusedHeic: [], choices: withoutPlaces(state.choices), pictures: state.pictures, itemPictures: state.itemPictures };
+      return { ...initialState, step: 'listing', files: [...state.files, ...added], refused: [], refusedHeic: [], choices: withoutPlaces(state.choices), pictures: state.pictures, certificate: state.certificate, itemPictures: state.itemPictures };
     }
     case 'refused':
       return { ...state, refused: action.names, refusedHeic: action.names.map((_, index) => action.heic?.[index] === true) };
@@ -354,7 +370,7 @@ function step(state: State, action: Action): State {
       const files = state.files.map((file): FileEntry => {
         if (file.id !== action.id) return file;
         return {
-          ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', 'tooManyParts', ...(outcome.kind === 'wrong-password' ? [] : (['askedAgain'] as const))]),
+          ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', 'tooManyParts', 'characters', ...(outcome.kind === 'wrong-password' ? [] : (['askedAgain'] as const))]),
           status: statusFor[outcome.kind],
           checking: false,
           pages: outcome.kind === 'ready' ? outcome.pages : file.pages,
@@ -364,6 +380,7 @@ function step(state: State, action: Action): State {
           ...(outcome.kind === 'unsupported' && outcome.reason === 'browser' ? { browser: true as const } : {}),
           ...(turnedAway ? { turnedAway } : {}),
           ...(outcome.kind === 'unsupported' && isOneOf(treeReasons, outcome.reason) ? { tooManyParts: true as const } : {}),
+          ...(outcome.kind === 'unsupported' && outcome.reason === 'characters' ? { characters: { points: outcome.characters, more: outcome.more } } : {}),
         };
       });
       // The same form read again (its password typed again after a result): its answers and the batch shown are kept.
@@ -444,7 +461,7 @@ function step(state: State, action: Action): State {
       const at = action.file - 1;
       // A number that does not name a listed file: the failure sentence instead.
       if (!Number.isSafeInteger(action.file) || at < 0 || at >= state.files.length) return { ...state, step: 'failed', progress: null, failure: 'file-damaged' };
-      const files = state.files.map((file, index): FileEntry => (index === at ? { ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', 'tooManyParts']), status: 'damaged', checking: false } : file));
+      const files = state.files.map((file, index): FileEntry => (index === at ? { ...without(file, ['tooLarge', 'browser', 'cost', 'shared', 'turnedAway', 'tooManyParts', 'characters']), status: 'damaged', checking: false } : file));
       return { ...state, step: 'listing', progress: null, fraction: 0, failure: null, failedPage: null, failedLimit: null, result: null, files: withBudget(files) };
     }
     case 'back-to-files':
@@ -540,6 +557,8 @@ function step(state: State, action: Action): State {
             { name: entry.name, size: entry.size, status: action.outcome.kind };
       return { ...state, pictures: { ...state.pictures, [action.key]: read } };
     }
+    case 'certificate-set':
+      return action.entry !== null && state.step !== 'listing' ? state : { ...state, certificate: action.entry };
     case 'answer-set': {
       const form = state.form;
       if (state.step !== 'listing' || !form || !Number.isInteger(action.field) || action.field < 0 || action.field >= form.fields.length) return state;

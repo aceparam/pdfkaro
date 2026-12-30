@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withPolicy } from './scripts/csp.mjs';
 import { pdfkaroGuardedPdfjs } from './scripts/pdfjs-guard-plugin.mjs';
+import { addOffline, offlineMode } from './scripts/offline.mjs';
 import { harnessGuard, harnessReport, reportProblems } from './scripts/harness-guard.mjs';
 import { allToolsOrigin, defaultOrigin, isSiteBase, isSiteOrigin } from './src/site.ts';
 
@@ -32,6 +33,11 @@ if (!isSiteBase(base)) {
   throw new Error(`SITE_BASE must be "/" or a plain path such as "/pdfkaro", not "${base}".`);
 }
 
+// Who serves the build (npm run build:cloudflare, add-cloudflare-pages-target): it changes what the Privacy page says of
+// the host, and nothing else. A build for Cloudflare is at the root of its address, never the preview or the harness. It
+// may hold every tool, but only scripts/build-cloudflare.mjs --all-tools asks for that; it refuses the flag set by hand.
+const host = checkedHost(process.env.PDFKARO_HOST, { harness, base });
+
 // The origin goes in front of every absolute address the site writes: canonical tags,
 // social tags, the JSON-LD, the sitemap and robots.txt. With no setting it is the local
 // preview address, so no build names a domain the owner has not given.
@@ -42,10 +48,21 @@ if (!isSiteOrigin(origin)) {
   );
 }
 
-/** The build flags as Vite defines them: each a boolean written as JSON, under a name outside import.meta.env. */
-export function buildFlags(harness, allTools) {
+/** The host from PDFKARO_HOST: GitHub Pages when unset, or "cloudflare" for a build at the root. Anything else stops the build. */
+export function checkedHost(value, { harness, base }) {
+  if (value === undefined) return 'github';
+  if (value !== 'cloudflare') throw new Error(`PDFKARO_HOST must be unset or "cloudflare", not "${value}".`);
+  if (harness || base !== '/') {
+    throw new Error('PDFKARO_HOST=cloudflare builds the site at the root of its address: unset PDFKARO_HARNESS and SITE_BASE.');
+  }
+  return value;
+}
+
+/** The build flags as Vite defines them: two booleans and the checked host, written as JSON, under names outside import.meta.env. */
+export function buildFlags(harness, allTools, host = 'github') {
   if (typeof harness !== 'boolean' || typeof allTools !== 'boolean') throw new Error('The build flags must be booleans.');
-  return { __PDFKARO_HARNESS__: JSON.stringify(harness), __PDFKARO_ALL_TOOLS__: JSON.stringify(allTools) };
+  if (host !== 'github' && host !== 'cloudflare') throw new Error('The host must be one of the two the site has words for.');
+  return { __PDFKARO_HARNESS__: JSON.stringify(harness), __PDFKARO_ALL_TOOLS__: JSON.stringify(allTools), __PDFKARO_HOST__: JSON.stringify(host) };
 }
 
 // Every built page gets its Content Security Policy as a meta tag, straight
@@ -90,11 +107,35 @@ function harnessPages() {
 }
 const guardMode = harness ? 'report' : 'guard';
 
+/**
+ * Tesseract's script names Node's own modules for when it runs there (add-ocr). Vite would answer them with one empty
+ * module shared with qpdf's script, so every PDF tool would fetch one more file; this answers them with an empty module
+ * of Tesseract's own, which stays inside its file.
+ */
+function tesseractWithoutNode() {
+  const empty = '\0pdfkaro-no-node-for-tesseract';
+  return {
+    name: 'pdfkaro-tesseract-without-node',
+    enforce: 'pre',
+    resolveId: (source, importer) => (['fs', 'crypto', 'path'].includes(source) && importer?.replaceAll('\\', '/').includes('/tesseract.js-core/') ? empty : null),
+    load: (id) => (id === empty ? 'export default {};' : null),
+  };
+}
+
 /** Whether a page chunk holds the file picker (stage 2, A1). */
 const holdsPicker = (ids) => (ids ?? []).some((id) => id.replaceAll('\\', '/').endsWith('/src/components/FilePicker/FilePicker.tsx'));
 // The bundler's own name for that chunk, recorded as it is named, so its stylesheet (named after the chunk) keeps the
 // picker's name too.
 const pickerChunkNames = new Set();
+
+// Offline support (add-offline-support): off unless PDFKARO_OFFLINE is "on" or "remove". It runs before the policy step,
+// and its script is a file of the site's own, so every page keeps the same policy.
+const offline = offlineMode(process.env.PDFKARO_OFFLINE);
+if (offline !== 'off' && harness) throw new Error('PDFKARO_OFFLINE cannot be set for the harness build.');
+const offlineFiles = () => ({
+  name: 'pdfkaro-offline',
+  hooks: { 'astro:build:done': ({ dir }) => addOffline(fileURLToPath(dir), base, offline) },
+});
 
 // Static HTML, one file per page, so /merge-pdf is served with no trailing slash.
 export default defineConfig({
@@ -120,7 +161,7 @@ export default defineConfig({
     // The full test build's flag (hold-phase-2-tools), a constant too; read only by src/tools/published.ts at build time.
     // Both named outside import.meta.env, so Astro's env plugin can never put a .env file's text in their place past the
     // checks above (stage 2 security); tests/unit/build-flags.test.ts holds them to booleans.
-    define: buildFlags(harness, allTools),
+    define: buildFlags(harness, allTools, host),
     // Workers are ES modules, so each tool's engine stays its own file and is
     // fetched only when that tool runs.
     // PDF.js's worker is shipped with PDFkaro's bounds added (scripts/pdfjs-guard-plugin.mjs). The tool worker imports it,
@@ -130,7 +171,7 @@ export default defineConfig({
     plugins: [pdfkaroGuardedPdfjs({ mode: 'serve' }), harnessGuard({ mode: guardMode, bundle: 'page' })],
     worker: {
       format: 'es',
-      plugins: () => [pdfkaroGuardedPdfjs({ mode: 'build' }), harnessGuard({ mode: guardMode, bundle: 'worker' })],
+      plugins: () => [tesseractWithoutNode(), pdfkaroGuardedPdfjs({ mode: 'build' }), harnessGuard({ mode: guardMode, bundle: 'worker' })],
       rollupOptions: {
         output: {
           // fflate's file is called browser.js; it is named for what it is, so the page-weight and
@@ -175,11 +216,15 @@ export default defineConfig({
       },
     },
     // PDF.js's Type 1 fonts and decoders, bundled as data for thumbnails (src/workers/pdfjs-data.ts).
-    assetsInclude: ['**/*.pfb', '**/*.wasm'],
+    assetsInclude: ['**/*.pfb', '**/*.wasm', '**/*.gz'],
   },
-  integrations: [react(), cspMeta(), ...(harness ? [harnessPages()] : [])],
+  integrations: [react(), offlineFiles(), cspMeta(), ...(harness ? [harnessPages()] : [])],
   // The harness build writes to its own folder, so it never empties dist/ under a running server.
   ...(harness ? { outDir: './dist-harness' } : {}),
   // The full test build writes to its own folder too.
   ...(allTools ? { outDir: './dist-all' } : {}),
+  // A build with offline support writes to its own folder, unless it is the one for Cloudflare, below.
+  ...(offline !== 'off' ? { outDir: './dist-offline' } : {}),
+  // And the build for Cloudflare.
+  ...(host === 'cloudflare' ? { outDir: './dist-cloudflare' } : {}),
 });

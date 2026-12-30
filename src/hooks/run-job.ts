@@ -7,7 +7,7 @@
 import type { Progress } from '../engines/types';
 import { finishedAs, type FailureKind } from '../widget/state';
 import { ToolError, type RunResult } from '../workers/client';
-import type { ItemPictures, ZipNaming } from '../workers/messages';
+import type { CertificateChoice, ItemPictures, ZipNaming } from '../workers/messages';
 
 /** What a job ended with: one output (a file or a zip of `parts` files), no new file, a failure, or Cancel. */
 export type JobOutcome =
@@ -19,7 +19,7 @@ export type JobOutcome =
 export type Job = {
   /** The page's client, or a made-up one in a test. */
   client: {
-    run(files: Blob[], passwords: (string | undefined)[], options: Record<string, unknown>, onProgress: (progress: Progress) => void, zip?: ZipNaming, pictures?: Record<string, Blob>, itemPictures?: ItemPictures): Promise<RunResult>;
+    run(files: Blob[], passwords: (string | undefined)[], options: Record<string, unknown>, onProgress: (progress: Progress) => void, zip?: ZipNaming, pictures?: Record<string, Blob>, itemPictures?: ItemPictures, certificate?: CertificateChoice): Promise<RunResult>;
   };
   inputs: Blob[];
   /** Each input's own password, in order. */
@@ -30,13 +30,15 @@ export type Job = {
   pictures?: Record<string, Blob>;
   /** The placed items' pictures (add-placement-pictures), sent by reference beside the files. */
   itemPictures?: ItemPictures;
+  /** The certificate file chosen for the tool, with its password (add-certificate-signing). */
+  certificate?: CertificateChoice;
   /** Whether the tool has words for a job that gives no new file (`noSmaller`). */
   hasNoSmallerWords: boolean;
   onProgress(progress: Progress): void;
   /** Forgets every new password the page holds. Called here, as soon as the job has finished with a file or with no new file. */
   forgetNewPasswords(): void;
   /**
-   * Forgets every input file's own password the page holds, at the same moment: no result screen can use them
+   * Forgets every input file's own password the page holds, and a certificate file with its password, at the same moment: no result screen can use them
    * (none goes back to the files), and "Start again" would forget them anyway.
    */
   forgetInputPasswords(): void;
@@ -50,7 +52,7 @@ export type Job = {
  */
 export async function runJob(job: Job): Promise<JobOutcome> {
   try {
-    const { outputs, parts, kept } = await job.client.run(job.inputs, job.passwords, job.options, job.onProgress, job.zip, job.pictures, job.itemPictures);
+    const { outputs, parts, kept } = await job.client.run(job.inputs, job.passwords, job.options, job.onProgress, job.zip, job.pictures, job.itemPictures, job.certificate);
     const output = outputs[0];
     // No file is "no smaller", for a tool with words for it; for any other tool, the engine's failure.
     const shown = finishedAs(output !== undefined, job.hasNoSmallerWords);

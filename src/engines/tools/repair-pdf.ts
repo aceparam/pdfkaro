@@ -739,7 +739,8 @@ export function makeInspect(given: Limits = limits): Inspector {
     // A stream qpdf's write of pdf-lib's bytes would unpack past the file's budgets (bound-stream-unpacking).
     if (read.kind === 'read' && (await pdflibRepacked(lib, read.doc, file.length, tools)) === 'packed') return { kind: 'unsupported', reason: 'too-many-parts' };
     if (read.kind === 'read') return read.pages > 0 ? { kind: 'ready', pages: read.pages } : { kind: 'damaged' };
-    return { kind: read.kind };
+    if (read.kind === 'unsupported') return { kind: 'unsupported' };
+    return read.kind === 'needs-password' ? { kind: 'needs-password' } : read.kind === 'wrong-password' ? { kind: 'wrong-password' } : { kind: 'damaged' };
   };
 }
 

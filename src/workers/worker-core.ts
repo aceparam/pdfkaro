@@ -1,7 +1,8 @@
 // What the tool worker does with each message, kept apart from the worker's
 // own globals so that it can be tested in Node with a made-up engine.
 
-import type { EngineModule, EngineTools, InspectOutcome, LibraryName, WalkedPagesKey } from '../engines/types';
+import type { EngineModule, EngineTools, InspectOutcome, LibraryName, PageWords, WalkedPagesKey } from '../engines/types';
+import type { OpenDocument } from '../engines/thumbnail';
 import type { FailureKind } from '../widget/state';
 import { partName, pictureExtension } from '../widget/format';
 import { isOneOf, treeReasons } from '../widget/form-limits';
@@ -9,7 +10,7 @@ import { itemPicturesHoldLimit } from '../widget/item-limits';
 import { outOfMemory } from '../widget/memory';
 import { fitsInOneZip, TooBigForZip } from '../widget/zip-limits';
 import { drawSet, inOrder, libraryOf } from './libraries';
-import { fieldMessages, fieldsPerMessage, isInspectOutcome, isPagePoints, isToWorker, settleHoldMs, type FromWorker, type PagePoints, type ThumbnailBox } from './messages';
+import { fieldMessages, fieldsPerMessage, isCertificateOutcome, isInspectOutcome, isPagePoints, isToWorker, maxPageWords, settleHoldMs, type FromWorker, type PagePoints, type ThumbnailBox } from './messages';
 
 /** A document kept open so that several pages can be drawn without reading the file again. */
 export type KeptDocument = {
@@ -21,6 +22,8 @@ export type KeptDocument = {
   size?(page: number): Promise<{ width: number; height: number }>;
   /** A page drawn at a preview's size, with PDF.js's canvases held to four times the preview's pixels. Left out as `size` is. */
   preview?(page: number, box: ThumbnailBox): Promise<Uint8Array>;
+  /** A page's text, for a tool whose engine reads its words (View PDF). Left out as `size` is. */
+  text?: OpenDocument['text'];
   /**
    * A PDF's page count and each page's object (`N G R`), as PDF.js found them, compared with the page-tree check's walk
    * (fix-page-tree-counts, design decision 5). Left out by a picture tool's document.
@@ -56,7 +59,8 @@ export type WorkerDeps = {
 };
 
 
-class EngineLoadError extends Error {}
+/** A part of the site could not be loaded: the page says to check the connection and try again. */
+export class EngineLoadError extends Error {}
 /** The job's item pictures cannot be held: past the hold limit, or the browser ran out of memory reading them. */
 class OutOfMemory extends Error {}
 
@@ -132,6 +136,7 @@ export function declared(engine: Pick<EngineModule, 'outcomes'> & Partial<Pick<E
   const form = engine.outcomes?.includes('form-fields') === true;
   // A file too large inside to check its page tree (fix-page-tree-counts): only from an engine whose reading loads qpdf,
   // the one program that lists the tree. Not a form reason: the form gate below stays on `turnedAwayReasons`.
+  if (outcome.kind === 'unsupported' && outcome.reason === 'characters') return engine.outcomes?.includes('characters') === true;
   if (outcome.kind === 'unsupported' && isOneOf(treeReasons, outcome.reason)) return engine.loads?.read.includes('qpdf') === true;
   if (outcome.kind === 'ready' && Object.hasOwn(outcome, 'fields') !== form) return false;
   if (outcome.kind === 'too-large') return engine.outcomes?.includes('too-large') === true;
@@ -410,6 +415,7 @@ export function createHandler(deps: WorkerDeps) {
       // A preview never fails the tool: any problem gives no picture, and a page whose size cannot be read gives no size.
       let image: Uint8Array | null = null;
       let points: PagePoints | null = null;
+      let words: PageWords | undefined;
       waitingThumbnails.add(requestId);
       previewRequests.add(requestId);
       try {
@@ -436,9 +442,12 @@ export function createHandler(deps: WorkerDeps) {
             // Said before drawing, so a drawing the page ends at its time limit still leaves the page its size.
             deps.post({ type: 'preview-size', requestId, points });
             image = await doc.preview(data.page, data.box).catch(() => null);
+            // The page's words, from the same document; a page whose words cannot be read keeps its picture.
+            if (engine.pageWords && doc.text) words = await engine.pageWords({ text: doc.text }, data.page, maxPageWords).catch(() => undefined);
           });
           if (refused()) {
             image = null;
+            words = undefined;
             points = null;
           }
         }
@@ -450,11 +459,11 @@ export function createHandler(deps: WorkerDeps) {
       }
       const picture = image as Uint8Array | null;
       if (!picture) {
-        deps.post({ type: 'preview', requestId, image: null, points });
+        deps.post({ type: 'preview', requestId, image: null, points, ...(words ? { words } : {}) });
         return;
       }
       const moved = ownBuffers([picture]);
-      deps.post({ type: 'preview', requestId, image: moved.outputs[0]!, points }, moved.transfer);
+      deps.post({ type: 'preview', requestId, image: moved.outputs[0]!, points, ...(words ? { words } : {}) }, moved.transfer);
       return;
     }
     if (data.type === 'thumbnail') {
@@ -470,7 +479,8 @@ export function createHandler(deps: WorkerDeps) {
         // An engine that draws its own files' thumbnails (WebP and TIFF to PDF) is asked first, inside its own file;
         // it hands a JPG or PNG on to the shared drawer. A drawing of its own that asked for what the engine did not
         // declare gives no thumbnail, never the shared drawer's (stage 2).
-        let ownImage: Uint8Array | 'shared' | null = 'shared';
+        // A tool whose files have no pages to draw (Text and Markdown to PDF) gives none.
+        let ownImage: Uint8Array | 'shared' | null = engine?.thumbnails === 'none' ? null : 'shared';
         if (engine?.drawThumbnail) {
           const drawThumbnail = engine.drawThumbnail;
           const own = gated([...engine.loads.read, ...drawSet(engine)]);
@@ -542,6 +552,14 @@ export function createHandler(deps: WorkerDeps) {
         deps.post({ type: 'picture-inspected', requestId, outcome });
         return;
       }
+      if (data.type === 'inspect-certificate') {
+        // A tool with no certificate reader calls every certificate file damaged, so nothing unread is ever called ready.
+        const inspectCertificate = engine.inspectCertificate;
+        const outcome = inspectCertificate ? await guarded(async () => inspectCertificate(await bytesOf(data.file), data.password, tools, Date.now())) : { kind: 'damaged' as const };
+        if (!isCertificateOutcome(outcome)) throw new Error('The engine gave an outcome of the wrong shape.');
+        deps.post({ type: 'certificate-inspected', requestId, outcome });
+        return;
+      }
       if (data.type === 'inspect') {
         const inspect = engine.inspect;
         // A tool with no reader of its own is ready with 0 pages; a form engine must read, so for it that is a failure below.
@@ -597,13 +615,16 @@ export function createHandler(deps: WorkerDeps) {
         }
         pictureBytes[data.itemPictures.key] = data.itemPictures.files.map((entry) => (entry === null ? null : read.get(entry)!));
       }
+      // The certificate's bytes and its password go to the engine together, under the option's key.
+      const { certificate } = data;
+      const signing = certificate ? { [certificate.key]: { bytes: await bytesOf(certificate.file), password: certificate.password } } : {};
       let outputs: Uint8Array[];
       // The kept note is remembered for this job's `done`, never posted as progress (bound-stream-unpacking).
       let kept = false;
       try {
         outputs = await engine.run(
           files,
-          { ...data.options, ...pictureBytes, passwords: data.passwords },
+          { ...data.options, ...pictureBytes, ...signing, passwords: data.passwords },
           (signal) => {
             if (signal.stage === 'kept') kept = true;
             else deps.post({ type: 'progress', requestId, progress: signal });

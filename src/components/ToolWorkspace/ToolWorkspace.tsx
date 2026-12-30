@@ -7,10 +7,13 @@ import { createToolWorker } from '../../hooks/tool-worker';
 import { useFileDrop } from '../../hooks/useFileDrop';
 import { useToolRun } from '../../hooks/useToolRun';
 import { fileCount, formatSize, number, pageCount, progressLine, resultDetail, resultNotesFor, showMoreLabel, shownAnnouncement } from '../../widget/format';
-import { browserNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, unsupportedRow, workingLine } from '../../widget/failures';
+import { browserNotice, charactersNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, rowWords, tooLargeNotice, unreadableNotice, unsupportedRow, workingLine } from '../../widget/failures';
 import { gridItems, pageOf } from '../../widget/items';
 import { nextStepsFor } from '../../widget/next-steps';
 import {
+  certificateLine,
+  certificateNotice,
+  certificateProblem,
   chosenPicture,
   chosenValue,
   drawnLines,
@@ -110,12 +113,24 @@ const noHold = () => {};
 /** A page with no next steps (the harness page): one empty list, so the default never changes between renders. */
 const noNextSteps: NextStepItem[] = [];
 type Placer = typeof import('../PagePlacer/PagePlacer').PagePlacer;
+/** What the certificate field offers in the system's chooser: by extension too, as few systems know the type. */
+const certificateTypes = ['.p12', '.pfx', 'application/x-pkcs12'];
+/** By the certificate's password field, and said, after a wrong one. */
+const wrongCertificatePassword = 'That password did not open the certificate. Check it and try again.';
+
 /** A placed item's picture field (add-placement-pictures): its own chunk and stylesheet, fetched with the placer's by a tool whose placement has a kind that holds a picture. */
 const slotLoad = loadOnce(async () => {
   const module = await import('../ItemPictureSlot/ItemPictureSlot');
   await linkStylesheet(module.slotStylesheet);
   return module;
 });
+/** The page viewer (View PDF, add-picture-tools design decision 5): its own chunk and stylesheet, fetched at the pick by a tool whose words say `viewer`. */
+const viewerLoad = loadOnce(async () => {
+  const module = await import('../PageViewer/PageViewer');
+  await linkStylesheet(module.viewerStylesheet);
+  return module;
+});
+type Viewer = typeof import('../PageViewer/PageViewer').PageViewer;
 type SlotModule = typeof import('../ItemPictureSlot/ItemPictureSlot');
 
 /** The id of a placed item's words field, from the placement's own id and the item's index (add-placement-contents). */
@@ -145,7 +160,7 @@ const drawFirst = 30;
 const drawStep = 100;
 
 /** The row words a tool gives its own refusals: too large, and a browser that cannot read a file (WebP and TIFF to PDF). */
-type RowWords = { unsupportedHeading?: string; tooLarge?: string; browserCannot?: string };
+type RowWords = { damagedHeading?: string; unsupportedHeading?: string; tooLarge?: string; browserCannot?: string };
 
 /**
  * What a file's row says beside its name. `listPages: false` leaves the page count out, for a tool whose every file is
@@ -169,7 +184,7 @@ function detailFor(file: FileEntry, listPages: boolean | 'when-several' = true, 
     case 'wrong-password':
       return 'Needs a password';
     case 'damaged':
-      return 'Damaged and cannot be read';
+      return own.damagedHeading ? rowWords(own.damagedHeading) : 'Damaged and cannot be read';
     case 'unsupported':
       return unsupportedRow(file, own);
   }
@@ -210,8 +225,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const run = useToolRun({ toolId, accepts, words, preset, createWorker: createToolWorker, onProgress: announceProgress });
   const listPagesSetting: boolean | 'when-several' = words.listPages === 'when-several' ? 'when-several' : words.listPages !== false;
   const rowOwn: RowWords = useMemo(
-    () => ({ unsupportedHeading: words.unsupportedHeading, tooLarge: words.tooLarge?.row, browserCannot: words.browserCannot?.row }),
-    [words.unsupportedHeading, words.tooLarge, words.browserCannot],
+    () => ({ damagedHeading: words.damagedHeading, unsupportedHeading: words.unsupportedHeading, tooLarge: words.tooLarge?.row, browserCannot: words.browserCannot?.row }),
+    [words.damagedHeading, words.unsupportedHeading, words.tooLarge, words.browserCannot],
   );
   const { state, result, thumbnails } = run;
   // The size a page sets the result to fit (Compress to a target size), and the one file when it is already at or
@@ -332,6 +347,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         ? tooLargeNotice(problem.name, problem.tooLarge, words)
         : problem.status === 'unsupported' && problem.browser
           ? browserNotice(problem.name, words)
+          : problem.status === 'unsupported' && problem.characters
+            ? charactersNotice(problem.name, problem.characters, words)
           : problem.status === 'damaged' || problem.status === 'unsupported'
             ? unreadableNotice(problem.name, problem.status, words, repairHref !== undefined, problem.turnedAway, problem.tooManyParts === true)
             : undefined;
@@ -387,18 +404,23 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const [Placer, setPlacer] = useState<Placer | null>(null);
   const [slotModule, setSlotModule] = useState<SlotModule | null>(null);
   const [placerFailed, setPlacerFailed] = useState(false);
+  const [Viewer, setViewer] = useState<Viewer | null>(null);
+  const viewer = words.viewer === true;
   const runFailLoad = run.failLoad;
   useEffect(() => {
-    if (!hasPlacement) return;
+    if (!hasPlacement && !viewer) return;
     let live = true;
     const failed = () => live && setPlacerFailed(true);
+    // The viewer failing to load is said as the placer's failure is.
+    if (viewer) viewerLoad.start().then((module) => live && setViewer(() => module.PageViewer), failed);
+    if (!hasPlacement) return () => void (live = false);
     placerLoad.start().then((module) => live && setPlacer(() => module.PagePlacer), failed);
     // The picture field's code too, at the same pick, whatever the file holds; it failing is the placer's failure.
     if (hasPictureKind) slotLoad.start().then((module) => live && setSlotModule(module), failed);
     return () => {
       live = false;
     };
-  }, [hasPlacement, hasPictureKind]);
+  }, [hasPlacement, hasPictureKind, viewer]);
   // The placer's code could not be fetched: every time the page is back on its file (the pick, "Go back to your file",
   // another file), it shows the engine-load failure again, whatever the file holds, never a placement left on "Getting
   // ready" (stage 2, C3). The code is never asked for again (load-once).
@@ -455,24 +477,26 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const filesRead = readyKey(state);
   const filesReadBefore = useRef('');
   useEffect(() => {
-    if (!filesRead) return;
+    // A tool of several files with options (Scan to PDF): focus stays with the list, so adding a picture never moves it.
+    if (!filesRead || words.multiple) return;
     const before = filesReadBefore.current;
     filesReadBefore.current = filesRead;
     const active = document.activeElement;
     const free = active === null || active === document.body || active === mainRef.current || active === summaryRef.current;
-    if (!focusMovesToOptions(showOptions || form !== null, filesRead, before, free)) return;
+    // Not in a tool that lists pages, whose options sit below them.
+    if (!focusMovesToOptions((showOptions && words.items !== 'pages') || form !== null || viewer, filesRead, before, free)) return;
     if (form !== null) (formHasFields ? formHeadingRef : noFieldsRef).current?.focus();
     else if (optionRef.current) optionRef.current.focus();
     else if (placerFocusRef.current) placerFocusRef.current.focus();
     // The placer's chunk has not arrived yet: its add button takes focus as soon as it is drawn.
-    else if (hasPlacement) focusPending.current = true;
-  }, [filesRead, showOptions, form, formHasFields, hasPlacement]);
+    else if (hasPlacement || viewer) focusPending.current = true;
+  }, [filesRead, showOptions, form, formHasFields, hasPlacement, viewer, words.items, words.multiple]);
   useEffect(() => {
-    if (!Placer || !focusPending.current) return;
+    if (!(Placer || Viewer) || !focusPending.current) return;
     focusPending.current = false;
     const active = document.activeElement;
     if (active === null || active === document.body || active === mainRef.current || active === summaryRef.current) placerFocusRef.current?.focus();
-  }, [Placer]);
+  }, [Placer, Viewer]);
 
   // The keys of the new passwords whose first field is still being typed: focus is in it and nothing has asked for
   // its sentence since the last key. A space at the end of such a field holds the main button quietly, so typing
@@ -504,8 +528,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   // What the rules read besides the choices: the pictures chosen, the new passwords as typed, and which are being typed.
   // Its own dependencies are those the hold depends on, so the memo below follows the same values as before.
   const heldNow = useCallback(
-    (changes: Partial<Held> = {}): Held => ({ pictures: state.pictures, newPasswords: run.newPasswords, typing, placementErrors, itemPictures: state.itemPictures, itemPictureSentence: slotModule?.itemPictureSentence, ...changes }),
-    [state.pictures, run.newPasswords, typing, placementErrors, state.itemPictures, slotModule],
+    (changes: Partial<Held> = {}): Held => ({ pictures: state.pictures, certificate: state.certificate, newPasswords: run.newPasswords, typing, placementErrors, itemPictures: state.itemPictures, itemPictureSentence: slotModule?.itemPictureSentence, ...changes }),
+    [state.pictures, state.certificate, run.newPasswords, typing, placementErrors, state.itemPictures, slotModule],
   );
 
   // A shown text that holds the main button back: empty, too long, or with characters its rule does not take.
@@ -566,11 +590,31 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
       if (said) setAnnouncement(said);
     }
   }, [showOptions, drawnOptions, state.pictures, setAnnouncement]);
+  // A certificate: the line naming whom it signs as, or what is wrong, is said once when the worker answers. Its password
+  // field takes focus when it is asked for or refused, as a protected file's does; once the certificate opens, focus goes
+  // back to its button, which reads the line.
+  const certificateField = useRef<HTMLInputElement | null>(null);
+  const certificateSaid = useRef<unknown>(null);
+  useEffect(() => {
+    const entry = state.certificate;
+    const option = drawnOptions.find((each) => each.kind === 'certificate');
+    if (!showOptions || !option || entry === null || entry.status === 'reading' || entry.checking || certificateSaid.current === entry) return;
+    certificateSaid.current = entry;
+    if (entry.status === 'needs-password' || entry.status === 'wrong-password') certificateField.current?.focus();
+    else if (document.activeElement === document.body) optionRef.current?.focus();
+    const said = entry.status === 'wrong-password' ? wrongCertificatePassword : (certificateProblem(option, entry) ?? certificateLine(entry));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the worker's answer reaches the page through the state, so it is said here
+    if (said) setAnnouncement(said);
+  }, [showOptions, drawnOptions, state.certificate, setAnnouncement]);
   const pictureNoticeId = (key: string) => `${fieldId(key)}-notice`;
   const pictureNotices = showOptions
     ? drawnOptions.flatMap((option) => {
-        if (option.kind !== 'picture') return [];
-        const notice = pictureNotice(option, chosenPicture(option, state.pictures), pictureRule(toolId, option.key));
+        const notice =
+          option.kind === 'certificate'
+            ? certificateNotice(option, state.certificate)
+            : option.kind === 'picture'
+              ? pictureNotice(option, chosenPicture(option, state.pictures), pictureRule(toolId, option.key))
+              : null;
         return notice ? [{ key: option.key, notice }] : [];
       })
     : [];
@@ -736,7 +780,9 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
 
   // The main button: too few files, or, once a page tool's pages are shown, what its toggle kind still needs.
   const tooFew = state.files.length < words.minFiles;
-  const blocked = rules && filePages > 0 ? rules.blocked(filePages, marks) : turnsBlocked;
+  // Too many files, in a tool that takes only so many (Interleave two scans): the button waits, with the tool's sentence.
+  const tooMany = words.maxFiles !== undefined && state.files.length > words.maxFiles.count ? words.maxFiles.sentence : null;
+  const blocked = tooMany ?? (rules && filePages > 0 ? rules.blocked(filePages, marks, state.choices) : turnsBlocked);
   // A form tool's own hold: no fields, nothing to fill, an answer with a problem, or nothing changed. Until its file has
   // been read (no form yet), its main button waits as canRun says.
   const formHoldNow: FormHold | null = formWords && state.form ? formHold(state.form, state.answers, state.answerLengths) : null;
@@ -747,7 +793,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
         : formHoldNow.kind === 'unchanged'
           ? formWords.unchanged
           : formHoldNow.kind === 'answer'
-            ? needsChangeSentence(form.fields[formHoldNow.field]?.label ?? '', form.fields[formHoldNow.field]?.page ?? 1)
+            ? needsChangeSentence(form.fields[formHoldNow.field]?.label ?? '', form.fields[formHoldNow.field]?.page ?? 1, formWords.pageHeadings)
             : null
       : null;
   const noFieldsId = `${toolId}-no-fields`;
@@ -972,6 +1018,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
       <Result
         heading={words.doneHeading}
         file={{ name: state.result.name, detail: resultDetail(state.result), href: result.url }}
+        report={result.report}
+        reportFiles={words.multiple ? state.files.map((file) => file.name) : undefined}
         notes={resultNotesFor(words, state.result.kept)}
         nextSteps={steps}
         // A form tool's way back to its answers, kept after the result (Fill a form, stage 2 UX), and a placement tool's
@@ -990,6 +1038,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
           layout={pages ? 'grid' : 'rows'}
           onMove={onMove}
           total={pageMoves ? filePages : undefined}
+          noPictures={words.noPictures}
           turns={turns}
           onRemove={removeFile}
           onMoved={(title, place, of) => setAnnouncement(`${title} moved to place ${number(place)} of ${number(of)}.`)}
@@ -1103,7 +1152,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
           )}
           {leftOut.length > 0 && <p className={styles.refused}>{leftOutText(leftOut)}</p>}
 
-          {rules && filePages > 0 ? <p className={styles.toggleSummary}>{rules.summary(filePages, marks)}</p> : null}
+          {rules && filePages > 0 ? <p className={styles.toggleSummary}>{rules.summary(filePages, marks, state.choices)}</p> : null}
           {orderLine ? <p className={styles.toggleSummary}>{orderLine}</p> : null}
           {turnLine ? <p className={styles.toggleSummary}>{turnLine}</p> : null}
           {turnLine && filePages > 1 ? (
@@ -1181,6 +1230,35 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
                     onPick={(file) => void run.pickPicture(option.key, file)}
                     focusRef={index === 0 ? optionRef : undefined}
                   />
+                ) : option.kind === 'certificate' ? (
+                  // The picture field's own parts, for a file of another kind; the worker says what it is. Always the
+                  // first option (the registry test), so it is where focus goes once the PDF is read.
+                  <div key={option.key}>
+                    <PictureField
+                      option={option}
+                      id={fieldId(option.key)}
+                      types={certificateTypes}
+                      picked={state.certificate !== null}
+                      chosen={certificateLine(state.certificate)}
+                      error={state.certificate ? certificateProblem(option, state.certificate) : null}
+                      onPick={(file) => void run.pickCertificate(option.key, file)}
+                      focusRef={optionRef}
+                    />
+                    {state.certificate && (state.certificate.status === 'needs-password' || state.certificate.status === 'wrong-password') ? (
+                      <PasswordField
+                        fileName={state.certificate.name}
+                        error={state.certificate.status === 'wrong-password' ? wrongCertificatePassword : undefined}
+                        onSubmit={(password) => void run.submitCertificatePassword(password)}
+                        onLeaveOut={() => {
+                          run.removeCertificate();
+                          optionRef.current?.focus();
+                        }}
+                        inputRef={certificateField}
+                        openLabel="Open the certificate"
+                        leaveLabel="Leave this certificate out"
+                      />
+                    ) : null}
+                  </div>
                 ) : option.kind === 'placement' ? (
                   // Its code is its own chunk, started at the first pick; until it arrives the area waits, with no
                   // control to press. With no rule (which the registry test forbids) it holds the main button back.
@@ -1299,7 +1377,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
             </Notice>
           ) : null}
 
-          {(pages || !words.multiple) && isManyPages(state) ? (
+          {(pages || !words.multiple) && !viewer && isManyPages(state) ? (
             <Notice heading={`This file has more than ${number(manyPages)} pages`}>
               <p>The job may take a long time. You can still go ahead.</p>
             </Notice>
@@ -1323,7 +1401,7 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
 
           {isLarge(state) && !askingPassword ? (
             <Notice heading={pages || !words.multiple ? 'This file is more than 100 MB' : 'These files add up to more than 100 MB'}>
-              <p>The job may be slow, and a phone may run out of memory. You can still go ahead.</p>
+              <p>{viewer ? 'Its pages may be slow to show, and a phone may run out of memory.' : 'The job may be slow, and a phone may run out of memory. You can still go ahead.'}</p>
             </Notice>
           ) : null}
 
@@ -1353,22 +1431,30 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
             </Notice>
           ) : null}
 
+          {viewer && Viewer && soleFile?.status === 'ready' ? (
+            <Viewer key={soleFile.id} id={`${toolId}-viewer`} fileName={soleFile.name} pages={soleFile.pages ?? 1} view={run.preview} onAsk={run.askPreview} onAnnounce={setAnnouncement} focusRef={placerFocusRef} />
+          ) : null}
+
           {!askingPassword && !unreadable ? (
             <div className={`actions ${styles.apart}`}>
               {pages ? null : (
                 <FilePicker label={words.addLabel} accepts={accepts} multiple={words.multiple} onFiles={add} look="secondary" inputRef={addRef} />
               )}
-              <button
-                ref={mainRef}
-                id={`${toolId}-main`}
-                type="button"
-                className="button"
-                aria-disabled={ready ? undefined : true}
-                aria-describedby={describedBy || undefined}
-                onClick={pressMain}
-              >
-                {words.actionLabel}
-              </button>
+              {words.cameraLabel ? <FilePicker label={words.cameraLabel} accepts={accepts} multiple={false} onFiles={add} look="secondary" camera /> : null}
+              {/* A viewer has no job, so no main button. */}
+              {viewer ? null : (
+                <button
+                  ref={mainRef}
+                  id={`${toolId}-main`}
+                  type="button"
+                  className="button"
+                  aria-disabled={ready ? undefined : true}
+                  aria-describedby={describedBy || undefined}
+                  onClick={pressMain}
+                >
+                  {words.actionLabel}
+                </button>
+              )}
               {tiedSentence ? (
                 <p id={whyNotId} className={styles.tooFew}>
                   {tiedSentence}

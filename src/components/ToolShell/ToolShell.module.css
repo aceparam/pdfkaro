@@ -25,6 +25,9 @@
 .below p {
   margin: 0;
 }
+.below p + p {
+  margin-top: 0.75rem;
+}
 /* Headings in the side box are a step smaller, as the chosen look (4 Dec 2026) draws them. */
 .below h2 {
   margin: 1.75rem 0 0.5rem;

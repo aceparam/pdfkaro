@@ -12,3 +12,18 @@ declare module '*?pdfkaro-guarded' {
 // Vitest. Read only by src/tools/published.ts at build time.
 declare const __PDFKARO_HARNESS__: boolean;
 declare const __PDFKARO_ALL_TOOLS__: boolean;
+// Who serves the build (PDFKARO_HOST, add-cloudflare-pages-target): 'github' or 'cloudflare', checked in astro.config.mjs.
+// Read only by src/components/PrivacyDraft/hosts.ts at build time.
+declare const __PDFKARO_HOST__: string;
+
+// A language's packed data (add-ocr), given by Vite as a data address (assetsInclude in astro.config.mjs).
+declare module '*.gz?inline' {
+  const address: string;
+  export default address;
+}
+
+// Tesseract's compiled module ships no types; what this site uses of it is typed in src/engines/ocr.ts (add-ocr).
+declare module 'tesseract.js-core/tesseract-core-simd-lstm.js' {
+  const make: unknown;
+  export default make;
+}

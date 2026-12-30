@@ -28,6 +28,8 @@ jobs:
         run: npm run lint
       - name: Type check
         run: npm run check
+      - name: Install pdfsig, which one unit test checks signatures with
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - name: Unit tests
         run: npm test
       - name: Build
@@ -64,9 +66,18 @@ jobs:
         run: PDFKARO_ALL_TOOLS=1 npm run check:seo -- dist-all
       - name: No harness in the full test build
         run: npm run check:harness -- dist-all
+      # The upload for Cloudflare Pages (add-cloudflare-pages-target), built and checked for an example address. The zip is
+      # not kept, and nothing is deployed. After the other builds, as above.
+      # With every tool first: both kinds use the same folder, and the tests below read the published one.
+      - name: Upload for Cloudflare Pages, with the held tools
+        run: SITE_ORIGIN=https://example.com npm run build:cloudflare -- --all-tools
+      - name: Upload for Cloudflare Pages
+        run: SITE_ORIGIN=https://example.com npm run build:cloudflare
       - name: Install the test browsers
         run: npx playwright install --with-deps chromium firefox
       - name: End-to-end tests
         run: npm run e2e
+      - name: End-to-end tests on the upload for Cloudflare Pages, the policy, framing and Merge PDF
+        run: E2E_HOST=cloudflare npm run e2e -- cloudflare csp merge-pdf --project=desktop --project=firefox
       - name: OpenSpec changes and specs
         run: npm run spec

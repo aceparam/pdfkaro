@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { currentBuildFolder } from './build-folder';
 import { expectNextStepAddresses, expectNextSteps, expectNoNextSteps } from './next-steps';
 import { expectRepairLink } from './repair-link';
 import { createQpdf } from '../../src/engines/qpdf';
@@ -331,7 +332,7 @@ test.describe('problems with the file', () => {
 /** Compress PDF's own files that may load after a pick, by exact name, built from its engine's declared libraries (tool-files.ts). No pdf-lib. */
 const filesAfterPick = () => toolFiles('compress-pdf').all;
 const fetchedPaths = (seen: Seen[]) => [...new Set(seen.filter((request) => !request.url.startsWith('blob:')).map((request) => new URL(request.url).pathname))];
-const built = (path: string) => readFileSync(join(here, '../../dist', path), 'utf8');
+const built = (path: string) => readFileSync(join(here, '../..', currentBuildFolder(), path), 'utf8');
 /** The built file, among those fetched, that holds a sentence from a source file, so code the bundler moved into another chunk is still found. */
 const holding = (fetched: string[], sentence: string) => fetched.filter((path) => /\.m?js$/.test(path) && built(path).includes(sentence));
 

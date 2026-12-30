@@ -74,6 +74,11 @@ export function ToolWidget({ toolId, accepts, words, preset, repairHref, nextSte
       {batch === null ? (
         <>
           <FilePicker label={words.pickerLabel} accepts={accepts} multiple={words.multiple} onFiles={take} inputRef={pickerRef} />
+          {words.cameraLabel ? (
+            <div className={styles.camera}>
+              <FilePicker label={words.cameraLabel} accepts={accepts} multiple={false} onFiles={take} look="secondary" camera />
+            </div>
+          ) : null}
           <p className={styles.hint}>{words.dropHint}</p>
         </>
       ) : (

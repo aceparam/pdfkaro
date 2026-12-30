@@ -5,6 +5,12 @@
   justify-content: center;
   box-sizing: border-box;
 }
+/* A computer with no touch screen would only open its file chooser a second time. */
+@media not (any-pointer: coarse) {
+  .picker.camera {
+    display: none;
+  }
+}
 /* The input covers no space but stays in the tab order and in reach of screen readers. */
 .input {
   position: absolute;

@@ -13,7 +13,7 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 
 ### Is my file uploaded?
 
-No. The watermark is added in your browser, on your device. The file and the text you type are not uploaded or sent anywhere. Once you choose a file, the page loads only the parts of this site it needs, and they carry nothing from your file or your text. The page keeps the file and the text only while this tab is open, and lets go of them when you press Start again or close or leave the tab.
+No. The watermark is added in your browser, on your device. The file and the text you type are not uploaded or sent anywhere. Once you choose a file, the page loads only the parts of this site it needs, and they carry nothing from your file or your text. The page keeps the file and the text only while this tab is open, and lets go of them when you press Start again or leave the page.
 
 ### What does the watermark look like?
 

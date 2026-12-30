@@ -1,15 +1,15 @@
 import type { RefObject } from 'react';
 import type { PictureOption } from '../../tools/registry';
-import type { PictureMime } from '../../widget/option-values';
 import { FilePicker } from '../FilePicker/FilePicker';
 import styles from './PictureField.module.css';
 
 type Props = {
-  option: PictureOption;
+  /** The field's words: a picture option's, or a certificate option's (Sign with a certificate), whose field is this one too. */
+  option: Pick<PictureOption, 'label' | 'pickLabel' | 'againLabel' | 'hint'>;
   /** The field's id, unique on the page. The label, the line, the sentence and the hint take ids built from it. */
   id: string;
   /** The tool's types for this picture, offered in the system's chooser. */
-  types: readonly PictureMime[];
+  types: readonly string[];
   /** Whether a picture is chosen or was tried (`picturePicked`), so the button reads "Choose another picture". Not after a wrong pick, which leaves none chosen. */
   picked: boolean;
   /** The line naming the chosen picture: "signature.png, 120 KB." Left out when none is chosen, or for a problem. */

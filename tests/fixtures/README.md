@@ -1382,6 +1382,17 @@ Hostile and large files (`tests/unit/extract-images-hostile.test.ts` at small li
 
 **The 256 MiB stop.** Planned as PDF to JPG's 1 GiB. The outputs and the zip made from them are held together, so at 1 GiB they alone would pass 2 GB; with the 106 MB scans file at 0.92 GB, the stop was lowered to 256 MiB. A file of about 110 MB whose pictures came out 2.4 times larger than it would reach about 1.25 GB at the stop (estimated from the runs above; owner question N7).
 
+### OCR (`src/engines/tools/ocr-pdf.ts`, with `src/engines/ocr.ts` and `ocr-text.ts`)
+
+Run by `tests/unit/ocr-pdf.test.ts` and, for every file here, by the engine-loads tests (add-ocr). OCR runs in every one of them, Tesseract and the picked language's data being asked for before the file is read. The scans the unit tests read are made there from real pages; `ocr/scan.pdf`, made by `ocr/make.mjs`, is the browser tests' scan.
+
+| Files | Outcome |
+| --- | --- |
+| `ocr/scan.pdf` | Page 1's three lines are added as invisible text; page 2 (a typed page number) and page 3 (blank) are left as they were |
+| `text.pdf`, `pages-500.pdf`, `multilingual.pdf` | Every page has text: no new file |
+| `scanned.pdf` | Pictures with no words: no new file |
+| `damaged-*.pdf`, `not-a-pdf.pdf`, and protected files with no password | Refused as by every page tool, after the same files were asked for |
+
 ### Content reader (`src/engines/content.ts`, no tool yet)
 
 Each file was put through the real plain copy (`plainCopy`, the encrypted ones with `open-sesame`), then every page's content streams and every form XObject were read raw with `readRawStreams`, decoded with `decodeContent` and read with `editContent` and the test-only editor (`tests/unit/content.test.ts`, "every fixture through the reader"; a page's streams as `not-last` and `last`, forms `alone`, a shared stream once at its strictest place), with a budget that records. The test asserts each file's counts below, and fails for a fixture with none, so a new fixture must be given them. No run made a request, passed the 64 MiB cap or threw. From a run on 24 Nov 2026.
@@ -1426,3 +1437,13 @@ Run by `tests/unit/harness-engine.test.ts` (add-placement-pictures, task 6.1). T
 | Every PDF here, with a box and a photo holding `pictures/wide.jpg` | Its report, the photo listed as `picture jpeg 2000 1500` (`password.pdf` and `compress-password.pdf` with `open-sesame`), except `damaged-cut.pdf`, `damaged-xref.pdf`, `not-a-pdf.pdf` and `compress-json-bomb.pdf`, which fail as the engine's reading of the file (the item pictures are checked first and pass) |
 | `mixed.pdf` with a photo holding each picture in `pictures/` | Ready pictures listed with their size as shown (`turn-1.jpg` to `turn-8.jpg` and `turn-6.png` 160 by 100, `huge.jpg` and `huge.png` 16,000 by 16,000, `text-bomb.png` 1 by 1); `arithmetic.jpg`, `broken.jpg`, `broken.png`, `data-bomb.png`, `zero-size.png`, `p3.icc` and `scan-g4.tif` refused with `PictureRefused` before the file is read |
 | `mixed.pdf` with a photo holding `item-pictures/bomb.png` or `narrow.png` | `bomb.png` refused with `PictureRefused` from its header, nothing inflated; `narrow.png` listed as `picture png 2000 10` |
+
+### Text files (`text/`, add-text-tools)
+
+Written by hand, read by Text and Markdown to PDF and by its page.
+
+| File | Outcome |
+| --- | --- |
+| `notes.txt`, `notes.md` | One-page PDFs; the picture named in `notes.md` is not fetched |
+| `hindi.txt` | Turned away when read, its first characters named |
+| `latin1.txt` | Turned away as damaged, with advice to save it as UTF-8: it is not UTF-8 |

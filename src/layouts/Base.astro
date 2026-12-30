@@ -5,7 +5,7 @@
 import '../styles/site.css';
 import { SiteHeader } from '../components/SiteHeader/SiteHeader';
 import { SiteFooter } from '../components/SiteFooter/SiteFooter';
-import { siteName, tagline, headerLinks, footerLinks, withBase, absoluteUrl } from '../site';
+import { siteName, tagline, headerLinks, footerLinks, shownFooterLinks, withBase, absoluteUrl } from '../site';
 import type { SiteLink } from '../site';
 import { jsonForScript } from '../tools/seo';
 
@@ -83,7 +83,7 @@ const based = (links: SiteLink[]) => links.map((link) => ({ ...link, href: withB
           )
         }
       </main>
-      <SiteFooter links={based(footerLinks)} />
+      <SiteFooter links={based(shownFooterLinks)} />
     </div>
   </body>
 </html>

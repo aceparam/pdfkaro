@@ -1,5 +1,5 @@
 import type { TestInfo } from '@playwright/test';
-import { footerLinks } from '../../src/site';
+import { footerLinks, shownFooterLinks } from '../../src/site';
 import { hubPages as registryHubs, allPages as registryPages, toolsInBuild } from '../../src/tools/queries';
 import { groups, tools } from '../../src/tools/registry';
 
@@ -14,8 +14,15 @@ export function buildOf(testInfo: Pick<TestInfo, 'project'>): Build {
   return testInfo.project.metadata?.build === 'all' ? 'all' : 'published';
 }
 
-/** The folder of a test's build: dist/ or dist-all/. */
-export function buildFolder(testInfo: Pick<TestInfo, 'project'>): 'dist' | 'dist-all' {
+/** Whether the run tests the upload for Cloudflare Pages, dist-cloudflare/, in the published build's place (E2E_HOST=cloudflare, add-cloudflare-pages-target). */
+export const onCloudflare = process.env.E2E_HOST === 'cloudflare';
+
+/** The folders a test can read. */
+export type BuildFolder = 'dist' | 'dist-all' | 'dist-cloudflare';
+
+/** The folder of a test's build: dist/ (dist-cloudflare/ when testing the upload) or dist-all/. */
+export function buildFolder(testInfo: Pick<TestInfo, 'project'>): BuildFolder {
+  if (onCloudflare) return 'dist-cloudflare';
   return buildOf(testInfo) === 'all' ? 'dist-all' : 'dist';
 }
 
@@ -50,10 +57,13 @@ export const toolPagesIn = (build: Build) => registryPages(toolsOf(build)).map((
 export const registryDescriptions = registryPages(tools).map(({ page }) => page.description);
 
 /** The site pages linked from the footer. */
-export const sitePages = footerLinks.map((link) => link.href);
+export const sitePages = shownFooterLinks.map((link) => link.href);
+
+/** The site pages not written yet, so not built and not linked: each address answers with the 404 page. */
+export const hiddenSitePages = footerLinks.filter((link) => link.hidden).map((link) => link.href);
 
 /** The footer pages that still show an owner placeholder or an agent's draft, and so carry noindex. */
-export const unwrittenPages = footerLinks.filter((link) => !link.written).map((link) => link.href);
+export const unwrittenPages = shownFooterLinks.filter((link) => !link.written).map((link) => link.href);
 
 /** Each group's hub page in a build, for the groups with a tool published there, with its words and what it lists. */
 export const hubsIn = (build: Build) => registryHubs(groups, toolsOf(build), tools, '/');

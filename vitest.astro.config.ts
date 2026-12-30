@@ -13,7 +13,7 @@ export default getViteConfig(
     },
     // The build flags as the unit project sets them (vitest.config.ts): nothing rendered here reads them today, but a
     // component that did would see the published build's tools, never an undefined name.
-    define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false' },
+    define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false', __PDFKARO_HOST__: '"github"' },
   } as Parameters<typeof getViteConfig>[0],
   { configFile: false, logLevel: 'warn' },
 );

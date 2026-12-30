@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { filterGroups, matchesPhrase, matchStatus } from '../../src/tools/filter';
+import { filterGroups, matchesPhrase, matchesWords, matchStatus } from '../../src/tools/filter';
+import { groupsWithItems, toolsInBuild } from '../../src/tools/queries';
+import { groups as groupList, tools } from '../../src/tools/registry';
 
 const merge = { name: 'Merge PDF', summary: 'Combine several PDFs into one.' };
 
@@ -47,6 +49,23 @@ describe('matchesPhrase', () => {
     expect(matchesPhrase(merge, '.*')).toBe(false);
     expect(matchesPhrase(merge, '(')).toBe(false);
     expect(matchesPhrase({ name: 'A (b)', summary: '' }, '(b)')).toBe(true);
+  });
+});
+
+describe('matchesWords', () => {
+  const remove = { name: 'Remove a password', summary: 'Remove print and edit restrictions from a PDF, and its password if you know it.' };
+
+  it('finds every word, in any order, whatever stands between them', () => {
+    for (const phrase of ['remove password', 'password remove', '  REMOVE   Password ', 'remove, password', 'pass rem']) expect(matchesWords(remove, phrase), phrase).toBe(true);
+  });
+
+  it('needs every word, and each at the start of a word', () => {
+    expect(matchesWords(remove, 'add password')).toBe(false);
+    expect(matchesWords(remove, 'remove word')).toBe(false);
+  });
+
+  it('matches nothing when no letter or digit is typed', () => {
+    for (const phrase of ['', '   ', '.*', '(', '-']) expect(matchesWords(remove, phrase), phrase).toBe(false);
   });
 });
 
@@ -116,4 +135,34 @@ describe('filterGroups', () => {
     expect(result.count).toBe(0);
     expect(result.groups.map((group) => group.shown)).toEqual([0, 0]);
   });
+});
+
+describe('the published tools', () => {
+  for (const build of ['launch', 'all'] as const) {
+    const groups = groupsWithItems(groupList, toolsInBuild(tools, build === 'all'), '/');
+    const shown = (phrase: string) => filterGroups(groups, phrase).groups.flatMap((group) => group.items.filter((item) => !item.hidden).map((item) => item.name));
+
+    it(`${build}: finds a tool by its words when they are not side by side`, () => {
+      expect(shown('remove password')).toEqual(['Remove a password']);
+      expect(shown('password remove')).toEqual(['Remove a password']);
+      expect(shown('add password')).toEqual(['Protect with a password']);
+      expect(shown('rotate pages')).toEqual(['Rotate PDF']);
+      expect(shown('remove pages')).toEqual(['Delete pages']);
+    });
+
+    it(`${build}: a phrase found as typed finds what it found before, and no more`, () => {
+      const items = groups.flatMap((group) => group.items);
+      expect(shown('pdf to jpg')).toEqual(['PDF to JPG']);
+      for (const phrase of ['password', 'pdf to jpg', 'jpg', 'remove a password', 'e pdf', 'pdftojpg', 'a']) {
+        const before = items.filter((item) => matchesPhrase(item, phrase)).map((item) => item.name);
+        expect(before.length, phrase).toBeGreaterThan(0);
+        expect(shown(phrase), phrase).toEqual(before);
+      }
+    });
+
+    it(`${build}: still finds nothing for words no tool has`, () => {
+      // '(zzz', not '(': a tool's name can hold a bracket, as "Make a scan searchable (OCR)" does (add-ocr).
+      for (const phrase of ['zzz', 'remove zzz', '.*', '(zzz', '[']) expect(shown(phrase), phrase).toEqual([]);
+    });
+  }
 });

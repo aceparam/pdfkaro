@@ -63,6 +63,13 @@ describe('engines and the registry', () => {
     expect(missingPictureReaders(tools, engines)).toEqual([]);
   });
 
+  it('reads certificates in exactly the engines whose tool has a certificate option', async () => {
+    for (const tool of tools.filter((each) => each.runsIn === 'browser')) {
+      const engine = (await import(`../../src/engines/tools/${tool.id}.ts`)) as EngineModule;
+      expect(typeof engine.inspectCertificate === 'function', tool.id).toBe((tool.widget?.options ?? []).some((option) => option.kind === 'certificate'));
+    }
+  });
+
   it('finds a test entry with a picture whose engine has no picture reader', () => {
     const merge = tools.find((tool) => tool.id === 'merge-pdf');
     if (merge === undefined || merge.widget === undefined) throw new Error('merge-pdf has no widget');

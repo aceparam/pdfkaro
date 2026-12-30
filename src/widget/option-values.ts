@@ -5,12 +5,21 @@
 // page may all read it. Each tool's change adds its own line, such as
 // `'add-page-numbers': { position: [...] }`.
 
-import type { FieldCharacterRule } from './form-limits';
+import type { FontCharacterRule } from './form-limits';
 
 /** Each tool's accepted values for each option, by tool id and option key. */
 export const optionValues: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  'scan-to-pdf': { look: ['taken', 'black-white'] },
   'resize-pdf': { paper: ['a4', 'letter'] },
+  'add-blank-pages': { first: ['no', 'yes'] },
+  'pages-per-sheet': { count: ['2', '4', '6', '9'], paper: ['a4', 'letter'] },
+  'pdf-booklet': { paper: ['a4', 'letter'] },
+  'interleave-pdf': { second: ['last-first', 'first-first'] },
+  'text-to-pdf': { paper: ['a4', 'letter'] },
   'add-page-numbers': { position: ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'] },
+  'header-footer': { where: ['header', 'footer', 'both'], headerPlace: ['left', 'centre', 'right'], footerPlace: ['left', 'centre', 'right'] },
+  'bates-numbering': { position: ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'] },
+  'ocr-pdf': { language: ['english', 'hindi', 'telugu', 'spanish', 'french', 'german'] },
   'sign-pdf': {
     source: ['type', 'draw', 'picture'],
     page: ['last', 'first', 'every'],
@@ -77,7 +86,12 @@ export function acceptedTarget(value: unknown): SizeTarget | undefined {
 export type CharacterRule = 'standard-font';
 
 /** What one text takes: the most characters, counted after cleaning, and its character rule. */
-export type TextRule = { maxLength: number; characters: CharacterRule };
+export type TextRule = {
+  maxLength: number;
+  characters: CharacterRule;
+  /** The text must end with a digit, such as Bates numbering's first number, `ABC000123` (add-details-tools). Left out, any text. */
+  endsWithDigit?: true;
+};
 
 export type TextTable = Readonly<Record<string, Readonly<Record<string, TextRule>>>>;
 
@@ -85,6 +99,8 @@ export type TextTable = Readonly<Record<string, Readonly<Record<string, TextRule
 export const optionTexts: TextTable = {
   'watermark-pdf': { text: { maxLength: 50, characters: 'standard-font' } },
   'sign-pdf': { name: { maxLength: 50, characters: 'standard-font' } },
+  'header-footer': { header: { maxLength: 100, characters: 'standard-font' }, footer: { maxLength: 100, characters: 'standard-font' } },
+  'bates-numbering': { first: { maxLength: 40, characters: 'standard-font', endsWithDigit: true } },
 };
 
 /**
@@ -119,10 +135,18 @@ const printable = passwordCharacters['printable-ascii'];
  * rules are for form answers only (add-form-fields, design decision 4; the registry test refuses them for a text):
  * printable ASCII (95), and printable ASCII without `'` and `` ` `` (93), for fonts in which qpdf draws those two curly.
  */
-export const characterRules: Readonly<Record<FieldCharacterRule, ReadonlySet<number>>> = {
+export const characterRules: Readonly<Record<FontCharacterRule, ReadonlySet<number>> & Record<'any-letters', { has(point: number): boolean }>> = {
   'standard-font': new Set([...range(0x20, 0x7e), ...range(0xa0, 0xff).filter((point) => point !== 0xad), ...winAnsiExtra]),
   'plain-ascii': new Set(range(printable.from, printable.to)),
   'plain-ascii-no-quotes': new Set([...range(0x20, 0x26), ...range(0x28, 0x5f), ...range(0x61, 0x7e)]),
+  // Every letter of every script, less exactly what `hasRefusedCharacter` (form-limits.ts) refuses, so no box or file
+  // can hold a control character or a mark that turns text round (add-details-tools). Written as numbers, so this file
+  // still imports nothing at run time; the unit test checks the two agree on every code point.
+  'any-letters': {
+    has: (point) =>
+      point >= 0x20 &&
+      !((point >= 0x7f && point <= 0x9f) || (point >= 0x2028 && point <= 0x202e) || (point >= 0x2066 && point <= 0x2069) || (point >= 0xd800 && point <= 0xdfff) || point === 0xfffe || point === 0xffff),
+  },
 };
 
 /** The text as it is counted, checked and drawn: composed (NFC), then trimmed at both ends. Spaces inside are kept. */
@@ -131,7 +155,7 @@ export function cleanText(raw: string): string {
 }
 
 /** What is wrong with a text. */
-export type TextProblem = { kind: 'empty' } | { kind: 'characters'; refused: string[] } | { kind: 'too-long'; length: number };
+export type TextProblem = { kind: 'empty' } | { kind: 'no-digit' } | { kind: 'characters'; refused: string[] } | { kind: 'too-long'; length: number };
 
 /**
  * What is wrong with a cleaned text, or null. Empty first, then characters the rule does not take
@@ -145,6 +169,7 @@ export function textProblem(text: string, rule: TextRule): TextProblem | null {
   const refused = [...new Set(characters.filter((character) => !takes.has(character.codePointAt(0) ?? -1)))];
   if (refused.length > 0) return { kind: 'characters', refused };
   if (characters.length > rule.maxLength) return { kind: 'too-long', length: characters.length };
+  if (rule.endsWithDigit && !/[0-9]$/.test(text)) return { kind: 'no-digit' };
   return null;
 }
 
@@ -436,6 +461,8 @@ export const optionPlacements: PlacementTable = {
       },
     },
   },
+  // Black boxes (add-picture-tools): one plain kind, about a line of text to start with.
+  'redact-pdf': { places: { maxItems: 100, minSide: 6, initial: { width: 144, height: 24 }, keepShape: false } },
   // `typeof` first: Node (the end-to-end tests read the engines, and so this file, with no bundler) defines no flag, and
   // reads no harness line. The bundler and Vitest replace the flag itself.
   ...(typeof __PDFKARO_HARNESS__ !== 'undefined' && __PDFKARO_HARNESS__

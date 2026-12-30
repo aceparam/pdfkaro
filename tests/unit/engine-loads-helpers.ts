@@ -11,7 +11,10 @@ import type { EngineModule, EngineTools, InspectOutcome, LibraryName } from '../
 import { libraryOf, libraryOrder } from '../../src/workers/libraries';
 import { isInspectOutcome } from '../../src/workers/messages';
 import { declared, splitWalked } from '../../src/workers/worker-core';
+import { certificateLibrary } from '../../src/workers/certificates';
+import { certificatePassword, packed, person } from '../certificates';
 import { nodeDecryptAesCbc } from './listing-estimate-helpers';
+import { ocrFromDisk } from './ocr-helpers';
 import { makeQpdf } from './stamp-helpers';
 import { tools as drawingTools } from './thumbnail-helpers';
 
@@ -23,6 +26,9 @@ const pictureFixtures = readdirSync(pictureDir).filter((name) => /\.(jpe?g|png|t
 // WebP and TIFF to PDF also gets every file in webp-tiff/ (HEIC included, though its page never sends one).
 const webpTiffDir = join(fixtureDir, 'webp-tiff');
 const webpTiffFixtures = readdirSync(webpTiffDir).sort();
+// Text and Markdown to PDF gets the text files, and every PDF as a file that is not text.
+const textDir = join(fixtureDir, 'text');
+const textFixtures = readdirSync(textDir).sort();
 const read = (dir: string, name: string) => new Uint8Array(readFileSync(join(dir, name)));
 const password = 'open-sesame';
 const withPassword = new Set(['password.pdf', 'compress-password.pdf']);
@@ -40,7 +46,19 @@ export const allTools: EngineTools = {
   pdfjsGuard: async () => (drawing: Promise<unknown>) => drawing,
   inflateStream: async () => ({ start: () => new DecompressionStream('deflate') }),
   decryptAesCbc: async () => ({ decrypt: nodeDecryptAesCbc }),
+  ocr: async () => ocrFromDisk(),
+  certificates: async () => ({ certificateLibrary }),
 };
+
+let madeCertificate: Uint8Array | undefined;
+/** A made-up person's certificate file, made once with openssl when a job first needs it. */
+function certificateFile(): Uint8Array {
+  if (!madeCertificate) {
+    person('loads');
+    madeCertificate = packed('loads');
+  }
+  return madeCertificate;
+}
 
 /** A `tools` that records the library behind each key asked for. Unknown keys are recorded as themselves. */
 function recording(): { tools: EngineTools; asked: Set<string> } {
@@ -74,6 +92,9 @@ function formAnswers(outcome: InspectOutcome | undefined): Record<string, unknow
   return { answers: [[at, value]], fieldCount: outcome.fields.length, formKey: outcome.formKey };
 }
 
+/** Whether a tool's job needs two files: these tests give it a second one. */
+export const takesTwo = (id: string): boolean => id === 'merge-pdf' || id === 'interleave-pdf' || id === 'compare-pdf';
+
 /** A valid option set for each tool's job, from the page count its reading gave (1 when it gave none), and for a form tool its reading. */
 export const options: Record<string, (pages: number, outcome?: InspectOutcome) => Record<string, unknown>> = {
   'merge-pdf': () => ({}),
@@ -84,6 +105,10 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'rotate-pdf': () => ({ turns: { all: 1, pages: [] } }),
   'crop-pdf': () => ({}),
   'resize-pdf': () => ({ paper: 'letter' }),
+  'add-blank-pages': () => ({ first: 'no', after: [1] }),
+  'pages-per-sheet': () => ({ count: '2', paper: 'a4' }),
+  'pdf-booklet': () => ({ paper: 'a4' }),
+  'interleave-pdf': () => ({ second: 'last-first' }),
   'compress-pdf': () => ({}),
   'compress-to-target': () => ({ target: '100kb' }),
   'grayscale-pdf': () => ({}),
@@ -92,16 +117,31 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'fill-pdf-form': (_, outcome) => formAnswers(outcome),
   'pdf-to-images': () => ({ format: 'jpg' }),
   'pdf-to-text': () => ({}),
+  'ocr-pdf': () => ({ language: 'english' }),
   'extract-images': () => ({}),
+  'pdf-to-markdown': () => ({}),
+  'pdf-info': () => ({}),
+  'compare-pdf': () => ({}),
+  'text-to-pdf': () => ({ format: 'markdown', paper: 'a4' }),
   'add-page-numbers': () => ({ position: 'bottom-centre' }),
   'watermark-pdf': () => ({ text: 'DRAFT' }),
   'sign-pdf': () => ({ source: 'type', name: 'Ann Lee', page: 'last', position: 'bottom-right' }),
   // One whiteout and one text 7 points square on page 1, inside the smallest page of the set (32 by 8 points).
   'edit-pdf': () => ({ places: [{ page: 1, left: 100, top: 100, width: 700, height: 700 }, { page: 1, left: 100, top: 100, width: 700, height: 700 }], items: [{ kind: 'whiteout' }, { kind: 'text', text: 'Edited' }] }),
+  'edit-metadata': (_, outcome) => formAnswers(outcome),
+  'header-footer': () => ({ where: 'both', header: 'Top', headerPlace: 'left', footer: 'Foot', footerPlace: 'right' }),
+  'bates-numbering': () => ({ first: 'ABC001', position: 'bottom-right' }),
+  'edit-bookmarks': (_, outcome) => formAnswers(outcome),
+  'remove-metadata': () => ({}),
+  // A box inside the smallest page of the set (32 by 8 points).
+  'redact-pdf': () => ({ places: [{ page: 1, left: 100, top: 100, width: 600, height: 600 }] }),
+  'pdf-viewer': () => ({}),
   'protect-pdf': () => ({ newPassword: 'a new one' }),
   'unlock-pdf': () => ({}),
+  'certificate-sign': () => ({ certificate: { bytes: certificateFile().slice(), password: certificatePassword } }),
   'images-to-pdf': () => ({}),
   'webp-tiff-to-pdf': () => ({}),
+  'scan-to-pdf': () => ({ look: 'black-white' }),
 };
 
 export type Row = { engine: string; step: string; input: string; asked: string[]; outcome: string };
@@ -128,6 +168,7 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
   const pictureTool = engine.thumbnails === 'picture';
   const inputs = [
     ...(id === 'webp-tiff-to-pdf' ? webpTiffFixtures.map((name) => ({ dir: webpTiffDir, name })) : []),
+    ...(id === 'text-to-pdf' ? textFixtures.map((name) => ({ dir: textDir, name })) : []),
     ...(pictureTool ? pictureFixtures.map((name) => ({ dir: pictureDir, name })) : []),
     ...pdfFixtures.map((name) => ({ dir: fixtureDir, name })),
   ];
@@ -163,14 +204,21 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
     } else {
       passesCheck({ kind: 'ready', pages: 0 }, name);
     }
-    const files = id === 'merge-pdf' ? [bytes.slice(), read(fixtureDir, 'text.pdf')] : [bytes.slice()];
-    const passwords = id === 'merge-pdf' ? [given, undefined] : [given];
+    const files = takesTwo(id) ? [bytes.slice(), read(fixtureDir, 'text.pdf')] : [bytes.slice()];
+    const passwords = takesTwo(id) ? [given, undefined] : [given];
     problems.push(...(await step(rows, id, 'run', name, engine.loads.job, async (tools) => runOutcome(await engine.run(files, { ...options[id]!(pages, readOutcome), passwords }, () => {}, tools)))));
   }
   if (engine.inspectPicture) {
     for (const { dir, name } of [...pictureFixtures.map((each) => ({ dir: pictureDir, name: each })), ...pdfFixtures.map((each) => ({ dir: fixtureDir, name: each }))]) {
       const bytes = read(dir, name);
       problems.push(...(await step(rows, id, 'inspectPicture', name, engine.loads.read, async (tools) => (await engine.inspectPicture!('picture', bytes, tools)).kind)));
+    }
+  }
+  if (engine.inspectCertificate) {
+    // The certificate itself, and files that are not one: the library is asked for whatever the file holds.
+    const inputs = [{ name: 'a certificate', bytes: certificateFile().slice() }, ...pdfFixtures.slice(0, 3).map((name) => ({ name, bytes: read(fixtureDir, name) }))];
+    for (const { name, bytes } of inputs) {
+      problems.push(...(await step(rows, id, 'inspectCertificate', name, engine.loads.read, async (tools) => (await engine.inspectCertificate!(bytes, certificatePassword, tools, Date.now())).kind)));
     }
   }
   if (id === 'sign-pdf') {

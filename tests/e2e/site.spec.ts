@@ -2,11 +2,19 @@ import { readdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page } from '@playwright/test';
+import { builtOrigin } from '../../scripts/check-live.mjs';
 import { expect, test } from './fixtures';
 import { expectNothingStored } from './no-upload';
 import { draftSentence } from '../../src/site';
 import { privacyPhrases } from '../unit/privacy-phrases';
-import { allPages, allPagesIn, bannedWords, buildFolder, buildOf, heldPages, heldTagFor, hubPages, hubsIn, notFoundPage, sitePages, staticPages, toolPagesIn, toolsOf, unwrittenPages, type Build } from './pages';
+import { allPages, allPagesIn, bannedWords, buildFolder, buildOf, heldPages, heldTagFor, hubPages, hiddenSitePages, hubsIn, notFoundPage, onCloudflare, sitePages, staticPages, toolPagesIn, toolsOf, unwrittenPages, type Build } from './pages';
+
+/**
+ * A test of the built Privacy page, registered only while the page is built (`hidden` in src/site.ts). While it is
+ * hidden the test above it checks the address answers with the 404 page, and tests/unit/privacy-page.test.ts still
+ * guards the draft's words for every build and host.
+ */
+const whenPrivacyShows = sitePages.includes('/privacy') ? test : ((() => undefined) as unknown as typeof test);
 
 /** Every file in a build, as the address path a browser asks for at the root (hold-phase-2-tools: dist/ or dist-all/). */
 const builtPathsCache = new Map<string, Set<string>>();
@@ -50,10 +58,10 @@ async function keepsTheRules(page: Page, context: BrowserContext, baseURL: strin
   for (const word of bannedWords) expect(text, `banned word "${word}"`).not.toContain(word);
   expect(text).not.toContain('!');
 
-  // 17px text, a header that scrolls away, five footer links.
+  // 17px text, a header that scrolls away, a footer link for each written or drafted site page.
   expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('17px');
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('header')!).position)).toBe('static');
-  await expect(page.locator('footer a')).toHaveCount(5);
+  await expect(page.locator('footer a')).toHaveCount(sitePages.length);
 
   // The real site, at the root of its address, asks search engines to stay away only from a page
   // that still shows an owner placeholder or an agent's draft.
@@ -91,7 +99,7 @@ test.describe('every page', () => {
 
   // The full test build's own words (hold-phase-2-tools, stage 2): its home page, hubs and Privacy page differ from the
   // published build's, so they are checked there too; its held tool pages are checked by the loop above.
-  for (const path of ['/', ...hubsIn('all').map((hub) => `/${hub.slug}`), '/privacy']) {
+  for (const path of ['/', ...hubsIn('all').map((hub) => `/${hub.slug}`), ...sitePages]) {
     test(`${path} keeps to the look and the rules, in the full test build`, { tag: '@held' }, async ({ page, context, baseURL }) => {
       await keepsTheRules(page, context, baseURL, path);
     });
@@ -114,6 +122,8 @@ test.describe('every page', () => {
       await page.goto(path);
       const small = await page.evaluate(() =>
         [...document.querySelectorAll('a, button, input')]
+          // The camera picker is not shown on a screen without touch (Scan to PDF); its height is checked with touch in scan-to-pdf.spec.ts.
+          .filter((element) => !(element.matches('input[capture]') && getComputedStyle(element.closest('label') ?? element).display === 'none'))
           // A file input is hidden inside its label, which is what a finger presses.
           .map((element) => (element.matches('input[type=file]') ? (element.closest('label') ?? element) : element))
           .filter((element) => element.getBoundingClientRect().height < 44 && !element.closest('[hidden]'))
@@ -163,7 +173,7 @@ test.describe('tool page', () => {
   });
 
   // The related list only: the link to the group's hub page follows it in the same section.
-  test('links only to related tools that are published', async ({ page }) => {
+  test('links only to related tools that are published', { tag: '@launch' }, async ({ page }) => {
     await page.goto('/merge-pdf');
     await expect(page.getByRole('heading', { name: 'Related tools' })).toHaveCount(1);
     const related = page.locator('section', { has: page.getByRole('heading', { name: 'Related tools' }) }).getByRole('list').getByRole('link');
@@ -182,11 +192,11 @@ test.describe('tool page', () => {
 });
 
 test.describe('canonical tags', () => {
-  test('equal the address the browser shows on the home page, a hub page and a tool page; the 404 page has none', async ({ page }) => {
+  test('equal the address the browser shows on the home page, a hub page and a tool page; the 404 page has none', async ({ page, baseURL }) => {
     for (const path of ['/', '/organise-pages', '/merge-pdf']) {
       await page.goto(path);
       await expect(page.locator('link[rel="canonical"]')).toHaveCount(1);
-      expect(await page.locator('link[rel="canonical"]').getAttribute('href'), path).toBe(page.url());
+      expect(await page.locator('link[rel="canonical"]').getAttribute('href'), path).toBe(page.url().replace(new URL(baseURL!).origin, writtenOrigin(baseURL!)));
     }
     await page.goto(notFoundPage);
     await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
@@ -294,15 +304,23 @@ test.describe('page not found', () => {
   });
 });
 
-test.describe('placeholder and draft pages', () => {
-  test('the contact page shows no address', async ({ page }) => {
-    await page.goto('/contact');
-    await expect(page.locator('main')).toContainText('No contact address has been added yet.');
-    expect(await page.locator('main').innerText()).not.toContain('@');
-    await expect(page.locator('main a')).toHaveCount(0);
+test.describe('hidden and draft pages', () => {
+  test('the site pages not written or not approved are hidden: no link, and the 404 page', async ({ page }) => {
+    expect(hiddenSitePages).toEqual(['/privacy', '/changes', '/known-problems', '/contact']);
+    for (const path of ['/', '/merge-pdf', '/organise-pages', notFoundPage]) {
+      await page.goto(path);
+      const linked = await page.locator('a').evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
+      for (const hidden of hiddenSitePages) expect(linked, path).not.toContain(hidden);
+      await expect(page.locator('footer a'), path).toHaveText(['About']);
+    }
+    for (const hidden of hiddenSitePages) {
+      const response = await page.goto(hidden);
+      expect(response?.status(), hidden).toBe(404);
+      await expect(page.getByRole('heading', { level: 1 }), hidden).toHaveText('Page not found');
+    }
   });
 
-  test('the privacy page is a marked draft', async ({ page }) => {
+  whenPrivacyShows('the privacy page is a marked draft', async ({ page }) => {
     await page.goto('/privacy');
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('h1')).toHaveText('Privacy');
@@ -337,10 +355,15 @@ async function homeToolLinks(page: import('@playwright/test').Page): Promise<str
   return page.locator('main li a').evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
 }
 
+/** The origin the build writes: the address it is served at here, or for the upload the one it was built for. */
+function writtenOrigin(baseURL: string): string {
+  return onCloudflare ? builtOrigin('dist-cloudflare')! : new URL(baseURL).origin;
+}
+
 /** The sitemap's addresses as paths from the site root. */
 async function sitemapPaths(request: import('@playwright/test').APIRequestContext, baseURL: string): Promise<string[]> {
   const xml = await (await request.get('/sitemap.xml')).text();
-  const origin = new URL(baseURL).origin;
+  const origin = writtenOrigin(baseURL);
   return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!.replace(origin, ''));
 }
 
@@ -358,10 +381,10 @@ async function expectBuildLists(page: import('@playwright/test').Page, request: 
     await expect(page.locator('main a').filter({ hasNotText: /^All tools/ })).toHaveText(hub.items.map((item) => item.name));
   }
   const paths = await sitemapPaths(request, baseURL);
-  expect(paths).toEqual(['/', ...hubs.map((hub) => `/${hub.slug}`), ...tools]);
+  expect(paths).toEqual(['/', ...hubs.map((hub) => `/${hub.slug}`), ...tools, ...sitePages.filter((path) => !unwrittenPages.includes(path))]);
 }
 
-test.describe('the published build (hold-phase-2-tools)', () => {
+test.describe('the published build (hold-phase-2-tools)', { tag: '@launch' }, () => {
   test('every held address answers with the 404 page', async ({ page }) => {
     expect(heldPages.length).toBeGreaterThan(0);
     for (const path of heldPages) {
@@ -382,7 +405,7 @@ test.describe('the published build (hold-phase-2-tools)', () => {
     expect(hubsIn('published').find((hub) => hub.id === 'smaller')?.sentence).toBe('A tool that makes a PDF file smaller.');
   });
 
-  test('the Privacy page names no held tool, and holds the site-wide sentence', async ({ page }) => {
+  whenPrivacyShows('the Privacy page names no held tool, and holds the site-wide sentence', async ({ page }) => {
     await page.goto('/privacy');
     const text = await page.locator('main').innerText();
     for (const [id, phrases] of Object.entries(privacyPhrases)) {
@@ -415,7 +438,7 @@ test.describe('the full test build (hold-phase-2-tools)', { tag: '@held' }, () =
     await expect(page.getByRole('link', { name: 'Go to Repair PDF' })).toBeVisible();
   });
 
-  test('the Privacy page shows every paragraph: every held tool\'s phrases and the site-wide sentence', async ({ page }) => {
+  whenPrivacyShows('the Privacy page shows every paragraph: every held tool\'s phrases and the site-wide sentence', async ({ page }) => {
     await page.goto('/privacy');
     const text = await page.locator('main').innerText();
     for (const [id, phrases] of Object.entries(privacyPhrases)) for (const phrase of phrases) expect(text, `${id}: ${phrase}`).toContain(phrase);

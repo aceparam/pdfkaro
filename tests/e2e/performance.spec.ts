@@ -215,6 +215,27 @@ test('PDF to text: listing and converting the 500-page file blocks the page for 
   expect(long.filter((duration) => duration > 100)).toEqual([]);
 });
 
+test('OCR: listing a 3-page scan and reading it blocks the page for no more than 100 ms at a time', heldTag('ocr-pdf'), async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto('/ocr-pdf');
+  await page.waitForLoadState('networkidle');
+  await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+  await page.evaluate(() => {
+    const long: number[] = [];
+    (window as unknown as { longTasks: number[] }).longTasks = long;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) long.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+  });
+  await page.locator('input[type=file]').first().setInputFiles(join(here, '../fixtures/ocr/scan.pdf'));
+  await expect(page.locator('astro-island ol > li img')).toHaveCount(1, { timeout: 30000 });
+  await page.getByRole('button', { name: 'Read the pages and download' }).click();
+  await expect(page.getByRole('heading', { name: 'Your searchable file is ready' })).toBeFocused({ timeout: 200000 });
+  await page.waitForTimeout(500);
+  const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks);
+  expect(long.filter((duration) => duration > 100)).toEqual([]);
+});
+
 test('Sign PDF: drawing a signature with the mouse blocks a CPU slowed four times for no more than 100 ms', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'CPU slowing is a Chromium feature');
   await page.goto('/sign-pdf');

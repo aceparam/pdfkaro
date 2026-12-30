@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   // As in astro.config.mjs: PDF.js's Type 1 fonts and decoders are bundled as data.
-  assetsInclude: ['**/*.pfb', '**/*.wasm'],
+  assetsInclude: ['**/*.pfb', '**/*.wasm', '**/*.gz'],
   test: {
     projects: [
       {
@@ -12,14 +12,14 @@ export default defineConfig({
         // check:harness, never by Vitest. The full test build's flag (hold-phase-2-tools), false here: unit tests pass
         // toolsInBuild either value themselves. Set on this project only, so the Astro project's config, which reads
         // the real environment, never sees them.
-        define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false' },
+        define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false', __PDFKARO_HOST__: '"github"' },
         test: {
           name: 'unit',
           environment: 'node',
           include: ['tests/unit/**/*.test.{ts,tsx}'],
           // Rendered through Astro's own pipeline, in the project below.
           // The timed tests run in their own project, one file at a time (below).
-          exclude: ['tests/unit/privacy-page.test.ts', 'tests/unit/png-timed-*.test.ts', 'tests/unit/opening-timed-*.test.ts'],
+          exclude: ['tests/unit/privacy-page.test.ts', 'tests/unit/png-timed-*.test.ts', 'tests/unit/opening-timed-*.test.ts', 'tests/unit/redact-timed-*.test.ts', 'tests/unit/pdf-info-timed.test.ts'],
           // PDF.js's worker guarded as the site ships it (scripts/pdfjs-guard.mjs): written once per run, loaded only when PDF.js asks for it (tests/unit/setup-pdfjs.ts).
           globalSetup: ['tests/unit/global-pdfjs.ts'],
           setupFiles: ['tests/unit/setup-pdfjs.ts'],
@@ -30,11 +30,11 @@ export default defineConfig({
       // engine's time. The ceilings are unchanged.
       {
         extends: true,
-        define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false' },
+        define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false', __PDFKARO_HOST__: '"github"' },
         test: {
           name: 'timed',
           environment: 'node',
-          include: ['tests/unit/png-timed-*.test.ts', 'tests/unit/opening-timed-*.test.ts'],
+          include: ['tests/unit/png-timed-*.test.ts', 'tests/unit/opening-timed-*.test.ts', 'tests/unit/redact-timed-*.test.ts', 'tests/unit/pdf-info-timed.test.ts'],
           fileParallelism: false,
           globalSetup: ['tests/unit/global-pdfjs.ts'],
           setupFiles: ['tests/unit/setup-pdfjs.ts'],

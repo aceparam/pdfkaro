@@ -195,7 +195,7 @@ describe('outputs of two kinds (add-extract-images, design decision 11)', () => 
   it("leaves every other tool's extension as it was", () => {
     for (const extension of outputExtensions) expect(downloadExtension(extension, png, false)).toBe(extension);
     expect(downloadExtension('pdf', png, true)).toBe('zip');
-    expect(outputExtensions).toEqual(['pdf', 'jpg', 'png', 'txt']);
+    expect(outputExtensions).toEqual(['pdf', 'jpg', 'png', 'txt', 'md']);
   });
 });
 

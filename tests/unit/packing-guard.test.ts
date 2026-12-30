@@ -11,7 +11,7 @@ import { grantedPack, quickPack } from '../../src/engines/qpdf';
 import { readDictionaries } from '../../src/engines/qpdf-json';
 import type { EngineModule, EngineTools, InspectOutcome } from '../../src/engines/types';
 import { engineCode } from './engine-code';
-import { allTools, engineIds, options, pdfFixtures } from './engine-loads-helpers';
+import { allTools, engineIds, options, pdfFixtures, takesTwo } from './engine-loads-helpers';
 import { capturingQpdf, isWrite, type Captured } from './packing-helpers';
 import { fixture, makeQpdf, password } from './stamp-helpers';
 
@@ -106,8 +106,9 @@ async function captured(id: string, name: string): Promise<Captured[]> {
     outcome = await engine.inspect(bytes.slice(), given, tools);
     if (outcome.kind === 'ready') pages = Math.max(1, outcome.pages);
   }
-  const files = id === 'merge-pdf' ? [bytes.slice(), fixture('text.pdf')] : [bytes.slice()];
-  await engine.run(files, { ...options[id]!(pages, outcome), passwords: id === 'merge-pdf' ? [given, undefined] : [given] } as never, () => {}, tools);
+  const files = takesTwo(id) ? [bytes.slice(), fixture('text.pdf')] : [bytes.slice()];
+  // View PDF has no job (add-picture-tools, design decision 5): its reading is still checked.
+  if (id !== 'pdf-viewer') await engine.run(files, { ...options[id]!(pages, outcome), passwords: takesTwo(id) ? [given, undefined] : [given] } as never, () => {}, tools);
   return calls;
 }
 

@@ -54,7 +54,7 @@ import { isDict, isRef, type Dict } from '../qpdf-json';
 import { codesOf, daParts, fontWidths, layoutAnswer, textPart, type Box, type DaParts, type Shape, type Widths } from '../text-box';
 import type { DeclaredOutcome, Engine, EngineModule, EngineTools, FormField, InspectOutcome, Inspector, LeftReason, TurnedAwayReason, WalkedPages } from '../types';
 import { acceptedAnswers, AnswerRefused, formKeyOf, type AcceptedAnswer } from '../../widget/form-answers';
-import { hasRefusedCharacter, maxAllChoices, maxAlsoOn, maxAnswer, maxChoices, maxFields, maxLabel, withinCodePoints, type FieldCharacterRule } from '../../widget/form-limits';
+import { hasRefusedCharacter, maxAllChoices, maxAlsoOn, maxAnswer, maxChoices, maxFields, maxLabel, withinCodePoints, type FontCharacterRule } from '../../widget/form-limits';
 import { outOfMemory } from '../../widget/memory';
 import { characterRules } from '../../widget/option-values';
 
@@ -339,8 +339,8 @@ type Listing = { page: number; position: number; ref: string; visible: boolean }
 
 /** What the job needs of a field it may fill. */
 type Fillable =
-  | { kind: 'text'; maxLength: number; characters: FieldCharacterRule; da: string; parts?: DaParts }
-  | { kind: 'choice'; stored: string[]; characters: FieldCharacterRule; da: string }
+  | { kind: 'text'; maxLength: number; characters: FontCharacterRule; da: string; parts?: DaParts }
+  | { kind: 'choice'; stored: string[]; characters: FontCharacterRule; da: string }
   | { kind: 'check'; on: string }
   | { kind: 'radio'; states: string[] };
 
@@ -363,13 +363,13 @@ export type FormPlan =
 const left = (why: LeftReason) => ({ why });
 
 /** The strictest of two character rules. */
-const stricter = (a: FieldCharacterRule | undefined, b: FieldCharacterRule): FieldCharacterRule => {
-  const order: FieldCharacterRule[] = ['plain-ascii-no-quotes', 'plain-ascii', 'standard-font'];
+const stricter = (a: FontCharacterRule | undefined, b: FontCharacterRule): FontCharacterRule => {
+  const order: FontCharacterRule[] = ['plain-ascii-no-quotes', 'plain-ascii', 'standard-font'];
   return a === undefined ? b : order[Math.min(order.indexOf(a), order.indexOf(b))]!;
 };
 
 /** Whether every character of `text` is in the rule's set and none is one the form's words refuse. */
-function takes(text: string, rule: FieldCharacterRule): boolean {
+function takes(text: string, rule: FontCharacterRule): boolean {
   const set = characterRules[rule];
   for (const character of text) if (!set.has(character.codePointAt(0)!)) return false;
   return true;
@@ -466,8 +466,8 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
   if (listed.length === 0 && acroForm && acroForm['/XFA'] !== undefined) return { kind: 'turned-away', reason: 'xfa-only' };
 
   // Each font's widths for a rule, worked out once per font object and rule, so reading stays linear (decision 7).
-  const widthsMemo = new Map<Dict, Map<FieldCharacterRule, Widths | undefined>>();
-  const widthsOf = (font: Dict, rule: FieldCharacterRule): Widths | undefined => {
+  const widthsMemo = new Map<Dict, Map<FontCharacterRule, Widths | undefined>>();
+  const widthsOf = (font: Dict, rule: FontCharacterRule): Widths | undefined => {
     let byRule = widthsMemo.get(font);
     if (!byRule) widthsMemo.set(font, (byRule = new Map()));
     if (!byRule.has(rule)) byRule.set(rule, fontWidths(font, characterRules[rule], resolve));
@@ -604,7 +604,7 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
     if (text && ((ff & flag.password) !== 0 || (ff & flag.fileSelect) !== 0 || (ff & flag.richText) !== 0 || widgets.some((widget) => widget.settings.rv !== undefined))) return left('cannot-check');
     if (!text && ((ff & flag.multiSelect) !== 0 || node['/I'] !== undefined)) return left('cannot-check');
     // The /DA, its font and that font's characters, and the drawing, for every widget.
-    let characters: FieldCharacterRule | undefined;
+    let characters: FontCharacterRule | undefined;
     let da: string | undefined;
     const fonts = new Map<WidgetPlan, { place: FontPlace; drawingDict: Dict | undefined }>();
     for (const widget of widgets) {
@@ -698,7 +698,7 @@ export function survey(read: PagesRead, bounds: Limits = limits): FormPlan {
     ff: number,
     maxLen: unknown,
     da: string,
-    rule: FieldCharacterRule,
+    rule: FontCharacterRule,
     fonts: ReadonlyMap<WidgetPlan, { place: FontPlace; drawingDict: Dict | undefined }>,
   ): DaParts | undefined | 'left' {
     const lines = (ff & flag.multiline) !== 0;

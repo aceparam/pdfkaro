@@ -1,10 +1,11 @@
 import { expect, test } from './fixtures';
-import { registryDescriptions, toolPages } from './pages';
+import { registryDescriptions, sitePages, toolPages } from './pages';
 
 const filterBox = 'What do you need to do?';
 
 test.describe('home page', () => {
-  test('lists every published tool as a link', async ({ page }) => {
+  // @launch: about the build with held tools left out, so not run on an upload that holds every tool.
+  test('lists every published tool as a link', { tag: '@launch' }, async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('PDFkaro');
     await expect(page.getByRole('heading', { level: 2, name: 'Organise pages' })).toBeVisible();
@@ -65,10 +66,33 @@ test.describe('home page', () => {
     await expect(page.locator('a[href="/merge-pdf"]')).toBeHidden();
     await expect(page.locator('h2', { hasText: 'Organise pages' })).toBeHidden();
 
-    // A hidden link is out of the tab order: Tab goes from the box to the footer.
+    // A hidden link is out of the tab order: Tab goes from the box past every tool, to the footer when it has a link.
     await box.focus();
     await page.keyboard.press('Tab');
-    await expect(page.locator('footer a').first()).toBeFocused();
+    await expect(box).not.toBeFocused();
+    await expect(page.locator('main a:focus')).toHaveCount(0);
+    if (sitePages.length > 0) await expect(page.locator('footer a').first()).toBeFocused();
+  });
+
+  test('finds a tool by words that are not side by side', async ({ page }) => {
+    await page.goto('/');
+    const box = page.getByLabel(filterBox);
+    const status = page.getByRole('status');
+
+    // One key at a time, as a visitor types.
+    await box.pressSequentially('remove password');
+    await expect(status).toHaveText('1 tool matches.');
+    await expect(page.getByRole('link', { name: 'Remove a password' })).toBeVisible();
+    await expect(page.locator('main li:visible')).toHaveCount(1);
+    await expect(page.locator('main h2:visible')).toHaveText(['Protect']);
+
+    // A phrase found as typed finds no more than it did.
+    await box.fill('pdf to jpg');
+    await expect(status).toHaveText('1 tool matches.');
+    await expect(page.locator('main li:visible a')).toHaveText(['PDF to JPG']);
+
+    await box.fill('');
+    await expect(page.locator('main li:visible')).toHaveCount(await page.locator('main li').count());
   });
 
   test('ignores Enter', async ({ page }) => {

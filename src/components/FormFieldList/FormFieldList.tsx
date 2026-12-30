@@ -227,7 +227,7 @@ export function FormFieldList({ base, form, shown, drawn, answers, lengths, word
       {form.hasStandardText ? <p className={styles.note}>{words.charactersNote}</p> : null}
       {groups.map((group) => (
         <div key={group.page} className={styles.page}>
-          <h3 className={styles.pageHeading}>{`Page ${number(group.page)}`}</h3>
+          {words.pageHeadings === false ? null : <h3 className={styles.pageHeading}>{`Page ${number(group.page)}`}</h3>}
           {group.rows}
         </div>
       ))}

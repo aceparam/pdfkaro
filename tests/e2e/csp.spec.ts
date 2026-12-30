@@ -206,6 +206,16 @@ test.describe('real jobs run under the policy, with no violation', () => {
     expect(workers.every((url) => url.startsWith('blob:'))).toBe(true);
   });
 
+  test('OCR (Tesseract’s WebAssembly and language data in the tool worker)', heldTag('ocr-pdf'), async ({ page }) => {
+    const workers = startedWorkers(page);
+    await open(page, '/ocr-pdf');
+    await page.locator('input[type=file]').first().setInputFiles(fixture('ocr/scan.pdf'));
+    await page.getByRole('button', { name: 'Read the pages and download' }).click();
+    await expect(page.getByRole('heading', { name: 'Your searchable file is ready' })).toBeVisible({ timeout: 90000 });
+    expect(workers.length).toBeGreaterThanOrEqual(2);
+    expect(workers.every((url) => url.startsWith('blob:'))).toBe(true);
+  });
+
   test('Extract images (qpdf, the content reader, the PNG writer, a zip made)', heldTag('extract-images'), async ({ page }) => {
     const workers = startedWorkers(page);
     await open(page, '/extract-images-from-pdf');

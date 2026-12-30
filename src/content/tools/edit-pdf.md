@@ -13,7 +13,7 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 
 ### Is my file uploaded?
 
-No. The items are drawn in your browser, on your device. The file, where you put each item and the words you type are not uploaded or sent anywhere. The page lets go of them when you choose another file in its place, press Start again, or close or leave the tab.
+No. The items are drawn in your browser, on your device. The file, where you put each item and the words you type are not uploaded or sent anywhere. The page lets go of them when you choose another file in its place, press Start again, or leave the page.
 
 ### Can I change the words already in the PDF?
 

@@ -69,6 +69,12 @@ export type FooterLink = SiteLink & {
    * in the change that writes the page, or that marks the owner's approval of a draft.
    */
   written: boolean;
+  /**
+   * True while the page is not built and not linked (owner, 22 Dec 2026: hide the unfinished ones, an unapproved draft included): its address
+   * answers with the 404 page. Its file is src/pages/_<name>.astro, which Astro does not build. To show it, drop the
+   * leading _ and set this to false, in the change that writes the page.
+   */
+  hidden: boolean;
 };
 
 /**
@@ -80,13 +86,17 @@ export const draftSentence = 'This is a draft.';
 
 export const headerLinks: SiteLink[] = [{ label: 'All tools', href: '/' }];
 
+/** Every site page the footer is to hold, hidden ones included, so no tool can take one's address. */
 export const footerLinks: FooterLink[] = [
-  { label: 'About', href: '/about', written: false },
-  { label: 'Privacy', href: '/privacy', written: false },
-  { label: 'Changes', href: '/changes', written: false },
-  { label: 'Known problems', href: '/known-problems', written: false },
-  { label: 'Contact', href: '/contact', written: false },
+  { label: 'About', href: '/about', written: true, hidden: false },
+  { label: 'Privacy', href: '/privacy', written: false, hidden: true },
+  { label: 'Changes', href: '/changes', written: false, hidden: true },
+  { label: 'Known problems', href: '/known-problems', written: false, hidden: true },
+  { label: 'Contact', href: '/contact', written: false, hidden: true },
 ];
+
+/** The site pages the footer links and the build holds. */
+export const shownFooterLinks: FooterLink[] = footerLinks.filter((link) => !link.hidden);
 
 /** The footer entry of a site page, by its path. Throws for a path with no entry, so a page cannot pass a wrong one. */
 export function footerPage(href: string): FooterLink {

@@ -301,8 +301,11 @@ export const treeHeading = 'has too many parts inside for this tool to check.';
 export const treeAdvice = 'Open it in a PDF reader, print it to a new PDF, and choose the new file.';
 export const treeRow = 'Too many parts to check';
 
-/** A tool's `unsupportedHeading` ("has form fields … flatten.") as a row's words: capitalised, with no full stop. */
-const rowWords = (heading: string) => `${heading.charAt(0).toUpperCase()}${heading.slice(1).replace(/\.$/, '')}`;
+/** A tool's `unsupportedHeading` ("has form fields … flatten.") as a row's words: capitalised, with no full stop and no leading "is". */
+export const rowWords = (heading: string) => {
+  const words = heading.replace(/^is /, '').replace(/\.$/, '');
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+};
 
 /**
  * What an unreadable file's row says beside its name when the tool cannot read it (status `unsupported`): the shared
@@ -310,10 +313,28 @@ const rowWords = (heading: string) => `${heading.charAt(0).toUpperCase()}${headi
  * browser that cannot decode it, in the tool's words; a tool that reads such a file but will not work on it, its
  * heading's words as a row (Flatten PDF); otherwise the shared words.
  */
-export function unsupportedRow(file: { tooManyParts?: true; browser?: true }, own: { unsupportedHeading?: string; browserCannot?: string }): string {
+export function unsupportedRow(file: { tooManyParts?: true; browser?: true; characters?: object }, own: { unsupportedHeading?: string; browserCannot?: string }): string {
   if (file.tooManyParts) return treeRow;
+  if (file.characters) return 'Holds characters this tool cannot write yet';
   if (file.browser && own.browserCannot) return own.browserCannot;
   return own.unsupportedHeading ? rowWords(own.unsupportedHeading) : 'Saved in a way this tool cannot read';
+}
+
+/**
+ * The heading and advice for a text file holding characters the tool cannot write (add-text-tools): the first few named,
+ * each as itself when it can be seen on its own, else by its number, and how many more kinds there are.
+ */
+export function charactersNotice(name: string, found: { points: number[]; more: number }, words: Pick<ToolWidgetWords, 'unsupportedAdvice'>): { heading: string; advice?: string; announcement: string } {
+  // Kept apart from the sentence, so a right-to-left letter does not turn it round.
+  const named = found.points.map((point) => {
+    const character = String.fromCodePoint(point);
+    return /^[\p{L}\p{N}\p{P}\p{S}]$/u.test(character) ? `\u2068${character}\u2069` : `U+${point.toString(16).toUpperCase().padStart(4, '0')}`;
+  });
+  if (found.more > 0) named.push(`${number(found.more)} more`);
+  const last = named.pop()!;
+  const heading = `${name} holds characters this tool cannot write yet: ${named.length > 0 ? `${named.join(', ')} and ` : ''}${last}.`;
+  const advice = words.unsupportedAdvice;
+  return { heading, ...(advice ? { advice } : {}), announcement: [heading, advice].filter(Boolean).join(' ') };
 }
 
 /**
@@ -327,7 +348,7 @@ export function unsupportedRow(file: { tooManyParts?: true; browser?: true }, ow
 export function unreadableNotice(
   name: string,
   status: 'damaged' | 'unsupported',
-  words: Pick<ToolWidgetWords, 'damagedAdvice' | 'unsupportedAdvice' | 'unsupportedHeading' | 'formFields'>,
+  words: Pick<ToolWidgetWords, 'damagedAdvice' | 'damagedHeading' | 'unsupportedAdvice' | 'unsupportedHeading' | 'formFields'>,
   repair = false,
   turnedAway?: TurnedAwayReason,
   tree = false,
@@ -338,7 +359,7 @@ export function unreadableNotice(
     return { heading: treeHeadingText, advice, announcement: `${treeHeadingText} ${advice}` };
   }
   const heading =
-    status === 'damaged' ? `${name} is damaged and cannot be read.` : `${name} ${words.unsupportedHeading ?? 'is saved in a way this tool cannot read.'}`;
+    status === 'damaged' ? `${name} ${words.damagedHeading ?? 'is damaged and cannot be read.'}` : `${name} ${words.unsupportedHeading ?? 'is saved in a way this tool cannot read.'}`;
   // A form tool that turned the file away for a named reason gives that reason's own advice (add-form-fields).
   const ownAdvice = status === 'unsupported' && turnedAway && words.formFields && Object.hasOwn(words.formFields.turnedAway, turnedAway) ? words.formFields.turnedAway[turnedAway] : undefined;
   const advice = status === 'damaged' ? words.damagedAdvice : (ownAdvice ?? words.unsupportedAdvice);

@@ -13,7 +13,7 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 
 ### Is my file uploaded?
 
-No. The signature is added in your browser. The file, your name, your drawing and your picture are not sent anywhere. The page lets go of them when you press Start again or close or leave the tab.
+No. The signature is added in your browser. The file, your name, your drawing and your picture are not sent anywhere. The page lets go of them when you press Start again or leave the page.
 
 ### Where can the signature go?
 

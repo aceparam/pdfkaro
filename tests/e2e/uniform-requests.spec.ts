@@ -21,6 +21,7 @@ import { buildFolder, heldTag, heldTagFor, widgetPages } from './pages';
 import { acrossInputs, recordProblems, type InputRecord } from './request-record';
 import { targetFiles, targetPassword } from './target-files';
 import { toolFiles } from './tool-files';
+import { certificatePassword, packed, person } from '../certificates';
 import { madeFile, manyFields, xfaOnly } from './fill-files';
 import { hostile } from '../unit/repair-helpers';
 import * as bombs from '../unit/pdfjs-bombs';
@@ -39,6 +40,15 @@ const typedName = 'Ann Lee';
 const typedText = 'DRAFT';
 const newPassword = 'a new one';
 
+/** Certificate files made here (tests/certificates.ts), and a file that is none. */
+person('uniform', { name: 'Qz7 Example' });
+person('uniform-ec', { key: 'p256', name: 'Qz7 Example' });
+const certificates = {
+  plain: packed('uniform'),
+  old: packed('uniform-ec', '-certpbe', 'PBE-SHA1-3DES', '-keypbe', 'PBE-SHA1-3DES', '-macalg', 'sha1'),
+  wrong: readFileSync(join(here, '../fixtures/rich.pdf')),
+};
+
 /** How long a phase must be quiet, once every expected request has arrived, before its record is read. */
 const quietMs = 600;
 
@@ -53,6 +63,8 @@ type Input = {
   picture?: string;
   /** Sign PDF: the way the signature is given for the job. */
   sign?: 'type' | 'draw' | 'picture';
+  /** Sign with a certificate: the certificate chosen after the pick, in a phase of its own, which must fetch nothing. */
+  certificate?: keyof typeof certificates;
   /** Resize pages: the paper chosen before the job; left out, the page's own first choice (A4). */
   paper?: 'letter';
   /** Fill a form: the centred, letter and several-line boxes typed in instead, so the job draws them (add-form-box-drawing). */
@@ -217,6 +229,29 @@ const inputs: Record<string, Input[]> = {
     { label: 'text.pdf (already A4; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
     { label: 'text.pdf with Letter chosen', files: ['text.pdf'], paper: 'letter', job: true, expect: 'done' },
   ],
+  '/add-pages-to-pdf': [...pdfPicks, lyingTree, ...pdfJobs, { label: 'mixed.pdf (mixed sizes and turns)', files: ['mixed.pdf'], job: true, expect: 'done' }],
+  // The sheet tools read every object, and decode only the drawings of pages with several streams: a form with fields to
+  // draw, every script, such pages, and one drawing named many times.
+  ...Object.fromEntries(
+    ['/pdf-pages-per-sheet', '/pdf-booklet'].map((slug) => [
+      slug,
+      [
+        ...pdfPicks,
+        ...pdfJobs,
+        failingJob,
+        { label: 'form.pdf', files: ['form.pdf'], job: true, expect: 'done' },
+        { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
+        { label: 'one drawing named 7 times on each page', files: [repeatedShared], job: true, expect: 'done' },
+      ] satisfies Input[],
+    ]),
+  ),
+  '/alternate-mix-pdf': [
+    ...pdfPicks,
+    ...asPicks(pdfJobs),
+    { label: 'text.pdf + rich.pdf + images.pdf (one too many: held)', files: ['text.pdf', 'rich.pdf', 'images.pdf'], job: false },
+    { label: 'text.pdf + rich.pdf', files: ['text.pdf', 'rich.pdf'], job: true, expect: 'done' },
+    { label: 'text.pdf + password.pdf with its password', files: ['text.pdf', 'password.pdf'], password, job: true, expect: 'done' },
+  ],
   ...targetPages,
   // Grayscale reads every object and the drawing streams in raw batches: a JPEG 2000 picture left as it is (a file
   // given for its CMYK colours), a file with nothing to turn grey, a form, every script, and the page-reading cap failing.
@@ -304,6 +339,36 @@ const inputs: Record<string, Input[]> = {
     { label: 'chinese-unembedded.pdf (a character map asked for; no text; no new file)', files: ['chinese-unembedded.pdf'], job: true, expect: 'no-file' },
     { label: 'three pages, page 2 past the bounds (the job fails)', files: [capThree], job: true },
   ],
+  // The text tools (add-text-tools): the same reading and text steps as PDF to text, and jobs that give a file, none or a
+  // failure. Compare two PDFs takes two files; Text and Markdown to PDF loads nothing to read a file with.
+  '/pdf-to-markdown': [
+    ...pdfPicks,
+    ...pdfJobs,
+    { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
+    { label: 'scanned.pdf (no text; no new file)', files: ['scanned.pdf'], job: true, expect: 'no-file' },
+    { label: 'three pages, page 2 past the bounds (the job fails)', files: [capThree], job: true },
+  ],
+  '/pdf-info': [...pdfPicks, ...pdfJobs, lyingTree, failingJob, { label: 'form.pdf', files: ['form.pdf'], job: true, expect: 'done' }, { label: 'images.pdf', files: ['images.pdf'], job: true, expect: 'done' }],
+  '/compare-pdf': [
+    ...pdfPicks,
+    { label: 'text.pdf + rich.pdf', files: ['text.pdf', 'rich.pdf'], job: true, expect: 'done' },
+    { label: 'text.pdf twice (the same)', files: ['text.pdf', 'text.pdf'], job: true, expect: 'done' },
+    { label: 'scanned.pdf + chinese-unembedded.pdf (no text)', files: ['scanned.pdf', 'chinese-unembedded.pdf'], job: true, expect: 'done' },
+    { label: 'text.pdf + three pages, page 2 past the bounds (the job fails)', files: ['text.pdf', capThree], job: true },
+  ],
+  '/text-to-pdf': textInputs(),
+  '/markdown-to-pdf': textInputs(),
+  // OCR reads every page that has no text with Tesseract (add-ocr): the picked language's data, English here, is asked
+  // for whatever the file holds, before the file is read: a scan, a file with text on every page and a failing job.
+  '/ocr-pdf': [
+    ...pdfPicks,
+    { label: 'ocr/scan.pdf (words added)', files: ['ocr/scan.pdf'], job: true, expect: 'done' },
+    { label: 'text.pdf (text already; no new file)', files: ['text.pdf'], job: true, expect: 'no-file' },
+    { label: 'multilingual.pdf (text already; no new file)', files: ['multilingual.pdf'], job: true, expect: 'no-file' },
+    { label: 'password.pdf', files: ['password.pdf'], password, job: true, expect: 'no-file' },
+    { label: 'scanned.pdf (no words; no new file)', files: ['scanned.pdf'], job: true, expect: 'no-file' },
+    { label: 'three pages, page 2 past the bounds (the job fails)', files: [capThree], job: true },
+  ],
   // Extract images reads every picture a page draws (add-extract-images, 7.2): the same files after every pick, a
   // multilingual file included, and after jobs that give files (a zip of JPGs and a PNG; every kind) or none (text
   // only; a JPEG 2000 picture left out), and one stopped at the listing's cap. How many qpdf instances a job makes
@@ -340,20 +405,60 @@ const inputs: Record<string, Input[]> = {
     failingJob,
     { label: 'pages-500.pdf, 100 items of every kind on five pages', files: ['pages-500.pdf'], job: true, items: 'many', expect: 'done' },
   ],
+  // The details tools (add-details-tools): the same files whatever a file's details, bookmarks or pictures are. A Remove
+  // metadata job starts one qpdf per batch of JPG data (named in its design and the Privacy draft); the files are the same.
+  '/edit-pdf-metadata': [
+    ...pdfPicks,
+    ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })),
+    { label: 'grey-only.pdf', files: ['grey-only.pdf'], job: true, expect: 'done' },
+    failingJob,
+  ],
+  '/add-header-footer-to-pdf': [...pdfPicks, ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })), failingJob],
+  '/bates-numbering': [...pdfPicks, ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })), failingJob],
+  '/pdf-bookmarks': [...pdfPicks, ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })), failingJob],
+  '/remove-pdf-metadata': [
+    ...pdfPicks,
+    ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const })),
+    { label: 'compress-scans.pdf (JPGs)', files: ['compress-scans.pdf'], job: true, expect: 'done' },
+    failingJob,
+  ],
+  // Redact PDF fetches the placer at every pick, and qpdf, fflate and PDF.js in every job, whatever the page and how many boxes.
+  '/redact-pdf': [...pdfPicks, lyingTree, ...pdfJobs.map((input) => ({ ...input, expect: 'done' as const }))],
+  // View PDF has no job: every file is a pick only, and its viewer is fetched whatever the file.
+  '/pdf-viewer': [...pdfPicks, lyingTree, failingJob, ...asPicks(pdfJobs)],
   '/protect-pdf': [...pdfPicks, ...pdfJobs],
   '/unlock-pdf': [
     ...pdfPicks,
     ...pdfJobs,
     { label: 'restricted.pdf', files: ['restricted.pdf'], job: true },
   ],
+  // Sign with a certificate: node-forge is fetched at every pick; an old .p12, a new one with a password and a file that
+  // is no certificate then fetch nothing, and neither what the PDF nor what the certificate holds changes a job's files.
+  '/digitally-sign-pdf': [
+    ...pdfPicks,
+    ...pdfJobs.map((input) => ({ ...input, certificate: 'plain' as const, expect: 'done' as const })),
+    { label: 'text.pdf, a PDF chosen as the certificate', files: ['text.pdf'], certificate: 'wrong', job: false },
+    { label: 'text.pdf, an old Triple DES certificate file with an EC key', files: ['text.pdf'], certificate: 'old', job: true, expect: 'done' },
+  ],
   '/jpg-to-pdf': imageInputs(),
   '/png-to-pdf': imageInputs(),
   '/image-to-pdf': imageInputs(),
   // A WebP, a TIFF, a damaged TIFF, a HEIC, a page too large and a text file: the same files after every pick
   // (add-heic-webp-tiff-to-pdf). A HEIC is refused on the page and never sent to the worker.
+  '/scan-to-pdf': imageInputs(),
   '/webp-to-pdf': webpTiffInputs(),
   '/tiff-to-pdf': webpTiffInputs(),
 };
+
+function textInputs(): Input[] {
+  return [
+    { label: 'hindi.txt (letters it cannot write)', files: ['text/hindi.txt'], job: false },
+    { label: 'latin1.txt (not UTF-8)', files: ['text/latin1.txt'], job: false },
+    { label: 'text.pdf (wrong kind)', files: ['text.pdf'], job: false },
+    { label: 'notes.txt', files: ['text/notes.txt'], noThumbnail: true, job: true, expect: 'done' },
+    { label: 'notes.md (with a picture and a link)', files: ['text/notes.md'], noThumbnail: true, job: true, expect: 'done' },
+  ];
+}
 
 function webpTiffInputs(): Input[] {
   return [
@@ -410,8 +515,13 @@ async function phase(log: HostLog, from: number, expected: string[], limitMs: nu
 async function getReady(page: Page, slug: string, input: Input): Promise<void> {
   if (slug === '/extract-pdf-pages') await page.getByRole('button', { name: 'Take page 1', exact: true }).click();
   if (slug === '/delete-pdf-pages') await page.getByRole('button', { name: 'Delete page 1', exact: true }).click();
+  if (slug === '/add-pages-to-pdf') await page.getByRole('button', { name: 'Blank page after page 1', exact: true }).click();
   if (slug === '/rotate-pdf') await page.getByRole('button', { name: 'Turn page 1 right', exact: true }).click();
   if (slug === '/watermark-pdf') await page.getByRole('textbox', { name: 'Watermark text' }).fill(typedText);
+  if (slug === '/add-header-footer-to-pdf') await page.getByRole('textbox', { name: 'Header text' }).fill(typedText);
+  if (slug === '/bates-numbering') await page.getByRole('textbox', { name: 'First number, with any letters before it' }).fill(`${typedText}1`);
+  if (slug === '/edit-pdf-metadata') await page.getByLabel('Title', { exact: true }).fill(typedText);
+  if (slug === '/pdf-bookmarks') await page.getByLabel('New bookmark to page 1', { exact: true }).fill(typedText);
   if (slug === '/resize-pdf' && input.paper === 'letter') await page.getByRole('radio', { name: 'Letter, 8.5 by 11 inches', exact: true }).check();
   if (slug === '/protect-pdf') {
     await page.getByLabel('New password', { exact: true }).fill(newPassword);
@@ -435,6 +545,10 @@ async function getReady(page: Page, slug: string, input: Input): Promise<void> {
       await expect(page.locator('.pp-box')).toHaveCount((n % 20) + 1);
       if (kind === 'text') await page.getByRole('textbox', { name: 'Words' }).fill(typedText);
     }
+  }
+  if (slug === '/redact-pdf') {
+    await page.getByRole('button', { name: 'Add a box to this page' }).click();
+    await expect(page.locator('.pp-box')).toHaveCount(1);
   }
   // Fill a form: the first check box ticked, else the first text field typed in, the same for every form.
   if (slug === '/fill-pdf-form' && input.boxes) {
@@ -472,16 +586,18 @@ function asPicked(name: string): { name: string; mimeType: string; buffer: Buffe
           ? 'image/tiff'
           : base.endsWith('.heic')
             ? 'image/heic'
-            : 'application/pdf';
+            : /\.(txt|md)$/.test(base)
+              ? 'text/plain'
+              : 'application/pdf';
   pickCount += 1;
   return { name: `qz7pick${pickCount}x${base}`, mimeType: type, buffer: readFileSync(fixture(name)) };
 }
 
-/** What a pick shows once it has been read: a thumbnail, a file it cannot read (in the shared words or a tool's own, Flatten PDF's), a password field, or the picker saying why. */
+/** What a pick shows once it has been read: a thumbnail, a file it cannot read (in the shared words or a tool's own, as Flatten PDF and Text to PDF have), a password field, or the picker saying why. */
 const pickShown = (page: Page) =>
   page
     .locator('astro-island img')
-    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool|Cannot be filled in by this tool|Too large to convert|Cannot be read in this browser|Too many parts to check/))
+    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Not saved in a way this tool can read|Cannot be flattened by this tool|Cannot be filled in by this tool|Too large to convert|Cannot be read in this browser|Holds characters this tool cannot write yet|Too many parts to check/))
     .or(page.getByLabel(/^Password for /))
     .or(page.getByRole('status').filter({ hasText: /is not a|is a HEIC photo/ }))
     .or(page.locator('p:not([role=status])', { hasText: /is already .+ or smaller, so there is nothing to do here/ }))
@@ -522,7 +638,7 @@ async function runInput(browser: Browser, log: HostLog, slug: string, input: Inp
     let from = begin();
     await picker(page).setInputFiles(picked);
     // Read only once the pick has shown its outcome, so nothing it asks for later is missed.
-    await expect(input.noThumbnail ? page.locator('astro-island ol > li', { hasText: /\d pages?, / }) : pickShown(page)).toBeVisible({ timeout: limit });
+    await expect(input.noThumbnail ? page.locator('astro-island ol > li', { hasText: /\d pages?, |\d (bytes|KB)$/ }) : pickShown(page)).toBeVisible({ timeout: limit });
     await end('the pick', from, files.pick);
 
     if (input.held) {
@@ -560,6 +676,17 @@ async function runInput(browser: Browser, log: HostLog, slug: string, input: Inp
       await end('the signature picture', from, []);
     }
 
+    if (input.certificate) {
+      from = begin();
+      await page.getByLabel('Choose a certificate file', { exact: true }).setInputFiles({ name: 'qz7certificate.p12', mimeType: 'application/x-pkcs12', buffer: Buffer.from(certificates[input.certificate]) });
+      if (input.certificate !== 'wrong') {
+        await page.getByLabel(/^Password for qz7certificate/).fill(certificatePassword);
+        await page.keyboard.press('Enter');
+      }
+      await expect(page.locator('p:not([role=status])', { hasText: /signs as Qz7 Example|could not be read/ })).toBeVisible({ timeout: limit });
+      await end('the certificate', from, []);
+    }
+
     if (input.job) {
       await getReady(page, slug, input);
       const main = page.getByRole('button', { name: words.actionLabel });
@@ -588,7 +715,7 @@ async function runInput(browser: Browser, log: HostLog, slug: string, input: Inp
     // Every request passes the no-upload watcher, with every name picked, its stem, the passwords and anything typed as secrets.
     const names = [...picked.map((file) => file.name), ...(picture ? [picture.name] : [])];
     const stems = names.map((name) => name.replace(/\.[a-z]+$/, ''));
-    const secrets = [...names, ...stems, password, typedName, typedText, newPassword];
+    const secrets = [...names, ...stems, password, typedName, typedText, newPassword, ...(input.certificate ? ['qz7certificate', certificatePassword, 'Qz7 Example'] : [])];
     await headersRead(seen);
     return { record, problems: violations(seen, log.origin, secrets, files.all).map((problem) => `${slug}, ${input.label}: ${problem}`) };
   } finally {

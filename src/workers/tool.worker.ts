@@ -8,10 +8,15 @@ import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?pdfkaro-guarded';
 import type { EngineModule, LibraryName } from '../engines/types';
 import type { ToolKey } from './libraries';
 import type { FromWorker } from './messages';
+import { addMissingBuiltIns } from './older-browsers';
 import { createPdfjsLoader, type NestedWorker } from './pdfjs-loader';
 import { createSpareQpdf } from './spare-qpdf';
 import { workerFromBlob } from './start-worker';
-import { createHandler } from './worker-core';
+import { createHandler, EngineLoadError } from './worker-core';
+
+// Before PDF.js is asked for, whose display code runs in this worker: the built-ins it calls that an older browser lacks.
+// Its own worker's file starts with the same step (scripts/pdfjs-guard-plugin.mjs).
+addMissingBuiltIns(self);
 
 // Lazy: each engine stays its own file and is fetched only when its tool runs.
 const engines = import.meta.glob<EngineModule>('../engines/tools/*.ts');
@@ -82,6 +87,20 @@ const tools = {
   // fflate, from the same chunk pdf-lib uses, as one library: its streaming Inflate and Deflate, never
   // inflateSync, and zipSync, which worker-core takes for a job that zips several files.
   fflate: () => loadFflate(),
+  // Tesseract and one language's data, for OCR (add-ocr): its own chunk, and a chunk for each language. Data that cannot
+  // be fetched is a part of the site that did not load, and is said so.
+  ocr: async () => {
+    const { loadCore, languageData, licences } = await import('./ocr');
+    return {
+      // Handed over so the build keeps the texts in the shipped file (check:worker looks for them); no engine reads them.
+      licences,
+      core: () => loadCore(absolute),
+      data: (language: string) =>
+        languageData(language).catch(() => {
+          throw new EngineLoadError();
+        }),
+    };
+  },
   // The browser's own image decoder. For pictures' thumbnails (Image to PDF), the picture is turned as
   // its camera recorded, and scaled down while it is decoded where the browser can. With
   // `colours: 'none'` (Compress PDF), its colours are left as they are and it is scaled with care; the
@@ -113,6 +132,8 @@ const tools = {
       return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-CBC', iv: iv as BufferSource }, imported, data as BufferSource));
     },
   }),
+  // node-forge's parts that read a certificate file, and Web Crypto (Sign with a certificate); their own chunk.
+  certificates: () => import('./certificates'),
 } satisfies Record<ToolKey, () => Promise<unknown>>;
 
 // Each library's files, by name, loaded for a step before any file is read (worker-core's `ready`): the same
@@ -124,6 +145,10 @@ const libraries: Record<LibraryName, () => Promise<unknown>> = {
   // PDF.js and its own worker, its data and the thumbnail step, started together.
   pdfjs: () => Promise.all([pdfjsLoader.load(), tools.pdfjsData(), import('../engines/thumbnail')]),
   pictureThumbnail: () => import('../engines/picture-thumbnail'),
+  // Tesseract's script and WebAssembly. A language's data is not here: which one is the visitor's choice, and the engine
+  // asks for it as its first step, before it reads the file.
+  ocr: () => import('./ocr').then(({ loadCore }) => loadCore(absolute)),
+  certificates: () => import('./certificates'),
 };
 
 // PDF.js runs its own worker, started from this one, once. If it fails, PDF.js
@@ -174,6 +199,7 @@ const handle = createHandler({
       render: (page, box) => doc.render(page, box),
       size: (page) => doc.size(page),
       preview: (page, box) => doc.preview(page, box),
+      text: (page, take) => doc.text(page, take),
       close: () => doc.close(),
     };
   },

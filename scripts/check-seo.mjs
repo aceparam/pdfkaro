@@ -20,7 +20,8 @@
 //     noindex on every page under a sub-path;
 //  9. in the published build (no PDFKARO_ALL_TOOLS), no page at a held tool's address,
 //     no link in a page's main element or island props to one, no sitemap entry for one,
-//     and no sitemap entry under all/ (hold-phase-2-tools).
+//     and no sitemap entry under all/ (hold-phase-2-tools);
+// 10. no page built for a hidden footer page, and no link to one.
 //
 // With PDFKARO_ALL_TOOLS=1 it checks the full test build (npm run build:all), where every
 // declared tool is published; its own code filters the registry (`!tool.held || all`).
@@ -339,6 +340,19 @@ export function checkSitemap(xml, robots, { builtPaths, groups: groupList, tools
   return problems;
 }
 
+/** Check 10: a hidden footer page (`hidden` in src/site.ts) is not built, and no page links to it. */
+export function checkHidden(pages, { footer, base }) {
+  const problems = [];
+  for (const { href } of footer.filter((link) => link.hidden)) {
+    if (pages.has(href)) problems.push(`${href}: is hidden in src/site.ts, but was built`);
+    const address = `${base.replace(/\/+$/, '')}${href}`;
+    for (const [path, html] of pages) {
+      if (path !== href && tags(html, 'a').some((attributes) => attributes.href === address)) problems.push(`${path}: links to ${href}, which is hidden`);
+    }
+  }
+  return problems;
+}
+
 /** Check 8: noindex, from the built pages by path. */
 export function checkNoindex(pages, { footer, base }) {
   const problems = [];
@@ -437,6 +451,7 @@ export function checkSite(files, { origin, base, groups: groupList = groups, too
     }),
   );
   problems.push(...checkNoindex(pages, { footer, base }));
+  problems.push(...checkHidden(pages, { footer, base }));
   if (!all) problems.push(...checkHeld(pages, files.get('sitemap.xml'), { held, origin, base }));
   return problems;
 }

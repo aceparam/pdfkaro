@@ -68,14 +68,14 @@ export type ToolPage = {
 };
 
 /** The widget words a page may say differently from its tool's. */
-export type PageWords = Partial<Pick<ToolWidgetWords, 'actionLabel' | 'resultNotes' | 'outputExtension'>>;
+export type PageWords = Partial<Pick<ToolWidgetWords, 'pickerLabel' | 'tooFewFiles' | 'actionLabel' | 'resultNotes' | 'outputExtension'>>;
 
 /**
- * When an option is shown: only while the earlier choice `key` of the same tool holds `value`.
+ * When an option is shown: only while the earlier choice `key` of the same tool holds `value`, or one of several values.
  * The registry test checks that `key` is a choice listed earlier with no condition of its own,
- * that `value` is one of its values, and that a tool's first option has none.
+ * that every `value` is one of its values, and that a tool's first option has none.
  */
-export type OptionCondition = { key: string; value: string };
+export type OptionCondition = { key: string; value: string | readonly string[] };
 
 /**
  * A choice of one value from several, drawn as radio buttons. The values each tool accepts are
@@ -305,11 +305,41 @@ export type PlacementOption = {
 };
 
 /**
+ * The visitor's own certificate file (.p12 or .pfx) and its password (add-certificate-signing), for a tool that signs with
+ * it. The registry holds only words; what a file must be is in src/engines/certificate.ts, whose worker reads it. The file
+ * and its password are never held in the widget's state. At most one in a tool, and only where the engine has
+ * `inspectCertificate` (the registry test).
+ */
+export type CertificateOption = {
+  kind: 'certificate';
+  /** The key the engine receives. No page preset uses it. */
+  key: string;
+  /** Above the button, naming the field: "Your certificate". */
+  label: string;
+  /** The button before a pick: "Choose a certificate file". */
+  pickLabel: string;
+  /** The button once one is chosen: "Choose another certificate". */
+  againLabel: string;
+  /** Under the button, read with it. */
+  hint: string;
+  /** Tied to the main button until one is chosen: "Choose your certificate file first." */
+  emptySentence: string;
+  /** Tied to the main button while its password is asked for: "Type the certificate's password first." */
+  passwordSentence: string;
+  /** After the file's name, for each reason it cannot be used. */
+  problems: Record<'damaged' | 'unsupported' | 'no-key' | 'not-for-signing', string>;
+  /** The notices for a certificate whose dates have passed or not started; `{date}` stands for the day. The job still runs. */
+  dates: Record<'expired' | 'early', { heading: string; advice: string }>;
+  /** Shown only while the earlier choice `key` holds `value` (src/widget/options.ts). Left out, always shown. */
+  when?: OptionCondition;
+};
+
+/**
  * An option a tool's working area shows once its file has been read, below the file and above
- * the main button, in registry order: a choice, a text, a drawing, a picture, a new password or a placement. One with
+ * the main button, in registry order: a choice, a text, a drawing, a picture, a new password, a placement or a certificate. One with
  * a condition (`when`) is shown, held and sent only while its condition holds.
  */
-export type ToolOption = ChoiceOption | TextOption | DrawingOption | PictureOption | NewPasswordOption | PlacementOption;
+export type ToolOption = ChoiceOption | TextOption | DrawingOption | PictureOption | NewPasswordOption | PlacementOption | CertificateOption;
 
 /**
  * A form tool's own words (add-form-fields, design decision 10), for a tool whose engine declares `'form-fields'`:
@@ -336,6 +366,11 @@ export type FormFieldsWords = {
   reasons: Record<LeftReason, string>;
   /** A file with no field to list: the words after its name, and the one thing to try. */
   noFields: { heading: string; advice: string };
+  /**
+   * `false` for a tool whose boxes belong to the whole file, not to its pages (Edit metadata): no "Page 1" heading, and
+   * no page in the main button's sentence. Left out, the fields are grouped under a heading per page.
+   */
+  pageHeadings?: false;
   /** The advice under the tool's `unsupportedHeading` for each reason a file is turned away. */
   turnedAway: Record<TurnedAwayReason, string>;
   /**
@@ -347,7 +382,7 @@ export type FormFieldsWords = {
 };
 
 /** The kinds of per-page toggle. What each means is in src/widget/toggles.ts. */
-export type ToggleKind = 'cut-after' | 'take' | 'drop';
+export type ToggleKind = 'cut-after' | 'take' | 'drop' | 'blank-after';
 
 /**
  * The words and rules a tool's widget uses. Everything here is plain text or
@@ -358,6 +393,11 @@ export type ToolWidgetWords = {
   pickerLabel: string;
   /** The picker once files are listed: "Add more files". */
   addLabel: string;
+  /**
+   * A second picker beside the first and beside "Add more", which asks a phone for its camera (Scan to PDF,
+   * add-picture-tools design decision 4): "Take a photo". Shown only on a screen used by touch. Left out, no such picker.
+   */
+  cameraLabel?: string;
   /** Under the picker: "You can also drop files anywhere on this page, or paste them." */
   dropHint: string;
   /** What a refused file is not: "a PDF", as in "notes.txt is not a PDF, so it was not added." */
@@ -372,6 +412,8 @@ export type ToolWidgetWords = {
    * Left out, the shared "is saved in a way this tool cannot read.".
    */
   unsupportedHeading?: string;
+  /** What follows the file's name when it cannot be read, for a tool whose files are seldom damaged but may be saved another way (Text to PDF). */
+  damagedHeading?: string;
   /** Said under "… is damaged and cannot be read.": what to try with such a file. Without it, only leaving it out is offered. */
   damagedAdvice?: string;
   /** Under the summary of listed files, if the order matters: "They will be joined in this order." */
@@ -426,6 +468,12 @@ export type ToolWidgetWords = {
    * turns, and has an `unsupportedHeading` (the registry test).
    */
   formFields?: FormFieldsWords;
+  /**
+   * For a tool that shows the file's pages instead of making a new one (View PDF, add-picture-tools design decision 5):
+   * the page viewer takes the place of the options and the main button, and there is no job and no result, so the words
+   * for those are not shown. Its engine exports `pageWords`; it has no options and no next steps (the registry test).
+   */
+  viewer?: true;
   /** The main button, named after the result: "Merge and download". */
   actionLabel: string;
   /** While the result is written: "Writing the merged file". */
@@ -446,6 +494,11 @@ export type ToolWidgetWords = {
   outputExtension?: NamedExtension;
   /** How many files the tool needs before it can run. */
   minFiles: number;
+  /**
+   * For a tool that takes several files but only so many (Interleave two scans, two): the most it can run with, and the
+   * sentence tied to the main button while more are listed. Left out, any number from `minFiles` up.
+   */
+  maxFiles?: { count: number; sentence: string };
   /** Whether the picker takes several files at once. */
   multiple: boolean;
   /**
@@ -494,6 +547,13 @@ export type ToolWidgetWords = {
    * to try when the smallest file made is still over the target, with `{target}` standing for the page's label.
    */
   sizeTarget?: { overAdvice: string };
+  /**
+   * For a tool whose result the page shows as well as the download (PDF file info, Compare two PDFs): its engine gives
+   * one text file in the lines of src/widget/report.ts, and the page shows the start of it under Download.
+   */
+  showsReport?: true;
+  /** For a tool whose files have nothing to draw (its engine's `thumbnails` is 'none'): its rows keep no room for a picture. */
+  noPictures?: true;
   /** Plain notes shown with the result, such as what was not carried over. */
   resultNotes: string[];
   /**
@@ -564,8 +624,8 @@ export const groups: Group[] = [
     slug: 'organise-pages',
     title: 'Organise PDF pages - PDFkaro',
     description:
-      'Combine, split, copy out, remove, reorder, turn, crop and resize the pages of a PDF, in your browser. Files stay on your device and are not uploaded.',
-    sentence: 'Tools that combine, split, reorder, crop and resize the pages of a PDF.',
+      'Combine, split, reorder, turn, crop and resize PDF pages, or lay them out to print, in your browser. Files stay on your device and are not uploaded.',
+    sentence: 'Tools that combine, split, reorder, crop and resize the pages of a PDF, add blank ones, or lay them out to print.',
     claimsDevice: true,
     // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
     launchWords: {
@@ -597,10 +657,11 @@ export const groups: Group[] = [
     id: 'to-pdf',
     name: 'Convert to PDF',
     slug: 'convert-to-pdf',
-    title: 'Convert pictures to PDF - PDFkaro',
-    // WebP and TIFF added with WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf), drafts for the owner.
-    description: 'Turn JPG, PNG, WebP and TIFF pictures into one PDF, in your browser. The pictures stay on your device and are not uploaded.',
-    sentence: 'Tools that turn JPG, PNG, WebP and TIFF pictures into a PDF.',
+    title: 'Convert pictures and text to PDF - PDFkaro',
+    // WebP and TIFF added with WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf), text and Markdown with Text and
+    // Markdown to PDF (add-text-tools), drafts for the owner.
+    description: 'Turn JPG, PNG, WebP and TIFF pictures, text files or Markdown into a PDF. The files stay on your device and are not uploaded.',
+    sentence: 'Tools that turn JPG, PNG, WebP and TIFF pictures, text files and Markdown into a PDF.',
     claimsDevice: true,
     // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
     launchWords: {
@@ -618,7 +679,7 @@ export const groups: Group[] = [
     // drafts for the owner.
     title: 'Convert a PDF to pictures or text - PDFkaro',
     description: 'Turn a PDF into pictures or text, or save the pictures inside it, in your browser. The file stays on your device and is not uploaded.',
-    sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, or save the pictures inside it.',
+    sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, as plain text or Markdown, or save the pictures inside it.',
     claimsDevice: true,
     // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
     launchWords: {
@@ -633,8 +694,8 @@ export const groups: Group[] = [
     name: 'Edit and sign',
     slug: 'edit-and-sign',
     title: 'Edit and sign a PDF - PDFkaro',
-    description: 'Add page numbers, a watermark, a signature, text or rectangles to a PDF, or fill in a form. The file stays on your device and is not uploaded.',
-    sentence: 'Tools that add page numbers, a watermark, a signature, text or rectangles to a PDF, or fill in its form.',
+    description: 'Add page numbers, a header, a signature, text or rectangles to a PDF, fill in a form or edit its bookmarks. The file is not uploaded.',
+    sentence: 'Tools that add page numbers, a header, a watermark, a signature, text or rectangles to a PDF, fill in its form, or change its details and bookmarks.',
     claimsDevice: true,
     // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
     launchWords: {
@@ -648,21 +709,28 @@ export const groups: Group[] = [
     id: 'protect',
     name: 'Protect',
     slug: 'protect',
-    title: 'Add or remove a PDF password - PDFkaro',
-    description:
-      'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
-    sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
+    // Metadata and blacking out added with Remove metadata (add-details-tools) and Redact PDF (add-picture-tools), signing with Sign with a certificate (add-certificate-signing), drafts for the owner.
+    title: 'Protect a PDF or black out words - PDFkaro',
+    description: 'Add or remove a PDF password, black out words, remove metadata or sign with a certificate. Files stay on your device. Passwords are not uploaded.',
+    sentence: 'Tools that add a password to a PDF, remove a password or restrictions, black out words and pictures, remove its metadata, or sign it with your own certificate.',
     claimsDevice: true,
+    // The add-search-basics hub words, which name only the published jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
+    launchWords: {
+      title: 'Add or remove a PDF password - PDFkaro',
+      description:
+        'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
+      sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
+    },
   },
   {
-    // No published tool yet, so no hub page. Its first tool's change rewrites these words.
+    // Its tools are held (add-text-tools), so the published build has no hub page for it. Drafts for the owner.
     id: 'read',
     name: 'Read and check',
     slug: 'read-and-check',
     title: 'Read and check a PDF - PDFkaro',
-    description: 'Tools that read a PDF and tell you about it.',
-    sentence: 'Tools that read a PDF and tell you about it.',
-    claimsDevice: false,
+    description: 'Make a scan searchable, read a PDF, see what it holds, or compare the text of two PDFs. The files stay on your device and are not uploaded.',
+    sentence: 'Tools that make a scan searchable, show a PDF or what it holds, or compare the text of two PDFs.',
+    claimsDevice: true,
   },
 ];
 
@@ -1068,6 +1136,258 @@ export const tools: Tool[] = [
       resultNotes: [
         'Each page is now the paper size you chose, the same way round as before. What is on it is made smaller or larger to fit, keeping its shape, and centred, so a page of another shape has white space at two edges. Pages that were already that size are left as they are.',
         "Text, links, form fields, notes, bookmarks, attached files and the document's details are kept, and links, fields and notes move with the page. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid. The new file has no password and no restrictions, even if the file you chose had them.",
+      ],
+    },
+  },
+  {
+    // Batch A of the page layout tools (add-page-layout-tools). Each blank page is the size and way round of the page
+    // before it; qpdf puts them in, so everything else in the file is left as it was (src/engines/tools/add-blank-pages.ts).
+    id: 'add-blank-pages',
+    group: 'organise',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['rearrange-pdf-pages', 'delete-pdf-pages', 'merge-pdf', 'add-page-numbers-to-pdf', 'pdf-booklet'],
+    nextSteps: ['add-page-numbers-to-pdf', 'compress-pdf', 'merge-pdf'],
+    pages: [
+      {
+        slug: 'add-pages-to-pdf',
+        name: 'Insert blank pages',
+        summary: 'Put blank pages between the pages of a PDF.',
+        title: 'Insert blank pages in a PDF in your browser - PDFkaro',
+        description: 'Put blank pages between the pages of a PDF, or before the first. The file stays on your device and is not uploaded.',
+        heading: 'Insert blank pages in a PDF',
+        sentence: 'Put blank pages where you choose in a PDF. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Insert and download',
+      writingLabel: 'Writing the new file',
+      doneHeading: 'Your new file is ready',
+      failedHeading: 'The blank pages were not inserted.',
+      tooFewFiles: 'Choose a PDF file to put blank pages in.',
+      outputSuffix: 'blank-pages',
+      minFiles: 1,
+      multiple: false,
+      // The result's page count comes from the toggle kind (src/widget/toggles.ts), not from here.
+      resultPages: 'none',
+      items: 'pages',
+      itemControls: false,
+      itemToggle: { kind: 'blank-after', label: 'Blank page after' },
+      outputs: 'one',
+      // The values are also listed in src/widget/option-values.ts, which the engine reads; toggles.ts reads this key too.
+      options: [
+        {
+          kind: 'choice',
+          key: 'first',
+          legend: 'Blank page before page 1',
+          initial: 'no',
+          choices: [
+            { value: 'no', label: 'No' },
+            { value: 'yes', label: 'Yes' },
+          ],
+        },
+      ],
+      resultNotes: [
+        'Each blank page is the size of the page before it. Your own pages, and their links, form fields, bookmarks and attached files, are kept.',
+        'Page numbers already printed on your pages do not change. A digital signature will no longer be valid. The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // Several pages on one sheet, kept as text and drawings (src/engines/sheets.ts, shared with Booklet).
+    id: 'pages-per-sheet',
+    group: 'organise',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-booklet', 'resize-pdf', 'crop-pdf', 'compress-pdf', 'merge-pdf'],
+    nextSteps: ['compress-pdf', 'add-page-numbers-to-pdf', 'merge-pdf'],
+    pages: [
+      {
+        slug: 'pdf-pages-per-sheet',
+        name: 'Pages per sheet',
+        summary: 'Put 2, 4, 6 or 9 pages on each sheet.',
+        title: 'Put several PDF pages on one sheet - PDFkaro',
+        description: 'Put 2, 4, 6 or 9 pages of a PDF on each A4 or Letter sheet. The file stays on your device and is not uploaded.',
+        heading: 'Put several PDF pages on one sheet',
+        sentence: 'Put 2, 4, 6 or 9 pages of a PDF on each sheet of paper. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Make sheets and download',
+      writingLabel: 'Writing the new file',
+      doneHeading: 'Your sheets are ready',
+      failedHeading: 'The sheets were not made.',
+      tooFewFiles: 'Choose a PDF file to put on sheets.',
+      outputSuffix: 'sheets',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and work on the parts.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The values are also listed in src/widget/option-values.ts, which the engine reads.
+      options: [
+        {
+          kind: 'choice',
+          key: 'count',
+          legend: 'Pages on each sheet',
+          initial: '2',
+          choices: [
+            { value: '2', label: '2' },
+            { value: '4', label: '4' },
+            { value: '6', label: '6' },
+            { value: '9', label: '9' },
+          ],
+        },
+        {
+          kind: 'choice',
+          key: 'paper',
+          legend: 'Paper size',
+          initial: 'a4',
+          choices: [
+            { value: 'a4', label: 'A4, 210 by 297 mm' },
+            { value: 'letter', label: 'Letter, 8.5 by 11 inches' },
+          ],
+        },
+      ],
+      resultNotes: [
+        'The pages run left to right, then down. They are not turned into pictures, so text you could select and search before, you still can.',
+        'Links, bookmarks and accessibility tags are not kept. Form fields and notes are drawn as they would print, and can no longer be filled in or opened. A note with no drawing of its own is left out. A redaction mark that was never applied is also left out, so what it was meant to cover shows.',
+        'Attached files are kept. The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // Two pages a side in saddle-stitch order (src/engines/tools/pdf-booklet.ts).
+    id: 'pdf-booklet',
+    group: 'organise',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-pages-per-sheet', 'add-pages-to-pdf', 'rearrange-pdf-pages', 'resize-pdf', 'merge-pdf'],
+    nextSteps: ['compress-pdf', 'protect-pdf'],
+    pages: [
+      {
+        slug: 'pdf-booklet',
+        name: 'Booklet',
+        summary: 'Set out the pages of a PDF to print and fold as a booklet.',
+        title: 'Make a booklet from a PDF in your browser - PDFkaro',
+        description: 'Set out the pages of a PDF two to a side, ready to print, fold and staple. The file stays on your device and is not uploaded.',
+        heading: 'Make a booklet from a PDF',
+        sentence: 'Set out the pages of a PDF to print, fold and staple as a booklet. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Make booklet and download',
+      writingLabel: 'Writing the booklet',
+      doneHeading: 'Your booklet is ready to print',
+      failedHeading: 'The booklet was not made.',
+      tooFewFiles: 'Choose a PDF file to make a booklet from.',
+      outputSuffix: 'booklet',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and work on the parts.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The values are also listed in src/widget/option-values.ts, which the engine reads.
+      options: [
+        {
+          kind: 'choice',
+          key: 'paper',
+          legend: 'Paper size',
+          initial: 'a4',
+          choices: [
+            { value: 'a4', label: 'A4, 210 by 297 mm' },
+            { value: 'letter', label: 'Letter, 8.5 by 11 inches' },
+          ],
+        },
+      ],
+      resultNotes: [
+        'Print on both sides of the paper and choose to flip on the short edge. Keep the sheets in order, then fold the whole stack in half.',
+        'The pages will look out of order on screen. They read in order once folded.',
+        'Links, bookmarks and accessibility tags are not kept. Form fields and notes are drawn as they would print, and can no longer be filled in or opened. A note with no drawing of its own is left out. A redaction mark that was never applied is also left out, so what it was meant to cover shows.',
+        'Attached files are kept. The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // The fronts and the backs of a stack scanned one side at a time, put together page by page: Merge PDF's write in
+    // another order (src/engines/tools/interleave-pdf.ts). The first tool that takes exactly two files.
+    id: 'interleave-pdf',
+    group: 'organise',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['merge-pdf', 'rearrange-pdf-pages', 'delete-pdf-pages', 'rotate-pdf', 'split-pdf'],
+    nextSteps: ['rearrange-pdf-pages', 'delete-pdf-pages', 'compress-pdf'],
+    pages: [
+      {
+        slug: 'alternate-mix-pdf',
+        name: 'Interleave two scans',
+        summary: 'Put scanned fronts and backs together, page by page.',
+        title: 'Interleave two scans in your browser - PDFkaro',
+        description: 'Put a PDF of fronts and a PDF of backs together, page by page. The files stay on your device and are not uploaded.',
+        heading: 'Interleave two scans',
+        sentence: 'Put a PDF of fronts and a PDF of backs together, page by page. Files stay on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose two PDF files',
+      addLabel: 'Add a file',
+      dropHint: 'You can also drop files anywhere on this page, or paste them.',
+      acceptsName: 'a PDF',
+      listNote: 'The first file is the fronts, the second the backs.',
+      actionLabel: 'Interleave and download',
+      writingLabel: 'Writing the new file',
+      doneHeading: 'Your new file is ready',
+      failedHeading: 'The files were not put together.',
+      tooFewFiles: 'Choose two files, the fronts first and then the backs.',
+      outputSuffix: 'interleaved',
+      minFiles: 2,
+      maxFiles: { count: 2, sentence: 'This works on two files. Remove the ones you do not need.' },
+      multiple: true,
+      resultPages: 'sum',
+      items: 'files',
+      itemControls: true,
+      outputs: 'one',
+      // The values are also listed in src/widget/option-values.ts, which the engine reads. Last page first, as a scanner
+      // gives the backs of a stack that was turned over.
+      options: [
+        {
+          kind: 'choice',
+          key: 'second',
+          legend: 'Order of the second file',
+          initial: 'last-first',
+          choices: [
+            { value: 'last-first', label: 'Last page first, as when you turn the stack over to scan the backs' },
+            { value: 'first-first', label: 'First page first' },
+          ],
+        },
+      ],
+      resultNotes: [
+        'The pages take turns: one from the first file, one from the second. If one file had more pages, the rest of its pages are at the end.',
+        'Bookmarks and attachments come from the first file only. The new file has no password and no restrictions, even if a file you chose had them.',
       ],
     },
   },
@@ -1564,6 +1884,158 @@ export const tools: Tool[] = [
     },
   },
   {
+    // Text or Markdown to PDF (add-text-tools): one tool with two pages, each setting how the file is read through its
+    // preset. Western European letters only until issue #20; a file with others is turned away, naming them.
+    id: 'text-to-pdf',
+    group: 'to-pdf',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['text/plain', 'text/markdown'],
+    related: ['text-to-pdf', 'markdown-to-pdf', 'pdf-to-text', 'pdf-to-markdown', 'merge-pdf', 'add-page-numbers-to-pdf'],
+    nextSteps: ['add-page-numbers-to-pdf', 'merge-pdf', 'protect-pdf'],
+    pages: [
+      {
+        slug: 'text-to-pdf',
+        name: 'Text to PDF',
+        summary: 'Turn a plain text file into a PDF.',
+        title: 'Convert text to PDF in your browser - PDFkaro',
+        description: 'Turn a plain text file into a PDF with A4 or Letter pages. The file stays on your device and is not uploaded.',
+        heading: 'Convert text to PDF',
+        sentence: 'Turn a plain text file into a PDF you can print. Your file stays on your device.',
+        preset: { format: 'text' },
+      },
+      {
+        slug: 'markdown-to-pdf',
+        name: 'Markdown to PDF',
+        summary: 'Turn a Markdown file into a PDF with headings and lists.',
+        title: 'Convert Markdown to PDF in your browser - PDFkaro',
+        description: 'Turn a Markdown file into a PDF with headings, lists and links. The file stays on your device and is not uploaded.',
+        heading: 'Convert Markdown to PDF',
+        sentence: 'Turn a Markdown file into a PDF with headings, lists and links. Your file stays on your device.',
+        preset: { format: 'markdown' },
+        words: {
+          pickerLabel: 'Choose a Markdown file',
+          tooFewFiles: 'Choose a Markdown file to convert.',
+          resultNotes: [
+            'Pictures are not put into the PDF, only their descriptions. Tables are kept as they were typed.',
+            'The PDF has no title or author, and its headings are not marked for screen readers.',
+          ],
+        },
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a text file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a text file',
+      refusedAdvice: 'To convert a document from a word processor, save it as plain text (UTF-8) first.',
+      unsupportedAdvice: 'It can write English and most Western European languages for now, not other scripts or emoji. Take those characters out, or print the file to PDF from the program that opens it.',
+      damagedHeading: 'is not saved in a way this tool can read.',
+      damagedAdvice: 'It may be saved in an older encoding. Open it in a text editor, save it as UTF-8, and choose it again.',
+      listPages: false,
+      noPictures: true,
+      actionLabel: 'Convert and download',
+      writingLabel: 'Writing the PDF',
+      doneHeading: 'Your PDF is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a text file to convert.',
+      // The extension changes, so no word is added: notes.txt gives notes.pdf.
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Split the text into smaller files and convert them one at a time.',
+      outputTooLarge: { problem: 'This file would make more than 10,000 pages', advice: 'Split the text into smaller files and convert them one at a time.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The values are also listed in src/widget/option-values.ts, which the engine reads.
+      options: [
+        {
+          kind: 'choice',
+          key: 'paper',
+          legend: 'Paper size',
+          initial: 'a4',
+          choices: [
+            { value: 'a4', label: 'A4, 210 by 297 mm' },
+            { value: 'letter', label: 'Letter, 8.5 by 11 inches' },
+          ],
+        },
+      ],
+      noSmaller: { heading: 'There are no words in this file.', advice: 'No PDF was made. Check that you chose the right file.' },
+      resultNotes: ['The PDF has no title or author, and it is not marked up for screen readers.'],
+    },
+  },
+  {
+    // Scan to PDF (add-picture-tools, design decision 4): photos of pages from the phone's camera or its pictures.
+    id: 'scan-to-pdf',
+    group: 'to-pdf',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['image/jpeg', 'image/png'],
+    related: ['jpg-to-pdf', 'merge-pdf', 'compress-pdf', 'rotate-pdf', 'rearrange-pdf-pages'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
+    pages: [
+      {
+        slug: 'scan-to-pdf',
+        name: 'Scan to PDF',
+        summary: 'Turn photos of paper pages into one PDF.',
+        title: 'Scan to PDF with a phone camera - PDFkaro',
+        description: 'Take photos of paper pages and turn them into one PDF, one page each. The photos stay on your device and are not uploaded.',
+        heading: 'Scan to PDF',
+        sentence: 'Take a photo of each paper page and turn the photos into one PDF. Files stay on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose pictures',
+      addLabel: 'Add more pictures',
+      cameraLabel: 'Take a photo',
+      dropHint: 'On a phone, “Take a photo” opens the camera. You can also choose photos you have already taken, drop them on this page, or paste them.',
+      acceptsName: 'a JPG or PNG picture',
+      refusedAdvice: 'To add a picture of another kind, save it as a JPG or PNG first.',
+      unsupportedAdvice: 'Open it in a photo app, save a copy as a JPG, and add the copy.',
+      damagedAdvice: 'Open it in a photo app, save a copy, and add the copy.',
+      tooLarge: {
+        row: 'Too large to convert',
+        work: 'would take this tool past what it can convert in one go.',
+        workAloneAdvice: 'Save a copy with fewer pixels, and add the copy.',
+        pixelsLimit: 'This tool can convert pictures of up to 100 million pixels.',
+        pixelsAdvice: 'Open it in a photo app, save a smaller copy, and add the copy.',
+      },
+      listNote: 'Each picture becomes one page, in this order.',
+      listPages: false,
+      options: [
+        {
+          kind: 'choice',
+          key: 'look',
+          legend: 'How the pages should look',
+          initial: 'taken',
+          choices: [
+            { value: 'taken', label: 'As taken, in colour' },
+            { value: 'black-white', label: 'Black and white, for pages of text' },
+          ],
+        },
+      ],
+      actionLabel: 'Convert and download',
+      writingLabel: 'Writing the PDF',
+      doneHeading: 'Your PDF is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a picture to convert.',
+      // The extension changes, so no word is added: IMG_2041.jpg gives IMG_2041.pdf.
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: true,
+      resultPages: 'sum',
+      memoryAdvice: 'Try fewer pictures, or smaller ones.',
+      items: 'files',
+      itemControls: true,
+      outputs: 'one',
+      resultNotes: ['The pages are pictures, so the words on them cannot be searched or copied.', 'The photos’ details, such as the camera, the date and the place, are not copied into the PDF.'],
+    },
+  },
+  {
     // The first two rows of "Convert from PDF", one tool with two pages by the agent's choice, after the
     // owner's Image to PDF decision (13 Nov 2026). Each page sets the format through its preset.
     id: 'pdf-to-images',
@@ -1749,6 +2221,61 @@ export const tools: Tool[] = [
         'Each picture comes out once and whole, at its stored size, possibly sideways. That includes parts a page hides: outside a crop, under a box or a redaction mark not yet applied, or in a hidden layer. Where a page’s drawing could not be read, every picture the page lists comes out, even one it may not show.',
         'Some kinds of pictures are not copied out. The list is below the tool.',
         'Transparency is not kept: see-through parts may show black, white or whatever the file stores there, which can be part of the picture the PDF hides.',
+      ],
+    },
+  },
+  {
+    // PDF to Markdown (add-text-tools): PDF to text's reading, with headings told by the size of their letters.
+    id: 'pdf-to-markdown',
+    group: 'from-pdf',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-text', 'markdown-to-pdf', 'pdf-to-jpg', 'extract-pdf-pages', 'split-pdf'],
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'pdf-to-markdown',
+        name: 'PDF to Markdown',
+        summary: 'Copy the text of a PDF into a Markdown file, with its headings and lists.',
+        title: 'Convert PDF to Markdown in your browser - PDFkaro',
+        description: 'Copy the text of a PDF into a Markdown file, with headings, paragraphs and lists. The file stays on your device and is not uploaded.',
+        heading: 'Convert PDF to Markdown',
+        sentence: 'Copy the text of a PDF into a Markdown file, with its headings and lists. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Convert to Markdown and download',
+      writingLabel: 'Writing the Markdown file',
+      doneHeading: 'Your Markdown file is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a PDF file to convert.',
+      // The extension changes, so no word is added: report.pdf gives report.md.
+      outputSuffix: '',
+      outputExtension: 'md',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and convert the parts.',
+      pageTooLargeAction: 'convert',
+      outputTooLarge: { problem: 'This file has too much text to copy', advice: 'Use Split PDF first, then convert the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      noSmaller: {
+        heading: 'No text was found in this file.',
+        advice: 'A scan or a photo of pages holds pictures of words, not text. Text in Chinese, Japanese or Korean in some files cannot be read by this tool either.',
+      },
+      resultNotes: [
+        'The PDF itself was not changed.',
+        'Headings, paragraphs and lists are worked out from the size and place of the letters, so some may be wrong. Read the file through before you use it.',
+        'Tables, columns, bold and italic letters, links and pictures are not marked. Their words are kept as plain text.',
+        'Letters in Hindi, Telugu, Arabic and other scripts with joined letters may be missing (each shown as the replacement mark �) or out of order.',
       ],
     },
   },
@@ -2165,6 +2692,334 @@ export const tools: Tool[] = [
     },
   },
   {
+    // Edit metadata (add-details-tools, design decision 5): a PDF's title, author, subject and keywords in the shared
+    // form list's boxes, written into its information dictionary and its XMP record. Every word here is a draft for
+    // the owner's review.
+    id: 'edit-metadata',
+    group: 'edit',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['remove-pdf-metadata', 'pdf-bookmarks', 'edit-pdf', 'protect-pdf', 'merge-pdf', 'compress-pdf'],
+    nextSteps: ['protect-pdf', 'compress-pdf', 'pdf-bookmarks'],
+    pages: [
+      {
+        slug: 'edit-pdf-metadata',
+        name: 'Edit metadata',
+        summary: 'Change the title, author, subject and keywords of a PDF.',
+        title: 'Edit PDF metadata in your browser - PDFkaro',
+        description: 'See and change the title, author, subject and keywords stored in a PDF. The file stays on your device and is not uploaded.',
+        heading: 'Edit PDF metadata',
+        sentence: 'See and change the title, author, subject and keywords stored in a PDF. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      unsupportedHeading: 'cannot be changed by this tool.',
+      actionLabel: 'Save details and download',
+      writingLabel: 'Writing the file with its new details',
+      doneHeading: 'Your file with its new details is ready',
+      failedHeading: 'The details were not changed.',
+      tooFewFiles: 'Choose a PDF file to change its details.',
+      outputSuffix: 'details',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The boxes are the shared form list's: four texts, any script's letters, up to 1,000 characters each.
+      formFields: {
+        listHeading: 'Details of this file',
+        charactersNote: 'Any letters can be used.',
+        plainAscii: 'This detail takes English letters, numbers and common marks only.',
+        plainAsciiNoQuotes: 'This detail takes English letters, numbers and common marks only, but not apostrophes or the backtick (`).',
+        charactersAdvice: 'Hidden characters, such as ones that turn text round, cannot be used.',
+        unchanged: 'Change at least one detail first.',
+        nothingFillable: 'None of these details can be changed here.',
+        noChoice: 'No choice',
+        reasons: {
+          signature: 'Left as it is.',
+          script: 'Left as it is.',
+          'read-only': 'Left as it is.',
+          'cannot-fill-yet': 'Left as it is.',
+          'cannot-check': 'This detail is too long to show here, or is not stored as text. Left as it is.',
+        },
+        noFields: { heading: 'has no details to change.', advice: 'Try another copy of the file.' },
+        turnedAway: {
+          'xfa-only': 'This tool cannot read its details.',
+          'too-many-fields': 'It has more details than this tool can list.',
+          'too-large-to-check': 'This file is too large inside for this tool to check.',
+        },
+        treeAdvice: 'Open it in a PDF reader, print it to a new PDF, and try that copy.',
+        // The details belong to the whole file, so no page is named.
+        pageHeadings: false,
+      },
+      // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026).
+      resultNotes: [
+        'The title, author, subject and keywords are stored in both places a PDF keeps them. The pages, form fields, bookmarks and attached files are not changed.',
+        "The file's longer metadata record (XMP) was replaced by a short one with these details only. Anything else it held, such as a PDF/A mark, is gone. The dates and the names of the programs that made the file are kept.",
+        'Earlier saved versions stored inside the file are not kept, and a digital signature will no longer be valid. The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // Header and footer (add-details-tools, design decision 3): a line of the visitor's text at the top edge, the bottom
+    // edge or both, of every page. Every word here is a draft for the owner's review.
+    id: 'header-footer',
+    group: 'edit',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['add-page-numbers-to-pdf', 'bates-numbering', 'watermark-pdf', 'edit-pdf', 'sign-pdf', 'merge-pdf'],
+    nextSteps: ['compress-pdf', 'add-page-numbers-to-pdf', 'protect-pdf'],
+    pages: [
+      {
+        slug: 'add-header-footer-to-pdf',
+        name: 'Header and footer',
+        summary: 'Put your own line of text at the top or bottom of every page.',
+        title: 'Add a header or footer to a PDF in your browser - PDFkaro',
+        description: 'Put a line of text at the top or bottom of every page of a PDF, or both. The file stays on your device and is not uploaded.',
+        heading: 'Add a header or footer to a PDF',
+        sentence: 'Put your own line of text at the top of every page, at the bottom, or both. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Add text and download',
+      writingLabel: 'Writing the file with its new text',
+      doneHeading: 'Your file is ready',
+      failedHeading: 'The text was not added.',
+      tooFewFiles: 'Choose a PDF file to add a header or footer.',
+      outputSuffix: 'header-footer',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or split the file first and add the text to each part.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The texts' most characters and character rule, and the values, are in src/widget/option-values.ts, which the engine reads.
+      options: [
+        {
+          kind: 'choice',
+          key: 'where',
+          legend: 'What to add',
+          initial: 'header',
+          choices: [
+            { value: 'header', label: 'A header, at the top' },
+            { value: 'footer', label: 'A footer, at the bottom' },
+            { value: 'both', label: 'Both' },
+          ],
+        },
+        {
+          kind: 'text',
+          key: 'header',
+          label: 'Header text',
+          hint: 'Up to 100 characters, on one line. Use letters from English and other Western European languages, numbers and common marks.',
+          emptySentence: 'Type the header text first.',
+          refusedSentence: 'The header text could not be used. Check it and try again.',
+          when: { key: 'where', value: ['header', 'both'] },
+        },
+        {
+          kind: 'choice',
+          key: 'headerPlace',
+          legend: 'Where the header goes',
+          initial: 'centre',
+          choices: [
+            { value: 'left', label: 'Left' },
+            { value: 'centre', label: 'Centre' },
+            { value: 'right', label: 'Right' },
+          ],
+          when: { key: 'where', value: ['header', 'both'] },
+        },
+        {
+          kind: 'text',
+          key: 'footer',
+          label: 'Footer text',
+          hint: 'Up to 100 characters, on one line. Use letters from English and other Western European languages, numbers and common marks.',
+          emptySentence: 'Type the footer text first.',
+          refusedSentence: 'The footer text could not be used. Check it and try again.',
+          when: { key: 'where', value: ['footer', 'both'] },
+        },
+        {
+          kind: 'choice',
+          key: 'footerPlace',
+          legend: 'Where the footer goes',
+          initial: 'centre',
+          choices: [
+            { value: 'left', label: 'Left' },
+            { value: 'centre', label: 'Centre' },
+            { value: 'right', label: 'Right' },
+          ],
+          when: { key: 'where', value: ['footer', 'both'] },
+        },
+      ],
+      // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026).
+      resultNotes: [
+        'Your text is on every page, on top of what was there. Text, links, form fields, bookmarks and attached files are kept.',
+        'Earlier saved versions stored inside the file are not kept, and a digital signature will no longer be valid.',
+        'The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // Bates numbering (add-details-tools, design decision 4): the first number as typed, counting up by one a page, at one
+    // of six places. Every word here is a draft for the owner's review.
+    id: 'bates-numbering',
+    group: 'edit',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['add-page-numbers-to-pdf', 'add-header-footer-to-pdf', 'merge-pdf', 'watermark-pdf', 'protect-pdf'],
+    nextSteps: ['protect-pdf', 'compress-pdf', 'split-pdf'],
+    pages: [
+      {
+        slug: 'bates-numbering',
+        name: 'Bates numbering',
+        summary: 'Put a number such as ABC000123 on every page, counting up.',
+        title: 'Add Bates numbers to a PDF in your browser - PDFkaro',
+        description: 'Stamp every page of a PDF with a number such as ABC000123 that goes up by one. The file stays on your device and is not uploaded.',
+        heading: 'Add Bates numbers to a PDF',
+        sentence: 'Put a number such as ABC000123 on every page, going up by one from page to page. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Add numbers and download',
+      writingLabel: 'Writing the numbered file',
+      doneHeading: 'Your numbered file is ready',
+      failedHeading: 'The numbers were not added.',
+      tooFewFiles: 'Choose a PDF file to number its pages.',
+      outputSuffix: 'bates',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or split the file first and number the parts.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The text's rules and the values are in src/widget/option-values.ts, which the engine reads.
+      options: [
+        {
+          kind: 'text',
+          key: 'first',
+          label: 'First number, with any letters before it',
+          hint: 'It goes on page 1, and each page after it gets the next number: ABC000123, ABC000124 and so on. End it with a number. Up to 40 characters. Use letters from English and other Western European languages, numbers and common marks.',
+          emptySentence: 'Type the first number first.',
+          refusedSentence: 'The first number could not be used. Check it and try again.',
+        },
+        {
+          kind: 'choice',
+          key: 'position',
+          legend: 'Where the numbers go',
+          initial: 'bottom-right',
+          choices: [
+            { value: 'bottom-left', label: 'Bottom left' },
+            { value: 'bottom-centre', label: 'Bottom centre' },
+            { value: 'bottom-right', label: 'Bottom right' },
+            { value: 'top-left', label: 'Top left' },
+            { value: 'top-centre', label: 'Top centre' },
+            { value: 'top-right', label: 'Top right' },
+          ],
+        },
+      ],
+      // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026).
+      resultNotes: [
+        'Every page has its own number, one more than the page before. To number another file after this one, look at the number on the last page and start with the next.',
+        'Text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid.',
+        'The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // Edit bookmarks (add-details-tools, design decision 6): each bookmark's title in a box of the shared form list, under
+    // its page, and an empty box a page to add one. Every word here is a draft for the owner's review.
+    id: 'edit-bookmarks',
+    group: 'edit',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['edit-pdf-metadata', 'split-pdf', 'merge-pdf', 'add-page-numbers-to-pdf', 'rearrange-pdf-pages'],
+    nextSteps: ['split-pdf', 'compress-pdf', 'edit-pdf-metadata'],
+    pages: [
+      {
+        slug: 'pdf-bookmarks',
+        name: 'Edit bookmarks',
+        summary: 'Rename, remove or add the bookmarks of a PDF.',
+        title: 'Edit PDF bookmarks in your browser - PDFkaro',
+        description: 'Rename or remove the bookmarks of a PDF, or add a bookmark to any page. The file stays on your device and is not uploaded.',
+        heading: 'Edit PDF bookmarks',
+        sentence: 'Rename or remove the bookmarks in a PDF, or add a new one to any page. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      unsupportedHeading: 'cannot be changed by this tool.',
+      actionLabel: 'Save bookmarks and download',
+      writingLabel: 'Writing the file with its new bookmarks',
+      doneHeading: 'Your file with its new bookmarks is ready',
+      failedHeading: 'The bookmarks were not changed.',
+      tooFewFiles: 'Choose a PDF file to change its bookmarks.',
+      outputSuffix: 'bookmarks',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The boxes are the shared form list's: a title for each bookmark, and an empty box for each page.
+      formFields: {
+        listHeading: 'Bookmarks in this file',
+        charactersNote: 'Any letters can be used.',
+        plainAscii: 'This title takes English letters, numbers and common marks only.',
+        plainAsciiNoQuotes: 'This title takes English letters, numbers and common marks only, but not apostrophes or the backtick (`).',
+        charactersAdvice: 'Hidden characters, such as ones that turn text round, cannot be used.',
+        unchanged: 'Change, empty or add at least one bookmark first.',
+        nothingFillable: 'None of these bookmarks can be changed here.',
+        noChoice: 'No choice',
+        reasons: {
+          signature: 'Left as it is.',
+          script: 'Left as it is.',
+          'read-only': 'Left as it is.',
+          'cannot-fill-yet': 'Left as it is.',
+          'cannot-check': 'This title is too long to show here, or is not stored as text. Left as it is.',
+        },
+        noFields: { heading: 'has no page to add a bookmark to.', advice: 'Try another copy of the file.' },
+        turnedAway: {
+          'xfa-only': 'This tool cannot read its bookmarks.',
+          'too-many-fields': 'Its pages and bookmarks together come to more than 2,000, more than this tool can list. Split the file first, and change the bookmarks of the parts.',
+          'too-large-to-check': 'Its list of bookmarks is damaged, or the file is too large inside for this tool to check.',
+        },
+        treeAdvice: 'Open it in a PDF reader, print it to a new PDF, and try that copy.',
+      },
+      // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026).
+      resultNotes: [
+        'Bookmarks you did not change keep their title, their page and their place in the list. If you emptied a title, that bookmark is gone, and the ones inside it moved up to its place.',
+        'The pages, links, form fields and attached files are not changed. Earlier saved versions stored inside the file are not kept, and a digital signature will no longer be valid.',
+        'The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
     // The first row of "Protect": a password needed to open the file, set with qpdf at 256-bit AES.
     id: 'protect-pdf',
     group: 'protect',
@@ -2275,6 +3130,410 @@ export const tools: Tool[] = [
         'The file now opens without a password, and its print, copy and edit restrictions are removed. Anyone who has this copy can open it.',
         'Pages, text, links, form fields, bookmarks and attached files are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid.',
       ],
+    },
+  },
+  {
+    // The third row of "Protect" (add-picture-tools): pages with a black box are replaced by a picture of themselves
+    // with the box painted in, and everything that can repeat a hidden word is left out of the new file. The placement's
+    // rule is in src/widget/option-values.ts. Every word here is a draft for the owner's review.
+    id: 'redact-pdf',
+    group: 'protect',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['protect-pdf', 'edit-pdf', 'delete-pdf-pages', 'extract-pdf-pages', 'compress-pdf'],
+    nextSteps: ['protect-pdf', 'compress-pdf'],
+    pages: [
+      {
+        slug: 'redact-pdf',
+        name: 'Redact PDF',
+        summary: 'Black out words or pictures so they are gone from the file.',
+        title: 'Redact a PDF in your browser - PDFkaro',
+        description: 'Put black boxes over words or pictures in a PDF. What is under them is removed from the new file. The file is not uploaded.',
+        heading: 'Redact a PDF',
+        sentence: 'Put black boxes over what must not be seen. What is under them is removed, not only covered. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Redact and download',
+      writingLabel: 'Writing the redacted file',
+      doneHeading: 'Your redacted file is ready',
+      failedHeading: 'The file was not redacted.',
+      tooFewFiles: 'Choose a PDF file to redact.',
+      outputSuffix: 'redacted',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or use Split PDF first and redact the parts.',
+      pageTooLargeAction: 'redact',
+      // The engine's OutputTooLarge (src/widget/zip-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
+      outputTooLarge: { problem: 'The pages with boxes make pictures that are too large together', advice: 'Use Split PDF first, then redact the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      options: [
+        {
+          kind: 'placement',
+          key: 'places',
+          label: 'Where to put the black boxes',
+          hint: 'Go to a page and press Add a box to this page. Drag the box over what must be hidden, or tap the page to move the chosen box there, and drag its corner to change its size. With a keyboard, press Tab to reach a box and use the arrow keys, or type where it goes in millimetres. On a phone, spread two fingers on the page to see it larger. Cover each place a word is shown: only what is under a box is hidden.',
+          itemName: 'box',
+          itemsName: 'boxes',
+          itemWithArticle: 'a box',
+          addLabel: 'Add a box to this page',
+          emptySentence: 'Add a box to a page first.',
+        },
+      ],
+      resultNotes: [
+        'Open the new file and look at every page before you send it. Words you did not cover are still there.',
+        'Each page with a box is now a picture, so its text cannot be searched, selected or read aloud. A page that uses the same stored picture or drawing, or that this tool could not read with certainty, was made a picture too.',
+        "Bookmarks, attached files, form fields, comments and the document's title, author and other details were removed, as they can repeat what was hidden. On pages without a box, fields and comments are drawn into the page, and links to web pages still work.",
+        'The new file has no password and no restrictions, even if the file you chose had them. Your own file is not changed.',
+      ],
+    },
+  },
+  {
+    // Remove metadata (add-details-tools, design decision 7): what a PDF stores about itself, taken out; the pages look the
+    // same. Every word here is a draft for the owner's review.
+    id: 'remove-metadata',
+    group: 'protect',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['edit-pdf-metadata', 'protect-pdf', 'unlock-pdf', 'flatten-pdf', 'compress-pdf', 'merge-pdf'],
+    nextSteps: ['protect-pdf', 'compress-pdf'],
+    pages: [
+      {
+        slug: 'remove-pdf-metadata',
+        name: 'Remove metadata',
+        summary: 'Take out the title, author, dates and other details stored in a PDF.',
+        title: 'Remove PDF metadata in your browser - PDFkaro',
+        description: 'Take out the title, author, dates, program names and photo details stored in a PDF. The file stays on your device and is not uploaded.',
+        heading: 'Remove PDF metadata',
+        sentence: 'Take out the title, author, dates and other details a PDF stores about itself. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Remove metadata and download',
+      writingLabel: 'Writing the file without its metadata',
+      doneHeading: 'Your file without its metadata is ready',
+      failedHeading: 'The metadata was not removed.',
+      tooFewFiles: 'Choose a PDF file to remove its metadata.',
+      outputSuffix: 'no-metadata',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or split the file first and do each part.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // Passwords and restrictions are dropped, as for the page tools (13 Nov 2026).
+      resultNotes: [
+        'Removed: the title, author, subject, keywords, dates and program names; every longer metadata record (XMP); the old file ID; stored page thumbnails; data programs kept with a page; and, in most JPG pictures, camera details, places, dates and comments.',
+        'Still in the file: everything the pages show, comments and form fields with any names and dates in them, bookmarks, tags, attached files with their own details, scripts, and details inside other kinds of picture. Look through the file before you share it.',
+        'Earlier saved versions stored inside the file are not kept, and a digital signature will no longer be valid. A PDF/A mark is gone too. The new file has no password and no restrictions, even if the file you chose had them.',
+      ],
+    },
+  },
+  {
+    // "Protect": a digital signature made with the visitor's own certificate file, added after the file's own bytes
+    // (src/engines/incremental.ts). Page text, a draft for the owner's review.
+    id: 'certificate-sign',
+    group: 'protect',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['sign-pdf', 'protect-pdf', 'unlock-pdf', 'flatten-pdf', 'fill-pdf-form', 'compress-pdf'],
+    // Every tool that gives a PDF writes it again, which breaks the signature, so none is offered here.
+    nextSteps: ['pdf-to-jpg'],
+    pages: [
+      {
+        slug: 'digitally-sign-pdf',
+        name: 'Sign with a certificate',
+        summary: 'Add a digital signature to a PDF with your own certificate file.',
+        title: 'Sign a PDF with your certificate file - PDFkaro',
+        description: 'Add a digital signature to a PDF with your own .p12 or .pfx certificate. The PDF, the certificate and its password are not uploaded.',
+        heading: 'Sign a PDF with a certificate',
+        sentence:
+          'Add a digital signature to a PDF with your own certificate file. Your file stays on your device. This site does not upload the PDF, the certificate or its password.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Sign and download',
+      writingLabel: 'Writing the signed file',
+      doneHeading: 'Your signed file is ready',
+      failedHeading: 'The file was not signed.',
+      tooFewFiles: 'Choose a PDF file to sign.',
+      outputSuffix: 'signed',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer.',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      unsupportedHeading: 'cannot be signed by this tool.',
+      unsupportedAdvice:
+        'It is protected with a certificate, or it already has a digital signature that this tool would break: one that allows no changes, or one in a file with a password or restrictions. Ask whoever sent it for a copy without these.',
+      options: [
+        {
+          kind: 'certificate',
+          key: 'certificate',
+          label: 'Your certificate',
+          pickLabel: 'Choose a certificate file',
+          againLabel: 'Choose another certificate',
+          hint: 'A file ending in .p12 or .pfx that holds your certificate and its private key. It is used on this page only and is not sent anywhere.',
+          emptySentence: 'Choose your certificate file first.',
+          passwordSentence: 'Open your certificate with its password first.',
+          problems: {
+            damaged: 'could not be read. Choose a .p12 or .pfx certificate file.',
+            unsupported: 'uses a kind of key or protection this tool cannot read. Save it again from the program that made it, or ask whoever gave it to you for an RSA certificate.',
+            'no-key': 'holds no private key that goes with its certificate, so it cannot sign. Export it again with its private key.',
+            'not-for-signing': 'holds a certificate that is not meant for signing documents. Choose another certificate.',
+          },
+          dates: {
+            expired: {
+              heading: 'This certificate has expired.',
+              advice: 'It was valid until {date}. You can still sign with it, but PDF readers may show the signature as not valid.',
+            },
+            early: {
+              heading: 'This certificate is not valid yet.',
+              advice: 'It is valid from {date}. You can still sign with it, but PDF readers may show the signature as not valid.',
+            },
+          },
+        },
+      ],
+      resultNotes: [
+        'The signature covers the whole file. If the file is changed after this, PDF readers can tell. Other tools on this site write the file again, which breaks the signature.',
+        "Nothing is drawn on the pages. PDF readers show the signature in their signature panel. Whether they trust it depends on who issued your certificate.",
+        'Your certificate, with your name and anything else in it, is now part of the file. Your private key and its password are not.',
+        'If the file you chose had a password or restrictions, the signed file has none.',
+      ],
+    },
+  },
+  {
+    // The first row of "Read and check" (add-ocr): Tesseract reads each page that has no text, in the browser, and the words
+    // go into the new file as an invisible layer over the page's picture. The values are also in option-values.ts, which the
+    // engine reads; which language data the browser fetches follows the visitor's choice, never the file.
+    id: 'ocr-pdf',
+    group: 'read',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-text', 'rotate-pdf', 'split-pdf', 'compress-pdf', 'jpg-to-pdf'],
+    nextSteps: ['pdf-to-text', 'compress-pdf', 'split-pdf'],
+    pages: [
+      {
+        slug: 'ocr-pdf',
+        name: 'Make a scan searchable (OCR)',
+        summary: 'Read the words in a scanned PDF, so you can search and copy them.',
+        title: 'OCR: make a scanned PDF searchable - PDFkaro',
+        description: 'Read the words in a scanned PDF with OCR, so you can search and copy them. The file stays on your device and is not uploaded.',
+        heading: 'Make a scanned PDF searchable',
+        sentence: 'Read the words in a scanned PDF (OCR), so you can search and copy them. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Read the pages and download',
+      writingLabel: 'Writing the searchable file',
+      doneHeading: 'Your searchable file is ready',
+      failedHeading: 'The pages were not read.',
+      tooFewFiles: 'Choose a scanned PDF file to read.',
+      outputSuffix: 'searchable',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'input',
+      memoryAdvice: 'Try on a computer, or split the file first and read the parts.',
+      // PDF.js's bounds (add-thumbnail-cap): a page with too much drawing on it stops the job.
+      pageTooLargeAction: 'read',
+      // The engine's OutputTooLarge (src/widget/zip-limits.ts), through outputTooLargeSentence in src/widget/failures.ts.
+      outputTooLarge: { problem: 'This file has too many words to add', advice: 'Use Split PDF first, then read the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      options: [
+        {
+          kind: 'choice',
+          key: 'language',
+          legend: 'Language of the pages',
+          initial: 'english',
+          choices: [
+            { value: 'english', label: 'English' },
+            { value: 'hindi', label: 'Hindi, with any English words' },
+            { value: 'telugu', label: 'Telugu, with any English words' },
+            { value: 'spanish', label: 'Spanish' },
+            { value: 'french', label: 'French' },
+            { value: 'german', label: 'German' },
+          ],
+        },
+      ],
+      noSmaller: {
+        heading: 'No words were added.',
+        advice: 'No new file was made. Every page already has text, or no words could be read on the pages that have none. If the pages are in another language, press Start again, choose the file and pick that language.',
+      },
+      resultNotes: [
+        'Some words may be wrong or missing. Check any name, number or date before you rely on it.',
+        'The words are invisible, over their places in the picture, so the pages look the same as before. Pages that already had text, and pages where no words were found, are left as they were.',
+        "Links, form fields, notes, bookmarks, attached files and the document's details are kept. Earlier saved versions stored inside the file are not, and a digital signature will no longer be valid. The new file has no password and no restrictions, even if the file you chose had them.",
+      ],
+    },
+  },
+  {
+    // The first tool of "Read and check" (add-text-tools): what a PDF holds and says about itself, shown on the page and
+    // given as a text file.
+    id: 'pdf-info',
+    group: 'read',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['compare-pdf', 'pdf-to-text', 'compress-pdf', 'unlock-pdf', 'protect-pdf'],
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'pdf-info',
+        name: 'Page count and file info',
+        summary: 'See the page count, page sizes and details of a PDF.',
+        title: 'Check a PDF’s page count and details - PDFkaro',
+        description: 'See a PDF’s page count, page sizes, title, author, dates and restrictions. The file stays on your device and is not uploaded.',
+        heading: 'Check a PDF’s page count and details',
+        sentence: 'See how many pages a PDF has, their sizes, and what the file says about itself. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Show the file’s details',
+      writingLabel: 'Writing the list',
+      doneHeading: 'The file’s details',
+      failedHeading: 'The file could not be checked to the end.',
+      tooFewFiles: 'Choose a PDF file to check.',
+      // The extension changes too: report.pdf gives report-info.txt.
+      outputSuffix: 'info',
+      outputExtension: 'txt',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      showsReport: true,
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      resultNotes: ['The PDF itself was not changed. Download gives this list as a text file.', 'A signature is only counted here, not checked. This list does not say whether it is valid.'],
+    },
+  },
+  {
+    // Compare two PDFs (add-text-tools): the text of two files as wholes, so a page put in or taken out is found once.
+    id: 'compare-pdf',
+    group: 'read',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-info', 'pdf-to-text', 'merge-pdf', 'extract-pdf-pages'],
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'compare-pdf',
+        name: 'Compare two PDFs',
+        summary: 'See which lines of text differ between two PDFs.',
+        title: 'Compare the text of two PDFs - PDFkaro',
+        description: 'See which lines of text were added or removed between two PDFs, page by page. Both files stay on your device and are not uploaded.',
+        heading: 'Compare two PDFs',
+        sentence: 'See which lines of text were removed or added between two PDFs. Files stay on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose two PDF files',
+      addLabel: 'Add another file',
+      dropHint: 'You can also drop files anywhere on this page, or paste them.',
+      acceptsName: 'a PDF',
+      listNote: 'The first file is taken as the older one. Its lines are “Removed” and the second file’s are “Added”.',
+      actionLabel: 'Compare and show',
+      writingLabel: 'Writing the list',
+      doneHeading: 'The comparison is ready',
+      failedHeading: 'The comparison did not finish.',
+      tooFewFiles: 'Choose two PDF files to compare.',
+      outputSuffix: 'compared',
+      outputExtension: 'txt',
+      minFiles: 2,
+      maxFiles: { count: 2, sentence: 'This tool compares two files. Remove the others first.' },
+      multiple: true,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or compare only some of the pages with Extract pages first.',
+      pageTooLargeAction: 'compare',
+      outputTooLarge: { problem: 'These files have too much text to compare', advice: 'Use Split PDF first, then compare the parts.' },
+      showsReport: true,
+      items: 'files',
+      itemControls: true,
+      outputs: 'one',
+      resultNotes: [
+        'Only text is compared. Pictures, drawings, fonts, colours and layout are not.',
+        'The text file has the same list. It says “first file” and “second file”, not their names.',
+      ],
+    },
+  },
+  {
+    id: 'pdf-viewer',
+    group: 'read',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-text', 'pdf-to-jpg', 'rotate-pdf', 'edit-pdf', 'compress-pdf'],
+    // It gives no file, so it has nothing to hand on.
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'pdf-viewer',
+        name: 'View PDF',
+        summary: 'Read a PDF on this page, a page at a time.',
+        title: 'View a PDF in your browser - PDFkaro',
+        description: 'Open a PDF and read it a page at a time, bigger or smaller, with the words of each page as text. The file is not uploaded.',
+        heading: 'View a PDF',
+        sentence: 'Read a PDF on this page, a page at a time. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      viewer: true,
+      actionLabel: 'View PDF',
+      writingLabel: 'Getting the page ready',
+      doneHeading: 'Your file is open',
+      failedHeading: 'The file could not be shown.',
+      tooFewFiles: 'Choose a PDF file to view.',
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      resultNotes: [],
     },
   },
 ];

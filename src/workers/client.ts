@@ -10,11 +10,11 @@
 // a slow link), the worker is retired, not ended: the client stops using it,
 // and it ends itself once its set has settled, or on the visitor's own end.
 
-import type { InspectOutcome, PictureOutcome, Progress } from '../engines/types';
+import type { CertificateOutcome, InspectOutcome, PageWords, PictureOutcome, Progress } from '../engines/types';
 import type { FailureKind } from '../widget/state';
 import { browserPace, runInSlices, type Pace } from '../widget/listing';
 import { maxFields } from '../widget/form-limits';
-import { fieldMessages, formReadySteps, isFormOutcome, isFromWorker, settleHoldMs, type PagePoints, type ThumbnailBox, type ToWorker, type ZipNaming, type ItemPictures } from './messages';
+import { fieldMessages, formReadySteps, isFormOutcome, isFromWorker, settleHoldMs, type PagePoints, type ThumbnailBox, type ToWorker, type ZipNaming, type CertificateChoice, type ItemPictures } from './messages';
 
 /** What a job gives back: its files, or one zip holding `parts` files. */
 /** `kept`: the engine left some parts as they were (bound-stream-unpacking), shown as the tool's `keptNote`. */
@@ -55,8 +55,8 @@ export class ToolError extends Error {
  * worker was ended for another reason, or the preview was dropped while it waited for the set), to be asked for again.
  */
 export type PreviewResult =
-  | { kind: 'drawn'; image: Uint8Array; points: PagePoints | null }
-  | { kind: 'not-drawn'; points: PagePoints | null }
+  | { kind: 'drawn'; image: Uint8Array; points: PagePoints | null; words?: PageWords }
+  | { kind: 'not-drawn'; points: PagePoints | null; words?: PageWords }
   | { kind: 'timed-out'; points: PagePoints | null }
   | { kind: 'stopped' };
 
@@ -221,6 +221,11 @@ export class ToolClient {
     return this.send<PictureOutcome>({ type: 'inspect-picture', requestId: 0, toolId: this.toolId, key, file, ...(kind === undefined ? {} : { kind }) });
   }
 
+  /** Reads the certificate file chosen beside the PDF, with its password if one was typed. */
+  inspectCertificate(file: Blob, password?: string): Promise<CertificateOutcome> {
+    return this.send<CertificateOutcome>({ type: 'inspect-certificate', requestId: 0, toolId: this.toolId, file, ...(password === undefined ? {} : { password }) });
+  }
+
   /**
    * Draws one page of a file to fit inside `box`, as PNG bytes. Gives null
    * when the page cannot be drawn, and never fails the tool. The time limit
@@ -267,7 +272,7 @@ export class ToolClient {
    */
   async preview(file: Blob, password: string | undefined, page: number, box: ThumbnailBox, documentKey: string, onSize?: (points: PagePoints) => void): Promise<PreviewResult> {
     const worker = this.ensureWorker();
-    const reply = this.send<{ image: Uint8Array | null; points: PagePoints | null }>({ type: 'preview', requestId: 0, toolId: this.toolId, file, password, page, box, documentKey });
+    const reply = this.send<{ image: Uint8Array | null; points: PagePoints | null; words?: PageWords }>({ type: 'preview', requestId: 0, toolId: this.toolId, file, password, page, box, documentKey });
     reply.catch(() => {});
     const requestId = this.nextId - 1;
     if (onSize) this.previewSizeHandlers.set(requestId, onSize);
@@ -302,8 +307,9 @@ export class ToolClient {
       if (dropped) return { kind: 'stopped' };
       // The limit gave up because the worker ended: the reply has been answered by then, and says how.
       if (answer === null) return await reply.then(() => ({ kind: 'stopped' }) as PreviewResult, ended);
-      if (answer.image) return { kind: 'drawn', image: answer.image, points: answer.points };
-      return { kind: 'not-drawn', points: answer.points };
+      const words = answer.words ? { words: answer.words } : {};
+      if (answer.image) return { kind: 'drawn', image: answer.image, points: answer.points, ...words };
+      return { kind: 'not-drawn', points: answer.points, ...words };
     } catch (error) {
       return timedOut ? { kind: 'timed-out', points: this.previewSizes.get(requestId) ?? null } : ended(error);
     } finally {
@@ -340,11 +346,13 @@ export class ToolClient {
     zip?: ZipNaming,
     pictures?: Record<string, Blob>,
     itemPictures?: ItemPictures,
+    certificate?: CertificateChoice,
   ): Promise<RunResult> {
     const withPictures = {
       ...(pictures !== undefined && Object.keys(pictures).length > 0 ? { pictures } : {}),
       // The placed items' pictures, by reference: the page never reads them (add-placement-pictures).
       ...(itemPictures !== undefined ? { itemPictures } : {}),
+      ...(certificate !== undefined ? { certificate } : {}),
     };
     try {
       return await this.send<RunResult>(
@@ -404,7 +412,7 @@ export class ToolClient {
   private send<T>(message: ToWorker, onProgress?: (progress: Progress) => void): Promise<T> {
     const worker = this.ensureWorker();
     if (message.type === 'run') this.jobWorker = true;
-    if (message.type === 'inspect' || message.type === 'inspect-picture' || message.type === 'thumbnail' || message.type === 'preview' || message.type === 'run') this.carried.add(worker);
+    if (message.type === 'inspect' || message.type === 'inspect-picture' || message.type === 'inspect-certificate' || message.type === 'thumbnail' || message.type === 'preview' || message.type === 'run') this.carried.add(worker);
     const requestId = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(requestId, { resolve: resolve as (value: unknown) => void, reject, onProgress });
@@ -501,6 +509,7 @@ export class ToolClient {
         request.resolve(data.outcome);
         return;
       case 'picture-inspected':
+      case 'certificate-inspected':
         this.settle(data.requestId);
         request.resolve(data.outcome);
         return;
@@ -519,7 +528,7 @@ export class ToolClient {
           this.dropWatch.resolve('dropped');
           this.dropWatch = null;
         }
-        request.resolve({ image: data.image, points: data.points });
+        request.resolve({ image: data.image, points: data.points, ...(data.words ? { words: data.words } : {}) });
         return;
       case 'thumbnail':
         this.settle(data.requestId);

@@ -6,6 +6,7 @@ import { request as httpRequest } from 'node:http';
 import { builtFiles } from './no-upload';
 import { expect, test, watchPolicy } from './fixtures';
 import { slowMs, startHostLog, type HostLog } from './host-log';
+import { onCloudflare } from './pages';
 
 /** A raw request, so the path reaches the server exactly as written, with no normalising of `..`. */
 function raw(log: HostLog, method: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; body: string; headers: Record<string, unknown> }> {
@@ -50,8 +51,9 @@ test.describe('the stand-in host @desktop', () => {
     const script = builtFiles(/^tool\.worker-[A-Za-z0-9_-]{8}\.js$/)[0]!;
     const first = await raw(log, 'GET', script);
     expect(first.status).toBe(200);
-    expect(first.headers['cache-control']).toBe('max-age=600');
-    expect(first.headers['access-control-allow-origin']).toBeUndefined();
+    // Each host's own headers: Cloudflare Pages lets any site read its files, and the upload sets the cache lifetime.
+    expect(first.headers['cache-control']).toBe(onCloudflare ? 'public, max-age=86400' : 'max-age=600');
+    expect(first.headers['access-control-allow-origin']).toBe(onCloudflare ? '*' : undefined);
     const again = await raw(log, 'GET', script, { 'If-None-Match': String(first.headers.etag) });
     expect(again.status).toBe(304);
     expect(again.body).toBe('');
