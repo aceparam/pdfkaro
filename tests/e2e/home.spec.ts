@@ -4,7 +4,8 @@ import { registryDescriptions, sitePages, toolPages } from './pages';
 const filterBox = 'What do you need to do?';
 
 test.describe('home page', () => {
-  test('lists every published tool as a link', async ({ page }) => {
+  // @launch: about the build with held tools left out, so not run on an upload that holds every tool.
+  test('lists every published tool as a link', { tag: '@launch' }, async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('PDFkaro');
     await expect(page.getByRole('heading', { level: 2, name: 'Organise pages' })).toBeVisible();

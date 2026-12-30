@@ -20,10 +20,10 @@ const firefoxMatch = /(csp|thumbnail-cap|listing-estimate|png-passthrough|openin
 // is reading. In CI the full build always exists; elsewhere its projects and server run only where dist-all/ is built.
 const full = { build: 'all' };
 // E2E_ALL_TOOLS=1 with E2E_HOST=cloudflare: the upload holds every tool (build:cloudflare -- --all-tools), so every test
-// runs on it, held tools' tests included.
+// runs on it, held tools' tests included, but those tagged @launch, which hold only while held tools are left out.
 const uploadHoldsAll = process.env.E2E_HOST === 'cloudflare' && process.env.E2E_ALL_TOOLS === '1';
 const published = uploadHoldsAll ? full : { build: 'published' };
-const heldTests = uploadHoldsAll ? [] : [/@held/];
+const heldTests = uploadHoldsAll ? [/@launch/] : [/@held/];
 const allPort = process.env.ALL_PORT ?? new URL(allToolsOrigin).port;
 const allOrigin = `http://localhost:${allPort}`;
 

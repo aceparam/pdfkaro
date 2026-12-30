@@ -173,7 +173,7 @@ test.describe('tool page', () => {
   });
 
   // The related list only: the link to the group's hub page follows it in the same section.
-  test('links only to related tools that are published', async ({ page }) => {
+  test('links only to related tools that are published', { tag: '@launch' }, async ({ page }) => {
     await page.goto('/merge-pdf');
     await expect(page.getByRole('heading', { name: 'Related tools' })).toHaveCount(1);
     const related = page.locator('section', { has: page.getByRole('heading', { name: 'Related tools' }) }).getByRole('list').getByRole('link');
@@ -384,7 +384,7 @@ async function expectBuildLists(page: import('@playwright/test').Page, request: 
   expect(paths).toEqual(['/', ...hubs.map((hub) => `/${hub.slug}`), ...tools, ...sitePages.filter((path) => !unwrittenPages.includes(path))]);
 }
 
-test.describe('the published build (hold-phase-2-tools)', () => {
+test.describe('the published build (hold-phase-2-tools)', { tag: '@launch' }, () => {
   test('every held address answers with the 404 page', async ({ page }) => {
     expect(heldPages.length).toBeGreaterThan(0);
     for (const path of heldPages) {
