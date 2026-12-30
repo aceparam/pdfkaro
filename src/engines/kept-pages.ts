@@ -106,16 +106,45 @@ export type AllNames = { streams: Map<string, Names>; pages: Map<number, Names> 
 export function resolverFor(objects: Objects) {
   /** A reference followed to its direct value; undefined for a stream or a missing object. */
   const value = (v: unknown): unknown => {
-    if (!isRef(v)) return v;
-    const entry = objects.get(v);
-    return entry && 'value' in entry ? entry.value : undefined;
+    const entry = follow(v);
+    return isRef(v) ? (entry && 'value' in entry && !isRef(entry.value) ? entry.value : undefined) : v;
   };
   const stream = (v: unknown): Dict | undefined => {
-    if (!isRef(v)) return undefined;
-    const entry = objects.get(v);
+    const entry = follow(v);
     return entry && 'stream' in entry ? entry.stream.dict : undefined;
   };
+  // An object that is itself only a reference is followed too, a few steps: more is no ordinary file, and leads nowhere.
+  const follow = (v: unknown) => {
+    let entry = isRef(v) ? objects.get(v) : undefined;
+    for (let step = 0; step < 32 && entry && 'value' in entry && isRef(entry.value); step++) entry = objects.get(entry.value);
+    return entry;
+  };
   return { value, stream };
+}
+
+/** The keys that say what a dictionary is. */
+const kindKeys = ['/Type', '/Subtype', '/PatternType'];
+
+/**
+ * Writes what every dictionary is into it, where the file only refers to it (`/Subtype 30 0 R`, which is allowed): what
+ * is kept, what lies under a box and what is refused are all decided by these keys, so none may be missed. Changes
+ * `objects` in place; run once, before anything reads them.
+ */
+export function settleKinds(objects: Objects): void {
+  const resolve = resolverFor(objects);
+  const waiting: unknown[] = [];
+  for (const entry of objects.values()) {
+    waiting.push('stream' in entry ? entry.stream.dict : entry.value);
+    while (waiting.length > 0) {
+      const each = waiting.pop();
+      if (Array.isArray(each)) {
+        for (const item of each) if (typeof item === 'object' && item !== null) waiting.push(item);
+      } else if (isDict(each)) {
+        for (const key of kindKeys) if (isRef(each[key])) each[key] = resolve.value(each[key]) ?? null;
+        for (const key in each) if (typeof each[key] === 'object' && each[key] !== null) waiting.push(each[key]);
+      }
+    }
+  }
 }
 
 export const isForm = (dict: Dict) => dict['/Subtype'] === '/Form';
@@ -374,7 +403,13 @@ export function planKept(pages: readonly PageRead[], kept: (index: number) => bo
     }
     // A drawing with no resources of its own runs with its holder's, so its names count as the holder's.
     const borrows = (category: Category, name: string) => {
-      const target = sub.get(category)?.[name];
+      let target = sub.get(category)?.[name];
+      if (category === '/ExtGState') {
+        // A soft mask is a form drawn with this state.
+        const state = resolve.value(target);
+        const mask = isDict(state) ? resolve.value(state['/SMask']) : undefined;
+        target = isDict(mask) ? mask['/G'] : undefined;
+      }
       if (!isRef(target) || seen.has(target)) return;
       const stream = resolve.stream(target);
       if (stream) {
@@ -400,7 +435,7 @@ export function planKept(pages: readonly PageRead[], kept: (index: number) => bo
         for (const name of set) {
           if (held.has(name)) continue;
           held.add(name);
-          if (category === '/XObject' || category === '/Pattern' || category === '/Font') borrows(category, name);
+          if (category === '/XObject' || category === '/Pattern' || category === '/Font' || category === '/ExtGState') borrows(category, name);
         }
       }
     }

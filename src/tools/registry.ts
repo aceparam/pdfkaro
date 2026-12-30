@@ -3191,7 +3191,7 @@ export const tools: Tool[] = [
       ],
       resultNotes: [
         'Open the new file and look at every page before you send it. Words you did not cover are still there.',
-        'Each page with a box is now a picture, so its text cannot be searched, selected or read aloud. A page that shares what you covered, or that this tool could not read with certainty, was made a picture too.',
+        'Each page with a box is now a picture, so its text cannot be searched, selected or read aloud. A page that uses the same stored picture or drawing, or that this tool could not read with certainty, was made a picture too.',
         "Bookmarks, attached files, form fields, comments and the document's title, author and other details were removed, as they can repeat what was hidden. On pages without a box, fields and comments are drawn into the page, and links to web pages still work.",
         'The new file has no password and no restrictions, even if the file you chose had them. Your own file is not changed.',
       ],

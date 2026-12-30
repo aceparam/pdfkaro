@@ -39,6 +39,7 @@ async function everywhere(): Promise<Uint8Array> {
     const page = doc.getPage(0);
     page.node.set(name('Metadata'), xmp('PAGE-XMP'));
     page.node.set(name('PieceInfo'), context.obj({ App: { LastModified: PDFString.of('SECRET-PIECE-DATE') } }));
+    (doc.catalog.lookup(name('Pages')) as PDFDict).set(name('PieceInfo'), context.obj({ App: { Private: PDFString.of('SECRET-TREE-PIECE') } }));
     page.node.set(name('LastModified'), PDFString.of('SECRET-MODIFIED'));
     page.node.set(name('Thumb'), context.register(context.stream(new TextEncoder().encode('SECRET-THUMB'), { Subtype: 'Image', Width: 2, Height: 2, ColorSpace: 'DeviceRGB', BitsPerComponent: 8 })));
     const image = await doc.embedJpg(picture('details.jpg'));

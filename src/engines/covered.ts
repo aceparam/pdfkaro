@@ -26,6 +26,9 @@ const maxStates = 10_000;
 /** Room round a box, in the page's own units, so an edge that only just touches counts. */
 const margin = 1;
 const idsPerBatch = 20_000;
+/** Values looked at while following what boxes touch. An ordinary file needs thousands; past this, every stream counts as covered. */
+export const maxCoverSteps = 2_000_000;
+class TooManySteps extends Error {}
 
 /** A box, given in hundredths of a point from the top left of the page as shown, in the page's own units. Exported for the unit test. */
 export function boxOnPage(place: { left: number; top: number; width: number; height: number }, page: PagePlace): Rect {
@@ -68,9 +71,19 @@ const read = new Set([...showing, 'q', 'Q', 'cm', 'Do', 'gs', 'scn', 'SCN', 'BDC
 /**
  * Every stream a box touches, by id: of each page in `boxed` (its boxes in its own units), the content streams that
  * show something themselves, and the pictures, forms, patterns and annotation drawings under a box, with what those
- * hold and every exact copy stored apart.
+ * hold and every exact copy stored apart. A file made to take too long to follow has every stream listed, so each page
+ * that holds one becomes a picture.
  */
-export async function coveredStreams(
+export async function coveredStreams(...given: Parameters<typeof follow>): Promise<Set<string>> {
+  try {
+    return await follow(...given);
+  } catch (error) {
+    if (!(error instanceof TooManySteps)) throw error;
+    return new Set([...given[2]].flatMap(([id, entry]) => ('stream' in entry ? [id] : [])));
+  }
+}
+
+async function follow(
   pages: readonly PageRead[],
   boxed: ReadonlyMap<number, readonly Rect[]>,
   objects: Objects,
@@ -83,6 +96,11 @@ export async function coveredStreams(
   const covered = new Set<string>();
   const pageIds = new Set(pages.map((page) => page.id));
   const seen = new Set<string>();
+  let steps = 0;
+  const step = (count: number) => {
+    steps += count;
+    if (steps > maxCoverSteps) throw new TooManySteps();
+  };
 
   /** Forms with no resources of their own, by the resources they were read with. */
   const lent = new Map<string, Set<unknown>>();
@@ -96,9 +114,14 @@ export async function coveredStreams(
     const waiting = values.map((value) => ({ value, holder }));
     while (waiting.length > 0) {
       const { value, holder } = waiting.pop()!;
-      if (Array.isArray(value)) for (const each of value) waiting.push({ value: each, holder });
-      else if (isDict(value)) {
-        for (const [key, each] of Object.entries(value)) if (key !== '/Font' && key !== '/Parent' && (isRef(each) || typeof each === 'object')) waiting.push({ value: each, holder });
+      step(1);
+      if (Array.isArray(value)) {
+        step(value.length);
+        for (const each of value) waiting.push({ value: each, holder });
+      } else if (isDict(value)) {
+        const entries = Object.entries(value);
+        step(entries.length);
+        for (const [key, each] of entries) if (key !== '/Font' && key !== '/Parent' && (isRef(each) || typeof each === 'object')) waiting.push({ value: each, holder });
       } else if (isRef(value)) {
         if (pageIds.has(value)) continue;
         const dict = resolve.stream(value);
@@ -123,6 +146,7 @@ export async function coveredStreams(
         const used = names.streams.get(value);
         if (used)
           for (const [category, set] of used.by) {
+            step(1 + set.size);
             const listed = category === '/Font' ? undefined : resolve.value(resources?.[category]);
             if (isDict(listed)) for (const name of set) if (Object.hasOwn(listed, name)) waiting.push({ value: listed[name], holder: resources });
           }
@@ -168,12 +192,13 @@ export async function coveredStreams(
       data.set(piece, end);
       end += piece.length + 1;
     }
-    /** The stream a place in the joined data came from shows something of its own. */
+    /** Every stream these places in the joined data came from, first to last, shows something of its own. */
     let current = 0;
-    const shows = (at: number) => {
+    const shows = (at: number, to = at) => {
       while (current + 1 < starts.length && starts[current + 1]! <= at) current++;
       while (current > 0 && starts[current]! > at) current--;
       covered.add(page.contents[current]!);
+      while (current + 1 < starts.length && starts[current + 1]! <= to) covered.add(page.contents[++current]!);
     };
 
     const sub = (category: string): Dict => {
@@ -187,6 +212,8 @@ export async function coveredStreams(
       return direct.length === count && direct.every((n) => typeof n === 'number' && Number.isFinite(n)) ? (direct as number[]) : undefined;
     };
     let doubt = false;
+    /** The page's names already followed: a page can say one of them a million times. */
+    const followed = new Set<string>();
     let ctm: Matrix = [1, 0, 0, 1, 0, 0];
     const saved: Matrix[] = [];
     const editor: Editor = {
@@ -219,12 +246,18 @@ export async function coveredStreams(
           const target = from[name];
           if (operator === 'Do') {
             const dict = resolve.stream(target);
+            // Whatever it says it is: a reader may still draw it.
+            const known = dict && (isForm(dict) || dict['/Subtype'] === '/Image');
             if (dict && isForm(dict)) {
               const matrix = Object.hasOwn(dict, '/Matrix') ? numbers(dict['/Matrix'], 6) : [1, 0, 0, 1, 0, 0];
               const box = numbers(dict['/BBox'], 4);
               if (matrix && box && !touches(box, times(matrix as unknown as Matrix, ctm), boxes)) return null;
-            } else if (!touches([0, 0, 1, 1], ctm, boxes)) return null;
+            } else if (known && !touches([0, 0, 1, 1], ctm, boxes)) return null;
+            if (dict && !known) covered.add(target as string);
           }
+          const key = `${operator === 'Do' ? 'x' : operator === 'gs' ? 'g' : 'p'}${name}`;
+          if (followed.has(key)) return null;
+          followed.add(key);
           if (cover([target], page.resources)) doubt = true;
           return null;
         }
@@ -232,11 +265,10 @@ export async function coveredStreams(
         if (operator === 'BDC' || operator === 'DP') {
           if (last?.kind !== 'dictionary') return null;
           const words = new TextDecoder('latin1').decode(bytes.subarray(last.start, last.end)).replaceAll('<<', '');
-          if (words.includes('(') || words.includes('<')) shows(last.start);
+          if (words.includes('(') || words.includes('<')) shows(last.start, last.end - 1);
           return null;
         }
-        shows(run.start);
-        if (last) shows(last.end - 1);
+        shows(run.start, last ? last.end - 1 : run.start);
         return null;
       },
     };
@@ -286,7 +318,7 @@ export async function coveredStreams(
   // Exact copies: a program that cuts a spread in two often stores the whole of it twice.
   const kindOf = (id: string) => {
     const dict = resolve.stream(id)!;
-    return `${lengthOf(id)} ${dict['/Subtype'] === '/Image' ? `${JSON.stringify(dict['/Width'])} ${JSON.stringify(dict['/Height'])}` : ''}`;
+    return `${lengthOf(id)} ${dict['/Subtype'] === '/Image' ? `${String(resolve.value(dict['/Width']))} ${String(resolve.value(dict['/Height']))}` : ''}`;
   };
   const kinds = new Map<string, { known: string[]; others: string[] }>();
   for (const id of covered) {

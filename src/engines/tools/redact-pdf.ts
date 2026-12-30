@@ -13,7 +13,7 @@
 // is in it. What the visitor placed is checked before the file is read, and never goes into an error.
 
 import { boxOnPage, coveredStreams, type Rect } from '../covered';
-import { planKept, readNames } from '../kept-pages';
+import { planKept, readNames, settleKinds } from '../kept-pages';
 import { inspectPdf } from '../inspect';
 import { PackAllowance } from '../pack';
 import { expectWalkedPage } from '../page-tree';
@@ -199,6 +199,7 @@ async function plan(tools: EngineTools, plain: Uint8Array, boxed: ReadonlyMap<nu
   const readRaw = (batches: string[][]) => readRawStreams(() => freshQpdf(tools, plain), [], batches);
   const boxes = new Map<number, Rect[]>();
   for (const [index, places] of boxed) if (pages[index]) boxes.set(index, places.map((place) => boxOnPage(place, pages[index]!.place)));
+  settleKinds(objects!);
   const names = await readNames(pages, kept, objects!, readRaw, fflate.Inflate);
   const covered = await coveredStreams(pages, boxes, objects!, readRaw, fflate.Inflate, names);
   const { entries, unsure, root, trailer: newTrailer, next } = planKept(pages, kept, objects!, trailer, max, names, covered);

@@ -51,6 +51,10 @@ describe('what a box covers does not stay through another page', () => {
     ['a second copy of the scan, stored apart', two('/MediaBox [0 0 595 842] /Contents 12 0 R', '/MediaBox [0 0 595 842] /Contents 13 0 R', { ...none, 10: picture(secret), 11: picture(secret), 12: ['', 'q 1190 0 0 842 0 0 cm /X Do Q'], 13: ['', 'q 1190 0 0 842 -595 0 cm /Y Do Q'] })],
     ['a second copy of the drawing, stored apart', two(`${halves[0]} /Contents 12 0 R`, `${halves[1]} /Contents 13 0 R`, { ...none, 12: ['', spreadText], 13: ['', spreadText] })],
     ['an annotation drawing', two('/MediaBox [0 0 595 842] /Annots [<< /Type /Annot /Subtype /Stamp /Rect [0 0 595 842] /AP << /N 10 0 R >> >>]', '/MediaBox [0 0 595 842] /Contents 13 0 R', { ...none, 10: form('/Resources 5 0 R', spreadText), 13: ['', 'q 1 0 0 1 -595 0 cm /X Do Q'] })],
+    ['a copy of the scan that gives its width through a reference', two('/MediaBox [0 0 595 842] /Contents 12 0 R', '/MediaBox [0 0 595 842] /Contents 13 0 R', { ...none, 20: '10', 10: picture(secret), 11: ['/Type /XObject /Subtype /Image /Width 20 0 R /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8', secret + '0123456789'], 12: ['', 'q 1190 0 0 842 0 0 cm /X Do Q'], 13: ['', 'q 1190 0 0 842 -595 0 cm /Y Do Q'] })],
+    ['words between the first and last of three streams', two(`${halves[0]} /Contents [12 0 R 13 0 R 15 0 R]`, `${halves[1]} /Contents [16 0 R 13 0 R 17 0 R]`, { ...none, 12: ['', 'BT /F1 24 Tf 60 750 Td [(a)'], 13: ['', `(${secret})`], 15: ['', '(b)] TJ ET'], 16: ['', 'BT /F1 24 Tf 700 750 Td [(c)'], 17: ['', '(d)] TJ ET'] })],
+    ['a scan that says it is a picture only through a reference', two('/MediaBox [0 0 595 842] /Contents 12 0 R', '/MediaBox [0 0 595 842] /Contents 13 0 R', { ...none, 20: '/Image', 10: ['/Type /XObject /Subtype 20 0 R /Width 10 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8', secret + '0123456789'], 12: ['', 'q 1190 0 0 842 0 0 cm /X Do Q'], 13: ['', 'q 1190 0 0 842 -595 0 cm /X Do Q'] })],
+    ['a form that says so only through references', two('/MediaBox [0 0 595 842] /Contents 12 0 R', '/MediaBox [0 0 595 842] /Contents 13 0 R', { ...none, 20: '21 0 R', 21: '/Form', 10: ['/Type /XObject /Subtype 20 0 R /BBox [0 0 1190 842] /Resources 5 0 R', spreadText], 12: ['', '/X Do'], 13: ['', 'q 1 0 0 1 -595 0 cm /X Do Q'] })],
     ['a drawing that cannot be read with certainty', two('/MediaBox [0 0 595 842] /Contents 12 0 R', '/MediaBox [0 0 595 842] /Contents 13 0 R', { ...none, 10: picture(secret), 12: ['', 'q 1190 0 0 842 0 0 cm /X Do Q Unknown'], 13: ['', 'q 1190 0 0 842 -595 0 cm /X Do Q'] })],
   ];
   it.each(cases)('%s', async (_, file) => {
@@ -95,6 +99,25 @@ describe('a page that shares nothing a box touches stays text', () => {
     expect(await findWord(output, secret)).toEqual([]);
     expect(await findWord(output, 'KEPTSCANOK')).not.toEqual([]);
   });
+});
+
+it('keeps the font of a form on a page without a box, named through a reference or lent to a soft mask', async () => {
+  const text = 'BT /F1 24 Tf 60 750 Td (MASK WORDS) Tj ET';
+  const page = '/MediaBox [0 0 595 842] /Contents';
+  const fonts = async (file: Uint8Array) => Object.values((await jsonOf(await redact(file))).objects).filter((each) => (each.value as Record<string, unknown> | undefined)?.['/BaseFont'] === '/Helvetica').length;
+  const more = { 10: picture('ABCDEFGHIJ'), 11: picture('KLMNOPQRST'), 14: picture('UVWXYZABCD'), 12: ['', '0 0 1 1 re f'] as [string, string] };
+  expect(await fonts(two(`${page} 12 0 R`, `${page} 13 0 R`, { ...more, 20: '/Form', 10: ['/Type /XObject /Subtype 20 0 R /BBox [0 0 595 842] /Resources << /Font << /F1 6 0 R >> >>', text], 13: ['', '/X Do'] }))).toBe(1);
+  const masked = '/Resources << /Font << /F1 6 0 R >> /ExtGState << /G << /SMask << /S /Luminosity /G 10 0 R >> >> >> >>';
+  expect(await fonts(two(`${page} 12 0 R`, `${page} 13 0 R ${masked}`, { ...more, 10: form('/Group << /S /Transparency >>', text), 13: ['', '/G gs 0 0 9 9 re f'] }))).toBe(1);
+});
+
+it('leaves what the page says it leaves: a copy that differs, and letters a font holds as pictures', async () => {
+  const plain = { 10: picture('ABCDEFGHIJ'), 11: picture('KLMNOPQRST'), 14: picture('UVWXYZABCD') };
+  const copy = await redact(two(`${halves[0]} /Contents 12 0 R`, `${halves[1]} /Contents 13 0 R`, { ...plain, 12: ['', spreadText], 13: ['', `${spreadText} `] }));
+  expect(await findWord(copy, secret)).not.toEqual([]);
+  const type3 = '<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] /FirstChar 65 /LastChar 66 /Widths [1 1] /Encoding << /Differences [65 /a /b] >> /CharProcs << /a 21 0 R /b 22 0 R >> /Resources << /XObject << /In 10 0 R >> >> >>';
+  const font = await redact(two('/MediaBox [0 0 595 842] /Contents 12 0 R', '/MediaBox [0 0 595 842] /Contents 13 0 R', { ...plain, 6: type3, 10: picture(secret), 21: ['', '1 0 d0 /In Do'], 22: ['', '1 0 d0 0 0 1 1 re f'], 12: ['', 'BT /F1 90 Tf 60 750 Td (A) Tj ET'], 13: ['', 'BT /F1 90 Tf 60 750 Td (B) Tj ET'] }));
+  expect(await findWord(font, secret)).not.toEqual([]);
 });
 
 it('puts a box in the page\'s own units, whichever way the page is turned', () => {

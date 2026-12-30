@@ -13,19 +13,19 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 
 ### Is what I cover really gone?
 
-On the page you put the box on, yes. That page is replaced by a picture of it with the box painted black in it. Its own text, pictures, links, notes and fields are not in the new file. If another page shares what is under a box, such as the other half of a scanned spread, that page becomes a picture too.
+On the page you put the box on, yes. That page is replaced by a picture of it with the box painted black in it. Its own text, pictures, links, notes and fields are not in the new file. If another page uses the same stored picture or drawing, as the halves of a scanned spread often do, it becomes a picture too. A copy saved in another way is not found: see “What is not hidden?”.
 
 ### What else is removed?
 
-Bookmarks, attached files, scripts, form fields, comments, accessibility tags, page labels, layer names, and the title, author and other details, as they can repeat what you covered. On pages without a box, fields and comments are drawn into the page as they look, and only links to web pages still work.
+Bookmarks, attached files, scripts, form fields, comments, accessibility tags, page labels, layer names, and the title, author and other details. On pages without a box, fields and comments are drawn into the page as they look, and only links to web pages still work.
 
 ### What is not hidden?
 
-Anything without a box over it. The same name on another page stays, and so does text you cannot see on a page without a box, such as text in a hidden layer or outside the visible area. Pages cut from one wide sheet can each hold the whole sheet. Photos there keep their camera details, and fonts can list letters used elsewhere. If in doubt, put a box on that page too. The file's name is not changed.
+Anything without a box over it. The same name on another page stays, and so does text you cannot see on a page without a box, such as text in a hidden layer or outside the visible area. Pages cut from one wide sheet can each hold the whole sheet. Photos there keep their camera details, and fonts can hold letters used elsewhere. If in doubt, put a box on that page too. The file's name is not changed.
 
 ### Can I still search the new file?
 
-Pages without a box keep their text. A page with a box is a picture, so its text cannot be searched, copied or read aloud. A page this tool cannot read with certainty becomes a picture too.
+Pages without a box keep their text. A page with a box is a picture, so its text cannot be searched, copied or read aloud. So is a page this tool cannot read with certainty.
 
 ### How sharp are the pictures?
 

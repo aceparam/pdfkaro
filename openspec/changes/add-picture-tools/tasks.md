@@ -21,6 +21,7 @@
 
 ## 5. Finish
 
+- [x] 5.0 From the review of 30 Dec 2026: what a box covers is not kept through another page (design decision 6), in bounded work, with tests
 - [x] 5.1 Lint, type check, both builds and their checks, screenshots at 360 and 1280 pixels
 - [ ] 5.2 Review panel, stage 2
 - [ ] 5.3 Hand checks: old Safari, a phone's camera, a screen reader in the viewer, redacted files in Acrobat Reader, Preview, Chrome and Firefox

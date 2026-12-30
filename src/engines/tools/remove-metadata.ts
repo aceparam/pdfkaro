@@ -120,7 +120,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
       }
     } else {
       const { value } = entry;
-      const holds = isDict(value) && (id === catalogId || pageIds.has(id) || value['/Type'] === '/Page' || value['/Type'] === '/Template');
+      const holds = isDict(value) && (id === catalogId || pageIds.has(id) || ['/Page', '/Pages', '/Template'].includes(value['/Type'] as string));
       const own = holds && dropped(value);
       if (withoutRecords(value, isRecord) || own) changed.set(id, { value });
     }

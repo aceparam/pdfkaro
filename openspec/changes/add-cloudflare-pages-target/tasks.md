@@ -25,5 +25,5 @@ The work was local until the owner approved the push (29 Dec 2026) and the pull 
 
 ## 4. Every tool in one zip (owner, 30 Dec 2026)
 - [x] 4.1 `--all-tools`, its own zip name, the refusals kept, `@launch` tags, unit tests, `DEPLOY.md`
-- [x] 4.2 Browser tests on that upload
+- [ ] 4.2 Browser tests on that upload (30 Dec: 1,780 passed, 8 launch-only tests failed and were then tagged `@launch`; a clean run is still to be recorded). CI builds and checks the upload but does not run them
 - [x] 4.3 `PDFKARO_OFFLINE` refused, and the build in CI (from the review of 30 Dec 2026)

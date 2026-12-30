@@ -19,7 +19,7 @@ export default defineConfig({
           include: ['tests/unit/**/*.test.{ts,tsx}'],
           // Rendered through Astro's own pipeline, in the project below.
           // The timed tests run in their own project, one file at a time (below).
-          exclude: ['tests/unit/privacy-page.test.ts', 'tests/unit/png-timed-*.test.ts', 'tests/unit/opening-timed-*.test.ts'],
+          exclude: ['tests/unit/privacy-page.test.ts', 'tests/unit/png-timed-*.test.ts', 'tests/unit/opening-timed-*.test.ts', 'tests/unit/redact-timed-*.test.ts', 'tests/unit/pdf-info-timed.test.ts'],
           // PDF.js's worker guarded as the site ships it (scripts/pdfjs-guard.mjs): written once per run, loaded only when PDF.js asks for it (tests/unit/setup-pdfjs.ts).
           globalSetup: ['tests/unit/global-pdfjs.ts'],
           setupFiles: ['tests/unit/setup-pdfjs.ts'],
@@ -34,7 +34,7 @@ export default defineConfig({
         test: {
           name: 'timed',
           environment: 'node',
-          include: ['tests/unit/png-timed-*.test.ts', 'tests/unit/opening-timed-*.test.ts'],
+          include: ['tests/unit/png-timed-*.test.ts', 'tests/unit/opening-timed-*.test.ts', 'tests/unit/redact-timed-*.test.ts', 'tests/unit/pdf-info-timed.test.ts'],
           fileParallelism: false,
           globalSetup: ['tests/unit/global-pdfjs.ts'],
           setupFiles: ['tests/unit/setup-pdfjs.ts'],
