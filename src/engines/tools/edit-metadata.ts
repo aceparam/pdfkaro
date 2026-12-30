@@ -75,6 +75,14 @@ export function xmpValue(xml: string, property: string): string | undefined {
   return text === '' ? undefined : text;
 }
 
+/** An XMP record's text: UTF-8, or UTF-16 either way round, told by its mark or by the empty byte beside its first letter (XMP allows all three). */
+export function xmpText(data: Uint8Array): string {
+  const [first, second] = data;
+  const big = (first === 0xfe && second === 0xff) || (first === 0 && second !== 0);
+  const little = (first === 0xff && second === 0xfe) || (first !== 0 && second === 0);
+  return new TextDecoder(big ? 'utf-16be' : little ? 'utf-16le' : 'utf-8').decode(data);
+}
+
 /** One detail as the file has it: the stored string as qpdf gives it, or the words found only in the XMP record. */
 type Stored = { raw: unknown; fromXmp?: string };
 
@@ -93,7 +101,7 @@ async function readDetails(tools: EngineTools, plain: Uint8Array, document: Docu
   let xml = '';
   for await (const found of readRawStreams(() => freshQpdf(tools, plain), [], [[id]])) {
     const data = found.get(id);
-    if (data && data.length <= maxXmpRead) xml = new TextDecoder().decode(data);
+    if (data && data.length <= maxXmpRead) xml = xmpText(data);
   }
   return {
     info,

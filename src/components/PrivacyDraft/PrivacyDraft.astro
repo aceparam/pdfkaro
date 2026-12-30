@@ -93,8 +93,8 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 {/* Draft words for the owner (add-picture-tools, design decisions 2 and 3): tied to tests/unit/redact-pdf.test.ts (a file that says its word in every place, searched after). */}
 {shows('redact-pdf') && (
   <p>
-    Redact PDF replaces each page with a box by a picture of the page with the box painted black in it, so what the box covers is not in the new file. It also leaves out bookmarks, attached files, scripts, tags, layer names and the
-    title, author and other details, and draws the fields and comments of other pages into them. Words you did not cover, on any page, stay, and so does text that does not show on a page without a box. The new file
+    Redact PDF replaces each page with a box by a picture of the page with the box painted black in it, so what the box covers is not in the new file through that page. A page that shares what a box covers becomes a picture too. It also leaves out bookmarks, attached files, scripts, tags, page labels, layer names and the
+    title, author and other details, and draws the fields and comments of other pages into them. Words you did not cover, on any page, stay, and so does text that does not show on a page without a box, with camera details inside its photos and its fonts’ lists of letters. The new file
     is named after your file.
   </p>
 )}
@@ -223,7 +223,7 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 {/* Draft words for the owner (add-picture-tools, design decision 5): tied to pdf-viewer.ts and useToolRun.ts, and tests/e2e/pdf-viewer.spec.ts (nothing sent, the picture's address, the password while the file is listed). */}
 {shows('pdf-viewer') && (
   <p>
-    View PDF makes no new file. The page holds the picture and the words of one page of your file at a time, and lets go of them when you show another page, choose another file or leave the page. As
+    View PDF makes no new file. The page holds the picture and the words of one page of your file at a time, beside a small picture of the first page, and lets go of them when you show another page, choose another file or leave the page. As
     there is no job, it keeps the file’s password, if it has one, until you replace the file or leave the page.
   </p>
 )}

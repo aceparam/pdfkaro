@@ -7,3 +7,6 @@
 - [x] 5. Shared test lists, hub words of the full build, Privacy draft paragraphs behind each held tool.
 - [x] 6. End-to-end tests at phone and desktop size, the no-upload check, uniform requests, screenshots.
 - [x] 7. Lint, type check, builds and their checks, `npm run spec`.
+- [ ] 8. Review panel, stage 2.
+- [ ] 9. Hand checks (issue #7): printing and folding a booklet, Acrobat Reader, Preview, Safari and phones, a screen reader.
+- [ ] 10. The owner's review of the four pages' words.

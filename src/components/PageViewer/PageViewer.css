@@ -19,6 +19,7 @@
 }
 .pv-page {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
@@ -32,6 +33,9 @@
   background: transparent;
   border: 1px solid var(--control);
   border-radius: 4px;
+}
+.pv-page label {
+  white-space: nowrap;
 }
 .pv-size {
   min-width: 3.5rem;

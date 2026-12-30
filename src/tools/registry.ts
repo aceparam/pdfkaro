@@ -412,6 +412,8 @@ export type ToolWidgetWords = {
    * Left out, the shared "is saved in a way this tool cannot read.".
    */
   unsupportedHeading?: string;
+  /** What follows the file's name when it cannot be read, for a tool whose files are seldom damaged but may be saved another way (Text to PDF). */
+  damagedHeading?: string;
   /** Said under "… is damaged and cannot be read.": what to try with such a file. Without it, only leaving it out is offered. */
   damagedAdvice?: string;
   /** Under the summary of listed files, if the order matters: "They will be joined in this order." */
@@ -726,8 +728,8 @@ export const groups: Group[] = [
     name: 'Read and check',
     slug: 'read-and-check',
     title: 'Read and check a PDF - PDFkaro',
-    description: 'See what a PDF holds, such as its page count and sizes, or compare the text of two PDFs. The files stay on your device and are not uploaded.',
-    sentence: 'Tools that show what a PDF holds, or compare the text of two PDFs.',
+    description: 'Make a scan searchable, read a PDF, see what it holds, or compare the text of two PDFs. The files stay on your device and are not uploaded.',
+    sentence: 'Tools that make a scan searchable, show a PDF or what it holds, or compare the text of two PDFs.',
     claimsDevice: true,
   },
 ];
@@ -1929,6 +1931,7 @@ export const tools: Tool[] = [
       acceptsName: 'a text file',
       refusedAdvice: 'To convert a document from a word processor, save it as plain text (UTF-8) first.',
       unsupportedAdvice: 'It can write English and most Western European languages for now, not other scripts or emoji. Take those characters out, or print the file to PDF from the program that opens it.',
+      damagedHeading: 'is not saved in a way this tool can read.',
       damagedAdvice: 'It may be saved in an older encoding. Open it in a text editor, save it as UTF-8, and choose it again.',
       listPages: false,
       noPictures: true,
@@ -3178,7 +3181,7 @@ export const tools: Tool[] = [
           kind: 'placement',
           key: 'places',
           label: 'Where to put the black boxes',
-          hint: 'Go to a page and press Add a box to this page. Drag the box over what must be hidden, or tap the page to move the chosen box there, and drag its corner to change its size. With a keyboard, press Tab to reach a box and use the arrow keys, or type where it goes in millimetres. Cover each place a word is shown: only what is under a box is hidden.',
+          hint: 'Go to a page and press Add a box to this page. Drag the box over what must be hidden, or tap the page to move the chosen box there, and drag its corner to change its size. With a keyboard, press Tab to reach a box and use the arrow keys, or type where it goes in millimetres. On a phone, spread two fingers on the page to see it larger. Cover each place a word is shown: only what is under a box is hidden.',
           itemName: 'box',
           itemsName: 'boxes',
           itemWithArticle: 'a box',
@@ -3188,7 +3191,7 @@ export const tools: Tool[] = [
       ],
       resultNotes: [
         'Open the new file and look at every page before you send it. Words you did not cover are still there.',
-        'Each page with a box is now a picture, so its text cannot be searched, selected or read aloud. A page this tool could not read with certainty was made a picture too.',
+        'Each page with a box is now a picture, so its text cannot be searched, selected or read aloud. A page that shares what you covered, or that this tool could not read with certainty, was made a picture too.',
         "Bookmarks, attached files, form fields, comments and the document's title, author and other details were removed, as they can repeat what was hidden. On pages without a box, fields and comments are drawn into the page, and links to web pages still work.",
         'The new file has no password and no restrictions, even if the file you chose had them. Your own file is not changed.',
       ],

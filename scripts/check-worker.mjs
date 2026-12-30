@@ -120,6 +120,13 @@ if (worker.includes('TessBaseAPI')) problems.push("The worker file holds Tessera
 for (const name of files.filter((each) => /\.m?js$/.test(each))) {
   if (/jsdelivr|unpkg|projectnaptha/i.test(readFileSync(join(assets, name), 'utf8'))) problems.push(`${name} names a host tesseract.js fetches from.`);
 }
+// Tesseract is shipped with its licence and the notices of the libraries inside it, held back tool or not.
+const ocrNotices = ["This software is based in part on the work of the Independent JPEG Group.", 'Leptonica.  All rights reserved.', 'Copyright (c) 2010, Google Inc.', '1988-1997 Sam Leffler'];
+const ocrLoader = files.find((name) => /^ocr-[A-Za-z0-9_-]{8}\.js$/.test(name));
+const ocrText = ocrLoader ? readFileSync(join(assets, ocrLoader), 'utf8') : '';
+for (const sentence of ['TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION', ...ocrNotices]) {
+  if (!ocrText.includes(sentence)) problems.push(`Tesseract's loader does not hold the notice "${sentence}".`);
+}
 // The most one file may be on the host the site is meant for (Cloudflare Pages: 25 MiB).
 for (const name of files) if (statSync(join(assets, name)).size > 25 * 1024 * 1024) problems.push(`${name} is over 25 MiB, more than the host takes.`);
 

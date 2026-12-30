@@ -48,9 +48,10 @@ export function withoutRecords(value: unknown, isRecord: (target: unknown) => bo
 }
 
 /** Whether a stream is one JPG and nothing round it, so its data is the JPG itself. */
-function isJpg(dict: Dict): boolean {
-  const filter = Array.isArray(dict['/Filter']) && dict['/Filter'].length === 1 ? (dict['/Filter'] as unknown[])[0] : dict['/Filter'];
-  return dict['/Subtype'] === '/Image' && (filter === '/DCTDecode' || filter === '/DCT') && !Object.hasOwn(dict, '/F');
+function isJpg(dict: Dict, direct: (value: unknown) => unknown): boolean {
+  const listed = direct(dict['/Filter']);
+  const filter = Array.isArray(listed) && listed.length === 1 ? direct(listed[0]) : listed;
+  return direct(dict['/Subtype']) === '/Image' && (filter === '/DCTDecode' || filter === '/DCT') && !Object.hasOwn(dict, '/F');
 }
 
 /**
@@ -91,9 +92,13 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   const document = await openDocument(tools, plain);
   const { catalogId, read, trailer } = document;
   const pageIds = new Set(read.pages.map((page) => page.id));
+  const direct = (value: unknown) => followed(document, value);
   const isRecord = (target: unknown) => {
     const dict = isRef(target) ? document.streamDict(target) : undefined;
-    return dict !== undefined && (dict['/Type'] === '/Metadata' || dict['/Subtype'] === '/XML');
+    if (dict === undefined) return false;
+    const [type, subtype] = [direct(dict['/Type']), direct(dict['/Subtype'])];
+    // One that says nothing of what it is counts too: a drawing or a picture always says.
+    return type === '/Metadata' || subtype === '/XML' || (type === undefined && subtype === undefined && !['/PatternType', '/ShadingType', '/FunctionType'].some((key) => Object.hasOwn(dict, key)));
   };
   const dropped = (dict: Dict) => {
     let any = false;
@@ -109,7 +114,7 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
       const { dict } = entry.stream;
       const own = dropped(dict);
       if (withoutRecords(dict, isRecord) || own) changed.set(id, { stream: { dict } });
-      if (isJpg(dict)) {
+      if (isJpg(dict, direct)) {
         const length = followed(document, dict['/Length']);
         pictures.push({ id, length: typeof length === 'number' ? length : undefined });
       }

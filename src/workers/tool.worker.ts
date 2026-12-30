@@ -90,8 +90,10 @@ const tools = {
   // Tesseract and one language's data, for OCR (add-ocr): its own chunk, and a chunk for each language. Data that cannot
   // be fetched is a part of the site that did not load, and is said so.
   ocr: async () => {
-    const { loadCore, languageData } = await import('./ocr');
+    const { loadCore, languageData, licences } = await import('./ocr');
     return {
+      // Handed over so the build keeps the texts in the shipped file (check:worker looks for them); no engine reads them.
+      licences,
       core: () => loadCore(absolute),
       data: (language: string) =>
         languageData(language).catch(() => {

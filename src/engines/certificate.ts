@@ -226,7 +226,8 @@ function oldKey(library: CertificateLibrary, hash: keyof CertificateLibrary['for
   const u = md.digestLength;
   const v = md.blockLength;
   const blocks = Math.ceil(size / u);
-  budget.spendOld(blocks * rounds);
+  // A round of the 64-bit hashes takes about four times as long as one of SHA-1.
+  budget.spendOld(blocks * rounds * (v > 64 ? 4 : 1));
   const fill = (from: string) => (from.length === 0 ? '' : from.repeat(Math.ceil((v * Math.ceil(from.length / v)) / from.length)).slice(0, v * Math.ceil(from.length / v)));
   const input = bytesOf(fill(salt) + fill(password));
   const lead = String.fromCharCode(purpose).repeat(v);

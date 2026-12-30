@@ -18,7 +18,7 @@ import { pdfNumber, type PageRead } from './pages';
 import { isDict, isRef, rawBatches, type Dict, type ObjectEntry } from './qpdf-json';
 import type { Fflate } from './zlib';
 
-type Objects = ReadonlyMap<string, ObjectEntry>;
+export type Objects = ReadonlyMap<string, ObjectEntry>;
 
 /** The most bytes unpacked and read while finding which names drawings use; past it, what is left is in doubt. */
 export const maxNameWork = 1024 * 1024 * 1024;
@@ -101,9 +101,9 @@ export function namesIn(data: Uint8Array, spend: Spend, room: number): Names | u
 export type RawReader = (batches: string[][]) => AsyncIterable<Map<string, Uint8Array>>;
 
 /** Each form's, pattern's, glyph's and kept page's names; a missing entry is in doubt. */
-type AllNames = { streams: Map<string, Names>; pages: Map<number, Names> };
+export type AllNames = { streams: Map<string, Names>; pages: Map<number, Names> };
 
-function resolverFor(objects: Objects) {
+export function resolverFor(objects: Objects) {
   /** A reference followed to its direct value; undefined for a stream or a missing object. */
   const value = (v: unknown): unknown => {
     if (!isRef(v)) return v;
@@ -118,7 +118,7 @@ function resolverFor(objects: Objects) {
   return { value, stream };
 }
 
-const isForm = (dict: Dict) => dict['/Subtype'] === '/Form';
+export const isForm = (dict: Dict) => dict['/Subtype'] === '/Form';
 const isType3 = (dict: Dict) => dict['/Subtype'] === '/Type3';
 
 /**
@@ -168,6 +168,9 @@ export async function readNames(
     used += bytes;
     if (used > limits.work) throw new Spent();
   };
+  // Short streams many pages list are unpacked once: 500 pages sharing 2,000 of them would unpack a million.
+  const short = new Map<string, Uint8Array>();
+  let shortLeft = 16 * 1024 * 1024;
   /** The names of these streams' data read as one drawing, or undefined. */
   const read = (parts: readonly { raw: Uint8Array | undefined; id: string }[]): Names | undefined => {
     if (used > limits.work) return undefined;
@@ -177,8 +180,19 @@ export async function readNames(
       for (const { raw, id } of parts) {
         const dict = resolve.stream(id);
         if (!raw || !dict) return undefined;
+        const before = short.get(id);
+        if (before) {
+          spend(before.length + 1);
+          pieces.push(before);
+          size += before.length + 1;
+          continue;
+        }
         const decoded = decodeContent(raw, dict, resolve.value, Inflate, spend);
         if (decoded.kind !== 'decoded') return undefined;
+        if (parts.length > 1 && decoded.data.length <= 4096 && decoded.data.length + 256 <= shortLeft) {
+          short.set(id, decoded.data.slice());
+          shortLeft -= decoded.data.length + 256;
+        }
         pieces.push(decoded.data);
         size += decoded.data.length + 1;
       }
@@ -240,7 +254,7 @@ export async function readNames(
 // Cleaning what a kept page reaches.
 
 /** Types of objects a page's drawing never needs: a reference to one is written as null. */
-const refusedTypes = new Set([
+export const refusedTypes = new Set([
   '/Page', '/Pages', '/Template', '/Catalog', '/StructTreeRoot', '/StructElem', '/MCR', '/OBJR', '/Annot', '/Outlines', '/Thread', '/Bead',
   '/Filespec', '/EmbeddedFile', '/Metadata', '/Sig', '/DocTimeStamp', '/Action', '/ObjStm', '/XRef', '/DPart', '/DPartRoot',
 ]);
@@ -298,8 +312,9 @@ export type KeptPlan = {
 /**
  * Plans the new file. `kept` says which pages stay; every page keeps its place and its object id. The caller writes the
  * replaced pages' own dictionaries, with `/Parent` set to `root`, for every page not kept and every page in `unsure`.
+ * `covered` lists the streams that lie under a box (`covered.ts`): a page that reaches one is in `unsure` too.
  */
-export function planKept(pages: readonly PageRead[], kept: (index: number) => boolean, objects: Objects, trailer: Dict | null | undefined, max: number, names: AllNames): KeptPlan {
+export function planKept(pages: readonly PageRead[], kept: (index: number) => boolean, objects: Objects, trailer: Dict | null | undefined, max: number, names: AllNames, covered: ReadonlySet<string> = new Set()): KeptPlan {
   const resolve = resolverFor(objects);
   let next = max + 1;
   const newId = () => `${next++} 0 R`;
@@ -393,6 +408,12 @@ export function planKept(pages: readonly PageRead[], kept: (index: number) => bo
     for (const [category, dict] of sub) {
       const kept: Dict = {};
       // An inline picture may name any colour space, and it is not read here; the three defaults are used unnamed.
+      if (category === '/ColorSpace' && inline) {
+        // Counted before they are listed: many pages can share one very long list.
+        if (namesLeft < 0) throw new Unsure();
+        namesLeft -= Object.keys(dict).length;
+        if (namesLeft < 0) throw new Unsure();
+      }
       const list = category !== '/ColorSpace' ? [...(use.get(category) ?? [])] : inline ? Object.keys(dict) : [...(use.get(category) ?? []), ...defaultSpaces];
       for (const name of list) if (Object.hasOwn(dict, name)) kept[name] = clean(dict[name], reaches, 0);
       if (Object.keys(kept).length > 0) out[category] = kept;
@@ -638,6 +659,7 @@ export function planKept(pages: readonly PageRead[], kept: (index: number) => bo
     }
   }
   const doubtful = new Set<string>([...cleaned].filter(([, state]) => state === 'unsure').map(([id]) => id));
+  for (const id of covered) if (cleaned.has(id)) doubtful.add(id);
   for (const id of doubtful) for (const from of reachedBy.get(id) ?? []) doubtful.add(from);
   for (const [index, { reaches }] of dicts) if (reaches.some((id) => doubtful.has(id))) unsure.add(index);
   for (const index of unsure) dicts.delete(index);

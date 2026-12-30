@@ -16,7 +16,7 @@ No. The file is read in your browser, on your device, and nothing is sent anywhe
 
 ### What does the list show?
 
-It shows the number of pages, the size of each kind of page in millimetres and inches, the size of the file and its PDF version. Then come the title, author, subject, keywords, dates and programs written in the file, whether it needs a password, and what it asks readers not to allow, such as printing or copying.
+It shows the number of pages, the size of each kind of page in millimetres, the size of the file and its PDF version. Then come the title, author, subject, keywords, dates and programs written in the file, whether it needs a password, and what it asks readers not to allow, such as printing or copying.
 
 Last come the number of bookmarks, attached files, signatures, pictures and fonts, and whether the file has a form, scripts or accessibility tags.
 
@@ -32,7 +32,7 @@ No. It only counts the signature fields that have been signed. Checking who sign
 
 ### Why are there more pictures than I can see?
 
-The list counts every picture stored in the file. That includes the masks that make a picture see-through, small parts of a drawing, and pictures no page shows. Extract images saves the pictures the pages do show.
+The list counts every picture stored in the file. That includes small parts of a drawing and pictures no page shows. The masks that make a picture see-through are not counted. Extract images saves the pictures the pages do show.
 
 ### Is everything listed?
 

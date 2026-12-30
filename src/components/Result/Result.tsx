@@ -72,12 +72,13 @@ export function Result({ heading, file, advice, sentence, report, reportFiles, n
           <a className={`button ${styles.download}`} href={file.href} download={file.name}>
             Download
           </a>
-          {report ? <Report report={report} files={reportFiles} /> : null}
           {notes.map((note) => (
             <p key={note} className={styles.note}>
               {note}
             </p>
           ))}
+          {/* After the notes: a report can be thousands of pixels long, and its limits must be read first. */}
+          {report ? <Report report={report} files={reportFiles} /> : null}
           {nextSteps.length > 0 ? (
             // Plain links in the same tab, holding nothing of the file, until files can be handed over between tools.
             // The list's role is kept because Safari drops it from a list with no markers.

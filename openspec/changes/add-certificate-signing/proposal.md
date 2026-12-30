@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- A new tool at `/digitally-sign-pdf`, third under "Protect". The visitor chooses one PDF and their own `.p12` or `.pfx` file, types its password, and gets `report-signed.pdf` with a PDF signature.
+- A new tool at `/digitally-sign-pdf`, fifth under "Protect". The visitor chooses one PDF and their own `.p12` or `.pfx` file, types its password, and gets `report-signed.pdf` with a PDF signature.
 - It is held back (`held: true`) like every tool after Phase 1, so the published build is the same for visitors.
 - A new kind of option, `certificate`: a file chosen beside the PDF, with a password of its own.
 - A new package, `node-forge` 1.5.0 (BSD-3-Clause), loaded only on this page and only after a file is picked.

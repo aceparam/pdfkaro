@@ -301,8 +301,11 @@ export const treeHeading = 'has too many parts inside for this tool to check.';
 export const treeAdvice = 'Open it in a PDF reader, print it to a new PDF, and choose the new file.';
 export const treeRow = 'Too many parts to check';
 
-/** A tool's `unsupportedHeading` ("has form fields … flatten.") as a row's words: capitalised, with no full stop. */
-const rowWords = (heading: string) => `${heading.charAt(0).toUpperCase()}${heading.slice(1).replace(/\.$/, '')}`;
+/** A tool's `unsupportedHeading` ("has form fields … flatten.") as a row's words: capitalised, with no full stop and no leading "is". */
+export const rowWords = (heading: string) => {
+  const words = heading.replace(/^is /, '').replace(/\.$/, '');
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+};
 
 /**
  * What an unreadable file's row says beside its name when the tool cannot read it (status `unsupported`): the shared
@@ -345,7 +348,7 @@ export function charactersNotice(name: string, found: { points: number[]; more: 
 export function unreadableNotice(
   name: string,
   status: 'damaged' | 'unsupported',
-  words: Pick<ToolWidgetWords, 'damagedAdvice' | 'unsupportedAdvice' | 'unsupportedHeading' | 'formFields'>,
+  words: Pick<ToolWidgetWords, 'damagedAdvice' | 'damagedHeading' | 'unsupportedAdvice' | 'unsupportedHeading' | 'formFields'>,
   repair = false,
   turnedAway?: TurnedAwayReason,
   tree = false,
@@ -356,7 +359,7 @@ export function unreadableNotice(
     return { heading: treeHeadingText, advice, announcement: `${treeHeadingText} ${advice}` };
   }
   const heading =
-    status === 'damaged' ? `${name} is damaged and cannot be read.` : `${name} ${words.unsupportedHeading ?? 'is saved in a way this tool cannot read.'}`;
+    status === 'damaged' ? `${name} ${words.damagedHeading ?? 'is damaged and cannot be read.'}` : `${name} ${words.unsupportedHeading ?? 'is saved in a way this tool cannot read.'}`;
   // A form tool that turned the file away for a named reason gives that reason's own advice (add-form-fields).
   const ownAdvice = status === 'unsupported' && turnedAway && words.formFields && Object.hasOwn(words.formFields.turnedAway, turnedAway) ? words.formFields.turnedAway[turnedAway] : undefined;
   const advice = status === 'damaged' ? words.damagedAdvice : (ownAdvice ?? words.unsupportedAdvice);

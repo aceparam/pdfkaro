@@ -716,10 +716,11 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
           if (pieces.length > 0) take(pieces);
         }
       } catch (error) {
-        // PDF.js stops making pieces for this page; a cancel that fails or hangs (PDF.js stopped) is not the job's result.
+        // PDF.js stops making pieces for this page. Its answer is not waited for: when its worker has already made the
+        // page's last piece, PDF.js never answers, and the job would wait for ever.
         // PDF.js's cancel asserts its reason is an Error before it marks the stream closed and tells its worker: without
         // one, its worker went on and later closed a stream already closed, an unhandled rejection.
-        await guard(reader.cancel(new Error('The text is no longer read.'))).catch(() => {});
+        void reader.cancel(new Error('The text is no longer read.')).catch(() => {});
         throw error;
       }
     } finally {

@@ -392,9 +392,9 @@ describe(`the Privacy page, ${draft.label}`, () => {
   describeWhere('redact-pdf')('Redact PDF guard', () => {
     it('says what is gone, what stays and what is not hidden, as the tool page does', () => {
       const text = section('What happens to your file').text;
-      for (const words of ['what the box covers is not in the new file', 'Words you did not cover, on any page, stay', 'The new file is named after your file.']) expect(text).toContain(words);
+      for (const words of ['what the box covers is not in the new file', 'A page that shares what a box covers becomes a picture too', 'Words you did not cover, on any page, stay', 'The new file is named after your file.']) expect(text).toContain(words);
       const toolText = readFileSync(new URL('../../src/content/tools/redact-pdf.md', import.meta.url), 'utf8');
-      for (const words of ['Bookmarks, attached files, scripts, form fields, comments, accessibility tags, layer names', "The file's name is not changed either", 'Anything without a box over it']) expect(toolText).toContain(words);
+      for (const words of ['Bookmarks, attached files, scripts, form fields, comments, accessibility tags, page labels, layer names', "The file's name is not changed", 'Anything without a box over it', 'Pages cut from one wide sheet can each hold the whole sheet']) expect(toolText).toContain(words);
       expect(section('Text, drawings and pictures').text).toContain('Redact PDF asks where to put each black box.');
     });
   });

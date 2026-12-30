@@ -2,7 +2,7 @@
 
 ### Requirement: A tool that takes only so many files
 
-A tool of several files MAY set the most it takes. Past it, the files SHALL stay listed, the main button SHALL wait, and the tool's own sentence SHALL say what to do.
+A tool of several files MAY set the most it takes. Past it, the files SHALL stay listed, the main button SHALL wait, and the tool's own sentence SHALL say what to do. (SPEC.md: Tool page anatomy)
 
 #### Scenario: One file too many
 
@@ -11,7 +11,7 @@ A tool of several files MAY set the most it takes. Past it, the files SHALL stay
 
 ### Requirement: Options that do not take the focus
 
-In a tool that lists pages or takes several files, reading the files SHALL NOT move the focus to the options.
+In a tool that lists pages or takes several files, choosing or reading files SHALL NOT move the focus to the options.
 
 #### Scenario: A second file is added
 

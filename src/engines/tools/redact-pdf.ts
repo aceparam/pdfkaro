@@ -12,6 +12,7 @@
 // The new file has no password and no restrictions (13 Nov 2026), and is written afresh, so no earlier saved version
 // is in it. What the visitor placed is checked before the file is read, and never goes into an error.
 
+import { boxOnPage, coveredStreams, type Rect } from '../covered';
 import { planKept, readNames } from '../kept-pages';
 import { inspectPdf } from '../inspect';
 import { PackAllowance } from '../pack';
@@ -103,7 +104,7 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
       if (list) list.push(place);
       else boxed.set(place.page - 1, [place]);
     }
-    const planned = await plan(tools, source.plain!, (index) => !boxed.has(index));
+    const planned = await plan(tools, source.plain!, boxed);
     const { pages } = planned;
     // Only a crafted message names a page the file does not have, or a place outside it.
     for (const [index, list] of boxed) {
@@ -147,7 +148,7 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
     const qpdf = await freshQpdf(tools, source.plain!);
     delete source.plain;
     const update = pageUpdateWriter(qpdf, planned.next + 2 * pictures.length, limit);
-    qpdf.append('/update.json', new TextEncoder().encode(`"trailer":${JSON.stringify({ value: planned.trailer })},`));
+    update.trailer(planned.trailer);
     for (const [id, entry] of planned.entries) update.entry(id, entry);
     planned.entries.clear();
     qpdf.mkdir('/pictures');
@@ -191,11 +192,16 @@ export function makeRun(limits: Partial<Limits> = {}): Engine<Options> {
 }
 
 /** What stays of the file, with everything it needs of the old one read and let go. */
-async function plan(tools: EngineTools, plain: Uint8Array, kept: (index: number) => boolean) {
+async function plan(tools: EngineTools, plain: Uint8Array, boxed: ReadonlyMap<number, readonly Place[]>) {
+  const kept = (index: number) => !boxed.has(index);
   const { max, pages, objects, trailer } = await readPages(tools, plain, { objects: true });
   const fflate = (await tools.fflate!()) as Fflate;
-  const names = await readNames(pages, kept, objects!, (batches) => readRawStreams(() => freshQpdf(tools, plain), [], batches), fflate.Inflate);
-  const { entries, unsure, root, trailer: newTrailer, next } = planKept(pages, kept, objects!, trailer, max, names);
+  const readRaw = (batches: string[][]) => readRawStreams(() => freshQpdf(tools, plain), [], batches);
+  const boxes = new Map<number, Rect[]>();
+  for (const [index, places] of boxed) if (pages[index]) boxes.set(index, places.map((place) => boxOnPage(place, pages[index]!.place)));
+  const names = await readNames(pages, kept, objects!, readRaw, fflate.Inflate);
+  const covered = await coveredStreams(pages, boxes, objects!, readRaw, fflate.Inflate, names);
+  const { entries, unsure, root, trailer: newTrailer, next } = planKept(pages, kept, objects!, trailer, max, names, covered);
   const places: Pick<PageRead, 'id' | 'place'>[] = pages.map(({ id, place }) => ({ id, place }));
   return { pages: places, ids: pages.map((page) => page.id), entries, unsure, root, trailer: newTrailer, next };
 }

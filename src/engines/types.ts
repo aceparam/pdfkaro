@@ -176,12 +176,12 @@ export type CertificateOutcome =
  */
 export type LibraryName = 'qpdf' | 'fflate' | 'pdflib' | 'pdfjs' | 'pictureThumbnail' | 'ocr' | 'certificates';
 
-/** What a file in src/engines/tools/ exports. Its name is the tool's id. */
 /** A page's words for a visitor who cannot see its picture: `cut` at the tool's limit, `unsure` when some may be missing. */
 export type PageWords = { text: string; cut: boolean; unsure: boolean };
 /** `limit` is the most characters given, in UTF-16 units (`maxPageWords` in src/workers/messages.ts). */
 export type PageWordsReader = (doc: Pick<OpenDocument, 'text'>, page: number, limit: number) => Promise<PageWords>;
 
+/** What a file in src/engines/tools/ exports. Its name is the tool's id. */
 export type EngineModule = {
   run: Engine<Record<string, unknown>>;
   /**

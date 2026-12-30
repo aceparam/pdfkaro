@@ -13,8 +13,13 @@
 
 #### Scenario: A build that must not be uploaded
 
-- **WHEN** `SITE_ORIGIN` is missing, a localhost address or an address known to belong to someone else, or a sub-path, held tools or the test pages are asked for
+- **WHEN** `SITE_ORIGIN` is missing, a localhost address or an address known to belong to someone else, or a sub-path, the test pages, offline support or an argument it does not know is asked for, or `PDFKARO_ALL_TOOLS` is set by hand
 - **THEN** the command stops with a sentence and makes no zip
+
+#### Scenario: Every tool is asked for
+
+- **WHEN** it runs with exactly `--all-tools`
+- **THEN** it packs every declared tool, held ones included, into a zip of another name, `pdfkaro-all-tools-cloudflare.zip`, says how many tools and pages it holds, and passes the same checks; uploading that zip releases the held tools, which only the owner decides
 
 #### Scenario: A check fails
 

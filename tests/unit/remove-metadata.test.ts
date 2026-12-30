@@ -76,6 +76,23 @@ const { objects } = await rawJsonOf(output);
     expect(progress.at(-1)).toEqual({ stage: 'writing', percent: 100 });
   });
 
+  it('takes them out where the file says what a part is only through references, or not at all', async () => {
+    const input = await made(1, async (doc: PDFDocument) => {
+      const { context } = doc;
+      const image = await doc.embedJpg(picture('details.jpg'));
+      doc.getPage(0).drawImage(image, { x: 10, y: 10, width: 100, height: 100 });
+      await doc.flush();
+      const dict = (context.lookup(image.ref) as unknown as { dict: PDFDict }).dict;
+      dict.set(name('Filter'), context.register(context.obj([context.register(name('DCTDecode'))])));
+      dict.set(name('Metadata'), context.register(context.stream(new TextEncoder().encode('<x:xmpmeta>SECRET-UNNAMED</x:xmpmeta>'), {})));
+      doc.catalog.set(name('Metadata'), context.register(context.stream(new TextEncoder().encode('<x:xmpmeta>SECRET-FOLLOWED</x:xmpmeta>'), { Type: context.register(name('Metadata')) })));
+    });
+    expect(Buffer.from(input).toString('latin1')).toContain('Exif');
+    const { output } = await runOne(engine, input, {});
+    expect(await decodedText(output)).not.toMatch(/SECRET|Exif/);
+    expect(await pictures(output)).toHaveLength(1);
+  });
+
   it('takes the details out of the JPGs in the shared test files, their picture data the same', async () => {
     for (const file of ['compress-scans.pdf', 'images.pdf', 'scanned.pdf']) {
       const input = fixture(file);

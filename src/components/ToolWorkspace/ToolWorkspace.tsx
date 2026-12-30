@@ -7,7 +7,7 @@ import { createToolWorker } from '../../hooks/tool-worker';
 import { useFileDrop } from '../../hooks/useFileDrop';
 import { useToolRun } from '../../hooks/useToolRun';
 import { fileCount, formatSize, number, pageCount, progressLine, resultDetail, resultNotesFor, showMoreLabel, shownAnnouncement } from '../../widget/format';
-import { browserNotice, charactersNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, tooLargeNotice, unreadableNotice, unsupportedRow, workingLine } from '../../widget/failures';
+import { browserNotice, charactersNotice, failureSentence, pixelsAdvice, placerLoadSentence, pixelsHeading, refusedSentence, repairLinkLabel, rowWords, tooLargeNotice, unreadableNotice, unsupportedRow, workingLine } from '../../widget/failures';
 import { gridItems, pageOf } from '../../widget/items';
 import { nextStepsFor } from '../../widget/next-steps';
 import {
@@ -160,7 +160,7 @@ const drawFirst = 30;
 const drawStep = 100;
 
 /** The row words a tool gives its own refusals: too large, and a browser that cannot read a file (WebP and TIFF to PDF). */
-type RowWords = { unsupportedHeading?: string; tooLarge?: string; browserCannot?: string };
+type RowWords = { damagedHeading?: string; unsupportedHeading?: string; tooLarge?: string; browserCannot?: string };
 
 /**
  * What a file's row says beside its name. `listPages: false` leaves the page count out, for a tool whose every file is
@@ -184,7 +184,7 @@ function detailFor(file: FileEntry, listPages: boolean | 'when-several' = true, 
     case 'wrong-password':
       return 'Needs a password';
     case 'damaged':
-      return 'Damaged and cannot be read';
+      return own.damagedHeading ? rowWords(own.damagedHeading) : 'Damaged and cannot be read';
     case 'unsupported':
       return unsupportedRow(file, own);
   }
@@ -225,8 +225,8 @@ export default function ToolWorkspace({ toolId, accepts, words, preset, repairHr
   const run = useToolRun({ toolId, accepts, words, preset, createWorker: createToolWorker, onProgress: announceProgress });
   const listPagesSetting: boolean | 'when-several' = words.listPages === 'when-several' ? 'when-several' : words.listPages !== false;
   const rowOwn: RowWords = useMemo(
-    () => ({ unsupportedHeading: words.unsupportedHeading, tooLarge: words.tooLarge?.row, browserCannot: words.browserCannot?.row }),
-    [words.unsupportedHeading, words.tooLarge, words.browserCannot],
+    () => ({ damagedHeading: words.damagedHeading, unsupportedHeading: words.unsupportedHeading, tooLarge: words.tooLarge?.row, browserCannot: words.browserCannot?.row }),
+    [words.damagedHeading, words.unsupportedHeading, words.tooLarge, words.browserCannot],
   );
   const { state, result, thumbnails } = run;
   // The size a page sets the result to fit (Compress to a target size), and the one file when it is already at or

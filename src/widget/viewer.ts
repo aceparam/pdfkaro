@@ -50,7 +50,7 @@ export const viewerWords = {
   smaller: 'Smaller',
   bigger: 'Bigger',
   pageField: 'Page',
-  keys: 'With a keyboard, Left and Right change the page, and plus and minus change the size.',
+  keys: 'With a keyboard, Left and Right change the page, and plus and minus change the size. When the page is wider than its frame, Left and Right scroll it.',
   waiting: 'Getting the page ready',
   cannot: 'This page could not be shown.',
   words: 'Words on this page',

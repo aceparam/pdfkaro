@@ -37,4 +37,4 @@ JPG and PNG, up to 100 million pixels each. An iPhone usually turns its photos i
 
 ### Does the PDF keep the photos' details?
 
-No. The camera, the date and the place a photo was taken are not copied into the PDF.
+No. The camera, the date and the place a photo was taken are not copied into the PDF. The PDF takes the name of the first photo, though, and phones often put the date in it.

@@ -44,4 +44,4 @@ RSA, P-256 and P-384 keys, in a .p12 or .pfx file, including files saved by olde
 
 ### Is my original file changed?
 
-No. Signing report.pdf gives a new file, report-signed.pdf. Your certificate, with your name in it, is part of that file. The private key is not.
+No. Signing report.pdf gives a new file, report-signed.pdf. Your certificate is part of that file, with your name and anything else in it, such as an email address, and so are the time on your device and any issuers’ certificates. The private key is not.

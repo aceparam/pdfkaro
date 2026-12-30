@@ -21,11 +21,11 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 
 ### What stays in the file?
 
-Everything the pages show, so a name printed on a page is still there. Comments and form fields stay, with any names and dates in them. So do bookmarks, tags, scripts, links and attached files, which can have details of their own. The names of layers and fonts stay too.
+Everything the pages show, so a name printed on a page is still there. Comments and form fields stay, with any names and dates in them. So do bookmarks, tags, scripts, links and attached files, which can have details of their own. The names of layers, with the program that made them, and of fonts stay too.
 
 ### Are photo details always removed?
 
-In most files, yes. Details inside pictures that are not JPGs stay, and so do those of a JPG packed inside a second kind of compression, or one whose details are needed to show its colours correctly.
+In most files, yes. Details inside pictures that are not JPGs stay, colour profiles stay, and so do those of a JPG packed inside a second kind of compression, or one whose details are needed to show its colours correctly.
 
 ### Is my file uploaded?
 

@@ -31,7 +31,7 @@ For now, the letters of English and most Western European languages, such as é,
 
 If the file holds a character that cannot be written, the page names it and makes no PDF.
 
-### Why does it say the file is damaged?
+### Why can it not read my file?
 
 This tool reads text saved as UTF-8 or UTF-16. Open the file in a text editor, save it as UTF-8, and choose it again.
 

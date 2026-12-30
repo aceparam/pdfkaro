@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawingRefusedSentence, placerLoadSentence, failureSentence, outputTooLargeSentence, pageTooLargeSentence, passwordRefusedSentence, pictureRefusedSentence, pictureTooLargeAdvice, repairLinkLabel, repairSentence, textRefusedSentence, tooDamagedSentence, pixelsAdvice, pixelsHeading, refusedSentence, tooLargeNotice, browserNotice, unreadableNotice, workingLine } from '../../src/widget/failures';
+import { drawingRefusedSentence, placerLoadSentence, failureSentence, outputTooLargeSentence, pageTooLargeSentence, passwordRefusedSentence, pictureRefusedSentence, pictureTooLargeAdvice, repairLinkLabel, repairSentence, textRefusedSentence, tooDamagedSentence, pixelsAdvice, pixelsHeading, refusedSentence, rowWords, tooLargeNotice, browserNotice, unreadableNotice, workingLine } from '../../src/widget/failures';
 import { gridItems, shownItems } from '../../src/widget/items';
 import { fitsInOneZip, zipLimitSentence, zipMaxFiles } from '../../src/widget/zip-limits';
 import { maxTextBytes } from '../../src/widget/text-limits';
@@ -211,6 +211,9 @@ describe('a file that cannot be read', () => {
   });
 
   it('says the heading alone for a tool with no advice, as the PDF tools always did', () => {
+    // Text to PDF: a sound file saved another way is not called damaged.
+    expect(unreadableNotice('old.txt', 'damaged', { damagedHeading: 'is not saved in a way this tool can read.' }).heading).toBe('old.txt is not saved in a way this tool can read.');
+    expect(rowWords('is not saved in a way this tool can read.')).toBe('Not saved in a way this tool can read');
     expect(unreadableNotice('report.pdf', 'damaged', {})).toEqual({ heading: 'report.pdf is damaged and cannot be read.', announcement: 'report.pdf is damaged and cannot be read.' });
   });
 

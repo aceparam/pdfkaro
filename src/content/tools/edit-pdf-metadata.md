@@ -16,7 +16,7 @@ Details a PDF stores beside its pages, such as a title and an author. PDF reader
 
 ### Is my file uploaded?
 
-No. The details are read and changed in your browser, on your device. The file and what you type are not uploaded or sent anywhere. The page lets go of them when you press Start again or close or leave the tab.
+No. The details are read and changed in your browser, on your device. The file and what you type are not uploaded or sent anywhere. The page lets go of them when you press Start again or leave the page.
 
 ### Can I type in Hindi or other scripts?
 

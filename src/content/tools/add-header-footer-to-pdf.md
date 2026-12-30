@@ -13,7 +13,7 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 
 ### Is my file uploaded?
 
-No. The text is added in your browser, on your device. The file and the text you type are not uploaded or sent anywhere. The page lets go of them when you press Start again or close or leave the tab.
+No. The text is added in your browser, on your device. The file and the text you type are not uploaded or sent anywhere. The page lets go of them when you press Start again or leave the page.
 
 ### What does it look like?
 

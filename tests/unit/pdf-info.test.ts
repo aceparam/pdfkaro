@@ -36,6 +36,14 @@ describe('Page count and file info', () => {
     expect((await info(fixture('chinese-unembedded.pdf'))).values.Fonts!.join()).toContain('not inside the file');
   });
 
+  it('counts a see-through picture once, without its mask, as the page says', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const stream = (extra: Record<string, unknown>) => doc.context.register(doc.context.stream(new Uint8Array([9]), { Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, ColorSpace: 'DeviceGray', BitsPerComponent: 8, ...extra } as never));
+    page.node.newXObject('Im', stream({ SMask: stream({}) }));
+    expect((await info(await doc.save())).values.Pictures).toEqual(['1']);
+  });
+
   it('gives the details and sizes a made file was given, controls marked and each on one line', async () => {
     const doc = await PDFDocument.create();
     doc.addPage([595.28, 841.89]);

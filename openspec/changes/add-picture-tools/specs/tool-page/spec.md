@@ -19,12 +19,3 @@ A tool that names a camera button SHALL offer it beside the picker where the scr
 
 - **WHEN** the page is opened on a touch screen
 - **THEN** the button is at least 44 pixels tall and the photo taken is listed as a chosen picture is
-
-### Requirement: Focus stays with a list of files
-
-In a tool that takes several files, choosing files SHALL NOT move focus to its options. (SPEC.md: Definition of done)
-
-#### Scenario: A second picture
-
-- **WHEN** a visitor adds a second picture to Scan to PDF
-- **THEN** focus is not moved to the choice of look

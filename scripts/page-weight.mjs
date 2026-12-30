@@ -59,13 +59,15 @@ const uncounted = everyFile
   .filter((file) => /\.(?:css|m?js)$/.test(file) && !reached.has(file))
   .filter((file) => !loadedLater.some((entry) => entry.pattern.test(relative(dist, file).split(sep).join('/'))));
 
-// For information: what a visitor fetches once they pick a file, with the WebAssembly.
+// For information: what a visitor fetches once they pick a file, with the WebAssembly. OCR's own files are left out:
+// about 11 MB that one tool's page fetches, which would hide any growth of the others.
+const onlyOcr = /^(?:ocr|tesseract-core)-/;
 const later = everyFile.filter(
-  (file) => !reached.has(file) && (file.endsWith('.wasm') || loadedLater.some((entry) => entry.pattern.test(relative(dist, file).split(sep).join('/')))),
+  (file) => !reached.has(file) && !onlyOcr.test(posix.basename(file.split(sep).join('/'))) && (file.endsWith('.wasm') || loadedLater.some((entry) => entry.pattern.test(relative(dist, file).split(sep).join('/')))),
 );
 if (later.length > 0) {
   const gzip = later.reduce((sum, file) => sum + gzipSync(readFileSync(file), { level: 9 }).length, 0);
-  console.log(`\nAfter a pick, at most this more is fetched (${later.length} files, with the WebAssembly):`);
+  console.log(`\nAfter a pick, at most this more is fetched (${later.length} files, with the WebAssembly; OCR's own files are not counted):`);
   console.log(`${kb(gzip)}  gzip`);
 }
 

@@ -37,7 +37,7 @@ No. Booklets are set out for reading left to right, as in English.
 
 ### Do links, forms and bookmarks still work?
 
-No. Links, bookmarks and accessibility tags are not kept, because the pages are now parts of larger sheets. Form fields and notes are drawn as they would print, and can no longer be filled in or opened. A note or field that has no drawing of its own in the file is left out. Files attached to the document are kept.
+No. Links, bookmarks and accessibility tags are not kept, because the pages are now parts of larger sheets. Form fields and notes are drawn as they would print, and can no longer be filled in or opened. A note or field that has no drawing of its own in the file, or is not set to print, is left out. Files attached to the document are kept.
 
 ### Is anything hidden still in the new file?
 

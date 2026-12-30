@@ -38,6 +38,16 @@ describe('the boxes', { timeout: 60_000 }, () => {
     expect(values(fields)).toEqual({ Title: 'From the list', Author: 'Ann Lee; Bo Li', Subject: '', Keywords: 'old, words' });
   });
 
+  it.each([['big first', 0], ['little first', 1]])('read an XMP record stored as UTF-16, %s, and keep what it holds', async (_, little) => {
+    for (const mark of ['\uFEFF', '']) {
+      const data = new Uint8Array(2 * (wholeXmp.length + mark.length));
+      [...(mark + wholeXmp)].forEach((letter, at) => new DataView(data.buffer).setUint16(2 * at, letter.charCodeAt(0), little === 1));
+      const file = await made(1, (doc) => doc.catalog.set(PDFName.of('Metadata'), doc.context.register(doc.context.stream(data, { Type: 'Metadata', Subtype: 'XML' }))));
+      const { fields } = await boxes(engine, file);
+      expect(values(fields)).toEqual({ Title: 'Tom & Jerry — one', Author: 'Ann Lee; Bo Li', Subject: '', Keywords: 'old, words' });
+    }
+  });
+
   it('leave as it is a detail that is too long or not text, and clean what is shown', async () => {
     const file = await made(1, (doc) => {
       const info = doc.context.obj({ Subject: 12, Author: PDFString.of('Ann\\nLee') });

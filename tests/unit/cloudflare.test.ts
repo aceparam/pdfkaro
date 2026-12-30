@@ -145,7 +145,7 @@ describe('what the build command refuses', () => {
   });
 
   it('refuses the settings of the preview and the test builds', () => {
-    for (const name of ['SITE_BASE', 'PDFKARO_ALL_TOOLS', 'PDFKARO_HARNESS']) expect(refusal({ SITE_ORIGIN: trial, [name]: '1' }), name).toContain(name);
+    for (const name of ['SITE_BASE', 'PDFKARO_ALL_TOOLS', 'PDFKARO_HARNESS', 'PDFKARO_OFFLINE']) expect(refusal({ SITE_ORIGIN: trial, [name]: '1' }), name).toContain(name);
   });
 
   it('takes every tool only when asked in the exact word, under another zip name', () => {

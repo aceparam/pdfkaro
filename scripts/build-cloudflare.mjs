@@ -42,6 +42,7 @@ export function refusal(env) {
   for (const name of ['SITE_BASE', 'PDFKARO_ALL_TOOLS', 'PDFKARO_HARNESS']) {
     if (env[name]) return `${name} is set. The upload is the published site at the root of its address, so unset it.${name === 'PDFKARO_ALL_TOOLS' ? ' For every tool, add -- --all-tools to the command.' : ''}`;
   }
+  if (env.PDFKARO_OFFLINE) return 'PDFKARO_OFFLINE is set. Offline support is off until the owner switches it on, and this command does not pack it, so unset it.';
   return null;
 }
 

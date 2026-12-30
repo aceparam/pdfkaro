@@ -30,9 +30,13 @@ Each page with a box is drawn at 200 pixels to the inch, the boxes painted black
 - The engine's `run` refuses: there is no job, so no result, download or next step. The words the registry type still asks for (main button, done heading) are never shown.
 - Focus goes to the page once read. Left and Right change the page, plus and minus the size; a page wider than its frame scrolls instead.
 
+### 6. Redact: what a box covers is not kept for another page
+
+Found by the review of 30 Dec 2026: two halves of a scanned spread often share one drawing or one picture, and the half without a box kept all of it, covered words included. `src/engines/covered.ts` reads each boxed page's drawing, places every picture and form it draws, and lists those a box touches, with what they hold and any exact copy stored apart. A kept page that reaches one becomes a picture (`planKept`). Turning a page into a picture for sharing anything at all was rejected: a logo would make every page of a letterhead document a picture. Comparing page sizes was rejected too: a spread is often split by moving the picture, on two pages of the same size. Clips are ignored and any doubt lists everything the page has, so mistakes make one more picture. A copy saved again with other settings is not an exact copy: the page tells the visitor that pages cut from one sheet can each hold the whole sheet.
+
 ## Known limits
 
-- Redact: words not covered stay, also hidden text on pages without a box. Up to 100 boxes, 256 MiB of page pictures. A font kept for another page can still list which letters it holds. Text in a Chinese, Japanese or Korean font not inside the file can be missing from a picture. The file's name is kept.
+- Redact: words not covered stay, also hidden text on pages without a box. Up to 100 boxes, 256 MiB of page pictures. A font kept for another page can still list which letters it holds, and JPGs on kept pages keep their camera details; the page says both. Text in a Chinese, Japanese or Korean font not inside the file can be missing from a picture. The file's name is kept.
 - Scan: no crop, straightening or searchable text; pale colours and faint pencil can be lost in black and white.
 - View: words of joined scripts can be missing or out of order, as in PDF to text; fields and comments are in the picture only. Past 2,048 pixels a picture is not sharper. A page that failed once is not drawn again until the file is chosen again.
 

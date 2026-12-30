@@ -11,6 +11,11 @@ Redact PDF SHALL replace each page that has a box with a picture of the page wit
 - **WHEN** a visitor covers a word that the file also holds in a bookmark, a field, a tag and the title
 - **THEN** no stream, string or detail of the new file holds the word
 
+#### Scenario: What is covered is stored for another page too
+
+- **WHEN** a box touches a drawing, picture, form or stamp that a page without a box also uses, whole or in part, or holds an exact copy of
+- **THEN** that page becomes a picture too, so what was covered is not in the new file through it, while a page that shares only what no box touches stays text
+
 #### Scenario: A page in doubt
 
 - **WHEN** a page without a box cannot be read with certainty
