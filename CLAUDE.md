@@ -391,6 +391,7 @@ Every other question that was listed here was answered with its default, or as b
 - `npm run check` runs the type check.
 - `npm test` runs the unit tests (Vitest).
 - `SITE_ORIGIN=https://<address> npm run build:cloudflare` builds the published site for Cloudflare Pages into `dist-cloudflare/`, with `deploy/cloudflare/_headers` and the Privacy page's words for Cloudflare (`PDFKARO_HOST=cloudflare`, words in `src/components/PrivacyDraft/hosts.ts`), runs every check and writes `pdfkaro-cloudflare.zip` for the dashboard. It deploys nothing. `DEPLOY.md` has the steps.
+- `SITE_ORIGIN=https://<address> npm run build:cloudflare -- --all-tools` packs every tool, held ones included, into `pdfkaro-all-tools-cloudflare.zip`. Uploading it releases the held tools, which is the owner's decision. `E2E_HOST=cloudflare E2E_ALL_TOOLS=1 npm run e2e` runs the tests on that upload, leaving out those tagged `@launch`, which hold only while held tools are left out.
 - `npm run check:live -- https://<address>` compares a published address with `dist-cloudflare/`, by plain requests only. Run it after an upload.
 - `E2E_HOST=cloudflare npm run e2e` runs the published tests against `dist-cloudflare/`, served by `scripts/serve-pages.mjs` as we read Cloudflare's rules.
 - `npm run weigh` adds up the compressed size of each built page and fails over 100 KB. Run it after a build.
