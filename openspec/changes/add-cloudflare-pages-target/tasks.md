@@ -20,10 +20,10 @@ The work was local until the owner approved the push (29 Dec 2026) and the pull 
 - [x] 3.2 Lint, type check, unit tests, all builds and checks
 - [x] 3.3 The launch end-to-end tests on the Cloudflare build, no-upload and uniform requests included; name any browser not on the machine
 - [x] 3.4 Screenshots of the home page and a tool page with the footer's one link at 360px and 1280px
-- [ ] 3.5 Review panel, stage 2
+- [x] 3.5 Review panel, stage 2 (30 Dec 2026, all six approved)
 - [x] 3.6 Hand over the zip: path, size, number of files, SHA-256, address, and the pages not ready for launch
 
 ## 4. Every tool in one zip (owner, 30 Dec 2026)
 - [x] 4.1 `--all-tools`, its own zip name, the refusals kept, `@launch` tags, unit tests, `DEPLOY.md`
-- [ ] 4.2 Browser tests on that upload (30 Dec: 1,780 passed, 8 launch-only tests failed and were then tagged `@launch`; a clean run is still to be recorded). CI builds and checks the upload but does not run them
+- [x] 4.2 Browser tests on that upload (30 Dec 2026, engine code of `1187218c`: 1,778 passed; 2 failed only because the test still expected a text file to be called damaged, and passed once corrected; the 24 speed checks passed). CI builds and checks the upload but does not run them
 - [x] 4.3 `PDFKARO_OFFLINE` refused, and the build in CI (from the review of 30 Dec 2026)

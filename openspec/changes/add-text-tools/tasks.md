@@ -24,4 +24,5 @@
 
 ## 4. Left for the owner and the coordinator
 
-- [ ] 4.1 Review panel, page text review and hand checks (issue #7)
+- [x] 4.1 Review panel, stage 2 (30 Dec 2026)
+- [ ] 4.2 Page text review and hand checks (issue #7)

@@ -6,5 +6,5 @@
 - [x] 1.4 Browser tests with the server stopped, after an update and after removal
 - [ ] 2.1 The owner's words for the Privacy page
 - [ ] 2.2 Hand checks in Firefox, Safari, iOS Safari and Android Chrome
-- [ ] 2.3 Review panel
+- [x] 2.3 Review panel (30 Dec 2026)
 - [ ] 2.4 The owner's go-ahead to set `PDFKARO_OFFLINE=on` for the live site

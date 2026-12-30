@@ -15,5 +15,5 @@
 
 ## 3. Review
 
-- [ ] 3.1 The review panel, before a pull request
+- [x] 3.1 The review panel (30 Dec 2026)
 - [ ] 3.2 Hand checks: Adobe Reader, Preview, Chrome, Firefox, Safari, a phone, a real scan, a reader of Hindi and of Telugu, a screen reader; the owner's review of the page text and the Privacy draft

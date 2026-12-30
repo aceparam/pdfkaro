@@ -18,5 +18,5 @@
 ## 4. Checks
 
 - [x] 4.1 Lint, type check, both builds with their checks, `npm run spec`
-- [ ] 4.2 Review panel, stage 2, before a pull request
+- [x] 4.2 Review panel, stage 2 (30 Dec 2026)
 - [ ] 4.3 Hand checks and page text review by the owner (issue #7)

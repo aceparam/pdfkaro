@@ -593,11 +593,11 @@ function asPicked(name: string): { name: string; mimeType: string; buffer: Buffe
   return { name: `qz7pick${pickCount}x${base}`, mimeType: type, buffer: readFileSync(fixture(name)) };
 }
 
-/** What a pick shows once it has been read: a thumbnail, a file it cannot read (in the shared words or a tool's own, Flatten PDF's), a password field, or the picker saying why. */
+/** What a pick shows once it has been read: a thumbnail, a file it cannot read (in the shared words or a tool's own, as Flatten PDF and Text to PDF have), a password field, or the picker saying why. */
 const pickShown = (page: Page) =>
   page
     .locator('astro-island img')
-    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Cannot be flattened by this tool|Cannot be filled in by this tool|Too large to convert|Cannot be read in this browser|Holds characters this tool cannot write yet|Too many parts to check/))
+    .or(page.getByText(/Damaged and cannot be read|Saved in a way this tool cannot read|Not saved in a way this tool can read|Cannot be flattened by this tool|Cannot be filled in by this tool|Too large to convert|Cannot be read in this browser|Holds characters this tool cannot write yet|Too many parts to check/))
     .or(page.getByLabel(/^Password for /))
     .or(page.getByRole('status').filter({ hasText: /is not a|is a HEIC photo/ }))
     .or(page.locator('p:not([role=status])', { hasText: /is already .+ or smaller, so there is nothing to do here/ }))
