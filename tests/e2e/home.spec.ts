@@ -10,8 +10,10 @@ test.describe('home page', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('PDFkaro');
     await expect(page.getByRole('heading', { level: 2, name: 'Organise pages' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Merge PDF' })).toHaveAttribute('href', '/merge-pdf');
-    // Groups with no published tool are not drawn.
-    await expect(page.getByRole('heading', { name: 'Read and check' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 2, name: 'Read and check' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Repair PDF' })).toHaveAttribute('href', '/repair-pdf');
+    // A held tool is not listed.
+    await expect(page.getByRole('link', { name: /Booklet|Pages per sheet/ })).toHaveCount(0);
   });
 
   test('lists the tools with JavaScript off', async ({ browser }) => {

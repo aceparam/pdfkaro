@@ -627,12 +627,12 @@ export const groups: Group[] = [
       'Combine, split, reorder, turn, crop and resize PDF pages, or lay them out to print, in your browser. Files stay on your device and are not uploaded.',
     sentence: 'Tools that combine, split, reorder, crop and resize the pages of a PDF, add blank ones, or lay them out to print.',
     claimsDevice: true,
-    // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
+    // Shown while Pages per sheet and Booklet are held (release-tools).
     launchWords: {
       title: 'Organise PDF pages - PDFkaro',
       description:
-        'Combine, split, copy out, remove, reorder and turn the pages of a PDF, in your browser. Files stay on your device and are not uploaded.',
-      sentence: 'Tools that combine, split and reorder the pages of a PDF.',
+        'Combine, split, reorder, turn, crop and resize PDF pages, or add blank ones, in your browser. Files stay on your device and are not uploaded.',
+      sentence: 'Tools that combine, split, reorder, crop and resize the pages of a PDF, or add blank ones.',
     },
   },
   {
@@ -645,13 +645,6 @@ export const groups: Group[] = [
     description: 'Make a PDF smaller, grey, repaired or flattened, in your browser. The file stays on your device and is not uploaded.',
     sentence: 'Tools that make a PDF file smaller, small enough for an upload limit or grey, repair a damaged one, or flatten its forms and comments.',
     claimsDevice: true,
-    // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
-    launchWords: {
-      title: 'Make a PDF smaller - PDFkaro',
-      description:
-        'Make a PDF file smaller by shrinking its pictures, in your browser. The file stays on your device and is not uploaded.',
-      sentence: 'A tool that makes a PDF file smaller.',
-    },
   },
   {
     id: 'to-pdf',
@@ -663,13 +656,6 @@ export const groups: Group[] = [
     description: 'Turn JPG, PNG, WebP and TIFF pictures, text files or Markdown into a PDF. The files stay on your device and are not uploaded.',
     sentence: 'Tools that turn JPG, PNG, WebP and TIFF pictures, text files and Markdown into a PDF.',
     claimsDevice: true,
-    // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
-    launchWords: {
-      title: 'Convert pictures to PDF - PDFkaro',
-      description:
-        'Turn JPG and PNG pictures into one PDF, in your browser. The pictures stay on your device and are not uploaded.',
-      sentence: 'Tools that turn JPG and PNG pictures into a PDF.',
-    },
   },
   {
     id: 'from-pdf',
@@ -681,13 +667,6 @@ export const groups: Group[] = [
     description: 'Turn a PDF into pictures or text, or save the pictures inside it, in your browser. The file stays on your device and is not uploaded.',
     sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, as plain text or Markdown, or save the pictures inside it.',
     claimsDevice: true,
-    // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
-    launchWords: {
-      title: 'Convert a PDF to pictures - PDFkaro',
-      description:
-        'Turn each page of a PDF into a JPG or PNG picture, in your browser. The file stays on your device and is not uploaded.',
-      sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures.',
-    },
   },
   {
     id: 'edit',
@@ -697,13 +676,6 @@ export const groups: Group[] = [
     description: 'Add page numbers, a header, a signature, text or rectangles to a PDF, fill in a form or edit its bookmarks. The file is not uploaded.',
     sentence: 'Tools that add page numbers, a header, a watermark, a signature, text or rectangles to a PDF, fill in its form, or change its details and bookmarks.',
     claimsDevice: true,
-    // The add-search-basics hub words, which named only Phase 1 jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
-    launchWords: {
-      title: 'Edit and sign a PDF - PDFkaro',
-      description:
-        'Add page numbers, a watermark or a signature to a PDF, in your browser. The file stays on your device and is not uploaded.',
-      sentence: 'Tools that add page numbers, a watermark or a signature to a PDF.',
-    },
   },
   {
     id: 'protect',
@@ -714,13 +686,6 @@ export const groups: Group[] = [
     description: 'Add or remove a PDF password, black out words, remove metadata or sign with a certificate. Files stay on your device. Passwords are not uploaded.',
     sentence: 'Tools that add a password to a PDF, remove a password or restrictions, black out words and pictures, remove its metadata, or sign it with your own certificate.',
     claimsDevice: true,
-    // The add-search-basics hub words, which name only the published jobs (hold-phase-2-tools); drafts for the owner's page text review (issue #7).
-    launchWords: {
-      title: 'Add or remove a PDF password - PDFkaro',
-      description:
-        'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
-      sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
-    },
   },
   {
     // Its tools are held (add-text-tools), so the published build has no hub page for it. Drafts for the owner.
@@ -1024,7 +989,6 @@ export const tools: Tool[] = [
     group: 'organise',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['rotate-pdf', 'resize-pdf', 'split-pdf', 'compress-pdf', 'pdf-to-jpg', 'merge-pdf'],
     nextSteps: ['resize-pdf', 'compress-pdf', 'merge-pdf'],
@@ -1081,7 +1045,6 @@ export const tools: Tool[] = [
     group: 'organise',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['crop-pdf', 'rotate-pdf', 'merge-pdf', 'compress-pdf', 'add-page-numbers-to-pdf'],
     nextSteps: ['add-page-numbers-to-pdf', 'compress-pdf', 'merge-pdf'],
@@ -1146,7 +1109,6 @@ export const tools: Tool[] = [
     group: 'organise',
     runsIn: 'browser',
     phase: 3,
-    held: true,
     accepts: ['application/pdf'],
     related: ['rearrange-pdf-pages', 'delete-pdf-pages', 'merge-pdf', 'add-page-numbers-to-pdf', 'pdf-booklet'],
     nextSteps: ['add-page-numbers-to-pdf', 'compress-pdf', 'merge-pdf'],
@@ -1337,7 +1299,6 @@ export const tools: Tool[] = [
     group: 'organise',
     runsIn: 'browser',
     phase: 3,
-    held: true,
     accepts: ['application/pdf'],
     related: ['merge-pdf', 'rearrange-pdf-pages', 'delete-pdf-pages', 'rotate-pdf', 'split-pdf'],
     nextSteps: ['rearrange-pdf-pages', 'delete-pdf-pages', 'compress-pdf'],
@@ -1526,7 +1487,6 @@ export const tools: Tool[] = [
     group: 'smaller',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     // Each page links to the others listed here but never to itself (relatedItems in queries.ts).
     related: ['compress-pdf-to-200kb', 'compress-pdf-to-500kb', 'compress-pdf-to-1mb', 'compress-pdf', 'delete-pdf-pages', 'split-pdf'],
@@ -1643,7 +1603,6 @@ export const tools: Tool[] = [
     group: 'smaller',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['compress-pdf', 'compress-pdf-to-1mb', 'pdf-to-jpg', 'watermark-pdf', 'merge-pdf'],
     nextSteps: ['compress-pdf', 'merge-pdf', 'protect-pdf'],
@@ -1698,7 +1657,6 @@ export const tools: Tool[] = [
     group: 'smaller',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['compress-pdf', 'merge-pdf', 'split-pdf', 'pdf-to-jpg', 'unlock-pdf'],
     nextSteps: ['compress-pdf', 'merge-pdf', 'split-pdf'],
@@ -1757,7 +1715,6 @@ export const tools: Tool[] = [
     group: 'smaller',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['compress-pdf', 'merge-pdf', 'sign-pdf', 'protect-pdf', 'repair-pdf'],
     nextSteps: ['compress-pdf', 'merge-pdf', 'protect-pdf'],
@@ -1814,7 +1771,6 @@ export const tools: Tool[] = [
     group: 'to-pdf',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['image/webp', 'image/tiff', 'image/jpeg', 'image/png'],
     related: ['jpg-to-pdf', 'merge-pdf', 'compress-pdf', 'pdf-to-jpg', 'rotate-pdf'],
     nextSteps: ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
@@ -1890,7 +1846,6 @@ export const tools: Tool[] = [
     group: 'to-pdf',
     runsIn: 'browser',
     phase: 3,
-    held: true,
     accepts: ['text/plain', 'text/markdown'],
     related: ['text-to-pdf', 'markdown-to-pdf', 'pdf-to-text', 'pdf-to-markdown', 'merge-pdf', 'add-page-numbers-to-pdf'],
     nextSteps: ['add-page-numbers-to-pdf', 'merge-pdf', 'protect-pdf'],
@@ -1973,7 +1928,6 @@ export const tools: Tool[] = [
     group: 'to-pdf',
     runsIn: 'browser',
     phase: 3,
-    held: true,
     accepts: ['image/jpeg', 'image/png'],
     related: ['jpg-to-pdf', 'merge-pdf', 'compress-pdf', 'rotate-pdf', 'rearrange-pdf-pages'],
     nextSteps: ['compress-pdf', 'merge-pdf', 'add-page-numbers-to-pdf'],
@@ -2112,7 +2066,6 @@ export const tools: Tool[] = [
     group: 'from-pdf',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['pdf-to-jpg', 'pdf-to-png', 'extract-pdf-pages', 'split-pdf', 'ocr-pdf', 'pdf-to-word'],
     nextSteps: [],
@@ -2172,7 +2125,6 @@ export const tools: Tool[] = [
     group: 'from-pdf',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['pdf-to-jpg', 'pdf-to-png', 'pdf-to-text', 'extract-pdf-pages', 'compress-pdf', 'jpg-to-pdf'],
     nextSteps: ['image-to-pdf'],
@@ -2230,7 +2182,6 @@ export const tools: Tool[] = [
     group: 'from-pdf',
     runsIn: 'browser',
     phase: 3,
-    held: true,
     accepts: ['application/pdf'],
     related: ['pdf-to-text', 'markdown-to-pdf', 'pdf-to-jpg', 'extract-pdf-pages', 'split-pdf'],
     nextSteps: [],
@@ -2531,7 +2482,6 @@ export const tools: Tool[] = [
     group: 'edit',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['sign-pdf', 'flatten-pdf', 'merge-pdf', 'compress-pdf', 'protect-pdf'],
     nextSteps: ['sign-pdf', 'flatten-pdf', 'compress-pdf'],
@@ -2609,7 +2559,6 @@ export const tools: Tool[] = [
     group: 'edit',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['sign-pdf', 'fill-pdf-form', 'watermark-pdf', 'add-page-numbers-to-pdf', 'flatten-pdf', 'compress-pdf'],
     nextSteps: ['sign-pdf', 'compress-pdf', 'protect-pdf'],
@@ -2699,7 +2648,6 @@ export const tools: Tool[] = [
     group: 'edit',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['remove-pdf-metadata', 'pdf-bookmarks', 'edit-pdf', 'protect-pdf', 'merge-pdf', 'compress-pdf'],
     nextSteps: ['protect-pdf', 'compress-pdf', 'pdf-bookmarks'],
@@ -2775,7 +2723,6 @@ export const tools: Tool[] = [
     group: 'edit',
     runsIn: 'browser',
     phase: 3,
-    held: true,
     accepts: ['application/pdf'],
     related: ['add-page-numbers-to-pdf', 'bates-numbering', 'watermark-pdf', 'edit-pdf', 'sign-pdf', 'merge-pdf'],
     nextSteps: ['compress-pdf', 'add-page-numbers-to-pdf', 'protect-pdf'],
@@ -2879,7 +2826,6 @@ export const tools: Tool[] = [
     group: 'edit',
     runsIn: 'browser',
     phase: 3,
-    held: true,
     accepts: ['application/pdf'],
     related: ['add-page-numbers-to-pdf', 'add-header-footer-to-pdf', 'merge-pdf', 'watermark-pdf', 'protect-pdf'],
     nextSteps: ['protect-pdf', 'compress-pdf', 'split-pdf'],
@@ -2952,7 +2898,6 @@ export const tools: Tool[] = [
     group: 'edit',
     runsIn: 'browser',
     phase: 3,
-    held: true,
     accepts: ['application/pdf'],
     related: ['edit-pdf-metadata', 'split-pdf', 'merge-pdf', 'add-page-numbers-to-pdf', 'rearrange-pdf-pages'],
     nextSteps: ['split-pdf', 'compress-pdf', 'edit-pdf-metadata'],
@@ -3140,7 +3085,6 @@ export const tools: Tool[] = [
     group: 'protect',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['protect-pdf', 'edit-pdf', 'delete-pdf-pages', 'extract-pdf-pages', 'compress-pdf'],
     nextSteps: ['protect-pdf', 'compress-pdf'],
@@ -3204,7 +3148,6 @@ export const tools: Tool[] = [
     group: 'protect',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['edit-pdf-metadata', 'protect-pdf', 'unlock-pdf', 'flatten-pdf', 'compress-pdf', 'merge-pdf'],
     nextSteps: ['protect-pdf', 'compress-pdf'],
@@ -3252,7 +3195,6 @@ export const tools: Tool[] = [
     group: 'protect',
     runsIn: 'browser',
     phase: 3,
-    held: true,
     accepts: ['application/pdf'],
     related: ['sign-pdf', 'protect-pdf', 'unlock-pdf', 'flatten-pdf', 'fill-pdf-form', 'compress-pdf'],
     // Every tool that gives a PDF writes it again, which breaks the signature, so none is offered here.
@@ -3334,7 +3276,6 @@ export const tools: Tool[] = [
     group: 'read',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['pdf-to-text', 'rotate-pdf', 'split-pdf', 'compress-pdf', 'jpg-to-pdf'],
     nextSteps: ['pdf-to-text', 'compress-pdf', 'split-pdf'],
@@ -3405,7 +3346,6 @@ export const tools: Tool[] = [
     group: 'read',
     runsIn: 'browser',
     phase: 2,
-    held: true,
     accepts: ['application/pdf'],
     related: ['compare-pdf', 'pdf-to-text', 'compress-pdf', 'unlock-pdf', 'protect-pdf'],
     nextSteps: [],
@@ -3449,7 +3389,6 @@ export const tools: Tool[] = [
     group: 'read',
     runsIn: 'browser',
     phase: 3,
-    held: true,
     accepts: ['application/pdf'],
     related: ['pdf-info', 'pdf-to-text', 'merge-pdf', 'extract-pdf-pages'],
     nextSteps: [],
@@ -3499,7 +3438,6 @@ export const tools: Tool[] = [
     group: 'read',
     runsIn: 'browser',
     phase: 3,
-    held: true,
     accepts: ['application/pdf'],
     related: ['pdf-to-text', 'pdf-to-jpg', 'rotate-pdf', 'edit-pdf', 'compress-pdf'],
     // It gives no file, so it has nothing to hand on.

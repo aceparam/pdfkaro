@@ -1,14 +1,13 @@
 ---
-// The Privacy page's body (hold-phase-2-tools, design decision 7): an agent's draft, written from what the code does,
-// waiting for the owner's review: every sentence is page text for the owner to check. It is read again against the
+// The Privacy page's body (hold-phase-2-tools, design decision 7): written by the agent from what the code does,
+// and shown since release-tools (owner, 30 Dec 2026, who reads it before the upload). "Draft words" below means words the owner has not gone through one by one. It is read again against the
 // code before each release. The claim table (each sentence, the code that makes it true, and its test or release
 // check) is in design.md of the change add-privacy-draft. It follows the build: a paragraph, sentence or phrase about a
 // tool shows only where that tool is published (`published`, from src/tools/published.ts), so the published build's
-// draft describes the launch tools only. tests/unit/privacy-page.test.ts renders it for each build and guards some
+// page describes the published tools only. tests/unit/privacy-page.test.ts renders it for each build and guards some
 // sentences by their words. Server-rendered only, with no client directive.
 import type { Tool } from '../../tools/registry';
 import { joinNames, showsTool } from '../../tools/queries';
-import { draftSentence } from '../../site';
 
 import type { HostWords } from './hosts';
 
@@ -23,8 +22,6 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 ---
 
 <h1>Privacy</h1>
-<p><strong>{draftSentence}</strong> It was written from what the site’s code does. The person who runs this site has not yet checked it.</p>
-
 <h2>In short</h2>
 <ul>
   <li>Every tool on this site does its work inside your browser, on your device. Your files are not uploaded, and neither is any password, text, {shows('fill-pdf-form') && 'form answer, '}drawing or picture you give a tool{(shows('edit-pdf') || shows('redact-pdf')) && ', or where you place things on a page'}.</li>
@@ -41,7 +38,7 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 </p>
 <p>After you choose a file, the page fetches the programs that read and write PDFs. They come from this site. These requests carry nothing from your file: not its contents, not its name and not a password.</p>
 {/* Draft words for the owner (add-uniform-requests): tied to its claim table and to tests/e2e/uniform-requests.spec.ts. */}
-<p>Which programs the page fetches does not depend on what your file holds. This is true for a damaged file, a protected file or a file of the wrong kind too.</p>
+<p>Which programs the page fetches does not depend on what your file holds. This is true for a damaged file, a protected file or a file of the wrong kind too. The site’s tests check this in Chrome. It has not yet been checked in Firefox or Safari.</p>
 {/* Draft words for the owner (add-repair-pdf, design section 13): tied to its loads and tests/e2e/uniform-requests.spec.ts. */}
 {shows('repair-pdf') && (
   <p>On the Repair PDF page, the program that reads damaged files is fetched after you choose a file, whatever the file holds.</p>

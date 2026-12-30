@@ -13,6 +13,7 @@ import { hosts, hostWords } from '../../src/components/PrivacyDraft/hosts';
 import PrivacyDraft from '../../src/components/PrivacyDraft/PrivacyDraft.astro';
 import { tools as registryTools, type Tool, type ToolOption } from '../../src/tools/registry';
 import { showsTool, toolsInBuild } from '../../src/tools/queries';
+import { draftSentence } from '../../src/site';
 import { bannedWords } from '../e2e/pages';
 import { privacyPhrases } from './privacy-phrases';
 import { serverTools } from './server-tools';
@@ -62,6 +63,10 @@ const cloudflareDrafts: Draft[] = [
   await render('every tool for Cloudflare', toolsInBuild(registryTools, true), 'cloudflare'),
 ];
 
+// The page of a build with only the Phase 1 tools, as the site first shipped: the words that show only with a later tool
+// must still drop out cleanly, whichever tools are held.
+const phaseOne = await render('the Phase 1 tools', registryTools.filter((tool) => tool.phase === 1));
+
 /** Every phrase problem of a text for a build's published tools: phrases of tools it leaves out, and missing phrases of tools it shows. */
 function phraseProblems(text: string, published: readonly Tool[]): string[] {
   const problems: string[] = [];
@@ -82,6 +87,13 @@ const siteWideSentence =
 describe('the Privacy page in both builds (hold-phase-2-tools)', () => {
   const [launch, full] = drafts as [Draft, Draft];
 
+  it('is no longer a marked draft, and does not say the owner checked its words', () => {
+    for (const draft of [...drafts, ...cloudflareDrafts]) {
+      expect(draft.pageText, draft.label).not.toContain(draftSentence);
+      expect(draft.pageText, draft.label).not.toMatch(/person who runs|has checked/i);
+    }
+  });
+
   it('renders the full build with every tool and the launch build with the tools it publishes', () => {
     expect(full.published).toHaveLength(registryTools.length);
     expect(launch.published.some((tool) => tool.held)).toBe(false);
@@ -92,13 +104,14 @@ describe('the Privacy page in both builds (hold-phase-2-tools)', () => {
   });
 
   it('trips when a held tool\'s paragraph shows in a build that leaves the tool out', () => {
-    expect(phraseProblems(full.pageText, launch.published)).toContain('repair-pdf is not published, but the draft says "link to Repair PDF"');
-    expect(phraseProblems(full.pageText, launch.published)).toContain('pdf-to-text is not published, but the draft says "a text file"');
-    expect(phraseProblems(launch.pageText, full.published)).toContain('edit-pdf is published, but the draft lacks "whiteout"');
+    const without = (...ids: string[]) => registryTools.filter((tool) => !ids.includes(tool.id));
+    expect(phraseProblems(full.pageText, without('repair-pdf'))).toContain('repair-pdf is not published, but the draft says "link to Repair PDF"');
+    expect(phraseProblems(full.pageText, without('pdf-to-text'))).toContain('pdf-to-text is not published, but the draft says "a text file"');
+    expect(phraseProblems(phaseOne.pageText, full.published)).toContain('edit-pdf is published, but the draft lacks "whiteout"');
   });
 
-  it('names every held tool in the phrase table, so no held tool is missed', () => {
-    for (const tool of registryTools.filter((each) => each.held)) expect(privacyPhrases[tool.id], tool.id).toBeDefined();
+  it('names every tool of a later phase in the phrase table, so none is missed', () => {
+    for (const tool of registryTools.filter((each) => each.phase > 1)) expect(privacyPhrases[tool.id], tool.id).toBeDefined();
   });
 
   it('holds the site-wide sentence in both builds', () => {
@@ -112,12 +125,12 @@ describe('the Privacy page in both builds (hold-phase-2-tools)', () => {
     }
   });
 
-  it('says only what the launch tools do where the held tools would add words', () => {
-    expect(launch.pageText).toContain('neither is any password, text, drawing or picture you give a tool.');
-    expect(launch.pageText).toContain('To read a PDF or draw its pages, the tool’s worker starts a second worker');
-    expect(launch.pageText).toContain('In tools that show every page of one file, the workers keep the file open');
-    expect(launch.pageText).toContain('No link is shown for a zip or a job that gave no new file.');
-    expect(launch.pageText).toContain('On Compress PDF and Remove a password, a job gives a new file only when there was something to change');
+  it('says only what the Phase 1 tools do where later tools add words', () => {
+    expect(phaseOne.pageText).toContain('neither is any password, text, drawing or picture you give a tool.');
+    expect(phaseOne.pageText).toContain('To read a PDF or draw its pages, the tool’s worker starts a second worker');
+    expect(phaseOne.pageText).toContain('In tools that show every page of one file, the workers keep the file open');
+    expect(phaseOne.pageText).toContain('No link is shown for a zip or a job that gave no new file.');
+    expect(phaseOne.pageText).toContain('On Compress PDF and Remove a password, a job gives a new file only when there was something to change');
   });
 });
 
