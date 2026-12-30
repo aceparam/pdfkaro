@@ -114,8 +114,9 @@ describe('the Privacy page in both builds (hold-phase-2-tools)', () => {
     for (const tool of registryTools.filter((each) => each.phase > 1)) expect(privacyPhrases[tool.id], tool.id).toBeDefined();
   });
 
-  it('holds the site-wide sentence in both builds', () => {
+  it('holds the site-wide sentences in both builds', () => {
     for (const draft of drafts) expect(draft.pageText, draft.label).toContain(siteWideSentence);
+    for (const draft of drafts) expect(draft.pageText, draft.label).toContain('used to name the new file. A zip file records the time of the job.');
   });
 
   it('leaves no empty paragraph, stray comma or doubled space where words were left out', () => {

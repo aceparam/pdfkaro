@@ -35,7 +35,7 @@ A line that only broke in a different place is left out of the list, as long as 
 
 ### Why was no text found?
 
-A scan or a photo of pages holds pictures of words, not text, so there is nothing to compare.
+A scan or a photo of pages holds pictures of words, not text, so there is nothing to compare. Make a scan searchable (OCR) can add the words first.
 
 Letters in some files cannot be read, most often in Chinese, Japanese or Korean. The list then says from which page text may be missing.
 

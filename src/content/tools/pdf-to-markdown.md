@@ -31,7 +31,7 @@ Bold and italic letters, links and pictures are not marked: only their words are
 
 ### Why was no text found?
 
-A scan or a photo of pages holds pictures of words, not text, so there is nothing to copy.
+A scan or a photo of pages holds pictures of words, not text, so there is nothing to copy. Make a scan searchable (OCR) can add the words first.
 
 ### Why are some letters missing?
 
@@ -39,7 +39,7 @@ Letters in Hindi, Telugu, Arabic and other scripts with joined letters may come 
 
 ### Will it copy text I cannot see?
 
-Yes. Text that is invisible, white or hidden under a shape is copied too, as is text under a redaction mark that has not been applied. So is text in layers that are switched off. A crop does not remove text either.
+Yes. Text that is invisible, white or hidden under a shape is copied too, as is text under a redaction mark that has not been applied. So is text in layers that are switched off. Text hidden by a crop is usually left out, but some can still come out.
 
 ## Before you copy
 

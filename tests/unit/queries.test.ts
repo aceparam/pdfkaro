@@ -278,7 +278,7 @@ describe('the build rule (hold-phase-2-tools)', () => {
     expect(launch).toEqual(registryTools.filter((tool) => !tool.held));
     expect(pageCount(launch)).toBe(pageCount(registryTools) - pageCount(held));
     expect(launch.some((tool) => tool.held)).toBe(false);
-    // Held for the memory they use on large files; every other tool was released on 30 Dec 2026 (release-tools).
+    // Held as the owner was told; every other tool was released on 30 Dec 2026 (release-tools).
     expect(held.map((tool) => tool.id)).toEqual(['pages-per-sheet', 'pdf-booklet']);
   });
 
