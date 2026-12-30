@@ -148,7 +148,13 @@ async function follow(
           for (const [category, set] of used.by) {
             step(1 + set.size);
             const listed = category === '/Font' ? undefined : resolve.value(resources?.[category]);
-            if (isDict(listed)) for (const name of set) if (Object.hasOwn(listed, name)) waiting.push({ value: listed[name], holder: resources });
+            if (!isDict(listed)) continue;
+            for (const name of set) {
+              if (!Object.hasOwn(listed, name)) continue;
+              // Whatever a drawn stream says it is.
+              if (category === '/XObject' && resolve.stream(listed[name])) covered.add(listed[name] as string);
+              waiting.push({ value: listed[name], holder: resources });
+            }
           }
         else if (isDict(own)) waiting.push({ value: own, holder: own });
         else doubt = true;

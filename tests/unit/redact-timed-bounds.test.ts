@@ -5,7 +5,7 @@ import { deflateSync } from 'node:zlib';
 import * as fflate from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { coveredStreams } from '../../src/engines/covered';
-import { readNames, type Objects, type RawReader } from '../../src/engines/kept-pages';
+import { readNames, settleKinds, type Objects, type RawReader } from '../../src/engines/kept-pages';
 import type { PageRead } from '../../src/engines/pages';
 
 type Dict = Record<string, unknown>;
@@ -59,6 +59,14 @@ describe('following what a box covers', { timeout: 60_000 }, () => {
     const small = await states(20_000);
     const large = await states(80_000);
     expect(large.time).toBeLessThan(12 * small.time + 500);
+  });
+
+  it('ends on kinds that point to themselves, or on from object to object', () => {
+    const objects = new Map<string, { value: Dict }>([['1 0 R', { value: { '/Type': '1 0 R', '/Subtype': '2 0 R', '/PatternType': '3 0 R' } }], ['3 0 R', { value: 1 as unknown as Dict }]]);
+    for (let i = 10; i < 60; i++) objects.set(`${i} 0 R`, { value: { '/Type': `${i + 1} 0 R`, '/Subtype': `${i + 1} 0 R` } });
+    settleKinds(objects as unknown as Objects);
+    expect(objects.get('1 0 R')).toEqual({ value: { '/Type': null, '/Subtype': null, '/PatternType': 1 } });
+    expect(objects.get('10 0 R')).toEqual({ value: { '/Type': null, '/Subtype': null } });
   });
 
   it('stops at its bound on forms that lend their resources, and then counts every stream', async () => {

@@ -140,7 +140,12 @@ export function settleKinds(objects: Objects): void {
       if (Array.isArray(each)) {
         for (const item of each) if (typeof item === 'object' && item !== null) waiting.push(item);
       } else if (isDict(each)) {
-        for (const key of kindKeys) if (isRef(each[key])) each[key] = resolve.value(each[key]) ?? null;
+        for (const key of kindKeys) {
+          if (!isRef(each[key])) continue;
+          // Only a name or a number is written in: a dictionary would be shared, or hold itself, and never end.
+          const kind = resolve.value(each[key]);
+          each[key] = typeof kind === 'string' || typeof kind === 'number' ? kind : null;
+        }
         for (const key in each) if (typeof each[key] === 'object' && each[key] !== null) waiting.push(each[key]);
       }
     }
