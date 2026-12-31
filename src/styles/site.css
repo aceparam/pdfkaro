@@ -152,7 +152,8 @@ p {
 }
 /* The top of the home page. */
 .home h1 {
-  font-size: 2.625rem;
+  /* The cap keeps the name whole on a phone set to very large text. */
+  font-size: min(2.625rem, 18vw);
 }
 .home .lede {
   font-size: 1.1875rem;

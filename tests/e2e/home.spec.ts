@@ -222,6 +222,16 @@ test.describe('home page', () => {
     expect(outline).toEqual({ style: 'solid', width: '2px' });
   });
 
+  test('keeps the site name on one line at twice the text size', async ({ page }) => {
+    await page.goto('/');
+    const lines = await page.getByRole('heading', { level: 1 }).evaluate((heading) => {
+      document.documentElement.style.fontSize = '200%';
+      return heading.getBoundingClientRect().height / parseFloat(getComputedStyle(heading).lineHeight);
+    });
+    expect(lines).toBeLessThan(1.5);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
   test('draws the focus outline round a group\'s whole box', async ({ page }) => {
     await page.goto('/');
     await page.getByLabel(filterBox).focus();
