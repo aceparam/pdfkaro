@@ -352,6 +352,19 @@ describe('the certificate file', () => {
     expect(String((failed as Error).message)).not.toContain('wrong one');
   });
 
+  it('in a file with no check of its own, a wrong password that opens the key by chance is still a wrong password', async () => {
+    // About one password in 256 leaves an ending that reads as sound, and the key then reads as nonsense. One round
+    // each, so 3,000 passwords are quick; without the rule about a dozen of them were called a damaged file.
+    // `-nomac` comes last: openssl's `-iter` puts the check back.
+    const bytes = packed('rsa', '-iter', '1', '-nomac');
+    const kinds = new Set<string>();
+    for (let index = 0; index < 3000; index++) {
+      kinds.add(await readSigner(certificateLibrary, bytes, `wrong ${index}`, Date.now()).then(() => 'read', (error: unknown) => (error as CertificateRefused).kind));
+    }
+    expect([...kinds]).toEqual(['wrong-password']);
+    expect((await outcome(bytes)).kind).toBe('ready');
+  }, 60_000);
+
   it('says when its dates have passed or not started, and still signs', async () => {
     expect(await outcome(files.expired!)).toMatchObject({ kind: 'ready', dates: 'expired', until: Date.UTC(2025, 0, 1) });
     expect(await outcome(files.early!)).toMatchObject({ kind: 'ready', dates: 'early', from: Date.UTC(2040, 0, 1) });

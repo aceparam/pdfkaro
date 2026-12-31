@@ -555,7 +555,14 @@ export async function readSigner(library: CertificateLibrary, file: Uint8Array, 
           keys.push(readKey(read, body.receivedBytes));
         } else {
           const [algorithm, data] = read.sequence(body);
-          keys.push(readKey(read, await open(algorithm, read.octets(data))));
+          const opened = await open(algorithm, read.octets(data));
+          try {
+            keys.push(readKey(read, opened));
+          } catch (error) {
+            // About one wrong password in 256 leaves an ending that reads as sound, so with no check of its own in the
+            // file, a key that then reads as nonsense is the password's doing too.
+            throw !macNode && error instanceof CertificateRefused && error.kind === 'damaged' ? wrong() : error;
+          }
         }
       } else if (kind === oid.certBag) {
         const [certKind, certBody] = read.sequence(body);
