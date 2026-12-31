@@ -2,7 +2,7 @@
 
 ### Requirement: Colours
 
-In light mode the page SHALL be `#f4f6f5`, boxes and header `#ffffff`, text `#16181d`, secondary text `#5b6170`, and links and the main button's background `#0b6b50`, with white button text. Lines and box edges SHALL be 1px solid `#dde0e5`; an input's or secondary button's edge SHALL be `#6b7280`. Corners SHALL be 4px at most, the home page's search box 8px. No shadow or gradient SHALL be used. (CLAUDE.md: Owner decisions, 4 and 31 Dec 2026, over SPEC.md: What to build)
+In light mode the page SHALL be `#f4f6f5`, boxes and header `#ffffff`, text `#16181d`, secondary text `#5b6170`, and links and the main button's background `#0b6b50`, with white button text. Lines and box edges SHALL be 1px solid `#dde0e5`, except under the mouse; an input's or secondary button's edge SHALL be `#6b7280`. Corners SHALL be 4px at most, the home page's search box 8px. No shadow or gradient SHALL be used. (CLAUDE.md: Owner decisions, 4 and 31 Dec 2026, over SPEC.md: What to build)
 
 #### Scenario: Light mode styles are checked
 
