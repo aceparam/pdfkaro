@@ -22,7 +22,7 @@ const makeQpdf = () => createQpdf(async () => require('@neslinesli93/qpdf-wasm')
 // One folder for every test process, outside the repo. Each file is written under a name of this process and then
 // moved into place, so processes making the same file at once never read one half written; a file already there is
 // kept. The version in the name changes whenever what is made here changes.
-const folder = join(tmpdir(), 'pdfkaro-target-files-v3');
+const folder = join(tmpdir(), 'pdfkaro-target-files-v4');
 export const targetPassword = 'open-sesame';
 /**
  * qpdf's options for writing a file again without loss, as Compress PDF writes it: imported, so they never drift. Its
@@ -119,24 +119,35 @@ function photoPdf(around: number, seed: number, attachment?: Buffer): Buffer {
   throw new Error(`No photo size gave a file around ${around} bytes.`);
 }
 
-/** A text-only file of about 1.3 times `around` bytes once packed by qpdf: lines of random letters it cannot pack further. */
+/**
+ * A text-only file of about 1.3 times `around` bytes once packed by qpdf: lines of random letters it cannot pack
+ * further, 75 to a page. On one page, the 2 MB file's letters lay some 570 deep and its first page took about as long
+ * to draw as a thumbnail may (`thumbnailLimitMs`), so whether it had a thumbnail followed the speed of the machine.
+ */
 async function packedText(around: number, seed: number): Promise<Buffer> {
   const random = seeded(seed);
   const letters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  const lines: string[] = [];
+  const pages: string[] = [];
   // Random letters pack to about three quarters of a byte each.
   const wanted = Math.round((1.3 * around) / 0.76);
-  for (let written = 0, y = 760; written < wanted; written += 80, y = y <= 20 ? 760 : y - 10) {
-    let text = '';
-    for (let index = 0; index < 72; index++) text += letters[Math.floor(random() * letters.length)];
-    lines.push(`BT /F1 6 Tf 20 ${y} Td (${text}) Tj ET`);
+  for (let written = 0; written < wanted; ) {
+    const lines: string[] = [];
+    for (let y = 760; y >= 20 && written < wanted; written += 80, y -= 10) {
+      let text = '';
+      for (let index = 0; index < 72; index++) text += letters[Math.floor(random() * letters.length)];
+      lines.push(`BT /F1 6 Tf 20 ${y} Td (${text}) Tj ET`);
+    }
+    pages.push(lines.join('\n'));
   }
+  // Objects 1 to 3 are the catalog, the page list and the font; then each page and its drawing.
   const file = rawPdf([
     Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
-    Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
-    Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>'),
-    stream('', Buffer.from(lines.join('\n'), 'latin1')),
+    Buffer.from(`<< /Type /Pages /Kids [${pages.map((_, index) => `${4 + 2 * index} 0 R`).join(' ')}] /Count ${pages.length} >>`),
     Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
+    ...pages.flatMap((drawing, index) => [
+      Buffer.from(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + 2 * index} 0 R >>`),
+      stream('', Buffer.from(drawing, 'latin1')),
+    ]),
   ]);
   return Buffer.from(await qpdfWrite(file, lossless, true));
 }

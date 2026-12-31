@@ -14,6 +14,8 @@
 2. **A server tool stops the build** while either line stands, and the message says to ask the owner for new words.
 3. **`check:live` keeps the last claim honest on the real site:** Cloudflare can add its own analytics script by a setting, and the check fails if a page differs from the build.
 
+4. **No stage 1 review:** the owner supplied the words.
+
 ## Risks
 
 - The lines say nothing of the IP addresses the host sees. The Privacy page does, under "Who serves the site".

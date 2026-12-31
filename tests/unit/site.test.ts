@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { absoluteUrl, defaultOrigin, footerLinks, footerPage, isSiteBase, isSiteOrigin, privacyLine, shownFooterLinks, tagline, withBase } from '../../src/site';
 import { tools as registryTools, type Group, type Tool } from '../../src/tools/registry';
@@ -196,6 +197,14 @@ describe('the home page\'s privacy line', () => {
   it('trips as soon as a published tool runs on the server', () => {
     expect(privacyLineProblem(privacyLine, [{ id: 'word-to-pdf', runsIn: 'server' }])).toContain('ask the owner');
     expect(privacyLineProblem('Every PDF job.', [{ id: 'word-to-pdf', runsIn: 'server' }])).toBeNull();
+  });
+});
+
+describe('what the site never claims', () => {
+  it('says "GDPR" in no page, component or page text (owner, 31 Dec 2026: no "GDPR compliant")', () => {
+    const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((path) => /\.(astro|tsx?|md)$/.test(path));
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.filter((path) => /gdpr/i.test(readFileSync(join('src', path), 'utf8')))).toEqual([]);
   });
 });
 
