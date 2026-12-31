@@ -233,12 +233,15 @@ test.describe('home page', () => {
     expect(outline).toEqual({ style: 'solid', width: '2px' });
   });
 
-  test('keeps the site name on one line at twice the text size', async ({ page }) => {
+  // DejaVu Sans is one of the widest system fonts; GitHub's machines draw with it, and the name broke there at 18vw.
+  for (const font of ['the system font', 'DejaVu Sans'])
+  test(`keeps the site name on one line at twice the text size, in ${font}`, async ({ page }) => {
     await page.goto('/');
-    const lines = await page.getByRole('heading', { level: 1 }).evaluate((heading) => {
+    const lines = await page.getByRole('heading', { level: 1 }).evaluate((heading: HTMLElement, family) => {
       document.documentElement.style.fontSize = '200%';
+      if (family !== 'the system font') heading.style.fontFamily = `'${family}'`;
       return heading.getBoundingClientRect().height / parseFloat(getComputedStyle(heading).lineHeight);
-    });
+    }, font);
     expect(lines).toBeLessThan(1.5);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });

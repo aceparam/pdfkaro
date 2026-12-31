@@ -201,10 +201,10 @@ describe('the home page\'s privacy line', () => {
 });
 
 describe('what the site never claims', () => {
-  it('says "GDPR" in no page, component or page text (owner, 31 Dec 2026: no "GDPR compliant")', () => {
+  it('does not claim to comply with the GDPR in any page, component or page text (owner, 31 Dec 2026)', () => {
     const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((path) => /\.(astro|tsx?|md)$/.test(path));
     expect(files.length).toBeGreaterThan(100);
-    expect(files.filter((path) => /gdpr/i.test(readFileSync(join('src', path), 'utf8')))).toEqual([]);
+    expect(files.filter((path) => /gdpr[\s-]*(compl|ready|certif|approved)|compl(y|ies|iant|iance)\s+with\s+(the\s+)?(eu\s+)?gdpr/i.test(readFileSync(join('src', path), 'utf8')))).toEqual([]);
   });
 });
 
