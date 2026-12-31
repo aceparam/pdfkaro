@@ -207,7 +207,9 @@ function section(title: string): Section {
 
 /** The sentences that say every tool works in the browser, and the phrase that says nothing is uploaded. */
 const browserOnlySentences = ['Every tool on this site does its work inside your browser, on your device.', 'No tool on this site runs on a server today.'];
-const browserOnlyClaims = [...browserOnlySentences, 'not uploaded'];
+/** The owner's line under the heading (31 Dec 2026). */
+const topLine = 'Your files stay on your device: every tool works in your browser, and nothing you open is uploaded.';
+const browserOnlyClaims = [...browserOnlySentences, topLine, 'not uploaded'];
 
 /**
  * While the page says every tool runs in the browser, every published tool must; and while every published
@@ -301,6 +303,10 @@ describe(`the Privacy page, ${draft.label}`, () => {
     ]);
   });
 
+  it('opens with the owner\'s line, straight under the heading', () => {
+    expect(pageText.replace(/^\s*Privacy\s*/, '').startsWith(topLine)).toBe(true);
+  });
+
   describe('server guard', () => {
     it('holds: every published tool runs in the browser, and the page says so', () => {
       // Thrown with its own words, so the failure says what to do.
@@ -317,6 +323,10 @@ describe(`the Privacy page, ${draft.label}`, () => {
 
     it('trips on "not uploaded" alone', () => {
       expect(serverProblem('Your files are not uploaded.', [{ id: 'word-to-pdf', runsIn: 'server' }])).toContain('word-to-pdf');
+    });
+
+    it('trips on the line at the top alone', () => {
+      expect(serverProblem(topLine, [{ id: 'word-to-pdf', runsIn: 'server' }])).toContain('word-to-pdf');
     });
 
     it('trips when both browser-only sentences are gone, so it cannot switch off silently', () => {

@@ -156,8 +156,12 @@ p {
   font-size: min(2.625rem, 18vw);
 }
 .home .lede {
+  margin-bottom: 0.375rem;
   font-size: 1.1875rem;
   color: var(--muted);
+}
+.home .promise {
+  margin-bottom: 1.75rem;
 }
 .muted {
   color: var(--muted);

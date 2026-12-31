@@ -5,7 +5,7 @@ import { ToolDirectory } from '../components/ToolDirectory/ToolDirectory';
 import { groups } from '../tools/registry';
 import { publishedTools } from '../tools/published';
 import { homeGroups } from '../tools/queries';
-import { siteName, tagline } from '../site';
+import { privacyLine, siteName, tagline } from '../site';
 
 // Draft wording for the owner to review.
 const title = `${siteName}: every PDF job, done in your browser`;
@@ -17,6 +17,7 @@ const description =
   <div class="home">
     <h1>{siteName}</h1>
     <p class="lede">{tagline}</p>
+    <p class="promise">{privacyLine}</p>
   </div>
   <ToolDirectory client:idle label="What do you need to do?" example="For example: merge, compress, sign" groups={homeGroups(groups, publishedTools, import.meta.env.BASE_URL)} />
 </Base>

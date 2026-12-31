@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { absoluteUrl, defaultOrigin, footerLinks, footerPage, isSiteBase, isSiteOrigin, shownFooterLinks, tagline, withBase } from '../../src/site';
+import { absoluteUrl, defaultOrigin, footerLinks, footerPage, isSiteBase, isSiteOrigin, privacyLine, shownFooterLinks, tagline, withBase } from '../../src/site';
 import { tools as registryTools, type Group, type Tool } from '../../src/tools/registry';
 import { groupsWithItems, relatedItems, toListItem } from '../../src/tools/queries';
 import { serverTools } from './server-tools';
@@ -179,6 +179,25 @@ function taglineProblem(words: string, tools: Pick<Tool, 'id' | 'runsIn'>[]): st
     'Then make public/social.png again with scripts/social-image.mjs, and look at it.'
   );
 }
+
+/** While the home page says files are not uploaded, every published tool must run in the browser. */
+function privacyLineProblem(words: string, tools: Pick<Tool, 'id' | 'runsIn'>[]): string | null {
+  const server = serverTools(tools);
+  if (!/not uploaded/i.test(words) || server.length === 0) return null;
+  return `The home page says "${words}", but ${server.join(', ')} does not run in the browser. Stop this change and ask the owner for new words.`;
+}
+
+describe('the home page\'s privacy line', () => {
+  it('is the owner\'s, and true: every published tool runs in the browser', () => {
+    expect(privacyLine).toBe("Your files are not uploaded. There's no account, and there are no tracking scripts.");
+    expect(privacyLineProblem(privacyLine, registryTools)).toBeNull();
+  });
+
+  it('trips as soon as a published tool runs on the server', () => {
+    expect(privacyLineProblem(privacyLine, [{ id: 'word-to-pdf', runsIn: 'server' }])).toContain('ask the owner');
+    expect(privacyLineProblem('Every PDF job.', [{ id: 'word-to-pdf', runsIn: 'server' }])).toBeNull();
+  });
+});
 
 describe('the tagline', () => {
   it('stays true: it says "browser", and every published tool runs in the browser', () => {

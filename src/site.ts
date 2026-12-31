@@ -4,6 +4,8 @@
 
 export const siteName = 'PDFkaro';
 export const tagline = 'Every PDF job, done in your browser.';
+/** The line under the tagline on the home page. The owner's words (31 Dec 2026): a change that makes them untrue asks for new ones. */
+export const privacyLine = "Your files are not uploaded. There's no account, and there are no tracking scripts.";
 
 /**
  * Puts the site's base path in front of a path that starts at the site root.

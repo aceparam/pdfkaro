@@ -16,7 +16,7 @@ Content SHALL sit in white boxes with a thin edge. The home page SHALL show its 
 
 ### Requirement: Home page
 
-The home page SHALL hold the site name, one sentence, a plain text box ("What do you need to do?") and the seven groups, each a link to its hub page with a few words and its number of tools, and nothing else. Typing SHALL list the matching tools instead, with their descriptions, under their groups. The box SHALL look for the phrase as typed and, only when no tool holds it, for tools where every typed word begins a word of the name or description, in any order. (CLAUDE.md: Owner decisions, 31 Dec 2026, over SPEC.md: What to build)
+The home page SHALL hold the site name, one sentence, the privacy line, a plain text box ("What do you need to do?") and the seven groups, each a link to its hub page with a few words and its number of tools, and nothing else. Typing SHALL list the matching tools instead, with their descriptions, under their groups. The box SHALL look for the phrase as typed and, only when no tool holds it, for tools where every typed word begins a word of the name or description, in any order. (CLAUDE.md: Owner decisions, 31 Dec 2026, over SPEC.md: What to build)
 
 #### Scenario: Nothing is typed
 

@@ -23,6 +23,17 @@ test.describe('home page', () => {
     await expect(page.locator('main a').filter({ hasText: /Booklet|Pages per sheet/ })).toHaveCount(0);
   });
 
+  test('says under the tagline that files are not uploaded, and every script comes from the site itself', async ({ page, baseURL }) => {
+    const scripts: string[] = [];
+    page.on('request', (request) => {
+      if (request.resourceType() === 'script') scripts.push(new URL(request.url()).origin);
+    });
+    await page.goto('/');
+    await expect(page.locator('main p').nth(1)).toHaveText("Your files are not uploaded. There's no account, and there are no tracking scripts.");
+    await expect(page.locator('astro-island:not([ssr])')).toBeAttached();
+    expect([...new Set(scripts)]).toEqual([new URL(baseURL!).origin]);
+  });
+
   test('a press anywhere in a group\'s box opens the page that lists its tools, and Back returns', async ({ page }) => {
     await page.goto('/');
     const box = page.locator('main section', { has: page.getByRole('heading', { name: 'Protect', exact: true }) });
