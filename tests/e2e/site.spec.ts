@@ -229,6 +229,8 @@ test.describe('the site icon', () => {
       expect(pixel(side / 2, side - 3), `${side}: the page`).toEqual([0x50, 0x6b, 0x0b, 255]);
       expect(pixel(0, 0)[3], `${side}: the corner`).toBe(0);
     }
+    // Nothing follows the last picture.
+    expect(bytes.length).toBe(bytes.readUInt32LE(22 + 12) + bytes.readUInt32LE(22 + 8));
   });
 });
 

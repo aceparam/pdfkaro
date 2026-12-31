@@ -11,6 +11,7 @@ const [sheet, corner, tick] = [...read('src/components/SiteHeader/SiteHeader.tsx
 const green = /--link: (#[0-9a-f]{6});/.exec(read('src/styles/site.css'))[1];
 if (!tick) throw new Error('The logo in SiteHeader.tsx is not the three shapes this script draws.');
 
+// The tick is a little thicker than in the header (3), so it still reads at 16 pixels.
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 0 25 32"><path d="${sheet}" fill="${green}"/><path d="${corner}" fill="#fff" opacity=".55"/><path d="${tick}" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 const browser = await chromium.launch();
