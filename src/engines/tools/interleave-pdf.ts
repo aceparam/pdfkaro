@@ -35,12 +35,19 @@ export function takingTurns(fronts: number, backs: number): number[] {
   return order;
 }
 
-export const run: Engine<Options> = async (files, options, onProgress, tools) => {
-  if (files.length !== 2) throw new Error('Interleave takes two files.');
-  const second = acceptedValue('interleave-pdf', 'second', options.second);
-  if (second === undefined) throw new Error('The order of the second file is not valid.');
-  const given: unknown[] = Array.isArray(options.passwords) ? options.passwords : [];
-  const passwords = [0, 1].map((index) => (typeof given[index] === 'string' ? (given[index] as string) : undefined));
+/**
+ * The two files joined, every front and then every back, and the order that puts them in turn. A step of its own, so the
+ * plain copies and the qpdf that joined them are let go before the last write starts another (release-tools: 1.5 GB to
+ * at most 1.3 GB on a 110 MB file, 2.2 GB to 1.5 GB on two).
+ */
+async function joinBoth(
+  files: readonly Uint8Array[],
+  passwords: readonly (string | undefined)[],
+  second: string,
+  allowance: PackAllowance,
+  onProgress: Parameters<Engine>[2],
+  tools: Parameters<Engine>[3],
+): Promise<{ joined: Uint8Array; order: number[] }> {
   // Both files' opening counts before qpdf opens either, as Merge PDF (bound-object-streams).
   const openings = [];
   for (const [index, file] of files.entries()) {
@@ -60,13 +67,23 @@ export const run: Engine<Options> = async (files, options, onProgress, tools) =>
   const qpdf = await freshQpdf(tools, fronts.plain);
   qpdf.write('/backs.pdf', backs.plain);
   const pages = ['--pages', '.', '1-z', '/backs.pdf', second === 'last-first' ? 'z-1' : '1-z', '--'];
-  const allowance = new PackAllowance(files[0]!.length + files[1]!.length);
   // Every stream in a plain copy is already packed, so this write packs nothing; the grant is its place on record.
-  const joined = qpdf.call(['/in.pdf', '--remove-unreferenced-resources=no', ...pages, '/joined.pdf'], { pack: allowance.grant(0) });
-  if (!finished(joined.code)) throw new Error(`qpdf could not join the files (exit ${joined.code}).`);
+  const written = qpdf.call(['/in.pdf', '--remove-unreferenced-resources=no', ...pages, '/joined.pdf'], { pack: allowance.grant(0) });
+  if (!finished(written.code)) throw new Error(`qpdf could not join the files (exit ${written.code}).`);
   onProgress({ stage: 'writing', percent: 50 });
+  return { joined: qpdf.read('/joined.pdf'), order: takingTurns(fronts.pages, backs.pages) };
+}
+
+export const run: Engine<Options> = async (files, options, onProgress, tools) => {
+  if (files.length !== 2) throw new Error('Interleave takes two files.');
+  const second = acceptedValue('interleave-pdf', 'second', options.second);
+  if (second === undefined) throw new Error('The order of the second file is not valid.');
+  const given: unknown[] = Array.isArray(options.passwords) ? options.passwords : [];
+  const passwords = [0, 1].map((index) => (typeof given[index] === 'string' ? (given[index] as string) : undefined));
+  const allowance = new PackAllowance(files[0]!.length + files[1]!.length);
+  const { joined, order } = await joinBoth(files, passwords, second, allowance, onProgress, tools);
   // Every page is kept, so no resource is dropped and qpdf parses no drawing (bound-final-check).
-  const output = await writePages(tools, qpdf.read('/joined.pdf'), takingTurns(fronts.pages, backs.pages), 'no', allowance);
+  const output = await writePages(tools, joined, order, 'no', allowance);
   onProgress({ stage: 'writing', percent: 100 });
   return [output];
 };

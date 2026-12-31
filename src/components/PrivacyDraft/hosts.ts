@@ -1,6 +1,6 @@
 // What the Privacy page says about the company that serves a build (add-cloudflare-pages-target, design decision 5).
 // Draft words for the owner. The build names its host with PDFKARO_HOST, checked in astro.config.mjs; with none it is
-// GitHub Pages, which serves the preview. While the page is hidden (src/site.ts), nothing here is published.
+// GitHub Pages, which serves the preview.
 // A page must differ between hosts only in what is written here.
 
 export type HostWords = {
@@ -35,7 +35,8 @@ export const hosts = {
     cookies: ' Cloudflare, the company that serves the site, may set a cookie if it checks that you are not a robot. “Who serves the site” below says more.',
     sharedAddress: '',
     ownDoings: [
-      'Cloudflare may ask your browser to tell it when a request to this site fails. Your browser, not the page, sends that report, so the rule described above does not stop it. The report goes to Cloudflare and can hold the address asked for, the page you were on, the error and the time it took. It does not hold your file, its name or a password.',
+      'Cloudflare counts the requests it answers and may show totals to the account that runs this site, such as how many there were and from which countries. The site adds nothing to the pages for this.',
+      'Cloudflare may ask your browser to tell it when a request to this site fails. Your browser, not the page, sends that report, so the rule described above does not stop it. The report goes to Cloudflare and can hold the address asked for, the page you were on, the error and the time it took, and comes with your IP address. It does not hold your file, its name or a password.',
       'If Cloudflare suspects that a visit is an attack or comes from a robot, it may show its own check before the page. That check may set a cookie.',
     ],
   },

@@ -52,7 +52,7 @@ describe('Edit PDF’s page text', () => {
       'What is under it stays in the new file, and anyone who has the file can get it back.',
       'Ordinary PDF readers can find, select and copy the covered text, and screen readers read it aloud.',
       'Links, form fields with their values, and notes are not covered, and still show and work.',
-      'Do not use whiteout to hide private details.',
+      'To hide private details, use Redact PDF instead.',
     ])
       expect(text).toContain(fact);
     // Stored thumbnails are said with what does not stay the same (stage 2, UX).

@@ -563,7 +563,7 @@ describe('Compress to a target size', () => {
       const [key, label] = sizes[index]!;
       expect(page.preset).toEqual({ target: key });
       expect(page.name).toBe(`Compress PDF to ${label}`);
-      expect(page.summary).toBe(`Make a PDF ${label} or smaller.`);
+      expect(page.summary).toBe(`Make a PDF ${label} or smaller, if its pictures allow it.`);
       expect(page.title).toBe(`Compress a PDF to ${label} in your browser - PDFkaro`);
       expect(page.heading).toBe(`Compress a PDF to ${label}`);
       expect(page.sentence).toBe(`Make a PDF ${label} or smaller. Your file stays on your device.`);
@@ -695,8 +695,9 @@ describe('Grayscale PDF', () => {
 describe('OCR', () => {
   const tool = tools.find((each) => each.id === 'ocr-pdf')!;
 
-  it('is a held Phase 2 tool under "Read and check", with one page, taking one PDF', () => {
-    expect(tool).toMatchObject({ group: 'read', runsIn: 'browser', phase: 2, held: true, accepts: ['application/pdf'] });
+  it('is a published Phase 2 tool under "Read and check", with one page, taking one PDF', () => {
+    expect(tool).toMatchObject({ group: 'read', runsIn: 'browser', phase: 2, accepts: ['application/pdf'] });
+    expect(tool.held).toBeUndefined();
     expect(tool.pages.map((page) => page.slug)).toEqual(['ocr-pdf']);
     expect(tool.widget).toMatchObject({ outputSuffix: 'searchable', multiple: false, resultPages: 'input' });
   });
@@ -2164,8 +2165,9 @@ describe('certificates (add-certificate-signing)', () => {
   const option = sign.widget!.options![0] as Extract<ToolOption, { kind: 'certificate' }>;
   const wrong = (options: ToolOption[]) => optionProblems({ ...sign, widget: { ...sign.widget!, options } as Tool['widget'] }, {});
 
-  it('is held, and sound as the registry has it', () => {
-    expect(sign).toMatchObject({ held: true, group: 'protect', phase: 3, runsIn: 'browser' });
+  it('is published, and sound as the registry has it', () => {
+    expect(sign).toMatchObject({ group: 'protect', phase: 3, runsIn: 'browser' });
+    expect(sign.held).toBeUndefined();
     expect(optionProblems(sign, {})).toEqual([]);
   });
 
@@ -2572,21 +2574,16 @@ describe('group hub pages', () => {
       );
     });
 
-    it('show the launch words on the partly held groups in the published build, and the own words in the full build', () => {
+    it('show the launch words on the one partly held group in the published build, and every group’s own words in the full build', () => {
       const launchHubs = hubPages(groups, launch, tools, '/');
-      for (const id of ['organise', 'smaller', 'to-pdf', 'from-pdf', 'edit', 'protect'] as const) {
-        const group = groups.find((each) => each.id === id)!;
-        expect(launchHubs.find((hub) => hub.id === id), id).toMatchObject(group.launchWords!);
-        expect(hubPages(groups, tools, tools, '/').find((hub) => hub.id === id), id).toMatchObject({ title: group.title, description: group.description, sentence: group.sentence });
+      expect(groups.filter((each) => each.launchWords).map((each) => each.id)).toEqual(['organise']);
+      for (const group of groups) {
+        const own = { title: group.title, description: group.description, sentence: group.sentence };
+        expect(launchHubs.find((hub) => hub.id === group.id), group.id).toMatchObject(group.launchWords ?? own);
+        expect(hubPages(groups, tools, tools, '/').find((hub) => hub.id === group.id), group.id).toMatchObject(own);
       }
-      const protect = groups.find((each) => each.id === 'protect')!;
-      // The words the published "Protect" page had before a held tool joined its group (add-details-tools, add-picture-tools, add-certificate-signing).
-      expect(launchHubs.find((hub) => hub.id === 'protect')).toMatchObject({
-        title: 'Add or remove a PDF password - PDFkaro',
-        description: 'Add a password to a PDF, or remove a password or restrictions. The file stays on your device. This site does not upload the file or the password.',
-        sentence: 'Tools that add a password to a PDF, or remove a password or restrictions.',
-      });
-      expect(protect.sentence).toContain('metadata');
+      // The launch words promise neither of the held jobs.
+      expect(Object.values(groups.find((each) => each.id === 'organise')!.launchWords!).join(' ')).not.toMatch(/booklet|per sheet|on one sheet/i);
     });
   });
 });
@@ -3207,7 +3204,7 @@ describe('next steps', () => {
     const launch = toolsInBuild(tools, false);
     for (const each of launch) expect(nextStepProblems(each, launch), each.id).toEqual([]);
     // A launch tool whose only steps are held names no published step in that build.
-    const rotate = { ...byId('rotate-pdf'), nextSteps: ['crop-pdf'] } as Tool;
+    const rotate = { ...byId('rotate-pdf'), nextSteps: ['pdf-booklet'] } as Tool;
     const withRotate = launch.map((each) => (each.id === rotate.id ? rotate : each));
     expect(nextStepProblems(rotate, withRotate)).toEqual(['rotate-pdf rotate-pdf: gives a PDF but names no published next step']);
   });
@@ -3326,10 +3323,11 @@ describe('the page layout tools (add-page-layout-tools)', () => {
   const tool = (id: string) => tools.find((each) => each.id === id)!;
   const ids = ['add-blank-pages', 'pages-per-sheet', 'pdf-booklet', 'interleave-pdf'];
 
-  it('are the last four of "Organise pages", in catalogue order, each held back with one page', () => {
+  it('are the last four of "Organise pages", in catalogue order, each with one page, the two that use much memory held back', () => {
     const order = tools.map((each) => each.id);
     expect(order.slice(order.indexOf('resize-pdf') + 1, order.indexOf('resize-pdf') + 5)).toEqual(ids);
-    for (const id of ids) expect(tool(id)).toMatchObject({ group: 'organise', runsIn: 'browser', phase: 3, held: true });
+    for (const id of ids) expect(tool(id)).toMatchObject({ group: 'organise', runsIn: 'browser', phase: 3 });
+    expect(ids.map((id) => tool(id).held ?? false)).toEqual([false, true, true, false]);
     expect(ids.map((id) => tool(id).pages.map((page) => page.slug))).toEqual([['add-pages-to-pdf'], ['pdf-pages-per-sheet'], ['pdf-booklet'], ['alternate-mix-pdf']]);
   });
 

@@ -1,6 +1,6 @@
 // Scan to PDF in a real browser, at a phone width and a desktop width (add-picture-tools, design decision 4): the camera
 // picker, several photos in order, black and white pages, a file it cannot use, and the promise that nothing about a
-// photo leaves the device. A held tool, so it runs against the full test build only.
+// photo leaves the device.
 
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

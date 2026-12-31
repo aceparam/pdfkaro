@@ -144,10 +144,10 @@ describe('footer pages', () => {
     expect(() => footerPage('/nope')).toThrow('/nope');
   });
 
-  it('each say whether the owner has written them; only About is', () => {
+  it('each say whether they are written; About and Privacy are', () => {
     expect(footerLinks.map((link) => [link.href, link.written, link.hidden])).toEqual([
       ['/about', true, false],
-      ['/privacy', false, true],
+      ['/privacy', true, false],
       ['/changes', false, true],
       ['/known-problems', false, true],
       ['/contact', false, true],
@@ -155,7 +155,7 @@ describe('footer pages', () => {
   });
 
   it('are linked and built only when not hidden, and a page marked written is never hidden', () => {
-    expect(shownFooterLinks.map((link) => link.href)).toEqual(['/about']);
+    expect(shownFooterLinks.map((link) => link.href)).toEqual(['/about', '/privacy']);
     for (const link of footerLinks) {
       expect(existsSync(`src/pages${link.href}.astro`), link.href).toBe(!link.hidden);
       expect(existsSync(`src/pages/_${link.href.slice(1)}.astro`), link.href).toBe(link.hidden);

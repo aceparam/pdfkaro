@@ -28,7 +28,7 @@ A comment that is drawn into the page loses the words written in it, other than 
 
 ### Does it hide what is under a black box?
 
-No. Text under a drawn black box or highlight can still be found and copied, and so can the part of a long field value that its box hid. Redaction marks that have not been applied are kept as marks: nothing under them is removed, and the text can still be found and copied. To remove text for good, a redaction tool is needed.
+No. Text under a drawn black box or highlight can still be found and copied, and so can the part of a long field value that its box hid. Redaction marks that have not been applied are kept as marks: nothing under them is removed, and the text can still be found and copied. To remove text for good, use Redact PDF.
 
 ### Why can my form not be flattened?
 

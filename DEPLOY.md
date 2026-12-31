@@ -20,7 +20,7 @@ npm ci
 SITE_ORIGIN=https://<the exact address> npm run build:cloudflare
 ```
 
-For every tool, the ones held back included, add the words below. The zip is then `pdfkaro-all-tools-cloudflare.zip`, so the two are not mixed up. Uploading it releases the held tools, which is the owner's decision.
+For every tool, the two held back included (Pages per sheet and Booklet), add the words below. The zip is then `pdfkaro-all-tools-cloudflare.zip`, so the two are not mixed up. Uploading it releases the held tools, which is the owner's decision.
 
 ```bash
 SITE_ORIGIN=https://<the exact address> npm run build:cloudflare -- --all-tools
@@ -54,7 +54,7 @@ npm run check:live -- https://<deployment>.<name>.pages.dev https://<name>.pages
 
 Then use one tool in a real browser and save its result.
 
-It cannot show that no visitor is ever given a robot check or a cookie. The Privacy draft kept for this host says that Cloudflare may do that.
+It cannot show that no visitor is ever given a robot check or a cookie. The Privacy page says that Cloudflare may do that.
 
 ## The site's own domain: pdfkaro.org
 
@@ -69,14 +69,14 @@ The owner registered it in Cloudflare on 22 December 2026. Build for it with `SI
 
 ## Leave these off
 
-Each of these adds something to the pages or to what visitors send, and would make the Privacy draft untrue. Most exist only on your own domain.
+Each of these adds something to the pages or to what visitors send, and would make the Privacy page untrue. Most exist only on your own domain.
 
 - Web Analytics, and Zaraz
 - Rocket Loader, Email Obfuscation and Automatic HTTPS Rewrites
 - Speed Brain and Early Hints
 - The managed `robots.txt` (Bot Preference Sync), which adds lines to the site's own
 - Bot Fight Mode and JavaScript detections, and Under Attack mode unless the site is being attacked
-- Network error logging. On a `pages.dev` address there is probably no switch for it, and the Privacy draft says it may happen. Turn it off on your own domain; `check:live` fails there until you do.
+- Network error logging. On a `pages.dev` address there is probably no switch for it, and the Privacy page says it may happen. Turn it off on your own domain; `check:live` fails there until you do.
 
 Also leave out `_worker.js`, a `functions` folder, `_redirects` and `_routes.json`. The build refuses them.
 
@@ -88,10 +88,10 @@ Turn on an HTTPS-only (HSTS) rule only once the domain has worked for a while. I
 
 ## Before launch, beside the upload
 
-A working upload is not a launch. Still open:
+A working upload is not a launch. The upload of 30 December 2026 adds 27 tools to the 14 already live; Pages per sheet and Booklet are held back. Still open:
 
-- Privacy, Changes, Known problems and Contact are not in the upload and nothing links to them, so the footer links only About. Three are not written; Privacy is a full draft the owner has not approved. To show one, drop the `_` from its file name in `src/pages/` and set `hidden: false` and `written: true` for it in `src/site.ts`.
-- The Privacy draft is in `src/components/PrivacyDraft/PrivacyDraft.astro`, for the owner to check, correct and approve. A site that handles people's files should not launch without it.
+- Changes, Known problems and Contact are not written, so they are not in the upload and nothing links to them. To show one, drop the `_` from its file name in `src/pages/` and set `hidden: false` and `written: true` for it in `src/site.ts`.
+- The Privacy page was written from the code by the agent. Read it before the upload: its text is in `src/components/PrivacyDraft/PrivacyDraft.astro`, with the words about Cloudflare in `hosts.ts` beside it.
 - The hand checks in issue #7: PDF readers, Safari, Firefox, Edge, phones and a screen reader.
 - The licence.
 

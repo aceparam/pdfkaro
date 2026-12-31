@@ -32,7 +32,7 @@ A little. The PDF stores 8 bits per colour, which is what screens and printers s
 
 ### Is there a size limit?
 
-A page of more than 65,535 pixels across or down, or one that takes more than 256 MB of memory, cannot be converted. One go can take about 2 GB of unpacked pages: roughly 40 to 80 colour A4 pages scanned at 300 dpi, or about 500 black-and-white ones at 600 dpi. A file of about 32,000 pages or more is also too much. The page says which file is over; convert the rest in a second PDF.
+A page of more than 65,535 pixels across or down, or one that takes more than 256 MB of memory, cannot be converted. One go can take roughly 15 to 20 colour A4 pages scanned at 300 dpi, or about 120 black-and-white ones at 600 dpi, and more if they are saved as JPEG. A file of about 32,000 pages or more is also too much. The page says which file is over; convert the rest in a second PDF.
 
 ### Are a file's details kept?
 

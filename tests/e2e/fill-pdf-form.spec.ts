@@ -120,7 +120,7 @@ async function readBack(bytes: Uint8Array) {
   return { checked, encrypted: json.encrypt.encrypted, form: json.acroform.hasacroform, values: Object.fromEntries(json.acroform.fields.map((field) => [field.fullname, field.value])) };
 }
 
-// Every test of this held tool's page carries its tag (hold-phase-2-tools, design decision 9): @held while the tool is held
+// Every test of this tool's page carries its tag (hold-phase-2-tools, design decision 9): @held while the tool is held
 // back, so they run in the full test build's projects only, and move to the published build when it is released. Not
 // re-indented, so every multi-line string keeps its bytes.
 test.describe('Fill a form', heldTag('fill-pdf-form'), () => {

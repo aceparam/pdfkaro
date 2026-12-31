@@ -4,7 +4,7 @@
 
 ### Requirement: The Privacy page names the host it is served by
 
-The Privacy page SHALL name the company that serves the build it is in, how long that host lets a browser keep its copies, and what that host may add on its own, such as reports of failed requests or a check for robots. Builds for different hosts SHALL differ only in sentences about the host. Until the owner approves the page it SHALL NOT be built or linked. (SPEC.md: Whole site)
+The Privacy page SHALL name the company that serves the build it is in, how long that host lets a browser keep its copies, and what that host may add on its own, such as reports of failed requests or a check for robots. Builds for different hosts SHALL differ only in sentences about the host. (SPEC.md: Whole site)
 
 #### Scenario: The Cloudflare build
 
@@ -35,7 +35,7 @@ An end-to-end test SHALL serve each built site (both builds) from a local server
 #### Scenario: Every tool page is covered
 
 - **WHEN** the test runs
-- **THEN** it covers every tool page in the registry, each against the build that publishes it (Phase 1 pages against the published build, held pages against the full test build), and a tool page with no inputs listed in its table fails the test
+- **THEN** it covers every tool page in the registry, each against the build that publishes it (published pages against the published build, held pages against the full test build), and a tool page with no inputs listed in its table fails the test
 
 #### Scenario: An engine fetches something for some files only
 
@@ -92,8 +92,8 @@ Each paragraph, sentence or phrase of the Privacy page that names a tool, or spe
 
 #### Scenario: The launch draft
 
-- **WHEN** the published build makes `/privacy` while the eleven Phase 2 tools are held
-- **THEN** it names no held tool and none of their pages (Crop PDF, Resize pages, the Compress PDF to 100 KB to 2 MB pages, Grayscale PDF, Repair PDF, Flatten PDF, WebP to PDF and TIFF to PDF, PDF to text, Extract images, Fill a form, Edit PDF), says nothing of form answers, placed items, whiteout, the Repair link or a text file result, and keeps every sentence about the Phase 1 tools, passwords, text, drawings, pictures, the browser, the policy and the host
+- **WHEN** the published build makes `/privacy` while some tools are held
+- **THEN** it names no held tool and none of their pages, says nothing of an input or result only a held tool has, and keeps every sentence about the published tools, passwords, text, drawings, pictures, the browser, the policy and the host
 
 #### Scenario: Lists of tools in one sentence
 

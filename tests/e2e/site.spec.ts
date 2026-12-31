@@ -179,11 +179,9 @@ test.describe('tool page', () => {
     const related = page.locator('section', { has: page.getByRole('heading', { name: 'Related tools' }) }).getByRole('list').getByRole('link');
     // Compress PDF is published since its own change; JPG to PDF since Image to PDF.
     await expect(related).toHaveText(['Split PDF', 'Reorder pages', 'Rotate PDF', 'Compress PDF', 'JPG to PDF']);
-    // Compress PDF names PDF to JPG, published since its own change, and Compress PDF to 200 KB, held back from the
-    // published build (hold-phase-2-tools), so it is left out here and linked in the full test build (below).
     await page.goto('/compress-pdf');
     const own = page.locator('section', { has: page.getByRole('heading', { name: 'Related tools' }) }).getByRole('list').getByRole('link');
-    await expect(own).toHaveText(['Merge PDF', 'Split PDF', 'Delete pages', 'JPG to PDF', 'PDF to JPG']);
+    await expect(own).toHaveText(['Merge PDF', 'Split PDF', 'Delete pages', 'JPG to PDF', 'PDF to JPG', 'Compress PDF to 200 KB']);
     // A tool of several pages links each page to the others, never to itself.
     await page.goto('/pdf-to-jpg');
     const sibling = page.locator('section', { has: page.getByRole('heading', { name: 'Related tools' }) }).getByRole('list').getByRole('link');
@@ -306,12 +304,12 @@ test.describe('page not found', () => {
 
 test.describe('hidden and draft pages', () => {
   test('the site pages not written or not approved are hidden: no link, and the 404 page', async ({ page }) => {
-    expect(hiddenSitePages).toEqual(['/privacy', '/changes', '/known-problems', '/contact']);
+    expect(hiddenSitePages).toEqual(['/changes', '/known-problems', '/contact']);
     for (const path of ['/', '/merge-pdf', '/organise-pages', notFoundPage]) {
       await page.goto(path);
       const linked = await page.locator('a').evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
       for (const hidden of hiddenSitePages) expect(linked, path).not.toContain(hidden);
-      await expect(page.locator('footer a'), path).toHaveText(['About']);
+      await expect(page.locator('footer a'), path).toHaveText(['About', 'Privacy']);
     }
     for (const hidden of hiddenSitePages) {
       const response = await page.goto(hidden);
@@ -320,12 +318,12 @@ test.describe('hidden and draft pages', () => {
     }
   });
 
-  whenPrivacyShows('the privacy page is a marked draft', async ({ page }) => {
+  whenPrivacyShows('the Privacy page is written: no draft line, no noindex, no link in its text', async ({ page }) => {
     await page.goto('/privacy');
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('h1')).toHaveText('Privacy');
-    expect((await page.locator('main p').first().innerText()).startsWith(draftSentence)).toBe(true);
-    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+    expect(await page.locator('main').innerText()).not.toContain(draftSentence);
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
     await expect(page.locator('main a')).toHaveCount(0);
   });
 });
@@ -345,8 +343,7 @@ test.describe('dark mode', () => {
 });
 
 // hold-phase-2-tools (design decision 9): what each build publishes. Every expected list comes from the site's own rule
-// (`toolsInBuild`, through toolsOf in pages.ts), never a fixed count: today 17 tool pages in the published build and 33
-// in the full test build.
+// (`toolsInBuild`, through toolsOf in pages.ts), never a fixed count.
 const siteWideSentence = 'On every tool page, a file that cannot be used when you choose it starts no job';
 
 /** The tool pages the home page lists, as addresses, in order. */
@@ -397,12 +394,8 @@ test.describe('the published build (hold-phase-2-tools)', { tag: '@launch' }, ()
   test('the home page, the hubs and the sitemap list exactly the published pages, with the launch hub words', async ({ page, request, baseURL }) => {
     expect(buildOf(test.info())).toBe('published');
     await expectBuildLists(page, request, baseURL!, 'published');
-    // The five partly held groups show their launch words.
-    for (const hub of hubsIn('published').filter((each) => ['organise', 'smaller', 'to-pdf', 'from-pdf', 'edit'].includes(each.id))) {
-      await page.goto(`/${hub.slug}`);
-      expect(await page.locator('main p.lede').innerText()).toBe(hub.sentence);
-    }
-    expect(hubsIn('published').find((hub) => hub.id === 'smaller')?.sentence).toBe('A tool that makes a PDF file smaller.');
+    // The one partly held group shows its launch words, which name neither held job (tests/unit/registry.test.ts).
+    expect(hubsIn('published').find((hub) => hub.id === 'organise')?.sentence).not.toBe(hubsIn('all').find((hub) => hub.id === 'organise')?.sentence);
   });
 
   whenPrivacyShows('the Privacy page names no held tool, and holds the site-wide sentence', async ({ page }) => {
@@ -420,7 +413,6 @@ test.describe('the full test build (hold-phase-2-tools)', { tag: '@held' }, () =
   test('the home page, the hubs and the sitemap list every declared page, with the groups\' own words', async ({ page, request, baseURL }) => {
     expect(buildOf(test.info())).toBe('all');
     await expectBuildLists(page, request, baseURL!, 'all');
-    expect(hubsIn('all').find((hub) => hub.id === 'smaller')?.sentence).not.toBe('A tool that makes a PDF file smaller.');
   });
 
   test('Compress PDF links to Compress PDF to 200 KB among its related tools', async ({ page }) => {

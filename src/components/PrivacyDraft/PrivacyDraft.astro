@@ -1,14 +1,13 @@
 ---
-// The Privacy page's body (hold-phase-2-tools, design decision 7): an agent's draft, written from what the code does,
-// waiting for the owner's review: every sentence is page text for the owner to check. It is read again against the
+// The Privacy page's body (hold-phase-2-tools, design decision 7): written by the agent from what the code does,
+// and shown since release-tools (owner, 30 Dec 2026, who is asked to read it before the upload). "Draft words" below means words the owner has not gone through one by one. It is read again against the
 // code before each release. The claim table (each sentence, the code that makes it true, and its test or release
 // check) is in design.md of the change add-privacy-draft. It follows the build: a paragraph, sentence or phrase about a
 // tool shows only where that tool is published (`published`, from src/tools/published.ts), so the published build's
-// draft describes the launch tools only. tests/unit/privacy-page.test.ts renders it for each build and guards some
+// page describes the published tools only. tests/unit/privacy-page.test.ts renders it for each build and guards some
 // sentences by their words. Server-rendered only, with no client directive.
 import type { Tool } from '../../tools/registry';
 import { joinNames, showsTool } from '../../tools/queries';
-import { draftSentence } from '../../site';
 
 import type { HostWords } from './hosts';
 
@@ -23,13 +22,11 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 ---
 
 <h1>Privacy</h1>
-<p><strong>{draftSentence}</strong> It was written from what the site’s code does. The person who runs this site has not yet checked it.</p>
-
 <h2>In short</h2>
 <ul>
   <li>Every tool on this site does its work inside your browser, on your device. Your files are not uploaded, and neither is any password, text, {shows('fill-pdf-form') && 'form answer, '}drawing or picture you give a tool{(shows('edit-pdf') || shows('redact-pdf')) && ', or where you place things on a page'}.</li>
   <li>There are no accounts. The site sets no cookies and writes nothing to your browser’s storage.{host.cookies}</li>
-  <li>There are no adverts, and no analytics or tracking scripts.</li>
+  <li>There are no adverts. The pages hold no analytics or tracking scripts.</li>
 </ul>
 
 <h2>What happens to your file</h2>
@@ -41,7 +38,7 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 </p>
 <p>After you choose a file, the page fetches the programs that read and write PDFs. They come from this site. These requests carry nothing from your file: not its contents, not its name and not a password.</p>
 {/* Draft words for the owner (add-uniform-requests): tied to its claim table and to tests/e2e/uniform-requests.spec.ts. */}
-<p>Which programs the page fetches does not depend on what your file holds. This is true for a damaged file, a protected file or a file of the wrong kind too.</p>
+<p>Which programs the page fetches does not depend on what your file holds. This is true for a damaged file, a protected file or a file of the wrong kind too. The site’s tests check this in Chrome. It has not yet been checked in Firefox or Safari.</p>
 {/* Draft words for the owner (add-repair-pdf, design section 13): tied to its loads and tests/e2e/uniform-requests.spec.ts. */}
 {shows('repair-pdf') && (
   <p>On the Repair PDF page, the program that reads damaged files is fetched after you choose a file, whatever the file holds.</p>
@@ -52,7 +49,7 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
     On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages, a file already at or under the page’s size starts no job, so the programs a job needs are not fetched for it.
   </p>
 )}
-<p>Your file’s name is shown on the page and used to name the new file.</p>
+<p>Your file’s name is shown on the page and used to name the new file. A zip file records the time of the job.</p>
 <p>
   A new PDF can carry the old file’s title, author and other details, its accessibility tags and its attached files. The tags can bring along what was typed in form fields on pages you left out. In
   Merge PDF, the title, author, other details and attached files come from the first file.
@@ -94,7 +91,7 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 {shows('redact-pdf') && (
   <p>
     Redact PDF replaces each page with a box by a picture of the page with the box painted black in it, so what the box covers is not in the new file through that page. A page that uses the same stored picture or drawing becomes a picture too; a copy of it saved in another way is not found. It also leaves out bookmarks, attached files, scripts, tags, page labels, layer names and the
-    title, author and other details, and draws the fields and comments of other pages into them. Words you did not cover, on any page, stay, and so does text that does not show on a page without a box. Its photos keep their camera details, and its fonts can hold letters used elsewhere. The new file
+    title, author and other details, and draws the fields and comments of other pages into them. Words you did not cover, on any page, stay, and so does text that does not show on a page without a box. Photos on a page without a box keep their camera details. The file’s fonts can hold the shapes of letters used elsewhere, which in a few files are pictures. The new file
     is named after your file.
   </p>
 )}
@@ -134,9 +131,8 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 )}
 {shows('remove-metadata') && (
   <p>
-    Remove metadata takes out the title, author, subject, keywords, dates and program names, every longer record (XMP), the old file’s ID, stored page thumbnails, data programs keep with a page, and
-    camera details and places in most JPG pictures. It does not take out what the pages show, comments and form fields with any names and dates in them, bookmarks, tags, scripts, attached files with
-    their own details, or details inside other kinds of picture. The new file’s name still holds the old one.
+    Remove metadata takes out the file’s title, author, subject, keywords, dates and the names of the programs that made it, every longer record (XMP), the old file’s ID, stored page thumbnails, data programs keep with a page, and
+    camera details and places in most JPG pictures. It does not take out what the pages show, comments and form fields with any names and dates in them, bookmarks, tags, scripts, links, attached files with their own details, the names of layers with the program that made them, the names of fonts, colour profiles, or details inside other kinds of picture. The new file’s name still includes your file’s name.
   </p>
 )}
 <p>
@@ -191,14 +187,14 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
     Extract images makes its picture files in the page and its workers. They are not sent anywhere. JPG pictures are copied without the camera details, dates, places, comments, thumbnails and
     colour profiles stored inside them, and PNG pictures hold only the picture. A picture comes out whole, including parts a page hides, such as parts outside a crop, under a box or a redaction mark
     not yet applied, or in a hidden layer, and parts a mask makes see-through. Where a page’s drawing cannot be read, every picture the page lists comes out, even one it may not show. A file’s
-    setting that forbids copying is not followed. The zip file records the time of the job.
+    setting that forbids copying is not followed.
   </p>
 )}
 {/* Draft words for the owner (add-picture-tools): tied to FilePicker.tsx (the `capture` input, no live camera), scan-to-pdf.ts, tests/unit/scan-to-pdf.test.ts (details, black and white) and tests/e2e/scan-to-pdf.spec.ts (no upload). */}
 {shows('scan-to-pdf') && (
   <p>
     On the Scan to PDF page, “Take a photo” asks your phone to open its own camera. The page does not get the live picture, only the photo you accept, and handles it as it handles a picture you
-    choose. The new PDF holds none of the photos’ details, such as the camera, the date and the place. Your phone may keep its own copy of a photo.
+    choose. The new PDF holds none of the photos’ details, such as the camera, the date and the place. It is named after the first photo, though, and phones often put the date in a photo’s name. Your phone may keep its own copy of a photo.
   </p>
 )}
 {/* Draft words for the owner (add-heic-webp-tiff-to-pdf, task 6.3): tied to webp.ts, tiff.ts and webp-tiff-to-pdf.ts, and to tests/unit/webp-tiff-to-pdf.test.ts (details, profiles, pages, alpha) and tests/e2e/webp-tiff-to-pdf.spec.ts (a HEIC not sent, the same files fetched). */}
@@ -285,7 +281,7 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
       another certificate or leave it out, when you press “Start again”, when you remove the PDF, and when you leave the page.
     </p>
     <p>
-      The signed file holds your certificate, with your name and anything else written in it, and the time on your device. Anyone who has the file can read them. It does not hold the key that signs, or its password.
+      The signed file holds your certificate, with your name and anything else written in it, such as an email address, any issuers’ certificates, and the time on your device. Anyone who has the file can read them. It does not hold the key that signs, or its password.
     </p>
   </>
 )}
@@ -375,8 +371,7 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 <p>In Chrome and Firefox, the site’s tests check that the same rule also holds in workers started the same way as those that read your file. It has not yet been checked in Safari.</p>
 <p>
   The rule does not stop following a link, opening another page, a direct connection of the kind used for video calls (WebRTC), or looking up another site’s address in advance (DNS prefetch). It
-  does not limit requests to this site’s own address{host.sharedAddress}. The site’s tests check that no request carries your file, its name or a
-  password.
+  does not limit requests to this site’s own address{host.sharedAddress}. The site’s tests check in Chrome that no request carries your file, its name or a password. This has not yet been checked in Firefox or Safari.
 </p>
 
 <h2>Who serves the site</h2>
@@ -388,8 +383,7 @@ const changeNames = joinNames(['compress-pdf', 'crop-pdf', 'resize-pdf', 'graysc
 {/* Draft words for the owner (add-uniform-requests). The last two sentences are its open question 1; the cases they cover are named in its design. */}
 <p>
   From your browser’s requests, {host.name} can tell which tool page you opened and when you chose a file: in practice your first file, and later ones once your browser’s copies of
-  the programs are {host.copiesAge}, or if your browser keeps no copies. It may be able to tell when you started a job. {host.name} does not receive your file, its name or a password. Your
-  browser may ask for a program more than once, and in a few cases how often it asks can depend on your file. If a page of your file is slow to show, asking again can tell {host.name} that.
+  the programs are {host.copiesAge}, or if your browser keeps no copies. It may be able to tell when you started a job. {host.name} does not receive your file, its name or a password. Your browser may ask for a program more than once. On many tool pages, how often it asks can depend on your file, for example on how many pages or pictures it has. This mostly matters when your browser keeps no copies of the programs. If a page of your file is slow to show, asking again can tell {host.name} that.
 </p>
 {/* Draft words for the owner (add-ocr, design decision 4): one request follows the visitor's choice, never the file; tied to tests/e2e/ocr-pdf.spec.ts. */}
 {shows('ocr-pdf') && (

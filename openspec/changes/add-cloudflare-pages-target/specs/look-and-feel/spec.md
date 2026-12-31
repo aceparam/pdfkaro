@@ -16,10 +16,10 @@ The header SHALL be a full-width bar holding the site name as a text link and a 
 - **WHEN** the site is built while all five are hidden
 - **THEN** no page has a footer or links to them, and their addresses answer with the 404 page
 
-#### Scenario: Only About is ready
+#### Scenario: About and Privacy are ready
 
-- **WHEN** the site is built with About written and the other four hidden
-- **THEN** every page's footer links About alone, `/about` holds the owner's words exactly and is in the sitemap, and the other four addresses answer with the 404 page
+- **WHEN** the site is built with About and Privacy written and the other three hidden
+- **THEN** every page's footer links those two, `/about` holds the owner's words exactly, both are in the sitemap, and the other three addresses answer with the 404 page
 
 ## REMOVED Requirements
 
@@ -32,14 +32,14 @@ The header SHALL be a full-width bar holding the site name as a text link and a 
 
 ### Requirement: Site pages wait for the owner
 
-Agents MUST NOT write the Changes and Known problems pages, change the owner's words on About, or invent a person, an address, a backstory or a motive for the site. A page the owner has not written, and an agent's draft the owner has not approved, SHALL NOT be built or linked. (SPEC.md: Pages only the owner can write; CLAUDE.md: Owner decisions, 22 and 23 Dec 2026)
+Agents MUST NOT write the Changes and Known problems pages, change the owner's words on About, or invent a person, an address, a backstory or a motive for the site. A page the owner has not written, and an agent's draft the owner has not approved, SHALL NOT be built or linked. (SPEC.md: Pages only the owner can write; CLAUDE.md: Owner decisions, 22, 23 and 30 Dec 2026)
 
 #### Scenario: A page nobody has written
 
 - **WHEN** the site is built before the owner has written Changes, Known problems or Contact
 - **THEN** none of them is built or linked, their addresses answer with the 404 page, and they are not in the sitemap
 
-#### Scenario: The Privacy draft waits
+#### Scenario: The Privacy page
 
-- **WHEN** the site is built before the owner has approved the Privacy draft
-- **THEN** `/privacy` answers with the 404 page, the draft and its tests stay in the repository, and what other requirements ask of the built Privacy page is checked by unit tests on the draft as rendered there
+- **WHEN** the site is built after the owner left finishing the Privacy page to the agent (30 Dec 2026)
+- **THEN** `/privacy` is built and linked, and says nothing of who checked it

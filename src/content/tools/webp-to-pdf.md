@@ -36,7 +36,7 @@ Some cameras store a photo on its side and note how to turn it. Not every browse
 
 ### Is there a size limit?
 
-A picture of more than 100 million pixels cannot be converted here: decoding it could close the browser tab, especially on a phone. Save a smaller copy first. Above 50 million pixels the page warns you, and you can still go ahead. A very large picture is saved at about 17 million pixels, which is still sharp on an A4 page.
+A picture of more than 100 million pixels cannot be converted here: decoding it could close the browser tab, especially on a phone. Save a smaller copy first. Above 50 million pixels the page warns you, and you can still go ahead. A very large picture is saved at about 17 million pixels, which is still sharp on an A4 page. One go can take roughly 40 photos of 12 million pixels each, or about 13 if they were saved without loss. Convert the rest in a second PDF.
 
 ### Are the camera details kept?
 

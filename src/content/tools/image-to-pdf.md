@@ -29,7 +29,7 @@ Yes. The pictures can reach the edges of the page, and a printer that cannot pri
 
 ### Can I add HEIC, WebP or TIFF pictures?
 
-Not yet. This page takes JPG and PNG only, and turns away other files by name. An iPhone usually turns HEIC photos into JPG when you choose them here. For other kinds, open the picture and save it as a JPG or PNG first.
+Not on this page. It takes JPG and PNG only, and turns away other files by name. For the others, use WebP to PDF or TIFF to PDF, which take JPG and PNG too. HEIC cannot be used here yet. An iPhone usually turns HEIC photos into JPG when you choose them; if not, save the picture as a JPG first.
 
 ### Does the PDF keep the pictures' details?
 

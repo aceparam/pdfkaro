@@ -18,7 +18,7 @@ No. The text is read in your browser, on your device, and nothing is sent anywhe
 
 ### Why was no text found?
 
-A scan or a photo of pages holds pictures of words, not text, so there is nothing to copy. Turning pictures of words into text, called OCR, is a different job.
+A scan or a photo of pages holds pictures of words, not text, so there is nothing to copy. Make a scan searchable (OCR) can add the words first.
 
 ### Why is some text missing or out of order?
 

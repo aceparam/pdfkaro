@@ -21,7 +21,7 @@ No. It adds things on top of the pages. It cannot change or remove the PDF's own
 
 ### Does whiteout remove the text under it?
 
-No. Whiteout covers part of a page with white. What is under it stays in the new file, and anyone who has the file can get it back. Ordinary PDF readers can find, select and copy the covered text, and screen readers read it aloud. Links, form fields with their values, and notes are not covered, and still show and work. Do not use whiteout to hide private details.
+No. Whiteout covers part of a page with white. What is under it stays in the new file, and anyone who has the file can get it back. Ordinary PDF readers can find, select and copy the covered text, and screen readers read it aloud. Links, form fields with their values, and notes are not covered, and still show and work. To hide private details, use Redact PDF instead.
 
 ### Can I add a picture?
 
