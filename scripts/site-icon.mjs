@@ -1,15 +1,16 @@
 // Draws public/favicon.ico, the browser tab's icon: the header's logo (src/components/SiteHeader/SiteHeader.tsx) at 16
 // and 32 pixels. Run by hand, only when the logo or its green changes: node scripts/site-icon.mjs
-// The shapes and the green are read from the site's own files, so the two cannot be drawn from different ones.
+// The shapes and the green are read from the site's own files, and tests/unit/site-icon.test.ts asks for a new run when the shapes change.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const [sheet, corner, tick] = [...read('src/components/SiteHeader/SiteHeader.tsx').matchAll(/ d="([^"]+)"/g)].map((match) => match[1]);
+const shapes = [...read('src/components/SiteHeader/SiteHeader.tsx').matchAll(/ d="([^"]+)"/g)].map((match) => match[1]);
+const [sheet, corner, tick] = shapes;
 const green = /--link: (#[0-9a-f]{6});/.exec(read('src/styles/site.css'))[1];
-if (!tick) throw new Error('The logo in SiteHeader.tsx is not the three shapes this script draws.');
+if (shapes.length !== 3) throw new Error('The logo in SiteHeader.tsx is not the three shapes this script draws.');
 
 // The tick is a little thicker than in the header (3), so it still reads at 16 pixels.
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 0 25 32"><path d="${sheet}" fill="${green}"/><path d="${corner}" fill="#fff" opacity=".55"/><path d="${tick}" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
