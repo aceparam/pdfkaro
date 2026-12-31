@@ -228,7 +228,7 @@ describe('the check of a published address', () => {
     expect(notes.join('\n')).toContain('before launch');
   });
 
-  it('names a blank icon with no type without failing, as Pages sends it, and fails on a wrong one', async () => {
+  it('names an icon with no type without failing, as Pages sends it, and fails on a wrong one', async () => {
     const typed = (type: string): Change => (answer, path) => (path === '/favicon.ico' ? adding({ 'content-type': type })(answer, path) : answer);
     const bare = await check(own, typed(''));
     expect(bare.problems).toEqual([]);

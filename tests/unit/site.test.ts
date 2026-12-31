@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { absoluteUrl, defaultOrigin, footerLinks, footerPage, isSiteBase, isSiteOrigin, shownFooterLinks, tagline, withBase } from '../../src/site';
+import { absoluteUrl, defaultOrigin, footerLinks, footerPage, isSiteBase, isSiteOrigin, privacyLine, shownFooterLinks, tagline, withBase } from '../../src/site';
 import { tools as registryTools, type Group, type Tool } from '../../src/tools/registry';
 import { groupsWithItems, relatedItems, toListItem } from '../../src/tools/queries';
 import { serverTools } from './server-tools';
@@ -56,6 +57,7 @@ describe('list links under a sub-path', () => {
       title: 'Organise PDF pages - PDFkaro',
       description: 'Organise description.',
       sentence: 'Organise sentence.',
+      intro: 'A few words.',
       claimsDevice: false,
     },
   ];
@@ -178,6 +180,33 @@ function taglineProblem(words: string, tools: Pick<Tool, 'id' | 'runsIn'>[]): st
     'Then make public/social.png again with scripts/social-image.mjs, and look at it.'
   );
 }
+
+/** While the home page says files are not uploaded, every published tool must run in the browser. */
+function privacyLineProblem(words: string, tools: Pick<Tool, 'id' | 'runsIn'>[]): string | null {
+  const server = serverTools(tools);
+  if (!/not uploaded/i.test(words) || server.length === 0) return null;
+  return `The home page says "${words}", but ${server.join(', ')} does not run in the browser. Stop this change and ask the owner for new words.`;
+}
+
+describe('the home page\'s privacy line', () => {
+  it('is the owner\'s, and true: every published tool runs in the browser', () => {
+    expect(privacyLine).toBe("Your files are not uploaded. There's no account, and there are no tracking scripts.");
+    expect(privacyLineProblem(privacyLine, registryTools)).toBeNull();
+  });
+
+  it('trips as soon as a published tool runs on the server', () => {
+    expect(privacyLineProblem(privacyLine, [{ id: 'word-to-pdf', runsIn: 'server' }])).toContain('ask the owner');
+    expect(privacyLineProblem('Every PDF job.', [{ id: 'word-to-pdf', runsIn: 'server' }])).toBeNull();
+  });
+});
+
+describe('what the site never claims', () => {
+  it('does not claim to comply with the GDPR in any page, component or page text (owner, 31 Dec 2026)', () => {
+    const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((path) => /\.(astro|tsx?|md)$/.test(path));
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.filter((path) => /gdpr[\s-]*(compl|ready|certif|approved)|compl(y|ies|iant|iance)\s+with\s+(the\s+)?(eu\s+)?gdpr/i.test(readFileSync(join('src', path), 'utf8')))).toEqual([]);
+  });
+});
 
 describe('the tagline', () => {
   it('stays true: it says "browser", and every published tool runs in the browser', () => {

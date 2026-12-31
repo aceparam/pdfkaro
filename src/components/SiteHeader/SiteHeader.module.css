@@ -7,7 +7,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0 1.5rem;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   padding-top: 0.5rem;
   padding-bottom: 0.5rem;
@@ -16,6 +16,35 @@
   display: inline-block;
   padding: 0.5625rem 0;
 }
-.name {
+.row .name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.25rem;
   font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+}
+.row .name:hover {
+  text-decoration: underline;
+}
+/* The logo: a page with a turned corner and a tick. */
+.logo {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.sheet {
+  fill: var(--link);
+}
+.corner {
+  fill: var(--surface);
+  opacity: 0.55;
+}
+.tick {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }

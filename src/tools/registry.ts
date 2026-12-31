@@ -17,8 +17,10 @@ export type HubSlug = 'organise-pages' | 'make-smaller-and-fix' | 'convert-to-pd
 
 export type Group = {
   id: GroupId;
-  /** The group's heading on the home page, and the h1 of its hub page. */
+  /** The group's link on the home page, and the h1 of its hub page. */
   name: string;
+  /** The few words under the group's link on the home page: what its published tools do, and nothing about where files go. Never a held tool's job: there is no launch version. */
+  intro: string;
   /** The hub page's address. Declared, not derived, so renaming a group never moves it. */
   slug: HubSlug;
   /** The hub page's title tag: under 60 characters, ending with the brand. */
@@ -621,6 +623,7 @@ export const groups: Group[] = [
   {
     id: 'organise',
     name: 'Organise pages',
+    intro: 'Merge, split, reorder, rotate and crop.',
     slug: 'organise-pages',
     title: 'Organise PDF pages - PDFkaro',
     description:
@@ -638,6 +641,7 @@ export const groups: Group[] = [
   {
     id: 'smaller',
     name: 'Make smaller and fix',
+    intro: 'Compress, repair, flatten or turn grey.',
     slug: 'make-smaller-and-fix',
     title: 'Make a PDF smaller - PDFkaro',
     // Grey added with Grayscale PDF (add-grayscale-pdf), repair with Repair PDF (add-repair-pdf), flattening with Flatten PDF
@@ -649,6 +653,7 @@ export const groups: Group[] = [
   {
     id: 'to-pdf',
     name: 'Convert to PDF',
+    intro: 'From photos, scans, text and Markdown.',
     slug: 'convert-to-pdf',
     title: 'Convert pictures and text to PDF - PDFkaro',
     // WebP and TIFF added with WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf), text and Markdown with Text and
@@ -660,6 +665,7 @@ export const groups: Group[] = [
   {
     id: 'from-pdf',
     name: 'Convert from PDF',
+    intro: 'To JPG, PNG, text and Markdown.',
     slug: 'convert-from-pdf',
     // Text added with PDF to text (add-pdf-to-text), the pictures inside a PDF with Extract images (add-extract-images),
     // drafts for the owner.
@@ -671,6 +677,7 @@ export const groups: Group[] = [
   {
     id: 'edit',
     name: 'Edit and sign',
+    intro: 'Fill in, sign, number and add text.',
     slug: 'edit-and-sign',
     title: 'Edit and sign a PDF - PDFkaro',
     description: 'Add page numbers, a header, a signature, text or rectangles to a PDF, fill in a form or edit its bookmarks. The file is not uploaded.',
@@ -680,6 +687,7 @@ export const groups: Group[] = [
   {
     id: 'protect',
     name: 'Protect',
+    intro: 'Add or remove a password, or redact.',
     slug: 'protect',
     // Metadata and blacking out added with Remove metadata (add-details-tools) and Redact PDF (add-picture-tools), signing with Sign with a certificate (add-certificate-signing), drafts for the owner.
     title: 'Protect a PDF or black out words - PDFkaro',
@@ -691,6 +699,7 @@ export const groups: Group[] = [
     // Published since release-tools. Drafts for the owner.
     id: 'read',
     name: 'Read and check',
+    intro: 'View, compare, or make scans searchable.',
     slug: 'read-and-check',
     title: 'Read and check a PDF - PDFkaro',
     description: 'Make a scan searchable, read a PDF, see what it holds, or compare the text of two PDFs. The files stay on your device and are not uploaded.',

@@ -3,7 +3,7 @@ import { test, expect } from './fixtures';
 
 const words = [
   'I started PDFkaro because I wanted one website that could do any job with a PDF, and I wanted it to be as simple as possible. "Karo" is Hindi for "do it".',
-  "It can't do every job yet. Today it can merge, split, compress, convert, sign and protect PDFs, and a few other things. The home page lists every tool.",
+  "It can't do every job yet. Today it can merge, split, compress, convert, sign and protect PDFs, and a few other things. The home page leads to every tool.",
   "The tools work in your browser, on your own device. Your files are not uploaded, and you don't need an account.",
   'The site is free to use, and it has no adverts today.',
 ];

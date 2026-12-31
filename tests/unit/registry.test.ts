@@ -2419,6 +2419,8 @@ describe('group hub pages', () => {
       for (const words of [group.title, group.description, group.sentence]) {
         if (words.trim() === '' || words.includes('!')) problems.push(`${group.name}: a hub word is empty or has an exclamation mark`);
       }
+      if (group.intro.trim() === '' || group.intro.length > 45 || !/[^.!]\.$/.test(group.intro) || group.intro.includes('!')) problems.push(`${group.name}: the few words on the home page are empty, over 45 characters, or not one plain sentence`);
+      if (deviceWords.test(group.intro)) problems.push(`${group.name}: the few words on the home page say where files go`);
       const claims = deviceWords.test([group.title, group.sentence, group.description].join(' '));
       if (claims && !group.claimsDevice) problems.push(`${group.name}: its words say where files go, but it does not declare claimsDevice`);
       if (group.claimsDevice) {
@@ -2492,6 +2494,16 @@ describe('group hub pages', () => {
       expect(groupProblems(withOrganise({ sentence: words, description: 'Organise.', claimsDevice: false }), tools), words).toContain(
         'Organise pages: its words say where files go, but it does not declare claimsDevice',
       );
+    }
+  });
+
+  it('fail, naming the group, for home page words that are empty, too long, shouted or about where files go', () => {
+    const shape = 'Organise pages: the few words on the home page are empty, over 45 characters, or not one plain sentence';
+    for (const intro of ['', '   ', 'Merge!', 'Merge and split', 'Merge, split, reorder, rotate, crop, resize and more.']) {
+      expect(groupProblems(withOrganise({ intro }), tools), intro).toContain(shape);
+    }
+    for (const intro of ['Merge in your browser.', 'Files stay on your device.', 'Nothing is uploaded.']) {
+      expect(groupProblems(withOrganise({ intro }), tools), intro).toContain('Organise pages: the few words on the home page say where files go');
     }
   });
 

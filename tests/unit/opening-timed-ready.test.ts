@@ -1,7 +1,7 @@
 // bound-object-streams, task 3.4 (design decision 9), readings that stay ready or ask for a password: B1 and P1 read as
 // before (UDICT4 is turned away, recorded), and an encrypted copy over its count asks for its password, each within
 // 1.5 × `main`'s path timed in the same run + the count's reference (the count alone, and the key call), under 10 s,
-// each the shortest of three rounds run back to back.
+// each the shortest of three rounds (fifteen for the encrypted copy) run back to back.
 
 import { describe, expect, it } from 'vitest';
 import { makeQpdf } from './stamp-helpers';
@@ -36,13 +36,15 @@ describe('readings that stay ready or ask for a password', { timeout: 600_000 },
   it.each(shapes)('%s: as before, within the same-run bound', async (name, make, kind) => {
     const file = await make();
     // `main`'s path, the count's reference (the count alone, and for an encrypted file the key call qpdf answers) and
-    // the reading, timed back to back in three rounds, the shortest of each kept: the encrypted copy reads in about
-    // 20 ms, where one slow run of one of the three is the whole margin.
+    // the reading, timed back to back in rounds, the shortest of each kept. Three rounds, and fifteen for the encrypted
+    // copy: it reads in about 20 ms, where one slow run is the whole margin (CI, 31 Dec 2026: 31.9 ms against 29.1).
+    // The bound is the same, and a reading that is really slower is slower in every round.
+    const rounds = kind === 'needs-password' ? 15 : 3;
     let before = { ms: Number.POSITIVE_INFINITY, kind: '' };
     let reference = Number.POSITIVE_INFINITY;
     let ms = Number.POSITIVE_INFINITY;
     let result: Awaited<ReturnType<typeof reading>>['result'] | undefined;
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < rounds; round++) {
       const main = await mainPath(file);
       if (main.ms < before.ms) before = main;
       reference = Math.min(reference, (await countAlone(file)) + (kind === 'needs-password' ? await keyCall(file) : 0));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Group, Tool, ToolWidgetWords } from '../../src/tools/registry';
-import { acceptsFor, allPages, findPage, groupOf, groupsWithItems, hubLink, hubPages, joinNames, nextStepItems, pageWords, relatedItems, repairLink, showsTool, toolsInBuild } from '../../src/tools/queries';
+import { acceptsFor, allPages, findPage, groupOf, groupsWithItems, homeGroups, hubLink, hubPages, joinNames, nextStepItems, pageWords, relatedItems, repairLink, showsTool, toolsInBuild } from '../../src/tools/queries';
 import { groups as registryGroups, tools as registryTools } from '../../src/tools/registry';
 import { sitemapPaths } from '../../src/tools/seo';
 
@@ -11,6 +11,7 @@ const group = (id: Group['id'], name: string, slug: Group['slug']): Group => ({
   title: `${name} - PDFkaro`,
   description: `${name} description.`,
   sentence: `${name} sentence.`,
+  intro: 'A few words.',
   claimsDevice: false,
 });
 
@@ -221,8 +222,14 @@ describe('hubPages', () => {
     expect(hubPages(groups, tools, tools, '/')[0]?.href).toBe('/make-smaller-and-fix');
   });
 
-  it('adds no address to the groups the home page lists', () => {
-    for (const each of groupsWithItems(groups, tools, '/')) expect(Object.keys(each).sort()).toEqual(['id', 'items', 'name']);
+  it('gives the home page the same groups and tools, each with its hub page\'s address and its few words, and no other hub words', () => {
+    const home = homeGroups(groups, tools, '/pdfkaro');
+    expect(home.map(({ id, name, items }) => ({ id, name, items }))).toEqual(groupsWithItems(groups, tools, '/pdfkaro'));
+    expect(home.map((each) => each.href)).toEqual(hubPages(groups, tools, tools, '/pdfkaro').map((hub) => hub.href));
+    for (const each of home) {
+      expect(each.intro).toBe('A few words.');
+      expect(Object.keys(each).sort()).toEqual(['href', 'id', 'intro', 'items', 'name']);
+    }
   });
 });
 

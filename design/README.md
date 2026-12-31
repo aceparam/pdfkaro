@@ -4,7 +4,7 @@ Static screens that show how PDFkaro pages should look and behave. Use them as a
 
 `SPEC.md` is the source of truth, then `openspec/specs/`. If a screen here differs from either, the spec wins and the screen should be fixed.
 
-**The owner's choice of 4 Dec 2026 wins over these screens' layout and colours.** The owner chose the "Tool workspace" look for every page; its mockup is saved in `chosen-2026-12-04/` (`home.html`, `tool-page.html` and their pictures, light mode only). The screens below are not redrawn: use them for each state's contents and words, and `chosen-2026-12-04/`, `src/styles/site.css` and `openspec/specs/look-and-feel/` for the frame, boxes and colours.
+**The owner's choice of 4 Dec 2026 wins over these screens' layout and colours.** The owner chose the "Tool workspace" look for every page; its mockup is saved in `chosen-2026-12-04/` (`home.html`, `tool-page.html` and their pictures, light mode only). The screens below are not redrawn: use them for each state's contents and words, and `chosen-2026-12-04/`, `src/styles/site.css` and `openspec/specs/look-and-feel/` for the frame, boxes and colours. For the home page, `chosen-2026-12-31/home-option-6.png` replaces that look's list of every tool: seven groups first, built four to a row. Its green, logo and search box are look B in `look-b-home.png` and `look-b-merge-pdf.png`, for every page.
 
 ## What is here
 
@@ -43,7 +43,7 @@ The state screens leave out the text below the tool. On the real page it stays w
 
 ## What is decided and what is not
 
-Decided by `SPEC.md` and followed here: one column of 44rem, system fonts, 17px text at 1.55 line height, the light colours, corners of 4px at most, underlined links, no icons, no images apart from page thumbnails, no motion apart from the progress bar, a header and footer of plain links.
+Decided by `SPEC.md` and followed here (the later choices named at the top win): one column of 44rem, system fonts, 17px text at 1.55 line height, the light colours, corners of 4px at most, underlined links, no icons, no images apart from page thumbnails, no motion apart from the progress bar, a header and footer of plain links.
 
 Everything below is proposed here. Some of it was decided on 10 Nov 2026; `CLAUDE.md`, under "Decisions the agent made for the owner", has the list and wins over this file. They were decided by the agent after the owner replied "answer yourself", and the owner can overturn them. In short: the dark colours, the `#5c5c5c` control edge and the column position are used; the white field fill, the dashed borders on placeholder boxes and the visible "2 tools match." line are not, and the screens have not been redrawn for those three. The rest is still waiting for the owner. Do not treat it as settled.
 

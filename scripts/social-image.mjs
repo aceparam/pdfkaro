@@ -36,6 +36,7 @@ const html = `<!doctype html>
 <style>
   html, body { margin: 0; width: 1200px; height: 630px; }
   body {
+    /* The grey from before the green look of 31 Dec 2026, which left this picture as it was. */
     background: #f4f5f7;
     color: #16181d;
     font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;

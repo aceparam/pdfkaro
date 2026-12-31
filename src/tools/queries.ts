@@ -106,6 +106,21 @@ export function hubPages(groups: Group[], published: Tool[], declared: Tool[], b
   });
 }
 
+/** A group as the home page shows it: its link, a few words, and the tools the filter box finds. */
+export type HomeGroup = GroupWithItems & {
+  /** The hub page's address under the base. */
+  href: string;
+  intro: string;
+};
+
+/** The home page's groups: the same groups, tools and order as `groupsWithItems`, each with its hub page's address and its few words. */
+export function homeGroups(groups: Group[], published: Tool[], base: string): HomeGroup[] {
+  return groupsWithItems(groups, published, base).map((shown) => {
+    const group = groups.find((each) => each.id === shown.id)!;
+    return { ...shown, href: hubLink(group, base).href, intro: group.intro };
+  });
+}
+
 /** The group a tool belongs to. Throws for a group that is not in the registry. */
 export function groupOf(groups: Group[], tool: Tool): Group {
   const group = groups.find((each) => each.id === tool.group);

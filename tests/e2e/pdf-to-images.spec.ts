@@ -219,9 +219,9 @@ test.describe('both pages', () => {
 
   test('the home page lists both under Convert from PDF', async ({ page }) => {
     await page.goto('/');
-    const group = page.locator('section, div').filter({ has: page.getByRole('heading', { name: 'Convert from PDF', exact: true }) }).last();
+    const group = page.locator('main section').filter({ has: page.getByRole('heading', { name: 'Convert from PDF', exact: true }) });
     for (const [name, path] of [['PDF to JPG', '/pdf-to-jpg'], ['PDF to PNG', '/pdf-to-png']]) {
-      await expect(group.getByRole('link', { name: name!, exact: true })).toHaveAttribute('href', path!);
+      await expect(group.locator('li a').getByText(name!, { exact: true })).toHaveAttribute('href', path!);
     }
   });
 });

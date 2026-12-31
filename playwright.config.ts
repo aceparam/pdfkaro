@@ -49,11 +49,13 @@ const allProjects = allHere
     ]
   : [];
 
-// Timing checks run last and alone: the published build's after every other project of both builds, then the full
-// build's. Each list names only projects present on this machine.
+// Timing checks run last and alone, one at a time (`workers: 1`; two beside each other slowed one past its limit on
+// GitHub's machine, PR #97): the published build's after every other project of both builds, then the full build's,
+// then the harness build's. A failure in an earlier project leaves the later timing checks unrun; the run is red either
+// way. To run one timing project by itself, add --no-deps. Each list names only projects present on this machine.
 const beforeTiming = ['phone', 'desktop', ...otherEngines.map((project) => project.name), ...allProjects.map((project) => project.name)];
 const allTiming = allHere
-  ? [{ name: 'all-performance', use: { baseURL: allOrigin, viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, grep: /@held/, dependencies: ['performance'], metadata: full }]
+  ? [{ name: 'all-performance', use: { baseURL: allOrigin, viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, grep: /@held/, dependencies: ['performance'], workers: 1, metadata: full }]
   : [];
 
 // The port the built site is served on: 4321 by default, which must equal the origin a build with no SITE_ORIGIN writes
@@ -75,8 +77,8 @@ const harnessProjects = harnessHere
       { name: 'harness-desktop', use: { baseURL: harnessOrigin, viewport: { width: 1280, height: 800 } }, testMatch: /harness\/placement(-kinds|-pictures)?\.spec\.ts/ },
       // The pointer and keyboard cases also in Firefox, as the policy checks are.
       ...(firefoxHere ? [{ name: 'harness-firefox', use: { ...devices['Desktop Firefox'], baseURL: harnessOrigin, viewport: { width: 1280, height: 800 } }, testMatch: /harness\/placement(-kinds|-pictures)?\.spec\.ts/, grep: /@pointer|@keyboard/ }] : []),
-      // The timing check, at phone size, once the others are done, as the main performance project.
-      { name: 'harness-performance', use: { baseURL: harnessOrigin, viewport: { width: 360, height: 740 }, hasTouch: true }, testMatch: /harness\/performance\.spec\.ts/, dependencies: ['harness-phone', 'harness-desktop'] },
+      // The timing check, at phone size, after the other builds' timing checks, so it runs alone too.
+      { name: 'harness-performance', use: { baseURL: harnessOrigin, viewport: { width: 360, height: 740 }, hasTouch: true }, testMatch: /harness\/performance\.spec\.ts/, dependencies: ['performance', ...(allHere ? ['all-performance'] : [])], workers: 1 },
     ]
   : [];
 
@@ -97,7 +99,7 @@ export default defineConfig({
     { name: 'phone', use: { viewport: { width: 360, height: 740 } }, grepInvert: [/@desktop/, ...heldTests], testIgnore: [...hostOnly, /performance\.spec\.ts/, /harness\//], metadata: published },
     { name: 'desktop', use: { viewport: { width: 1280, height: 800 } }, grepInvert: heldTests, testIgnore: [...hostOnly, /performance\.spec\.ts/, /harness\//], metadata: published },
     // Timing checks run last, at phone size, once the other projects are done, so no other browser competes for the machine.
-    { name: 'performance', use: { viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, grepInvert: heldTests, dependencies: beforeTiming, metadata: published },
+    { name: 'performance', use: { viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, grepInvert: heldTests, dependencies: [...beforeTiming, ...harnessProjects.map((project) => project.name).filter((name) => name !== 'harness-performance')], workers: 1, metadata: published },
     ...otherEngines,
     ...allProjects,
     ...allTiming,

@@ -15,6 +15,7 @@ const group = (id: Group['id'], name: string, slug: Group['slug']): Group => ({
   title: `${name} - PDFkaro`,
   description: `${name} description.`,
   sentence: `${name} sentence.`,
+  intro: 'A few words.',
   claimsDevice: false,
 });
 const groups: Group[] = [group('organise', 'Organise pages', 'organise-pages'), group('protect', 'Protect', 'protect'), group('read', 'Read and check', 'read-and-check')];
