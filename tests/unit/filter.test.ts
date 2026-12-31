@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { filterGroups, matchesPhrase, matchesWords, matchStatus } from '../../src/tools/filter';
-import { groupsWithItems, toolsInBuild } from '../../src/tools/queries';
+import { filterGroups, isSearching, matchesPhrase, matchesWords, matchStatus } from '../../src/tools/filter';
+import { groupsWithItems, homeGroups, toolsInBuild } from '../../src/tools/queries';
 import { groups as groupList, tools } from '../../src/tools/registry';
 
 const merge = { name: 'Merge PDF', summary: 'Combine several PDFs into one.' };
@@ -49,6 +49,28 @@ describe('matchesPhrase', () => {
     expect(matchesPhrase(merge, '.*')).toBe(false);
     expect(matchesPhrase(merge, '(')).toBe(false);
     expect(matchesPhrase({ name: 'A (b)', summary: '' }, '(b)')).toBe(true);
+  });
+});
+
+describe('isSearching', () => {
+  it('is false for nothing and for spaces alone', () => {
+    expect(['', '   ', '\t'].map(isSearching)).toEqual([false, false, false]);
+    expect(['a', ' a '].map(isSearching)).toEqual([true, true]);
+  });
+});
+
+describe("the words under each group's link on the home page", () => {
+  it('each find a tool of that group when typed', () => {
+    const joining = ['a', 'and', 'or', 'from', 'to', 'in', 'make'];
+    const all = homeGroups(groupList, toolsInBuild(tools, false), '/');
+    for (const group of all) {
+      const words = group.intro.toLowerCase().split(/[^a-z]+/).filter((word) => word && !joining.includes(word));
+      expect(words.length, group.name).toBeGreaterThan(2);
+      for (const word of words) {
+        const found = filterGroups(all, word).groups.find((each) => each.id === group.id)!.shown;
+        expect(found, `${group.name}: ${word}`).toBeGreaterThan(0);
+      }
+    }
   });
 });
 

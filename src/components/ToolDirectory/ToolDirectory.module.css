@@ -5,7 +5,7 @@
 /* The groups: boxes of one height in each row, four and then three on a wide screen. */
 .groups {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
   gap: 1.25rem;
   margin-top: 1.5rem;
 }
@@ -21,6 +21,12 @@
   margin: 0;
   font-size: 1.1875rem;
 }
+/* At least 44px tall for a thumb. The space comes out of the box's own, so nothing moves. */
+.heading a {
+  display: block;
+  margin: -0.625rem 0;
+  padding: 0.625rem 0;
+}
 /* The group's name at the top of its box, with a line under it, as the chosen look (4 Dec 2026) draws it. */
 .results .heading {
   padding-bottom: 0.625rem;
@@ -34,6 +40,14 @@
   content: '';
   position: absolute;
   inset: 0;
+}
+/* So the focus outline goes round the box: round the link alone it would cut through the words below. */
+.groups .heading a:focus-visible {
+  outline: none;
+}
+.groups .heading a:focus-visible::after {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
 }
 .intro {
   margin: 0.375rem 0 0;

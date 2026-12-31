@@ -19,7 +19,7 @@ export type Group = {
   id: GroupId;
   /** The group's link on the home page, and the h1 of its hub page. */
   name: string;
-  /** The few words under the group's link on the home page: what its published tools do, and nothing about where files go. */
+  /** The few words under the group's link on the home page: what its published tools do, and nothing about where files go. Never a held tool's job: there is no launch version. */
   intro: string;
   /** The hub page's address. Declared, not derived, so renaming a group never moves it. */
   slug: HubSlug;
@@ -687,7 +687,7 @@ export const groups: Group[] = [
   {
     id: 'protect',
     name: 'Protect',
-    intro: 'Passwords, redaction and certificates.',
+    intro: 'Add or remove a password, or redact.',
     slug: 'protect',
     // Metadata and blacking out added with Remove metadata (add-details-tools) and Redact PDF (add-picture-tools), signing with Sign with a certificate (add-certificate-signing), drafts for the owner.
     title: 'Protect a PDF or black out words - PDFkaro',
@@ -699,7 +699,7 @@ export const groups: Group[] = [
     // Published since release-tools. Drafts for the owner.
     id: 'read',
     name: 'Read and check',
-    intro: 'View, compare and make scans searchable.',
+    intro: 'View, compare, or make scans searchable.',
     slug: 'read-and-check',
     title: 'Read and check a PDF - PDFkaro',
     description: 'Make a scan searchable, read a PDF, see what it holds, or compare the text of two PDFs. The files stay on your device and are not uploaded.',

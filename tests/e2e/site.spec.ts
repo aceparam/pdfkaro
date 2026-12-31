@@ -293,7 +293,7 @@ test.describe('home page group headings', () => {
     await expect(page.locator('main h2')).toHaveText(hubs.map((hub) => hub.name));
     for (const hub of hubs) {
       const box = page.locator('main section', { has: page.getByRole('heading', { name: hub.name, exact: true }) });
-      await expect(box.locator('p')).toContainText(`${hub.items.length} tools`);
+      await expect(box.locator('p span')).toHaveText(`${hub.items.length} tools`);
     }
   });
 });

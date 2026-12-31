@@ -40,6 +40,8 @@ test.describe('home page', () => {
     await page.goto('/');
     const boxes = await page.locator('main section').evaluateAll((all) => all.map((each) => each.getBoundingClientRect()).map(({ top, height }) => ({ top: Math.round(top), height: Math.round(height) })));
     expect(boxes).toHaveLength(7);
+    const rows = [...new Set(boxes.map((each) => each.top))].map((top) => boxes.filter((each) => each.top === top).length);
+    expect(rows).toEqual(page.viewportSize()!.width >= 1000 ? [4, 3] : [1, 1, 1, 1, 1, 1, 1]);
     for (const each of boxes) for (const other of boxes) if (each.top === other.top) expect(each.height).toBe(other.height);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
@@ -123,6 +125,7 @@ test.describe('home page', () => {
     await expect(page.getByRole('link', { name: 'Remove a password' })).toBeVisible();
     await expect(page.locator('main li:visible')).toHaveCount(1);
     await expect(page.locator('main h2:visible')).toHaveText(['Protect']);
+    expect((await page.locator('main h2 a:visible').boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
     // A phrase found as typed finds no more than it did.
     await box.fill('pdf to jpg');
@@ -175,6 +178,9 @@ test.describe('home page', () => {
     await page.getByLabel(filterBox).fill('merge my payslip');
     await expect(page.getByRole('status')).toHaveText('No tools match. Try a shorter word.');
 
+    // Nor when tools are found.
+    await page.getByLabel(filterBox).fill('merge');
+    await expect(page.locator('main li:visible')).toHaveCount(1);
     expect(requests).toEqual([]);
     expect(page.url()).not.toContain('payslip');
     expect(await context.cookies()).toEqual([]);
@@ -190,6 +196,20 @@ test.describe('home page', () => {
       return { style: style.outlineStyle, width: style.outlineWidth };
     });
     expect(outline).toEqual({ style: 'solid', width: '2px' });
+  });
+
+  test('draws the focus outline round a group\'s whole box', async ({ page }) => {
+    await page.goto('/');
+    await page.getByLabel(filterBox).focus();
+    await page.keyboard.press('Tab');
+    const link = page.getByRole('link', { name: 'Organise pages' });
+    await expect(link).toBeFocused();
+    const outline = await link.evaluate((element) => {
+      const style = getComputedStyle(element, '::after');
+      return { style: style.outlineStyle, width: style.outlineWidth, height: parseFloat(style.height) };
+    });
+    expect(outline).toMatchObject({ style: 'solid', width: '2px' });
+    expect(outline.height).toBeGreaterThan(80);
   });
 
   test('draws the edge of the filter box dark enough to see', async ({ page }) => {
