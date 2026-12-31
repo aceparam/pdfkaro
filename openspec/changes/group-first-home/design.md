@@ -21,4 +21,4 @@ The hub pages already list each group's tools with their descriptions, and the h
 
 - One more press for a visitor who does not type. The owner was told.
 - Search engines may weigh hidden links less. The hub pages link to every tool in plain sight, and the sitemap lists them all.
-- The About page says "The home page lists every tool." It is the owner's text and is not changed here. The owner is asked for new words.
+- The About page said "The home page lists every tool." The owner approved "The home page leads to every tool." (31 Dec 2026), and it is changed here.
