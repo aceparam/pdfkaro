@@ -56,6 +56,7 @@ describe('list links under a sub-path', () => {
       title: 'Organise PDF pages - PDFkaro',
       description: 'Organise description.',
       sentence: 'Organise sentence.',
+      intro: 'A few words.',
       claimsDevice: false,
     },
   ];

@@ -6,6 +6,11 @@ export type Filterable = {
   summary: string;
 };
 
+/** True when something to look for has been typed. */
+export function isSearching(phrase: string): boolean {
+  return normalise(phrase) !== '';
+}
+
 function normalise(text: string): string {
   return text.trim().toLowerCase();
 }
@@ -82,7 +87,7 @@ export function filterGroups<Group extends { items: Filterable[] }>(
  * When nothing matches, the words also say what to try.
  */
 export function matchStatus(phrase: string, count: number): string {
-  if (normalise(phrase) === '') return '';
+  if (!isSearching(phrase)) return '';
   if (count === 0) return 'No tools match. Try a shorter word.';
   if (count === 1) return '1 tool matches.';
   return `${count} tools match.`;

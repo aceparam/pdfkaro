@@ -286,9 +286,15 @@ test.describe('the link from a tool page to its hub page', () => {
 });
 
 test.describe('home page group headings', () => {
-  test('hold no link, as before', async ({ page }) => {
+  test('each link to the group\'s hub page, with its few words and how many tools it has', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('h2 a')).toHaveCount(0);
+    const hubs = hubsIn(buildOf(test.info()));
+    expect(await page.locator('h2 a').evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual(hubs.map((hub) => `/${hub.slug}`));
+    await expect(page.locator('main h2')).toHaveText(hubs.map((hub) => hub.name));
+    for (const hub of hubs) {
+      const box = page.locator('main section', { has: page.getByRole('heading', { name: hub.name, exact: true }) });
+      await expect(box.locator('p')).toContainText(`${hub.items.length} tools`);
+    }
   });
 });
 
@@ -297,7 +303,7 @@ test.describe('page not found', () => {
     const response = await page.goto(notFoundPage);
     expect(response?.status()).toBe(404);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
-    await page.getByRole('link', { name: 'See the list of all tools' }).click();
+    await page.getByRole('link', { name: 'See all tools' }).click();
     await expect(page).toHaveURL('/');
   });
 });
@@ -346,7 +352,7 @@ test.describe('dark mode', () => {
 // (`toolsInBuild`, through toolsOf in pages.ts), never a fixed count.
 const siteWideSentence = 'On every tool page, a file that cannot be used when you choose it starts no job';
 
-/** The tool pages the home page lists, as addresses, in order. */
+/** The tool pages the home page holds, as addresses, in order: hidden until something is typed. */
 async function homeToolLinks(page: import('@playwright/test').Page): Promise<string[]> {
   await page.goto('/');
   return page.locator('main li a').evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));

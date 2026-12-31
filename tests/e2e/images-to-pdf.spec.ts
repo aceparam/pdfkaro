@@ -140,9 +140,9 @@ test.describe('the three pages', () => {
 
   test('the home page lists the three under Convert to PDF', async ({ page }) => {
     await page.goto('/');
-    const group = page.locator('section, div').filter({ has: page.getByRole('heading', { name: 'Convert to PDF', exact: true }) }).last();
+    const group = page.locator('main section').filter({ has: page.getByRole('heading', { name: 'Convert to PDF', exact: true }) });
     for (const [name, path] of [['JPG to PDF', '/jpg-to-pdf'], ['PNG to PDF', '/png-to-pdf'], ['Image to PDF', '/image-to-pdf']]) {
-      await expect(group.getByRole('link', { name: name!, exact: true })).toHaveAttribute('href', path!);
+      await expect(group.locator('li a').getByText(name!, { exact: true })).toHaveAttribute('href', path!);
     }
   });
 

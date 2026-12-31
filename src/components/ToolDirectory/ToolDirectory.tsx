@@ -1,6 +1,6 @@
 import { useInputValue } from '../../hooks/useInputValue';
-import { filterGroups, matchStatus } from '../../tools/filter';
-import type { GroupWithItems } from '../../tools/queries';
+import { filterGroups, isSearching, matchStatus } from '../../tools/filter';
+import type { HomeGroup } from '../../tools/queries';
 import { ToolList } from '../ToolList/ToolList';
 import styles from './ToolDirectory.module.css';
 
@@ -8,22 +8,24 @@ type Props = {
   /** The label of the filter box. */
   label: string;
   /** Groups to list, each with its tools. Groups with no tools should not be passed. */
-  groups: GroupWithItems[];
+  groups: HomeGroup[];
   /** The id of the filter input. Change it if two directories share a page. */
   inputId?: string;
 };
 
 /**
- * Every tool under its group heading, with a box that filters the list.
+ * The groups of tools, each a box that opens the group's own page, with a box to type in
+ * that lists the tools that match instead.
  *
- * The whole list is in the served HTML, so it works with no script. When the
- * script loads, typing hides the tools that do not match.
+ * The group links are plain links, so they work with no script. Every tool is in the
+ * served HTML too, hidden until something is typed.
  */
 export function ToolDirectory({ label, groups, inputId = 'tool-filter' }: Props) {
   const phrase = useInputValue(inputId);
 
   const { groups: filtered, count } = filterGroups(groups, phrase);
   const status = matchStatus(phrase, count);
+  const searching = isSearching(phrase);
 
   return (
     <div>
@@ -35,13 +37,19 @@ export function ToolDirectory({ label, groups, inputId = 'tool-filter' }: Props)
       <p role="status" className={count === 0 ? styles.none : 'visually-hidden'}>
         {status}
       </p>
-      {/* Each group is a white box; the boxes sit in a grid of up to three columns. A group the filter hides keeps
-          the hidden attribute, so the grid closes up. */}
-      <div className={styles.groups}>
+      {/* Each group is a white box in a grid. A group the filter hides keeps the hidden attribute, so the grid closes up. */}
+      <div className={searching ? styles.results : styles.groups}>
         {filtered.map((group) => (
           <section key={group.id} className="box" hidden={group.shown === 0}>
-            <h2 className={styles.heading}>{group.name}</h2>
-            <ToolList items={group.items} />
+            <h2 className={styles.heading}>
+              <a href={group.href}>{group.name}</a>
+            </h2>
+            <p className={styles.intro} hidden={searching}>
+              {group.intro} <span className={styles.count}>{group.items.length === 1 ? '1 tool' : `${group.items.length} tools`}</span>
+            </p>
+            <div hidden={!searching}>
+              <ToolList items={group.items} />
+            </div>
           </section>
         ))}
       </div>

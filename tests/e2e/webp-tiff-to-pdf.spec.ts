@@ -127,7 +127,7 @@ test.describe('the two pages', () => {
   test('no HEIC page is published, and the home page lists the two after Image to PDF', async ({ page, request }) => {
     expect((await request.get('/heic-to-pdf')).status()).toBe(404);
     await page.goto('/');
-    const links = await page.locator('a').allInnerTexts();
+    const links = await page.locator('main li a').allTextContents();
     expect(links.indexOf('WebP to PDF')).toBeGreaterThan(links.indexOf('Image to PDF'));
     expect(links.indexOf('TIFF to PDF')).toBeGreaterThan(links.indexOf('WebP to PDF'));
     expect(links).not.toContain('HEIC to PDF');

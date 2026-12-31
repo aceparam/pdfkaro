@@ -1,10 +1,10 @@
 ---
-// Home: the site name, one sentence, the filter box and every tool. Nothing else.
+// Home: the site name, one sentence, the filter box and the seven groups. Typing in the box lists the tools that match.
 import Base from '../layouts/Base.astro';
 import { ToolDirectory } from '../components/ToolDirectory/ToolDirectory';
 import { groups } from '../tools/registry';
 import { publishedTools } from '../tools/published';
-import { groupsWithItems } from '../tools/queries';
+import { homeGroups } from '../tools/queries';
 import { siteName, tagline } from '../site';
 
 // Draft wording for the owner to review.
@@ -16,5 +16,5 @@ const description =
 <Base path="/" title={title} description={description} layout="wide">
   <h1>{siteName}</h1>
   <p class="lede">{tagline}</p>
-  <ToolDirectory client:idle label="What do you need to do?" groups={groupsWithItems(groups, publishedTools, import.meta.env.BASE_URL)} />
+  <ToolDirectory client:idle label="What do you need to do?" groups={homeGroups(groups, publishedTools, import.meta.env.BASE_URL)} />
 </Base>

@@ -4,24 +4,54 @@ import { registryDescriptions, sitePages, toolPages } from './pages';
 const filterBox = 'What do you need to do?';
 
 test.describe('home page', () => {
-  // @launch: about the build with held tools left out, so not run on an upload that holds every tool.
-  test('lists every published tool as a link', { tag: '@launch' }, async ({ page }) => {
+  test('shows the groups, and no tool until something is typed', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('PDFkaro');
-    await expect(page.getByRole('heading', { level: 2, name: 'Organise pages' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Merge PDF' })).toHaveAttribute('href', '/merge-pdf');
-    await expect(page.getByRole('heading', { level: 2, name: 'Read and check' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Repair PDF' })).toHaveAttribute('href', '/repair-pdf');
-    // A held tool is not listed.
-    await expect(page.getByRole('link', { name: /Booklet|Pages per sheet/ })).toHaveCount(0);
+    await expect(page.locator('main h2:visible')).toHaveCount(7);
+    await expect(page.locator('main li:visible')).toHaveCount(0);
+    expect(await page.locator('main li').count()).toBeGreaterThan(40);
   });
 
-  test('lists the tools with JavaScript off', async ({ browser }) => {
+  // @launch: about the build with held tools left out, so not run on an upload that holds every tool.
+  test('finds a published tool and never a held one', { tag: '@launch' }, async ({ page }) => {
+    await page.goto('/');
+    const box = page.getByLabel(filterBox);
+    await box.fill('repair');
+    await expect(page.getByRole('link', { name: 'Repair PDF' })).toHaveAttribute('href', '/repair-pdf');
+    await box.fill('booklet');
+    await expect(page.getByRole('status')).toHaveText('No tools match. Try a shorter word.');
+    await expect(page.locator('main a').filter({ hasText: /Booklet|Pages per sheet/ })).toHaveCount(0);
+  });
+
+  test('a press anywhere in a group\'s box opens the page that lists its tools, and Back returns', async ({ page }) => {
+    await page.goto('/');
+    const box = page.locator('main section', { has: page.getByRole('heading', { name: 'Protect', exact: true }) });
+    const size = (await box.boundingBox())!;
+    expect(size.height).toBeGreaterThanOrEqual(44);
+    // The bottom right corner, away from every word.
+    await box.click({ position: { x: size.width - 12, y: size.height - 12 } });
+    await expect(page).toHaveURL('/protect');
+    await expect(page.getByRole('link', { name: 'Remove a password' })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('link', { name: 'Protect', exact: true })).toBeVisible();
+  });
+
+  test('the boxes in a row are one height, and nothing overflows sideways', async ({ page }) => {
+    await page.goto('/');
+    const boxes = await page.locator('main section').evaluateAll((all) => all.map((each) => each.getBoundingClientRect()).map(({ top, height }) => ({ top: Math.round(top), height: Math.round(height) })));
+    expect(boxes).toHaveLength(7);
+    for (const each of boxes) for (const other of boxes) if (each.top === other.top) expect(each.height).toBe(other.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test('reaches every tool with JavaScript off, through the groups', async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
     await page.goto('/');
-    await expect(page.getByRole('link', { name: 'Merge PDF' })).toBeVisible();
     await expect(page.getByLabel(filterBox)).toBeVisible();
+    await page.getByRole('link', { name: 'Organise pages' }).click();
+    await page.getByRole('link', { name: 'Merge PDF' }).click();
+    await expect(page).toHaveURL('/merge-pdf');
     await context.close();
   });
 
@@ -50,9 +80,15 @@ test.describe('home page', () => {
     expect(size?.width).toBeLessThanOrEqual(1);
     expect(size?.height).toBeLessThanOrEqual(1);
 
+    // The group's few words give way to its tools, and come back.
+    await expect(page.getByText('Merge, split, reorder, rotate and crop.')).toBeHidden();
     await box.fill('');
     await expect(status).toHaveText('');
-    await expect(merge).toBeVisible();
+    await expect(merge).toBeHidden();
+    await expect(page.getByText('Merge, split, reorder, rotate and crop.')).toBeVisible();
+    // Spaces alone are nothing to look for.
+    await box.fill('   ');
+    await expect(page.locator('main li:visible')).toHaveCount(0);
   });
 
   test('says so when nothing matches, and hides the empty group', async ({ page }) => {
@@ -94,7 +130,8 @@ test.describe('home page', () => {
     await expect(page.locator('main li:visible a')).toHaveText(['PDF to JPG']);
 
     await box.fill('');
-    await expect(page.locator('main li:visible')).toHaveCount(await page.locator('main li').count());
+    await expect(page.locator('main li:visible')).toHaveCount(0);
+    await expect(page.locator('main h2:visible')).toHaveCount(7);
   });
 
   test('ignores Enter', async ({ page }) => {
