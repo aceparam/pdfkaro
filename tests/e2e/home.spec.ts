@@ -51,10 +51,13 @@ test.describe('home page', () => {
     // A phone has no mouse.
     if (page.viewportSize()!.width < 1000) return;
     const group = page.locator('main section').first();
-    const colour = () => group.evaluate((element) => getComputedStyle(element).backgroundColor);
-    const before = await colour();
+    const look = () => group.evaluate((element) => ({ back: getComputedStyle(element).backgroundColor, edge: getComputedStyle(element).borderTopColor, line: getComputedStyle(element.querySelector('h2 a')!).textDecorationLine }));
+    const before = await look();
+    expect(before.line).toBe('none');
     await group.hover();
-    expect(await colour()).not.toBe(before);
+    const over = await look();
+    expect(over.back).not.toBe(before.back);
+    expect(over).toMatchObject({ edge: 'rgb(11, 107, 80)', line: 'underline' });
   });
 
   test('the boxes in a row are one height, and nothing overflows sideways', async ({ page }) => {
