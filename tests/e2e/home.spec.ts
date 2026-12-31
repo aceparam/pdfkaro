@@ -36,6 +36,27 @@ test.describe('home page', () => {
     await expect(page.getByRole('link', { name: 'Protect', exact: true })).toBeVisible();
   });
 
+  test('the empty box shows a whole example, and a group\'s box answers the mouse', async ({ page }) => {
+    await page.goto('/');
+    const box = page.getByLabel(filterBox);
+    await expect(box).toHaveAttribute('placeholder', 'For example: merge, compress, sign');
+    // The example's own width, measured as text in the same font, fits between the box's paddings.
+    const room = await box.evaluate((input: HTMLInputElement) => {
+      const style = getComputedStyle(input);
+      const context = document.createElement('canvas').getContext('2d')!;
+      context.font = `${style.fontSize} ${style.fontFamily}`;
+      return input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - context.measureText(input.placeholder).width;
+    });
+    expect(room).toBeGreaterThan(0);
+    // A phone has no mouse.
+    if (page.viewportSize()!.width < 1000) return;
+    const group = page.locator('main section').first();
+    const colour = () => group.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const before = await colour();
+    await group.hover();
+    expect(await colour()).not.toBe(before);
+  });
+
   test('the boxes in a row are one height, and nothing overflows sideways', async ({ page }) => {
     await page.goto('/');
     const boxes = await page.locator('main section').evaluateAll((all) => all.map((each) => each.getBoundingClientRect()).map(({ top, height }) => ({ top: Math.round(top), height: Math.round(height) })));

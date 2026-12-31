@@ -14,7 +14,9 @@ const description =
 ---
 
 <Base path="/" title={title} description={description} layout="wide">
-  <h1>{siteName}</h1>
-  <p class="lede">{tagline}</p>
-  <ToolDirectory client:idle label="What do you need to do?" groups={homeGroups(groups, publishedTools, import.meta.env.BASE_URL)} />
+  <div class="home">
+    <h1>{siteName}</h1>
+    <p class="lede">{tagline}</p>
+  </div>
+  <ToolDirectory client:idle label="What do you need to do?" example="For example: merge, compress, sign" groups={homeGroups(groups, publishedTools, import.meta.env.BASE_URL)} />
 </Base>

@@ -7,6 +7,8 @@ import styles from './ToolDirectory.module.css';
 type Props = {
   /** The label of the filter box. */
   label: string;
+  /** A few words to type, shown faintly in the empty box. The label never depends on them. */
+  example: string;
   /** Groups to list, each with its tools. Groups with no tools should not be passed. */
   groups: HomeGroup[];
   /** The id of the filter input. Change it if two directories share a page. */
@@ -20,7 +22,7 @@ type Props = {
  * The group links are plain links, so they work with no script. Every tool is in the
  * served HTML too, hidden until something is typed.
  */
-export function ToolDirectory({ label, groups, inputId = 'tool-filter' }: Props) {
+export function ToolDirectory({ label, example, groups, inputId = 'tool-filter' }: Props) {
   const phrase = useInputValue(inputId);
 
   const { groups: filtered, count } = filterGroups(groups, phrase);
@@ -29,9 +31,9 @@ export function ToolDirectory({ label, groups, inputId = 'tool-filter' }: Props)
 
   return (
     <div>
-      <div className="field field-short">
+      <div className={`field ${styles.search}`}>
         <label htmlFor={inputId}>{label}</label>
-        <input id={inputId} type="text" autoComplete="off" spellCheck={false} />
+        <input id={inputId} type="text" autoComplete="off" spellCheck={false} placeholder={example} />
       </div>
       {/* The count is for screen readers. The words for no match are shown to everyone. */}
       <p role="status" className={count === 0 ? styles.none : 'visually-hidden'}>

@@ -60,19 +60,25 @@ describe.each([
     });
   }
 
+  it('gives a group\'s box under the mouse at least 4.5 to 1 for its words and 3 to 1 for its edge', () => {
+    for (const key of ['--text', '--muted', '--link']) expect(ratio(palette[key], palette['--tint']), key).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(palette['--link'], palette['--bg'])).toBeGreaterThanOrEqual(3);
+  });
+
   it('gives the main button text at least 4.5 to 1', () => {
     expect(ratio(palette['--button-text'], palette['--button-bg'])).toBeGreaterThanOrEqual(4.5);
   });
 });
 
 describe('the light palette', () => {
-  it('is the owner’s chosen look of 4 Dec 2026, with the agent’s link and control edge', () => {
+  it('is the owner’s chosen look of 4 Dec 2026 in the green of 31 Dec 2026, with the agent’s control edge', () => {
     expect(light).toMatchObject({
-      '--bg': '#f4f5f7',
+      '--bg': '#f4f6f5',
       '--surface': '#ffffff',
       '--text': '#16181d',
       '--muted': '#5b6170',
-      '--link': '#0b4fa8',
+      '--link': '#0b6b50',
+      '--button-bg': '#0b6b50',
       '--line': '#dde0e5',
       '--control': '#6b7280',
     });

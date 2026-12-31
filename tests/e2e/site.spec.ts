@@ -203,9 +203,8 @@ test.describe('canonical tags', () => {
 });
 
 test.describe('the site icon', () => {
-  // The owner's "Blank icon file" (9 Dec 2026): every page links one icon of the site's own that draws nothing, so no
-  // browser asks for a missing /favicon.ico and SPEC.md's "Icons: none" holds.
-  test('every page, the 404 page included, links one same-site icon, a 16 by 16 ICO with every pixel see-through', async ({ page, request }) => {
+  // The logo (owner, 31 Dec 2026, look B), in place of the blank icon of 9 Dec 2026.
+  test('every page, the 404 page included, links one same-site icon, the green logo at 16 and 32 pixels', async ({ page, request }) => {
     const hrefs = new Set<string>();
     for (const path of ['/', ...sitePages, ...toolPagesIn('published').slice(0, 3), ...hubPages.slice(0, 1), notFoundPage]) {
       await page.goto(path);
@@ -219,11 +218,17 @@ test.describe('the site icon', () => {
     const response = await request.get([...hrefs][0]!);
     expect(response.status()).toBe(200);
     const bytes = await response.body();
-    // ICONDIR: reserved 0, type 1 (icon), one image of 16 by 16 at 32 bits; then its BITMAPINFOHEADER.
-    expect([bytes.readUInt16LE(0), bytes.readUInt16LE(2), bytes.readUInt16LE(4), bytes[6], bytes[7], bytes.readUInt16LE(12)]).toEqual([0, 1, 1, 16, 16, 32]);
-    const start = bytes.readUInt32LE(18) + 40;
-    const alphas = Array.from({ length: 256 }, (_, n) => bytes[start + n * 4 + 3]);
-    expect(new Set(alphas)).toEqual(new Set([0]));
+    // ICONDIR: reserved 0, type 1 (icon), two images; then each one's side, depth and place.
+    expect([bytes.readUInt16LE(0), bytes.readUInt16LE(2), bytes.readUInt16LE(4)]).toEqual([0, 1, 2]);
+    for (const [n, side] of [16, 32].entries()) {
+      const entry = 6 + 16 * n;
+      expect([bytes[entry], bytes[entry + 1], bytes.readUInt16LE(entry + 6)]).toEqual([side, side, 32]);
+      const start = bytes.readUInt32LE(entry + 12) + 40;
+      // Rows run from the bottom up, each pixel blue, green, red, alpha.
+      const pixel = (x: number, y: number) => [...bytes.subarray(start + ((side - 1 - y) * side + x) * 4).subarray(0, 4)];
+      expect(pixel(side / 2, side - 3), `${side}: the page`).toEqual([0x50, 0x6b, 0x0b, 255]);
+      expect(pixel(0, 0)[3], `${side}: the corner`).toBe(0);
+    }
   });
 });
 

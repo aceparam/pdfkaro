@@ -13,17 +13,18 @@
 :root {
   color-scheme: light dark;
 
-  /* The "Tool workspace" look, chosen by the owner on 4 Dec 2026 (design/chosen-2026-12-04/, CLAUDE.md).
-     Page background, boxes, text, secondary text and lines are the mockup's. */
-  --bg: #f4f5f7;
+  /* The "Tool workspace" look, chosen by the owner on 4 Dec 2026 (design/chosen-2026-12-04/, CLAUDE.md), with the
+     green of 31 Dec 2026 ("Build look B in green", design/chosen-2026-12-31/): links, the main button and the logo. */
+  --bg: #f4f6f5;
   /* Boxes and the header bar. */
   --surface: #ffffff;
   --text: #16181d;
   --muted: #5b6170;
-  /* Kept from before, not the mockup's #1a56c4: darker on white. Decided 4 Dec 2026, see CLAUDE.md. */
-  --link: #0b4fa8;
+  --link: #0b6b50;
+  /* A group's box on the home page while the mouse is over it. */
+  --tint: #f1f8f5;
   --line: #dde0e5;
-  --button-bg: #16181d;
+  --button-bg: #0b6b50;
   --button-text: #fff;
 
   /* Edge of inputs and secondary buttons. Darker than --line so the edge of a control can be seen:
@@ -42,14 +43,15 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* Dark palette. SPEC.md and the mockup give none. Decided 4 Dec 2026, see CLAUDE.md. */
+    /* Dark palette. SPEC.md and the pictures give none. Decided 4 and 31 Dec 2026, see CLAUDE.md. */
     --bg: #121316;
     --surface: #1c1e22;
     --text: #eceef1;
     --muted: #a3a8b3;
-    --link: #8ab4f0;
+    --link: #7fcfae;
+    --tint: #1c2724;
     --line: #30333a;
-    --button-bg: #eceef1;
+    --button-bg: #7fcfae;
     --button-text: #121316;
     --control: #8b919c;
   }
@@ -85,7 +87,7 @@ body {
   }
 }
 
-/* A white box with a thin edge. No shadow, and it never changes on hover. */
+/* A white box with a thin edge. No shadow. Only a group's box on the home page, a link, changes on hover. */
 .box {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -148,6 +150,14 @@ p {
 .lede {
   margin-bottom: 1.75rem;
 }
+/* The top of the home page. */
+.home h1 {
+  font-size: 2.625rem;
+}
+.home .lede {
+  font-size: 1.1875rem;
+  color: var(--muted);
+}
 .muted {
   color: var(--muted);
 }
@@ -159,7 +169,8 @@ p {
   }
 }
 
-/* Links are always underlined. */
+/* Links are underlined. The site name in the header and the group names on the home page are not: they stand alone,
+   bold, in a place of their own (owner, 31 Dec 2026). */
 
 a {
   color: var(--link);
