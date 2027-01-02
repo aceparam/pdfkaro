@@ -136,6 +136,14 @@ describe('crafted files', () => {
   const number = '<w:p><w:fldSimple w:instr="PAGE"/></w:p>';
   const pages = (count: number) => '<w:p><w:r><w:t>a</w:t><w:br w:type="page"/></w:r></w:p>'.repeat(count);
   const header = (inside: string) => ({ 'word/header1.xml': (text: string) => text.replace(/(<w:hdr[^>]*>).*<\/w:hdr>/s, (_, open: string) => `${open}${inside}</w:hdr>`) });
+  const frame = '<a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm>';
+  /** One slide shown many times, over a layout of this. */
+  const slides = (count: number, layout: string) => changed('slides.pptx', { 'ppt/presentation.xml': (text) => text.replace(/<p:sldIdLst>.*<\/p:sldIdLst>/s, `<p:sldIdLst>${'<p:sldId id="256" r:id="rId2"/>'.repeat(count)}</p:sldIdLst>`), 'ppt/slideLayouts/slideLayout1.xml': (text) => text.replace('</p:spTree>', () => `${layout}</p:spTree>`) });
+  /** Many shapes on a slide that take their look from one of the layout's. */
+  const shapes = (count: number, kind: string, look: string) => {
+    const shape = (name: string, own: string) => `<p:${name}><p:nvSpPr><p:cNvPr id="9" name="x"/><p:cNvSpPr/><p:nvPr><p:ph type="pic" idx="77"/></p:nvPr></p:nvSpPr><p:spPr>${own}</p:spPr></p:${name}>`;
+    return changed('slides.pptx', { 'ppt/slideLayouts/slideLayout1.xml': (text) => text.replace('</p:spTree>', () => `${shape('sp', frame + look)}</p:spTree>`), 'ppt/slides/slide1.xml': (text) => text.replace('</p:spTree>', () => `${shape(kind, '').repeat(count)}</p:spTree>`) });
+  };
   const files: [string, ToPdf, Record<string, unknown>, (n: number) => Uint8Array][] = [
     ['many paragraphs', word, {}, (n) => doc(p.repeat(200_000 * n))],
     ['many runs in one paragraph', word, {}, (n) => doc(`<w:p>${'<w:r><w:t>a b </w:t></w:r>'.repeat(200_000 * n)}</w:p>`)],
@@ -163,6 +171,11 @@ describe('crafted files', () => {
     ['a numbered header of unseen signs', word, {}, (n) => doc(pages(500 * n), header(`${number}<w:p><w:r><w:t>${'\u200b'.repeat(500_000)}</w:t></w:r></w:p>`))],
     ['a header of many empty paragraphs', word, {}, (n) => doc(pages(2_000 * n), header('<w:p/>'.repeat(100_000)))],
     ['a table under a master with much else in it', powerpoint, {}, (n) => changed('slides.pptx', { 'ppt/slideMasters/slideMaster1.xml': (text) => text.replace('</p:sldMaster>', `<p:txStyles><p:otherStyle>${'<a:z/>'.repeat(100_000)}</p:otherStyle></p:txStyles></p:sldMaster>`), 'ppt/slides/slide1.xml': (text) => text.replace('</p:spTree>', () => `<p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="7315200" cy="914400"/></p:xfrm><a:graphic><a:graphicData><a:tbl><a:tblPr/><a:tblGrid>${'<a:gridCol w="1000"/>'.repeat(10)}</a:tblGrid>${`<a:tr h="100">${'<a:tc><a:txBody><a:p/></a:txBody></a:tc>'.repeat(10)}</a:tr>`.repeat(200 * n)}</a:tbl></a:graphicData></a:graphic></p:graphicFrame></p:spTree>`) })],
+    ['a numbered header of hidden signs', word, {}, (n) => doc(pages(20 * n), header(`${number}<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>${'\uf041'.repeat(5_000_000)}</w:t></w:r></w:p>`))],
+    ['a layout of much that is not drawn, on many slides', powerpoint, {}, (n) => slides(1_000 * n, '<p:x/>'.repeat(300_000))],
+    ['a layout of many empty runs, on many slides', powerpoint, {}, (n) => slides(150 * n, `<p:sp><p:spPr>${frame}</p:spPr><p:txBody><a:p>${'<a:r/>'.repeat(300_000)}</a:p></p:txBody></p:sp>`)],
+    ['a colour changed many times, taken by many shapes', powerpoint, {}, (n) => shapes(500 * n, 'sp', `<a:solidFill><a:srgbClr val="2F6FB0">${'<a:shade val="99999"/>'.repeat(200_000)}</a:srgbClr></a:solidFill>`)],
+    ['an outline of many steps, taken by many shapes', powerpoint, {}, (n) => shapes(500 * n, 'cxnSp', `<a:custGeom><a:pathLst><a:path w="1" h="1">${'<a:moveTo><a:pt x="0" y="0"/></a:moveTo>'.repeat(49_000)}</a:path></a:pathLst></a:custGeom>`)],
     ['line ends in set-out text', web, a4, (n) => utf8(`<pre>a${'\n'.repeat(5_000_000 * n)}b</pre>`)],
     ['a very long address for every link', web, a4, (n) => utf8(`<base href="http://e.com/${'a'.repeat(60_000)}/">${'<a href="x">a</a>'.repeat(25_000 * n)}`)],
     ['a number format that turns back', excel, {}, (n) => changed('workbook.xlsx', { 'xl/styles.xml': (text) => text.replace('d mmm yyyy', `${'#,'.repeat(2_000 * n)}${'0'.repeat(2_000 * n)}x`) })],

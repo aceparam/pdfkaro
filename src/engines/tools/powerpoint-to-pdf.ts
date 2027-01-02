@@ -8,7 +8,7 @@ import { cropOf, drawingColour, emu, familyOf, inspectOffice, listNumber, openOf
 import { PdfWriter, safeLink, type TextStyle } from '../pdf-draw';
 import { fillOf, lineOf, outline, paint, wordsBox, type Box, type Fill, type Line } from '../slide-shapes';
 import { maxColumns, stack, type Block, type Cell, type Edges, type Inline, type Paragraph, type Row, type Table } from '../text-flow';
-import { child, childAt, childrenOf, contentOf, numberOf, under, XmlTooLarge, type XmlNode } from '../xml';
+import { child, childAt, childrenOf, contentOf, numberOf, sizeOf, under, XmlTooLarge, type XmlNode } from '../xml';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */
 export const loads: EngineModule['loads'] = { read: ['fflate'], job: ['fflate', 'pdflib'] };
@@ -27,11 +27,15 @@ const marked = (value: string | undefined) => value === '1' || value === 'true';
 const clean = <T extends object>(look: T): T => Object.fromEntries(Object.entries(look).filter(([, value]) => value !== undefined)) as T;
 
 /** One of the three places a slide's look comes from, its parts found once. */
+/** What going through an element of a layout or master again counts for, in letters. */
+const readCost = 2;
+
 class Sheet {
   readonly root: XmlNode | undefined;
   readonly tree: XmlNode | undefined;
   private readonly byIndex = new Map<string, XmlNode>();
   private readonly byKind = new Map<string, XmlNode>();
+  private whole: number | undefined;
   constructor(
     readonly part: string,
     root: XmlNode | undefined,
@@ -44,6 +48,10 @@ class Sheet {
       if (place.index !== undefined && !this.byIndex.has(place.index)) this.byIndex.set(place.index, node);
       if (!this.byKind.has(place.kind)) this.byKind.set(place.kind, node);
     }
+  }
+  /** How much there is to read in it, for each slide that uses it. */
+  get size(): number {
+    return (this.whole ??= sizeOf(this.root));
   }
   /** The placeholder a slide's one takes its look from: by its number on a layout, by its kind on a master. */
   like(place: { kind: string; index?: string | undefined } | undefined): XmlNode | undefined {
@@ -326,7 +334,7 @@ async function drawAll(nodes: readonly XmlNode[], sheet: { part: string; slide: 
       const crop = cropOf(fill);
       writer.turned(cx, cy, at.degrees, at.flipX, at.flipY, () => {
         if (picture) writer.seeThrough(clear, () => writer.image(crop ? { ...picture, crop } : picture, box.x, box.y, box.width, box.height));
-        if (line) paint(writer, outline(own, box), box, undefined, line);
+        if (line) paint(writer, outline(writer, own, box), box, undefined, line);
       });
       continue;
     }
@@ -337,7 +345,7 @@ async function drawAll(nodes: readonly XmlNode[], sheet: { part: string; slide: 
     if (node.name === 'cxnSp' || fill || line || picture) {
       writer.turned(cx, cy, at.degrees, at.flipX, at.flipY, () => {
         if (picture) writer.image(picture, box.x, box.y, box.width, box.height);
-        paint(writer, outline(geometry, box), box, node.name === 'cxnSp' ? undefined : fill, line);
+        paint(writer, outline(writer, geometry, box), box, node.name === 'cxnSp' ? undefined : fill, line);
       });
     }
     const body = child(node, 'txBody');
@@ -493,6 +501,8 @@ export function makeRun(most?: number): Engine<Record<string, unknown>> {
             if (++shapes > maxShapes) throw new XmlTooLarge();
           },
         };
+        // Both are gone through again for every slide, shown or not.
+        writer.charge((layout.size + master.size) * readCost);
         writer.page(width, height);
         await drawBack([slide, layout, master], scene, width, height);
         const same: Turn = (box) => box;

@@ -217,6 +217,23 @@ export function child(node: XmlNode | undefined, name: string): XmlNode | undefi
 const firsts = new WeakMap<XmlNode, { size: number; names: Map<string, XmlNode> }>();
 export const childAt = (node: XmlNode | undefined, ...names: string[]): XmlNode | undefined => names.reduce<XmlNode | undefined>((at, name) => child(at, name), node);
 export const childrenOf = (node: XmlNode | undefined, name: string): XmlNode[] => node?.children.filter((each) => each.name === name) ?? [];
+/**
+ * The first children of a small element: a fill, a colour or a shape's settings holds a handful. A look is worked out again
+ * for every shape and paragraph that takes it, so what a crafted one holds past these is passed over.
+ */
+export const few = (node: XmlNode | undefined): readonly XmlNode[] => (node && node.children.length > 64 ? node.children.slice(0, 64) : (node?.children ?? []));
+/** How much there is to an element and all in it: elements, attributes and letters, for work done again on each use. */
+export function sizeOf(node: XmlNode | undefined): number {
+  if (!node) return 0;
+  let size = 0;
+  const waiting = [node];
+  while (waiting.length > 0) {
+    const each = waiting.pop()!;
+    size += 1 + Object.keys(each.attributes).length + each.text.length;
+    for (const inner of each.children) waiting.push(inner);
+  }
+  return size;
+}
 /** An attribute as a finite number, or undefined. */
 export function numberOf(value: string | undefined): number | undefined {
   if (value === undefined || value.length > 32 || !/^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*$/.test(value)) return undefined;

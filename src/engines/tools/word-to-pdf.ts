@@ -233,7 +233,7 @@ class Reader {
     for (const each of contentOf(node)) {
       switch (each.name) {
         case 't':
-          say(plainSigns(each.text, look.font));
+          if (!look.hidden) say(plainSigns(each.text, look.font));
           break;
         case 'tab':
         case 'ptab':
@@ -534,7 +534,7 @@ export function makeRun(most?: number): Engine<Record<string, unknown>> {
         let numbered = false;
         let size = 0;
         for (const node of under(root)) {
-          size++;
+          size += 1 + Object.keys(node.attributes).length + node.text.length / readCost;
           if (pictureNames.has(node.name)) {
             const picture = pictureId(node);
             if (picture !== undefined && found.size < maxPictures) found.add(picture);

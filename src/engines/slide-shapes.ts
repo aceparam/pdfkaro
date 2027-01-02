@@ -3,12 +3,14 @@
 
 import { drawingColour, emu, type Theme } from './ooxml';
 import type { PdfWriter } from './pdf-draw';
-import { child, childrenOf, numberOf, XmlTooLarge, type XmlNode } from './xml';
+import { child, childrenOf, few, numberOf, XmlTooLarge, type XmlNode } from './xml';
 
 export type Box = { x: number; y: number; width: number; height: number };
 export type Path = { steps: number[][]; closed: boolean };
 /** Most points in one drawn shape. */
 const maxPoints = 50_000;
+/** What a step of an outline counts for, in letters. */
+const stepCost = 4;
 
 const round = 0.5523;
 function ellipse({ x, y, width, height }: Box): number[][] {
@@ -41,13 +43,13 @@ const corners: Readonly<Record<string, readonly (readonly [number, number])[]>> 
 };
 
 /** The outline of a shape in its box, from its `prstGeom` or `custGeom`. */
-export function outline(properties: XmlNode | undefined, box: Box): Path[] {
+export function outline(writer: PdfWriter, properties: XmlNode | undefined, box: Box): Path[] {
   const { x, y, width, height } = box;
   const own = child(properties, 'custGeom');
-  if (own) return drawn(own, box);
+  if (own) return drawn(writer, own, box);
   const preset = child(properties, 'prstGeom');
   const name = preset?.attributes.prst ?? 'rect';
-  const guides = childrenOf(child(preset, 'avLst'), 'gd');
+  const guides = few(child(preset, 'avLst')).filter((each) => each.name === 'gd');
   const guide = (names: string[], other: number) => {
     const found = guides.find((each) => names.includes(each.attributes.name ?? ''))?.attributes.fmla;
     return Math.max(0, Math.min(1, (numberOf(found?.replace(/^val /, '')) ?? other) / 100_000));
@@ -175,17 +177,21 @@ function back(steps: number[][]): number[][] {
   return out;
 }
 
-function drawn(own: XmlNode, { x, y, width, height }: Box): Path[] {
+function drawn(writer: PdfWriter, own: XmlNode, { x, y, width, height }: Box): Path[] {
   const paths: Path[] = [];
   let points = 0;
-  for (const path of childrenOf(child(own, 'pathLst'), 'path')) {
+  const list = child(own, 'pathLst');
+  // Every shape that takes this outline from its layout draws it again.
+  writer.charge(list?.children.length ?? 0);
+  for (const path of childrenOf(list, 'path')) {
+    writer.charge(path.children.length * stepCost);
     const [wide, tall] = [numberOf(path.attributes.w) || 0, numberOf(path.attributes.h) || 0];
     const [sx, sy] = [wide > 0 ? width / wide : 1 / 12_700, tall > 0 ? height / tall : 1 / 12_700];
     let now: Path | undefined;
     for (const step of path.children) {
       if (++points > maxPoints) throw new XmlTooLarge();
       // Places written as formulas are not worked out: the shape keeps the points it gives as numbers.
-      const places = childrenOf(step, 'pt').map((each) => [x + (numberOf(each.attributes.x) ?? 0) * sx, y + (numberOf(each.attributes.y) ?? 0) * sy] as const);
+      const places = few(step).filter((each) => each.name === 'pt').map((each) => [x + (numberOf(each.attributes.x) ?? 0) * sx, y + (numberOf(each.attributes.y) ?? 0) * sy] as const);
       const last = now?.steps.at(-1)?.slice(-2) as [number, number] | undefined;
       if (step.name === 'moveTo' && places[0]) paths.push((now = { steps: [[...places[0]]], closed: false }));
       else if (!now || !last) continue;
@@ -218,13 +224,13 @@ type Colours = { theme: Theme; map: ReadonlyMap<string, string> };
 
 /** What a shape or page is filled with: nothing for no fill or a picture, which its own code draws. */
 export function fillOf(holder: XmlNode | undefined, colours: Colours, own?: string, group?: Fill): Fill | 'none' | undefined {
-  for (const each of holder?.children ?? []) {
+  for (const each of few(holder)) {
     if (each.name === 'noFill') return 'none';
     if (each.name === 'grpFill') return group ?? 'none';
     if (each.name === 'solidFill') return drawingColour(each, colours.theme, colours.map, own) ?? 'none';
     if (each.name === 'pattFill') return drawingColour(child(each, 'bgClr'), colours.theme, colours.map, own) ?? 'none';
     if (each.name === 'gradFill') {
-      const stops = childrenOf(child(each, 'gsLst'), 'gs').slice(0, 100).map((stop) => ({ at: numberOf(stop.attributes.pos) ?? 0, colour: drawingColour(stop, colours.theme, colours.map, own) })).sort((a, b) => a.at - b.at);
+      const stops = few(child(each, 'gsLst')).filter((stop) => stop.name === 'gs').map((stop) => ({ at: numberOf(stop.attributes.pos) ?? 0, colour: drawingColour(stop, colours.theme, colours.map, own) })).sort((a, b) => a.at - b.at);
       const [first, last] = [stops[0]?.colour, stops.at(-1)?.colour];
       if (!first || !last) return 'none';
       const angle = (((numberOf(child(each, 'lin')?.attributes.ang) ?? 5_400_000) / 60_000) % 360 + 360) % 360;

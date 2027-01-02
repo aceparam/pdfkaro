@@ -5,7 +5,7 @@
 import type { Crop, Family, PdfWriter, PlacedPicture } from './pdf-draw';
 import { FileDamaged } from './picture';
 import type { EngineTools, InspectOutcome } from './types';
-import { child, childrenOf, numberOf, readTree, readXml, XmlBudget, XmlDamaged, xmlText, XmlTooLarge, maxTreeNodes, type XmlNode } from './xml';
+import { child, childrenOf, few, numberOf, readTree, readXml, XmlBudget, XmlDamaged, xmlText, XmlTooLarge, maxTreeNodes, type XmlNode } from './xml';
 import { maxPictureBytes, ZipDamaged, ZipFile, ZipTooLarge } from './zip-read';
 import type { Fflate } from './zlib';
 import { OutputTooLarge } from '../widget/zip-limits';
@@ -42,6 +42,8 @@ export class OfficeFile {
   readonly budget = new XmlBudget();
   private readonly trees = new XmlBudget(maxTreeNodes);
   private readonly relations = new Map<string, ReadonlyMap<string, Relation>>();
+  /** The first inside part of each kind a part names. */
+  private readonly kinds = new Map<string, Map<string, string>>();
   constructor(
     readonly zip: ZipFile,
     readonly main: string,
@@ -78,8 +80,13 @@ export class OfficeFile {
 
   /** The part of a kind a part links to, such as its styles. */
   linked(part: string, kind: string): string | undefined {
-    for (const link of this.links(part).values()) if (link.kind === kind && !link.external) return link.target;
-    return undefined;
+    let found = this.kinds.get(part);
+    if (!found) {
+      found = new Map();
+      for (const link of this.links(part).values()) if (!link.external && !found.has(link.kind)) found.set(link.kind, link.target);
+      this.kinds.set(part, found);
+    }
+    return found.get(kind);
   }
 
   /** The inside picture a link names, put into the PDF once. Outside pictures are never fetched: they are left out. */
@@ -241,7 +248,7 @@ export const paler = (colour: string, share: number): string => joined(parts(col
 
 /** A drawing's colour element as six hexadecimal digits; `map` names which theme colour each text and background name is. */
 export function drawingColour(holder: XmlNode | undefined, theme: Theme, map?: ReadonlyMap<string, string>, own?: string): { colour: string; clear: number } | undefined {
-  const node = holder?.children.find((each) => /^(?:srgbClr|schemeClr|sysClr|prstClr|scrgbClr|hslClr)$/.test(each.name));
+  const node = few(holder).find((each) => /^(?:srgbClr|schemeClr|sysClr|prstClr|scrgbClr|hslClr)$/.test(each.name));
   if (!node) return undefined;
   const value = node.attributes.val ?? '';
   let colour: string | undefined;
@@ -253,7 +260,7 @@ export function drawingColour(holder: XmlNode | undefined, theme: Theme, map?: R
   if (!colour || !/^[0-9a-f]{6}$/i.test(colour)) return undefined;
   let clear = 0;
   let values = parts(colour);
-  for (const change of node.children) {
+  for (const change of few(node)) {
     const share = (numberOf(change.attributes.val) ?? 100_000) / 100_000;
     if (change.name === 'alpha') clear = 1 - share;
     else if (change.name === 'shade') values = values.map((part) => bent(straight(part) * share)) as typeof values;
