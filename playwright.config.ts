@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { defineConfig, devices, firefox } from '@playwright/test';
+import { defineConfig, devices, firefox, type Project } from '@playwright/test';
 import { allToolsOrigin } from './src/site';
 
 // The Content Security Policy checks (csp.spec.ts) also run in Firefox. This project has no grepInvert, so
@@ -52,7 +52,8 @@ const allProjects = allHere
 // Timing checks run last and alone, one at a time (`workers: 1`; two beside each other slowed one past its limit on
 // GitHub's machine, PR #97): the published build's after every other project of both builds, then the full build's,
 // then the harness build's. A failure in an earlier project leaves the later timing checks unrun; the run is red either
-// way. To run one timing project by itself, add --no-deps. Each list names only projects present on this machine.
+// way. In CI they run on a machine of their own (E2E_PART, below), whatever the other tests give. To run one timing
+// project by itself, add --no-deps. Each list names only projects present on this machine.
 const beforeTiming = ['phone', 'desktop', ...otherEngines.map((project) => project.name), ...allProjects.map((project) => project.name)];
 const allTiming = allHere
   ? [{ name: 'all-performance', use: { baseURL: allOrigin, viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, grep: /@held/, dependencies: ['performance'], workers: 1, metadata: full }]
@@ -82,6 +83,29 @@ const harnessProjects = harnessHere
     ]
   : [];
 
+// CI runs the tests in parts, each on a machine of its own (.github/workflows/ci.yml). With no E2E_PART every test runs.
+//   requests  uniform-requests.spec.ts alone: about a quarter of the whole time (run 225)
+//   pages     every other test but the timing checks
+//   timing    the timing checks, still one at a time and in the same order, with nothing else on the machine
+// The first two are cut by one pattern, so a test is always in exactly one part; scripts/check-ci-parts.mjs checks it.
+const part = process.env.E2E_PART;
+if (part !== undefined && !['requests', 'pages', 'timing'].includes(part)) throw new Error(`E2E_PART must be unset, "requests", "pages" or "timing", not "${part}".`);
+if (part !== undefined && onCloudflare) throw new Error('E2E_PART does not go with E2E_HOST: the upload is tested in one run.');
+const requestsSpec = /uniform-requests\.spec\.ts$/;
+const notRequestsSpec = /^(?!.*uniform-requests\.spec\.ts$)/;
+
+function inPart(projects: Project[]): Project[] {
+  if (part === undefined) return projects;
+  // The timing projects are the ones that wait for others.
+  const timing = projects.filter((project) => project.dependencies);
+  if (part === 'timing') {
+    const names = timing.map((project) => project.name);
+    return timing.map((project) => ({ ...project, dependencies: project.dependencies!.filter((name) => names.includes(name)) }));
+  }
+  const leftOut = part === 'requests' ? notRequestsSpec : requestsSpec;
+  return projects.filter((project) => !project.dependencies).map((project) => ({ ...project, testIgnore: [project.testIgnore ?? []].flat().concat(leftOut) }));
+}
+
 // End-to-end tests run against the built site, at a phone width and a desktop width.
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -94,7 +118,7 @@ export default defineConfig({
     baseURL: origin,
     trace: 'off',
   },
-  projects: [
+  projects: inPart([
     // Tests tagged @desktop need a mouse or need to run only once.
     { name: 'phone', use: { viewport: { width: 360, height: 740 } }, grepInvert: [/@desktop/, ...heldTests], testIgnore: [...hostOnly, /performance\.spec\.ts/, /harness\//], metadata: published },
     { name: 'desktop', use: { viewport: { width: 1280, height: 800 } }, grepInvert: heldTests, testIgnore: [...hostOnly, /performance\.spec\.ts/, /harness\//], metadata: published },
@@ -104,7 +128,7 @@ export default defineConfig({
     ...allProjects,
     ...allTiming,
     ...harnessProjects,
-  ],
+  ]),
   // Every run starts its own servers and never reuses one already listening: a dev server on the same port serves other
   // files, and another run's server stops when that run ends, which failed tests that fetch files late (thumbnails,
   // engines) at random (PR #35). A port in use stops the run at once (`strictPort` in astro.config.mjs), so only one

@@ -26,8 +26,8 @@ export default defineConfig({
         },
       },
       // bound-png-embedding's timed tests (design decision 10) and bound-object-streams' (design decision 9): each holds a job to a ceiling in seconds, so they run one
-      // file at a time after the rest of the suite (`npm test`), never beside other heavy files, whose load is not the
-      // engine's time. The ceilings are unchanged.
+      // file at a time after the rest of the suite (`npm test`), or in CI on machines of their own, never beside
+      // other heavy files, whose load is not the engine's time. The ceilings are unchanged.
       {
         extends: true,
         define: { __PDFKARO_HARNESS__: 'true', __PDFKARO_ALL_TOOLS__: 'false', __PDFKARO_HOST__: '"github"' },
