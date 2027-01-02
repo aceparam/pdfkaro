@@ -341,6 +341,16 @@ describe(`the Privacy page, ${draft.label}`, () => {
   });
 
   describe('words guard', () => {
+    itWhere('word-to-pdf')('says what the converters to and from Office files fetch, keep and leave out, by their pages’ names', () => {
+      for (const sentence of [
+        'Word to PDF, Excel to PDF, PowerPoint to PDF and Web page to PDF make the PDF in the page and its worker, and your file is not sent anywhere.',
+        'They open no address in the file: a linked picture is not fetched, and a saved web page is read as text and not opened as a page.',
+        'PDF to Word, PDF to Excel and PDF to PowerPoint make the new file in the page and its workers, and neither your PDF nor its words are sent anywhere.',
+        'A file’s setting that forbids copying text is not followed.',
+      ]) expect(pageText.replace(/\s+/g, ' ')).toContain(sentence);
+      for (const id of ['word-to-pdf', 'excel-to-pdf', 'powerpoint-to-pdf', 'web-page-to-pdf', 'pdf-to-word', 'pdf-to-excel', 'pdf-to-powerpoint']) expect(pageText).toContain(registryTools.find((tool) => tool.id === id)!.pages[0]!.name);
+    });
+
     it('makes no absolute claim', () => {
       const absolute = /100\s*%|\bnever\b|\bsecure(ly)?\b|\bguarantee|\bsafe(ly)?\b|\bprivate\b|\bcompletely\b|\btotally\b|\babsolutely\b|\balways\b|military|bank-grade|\banonymous/i;
       expect(pageText.match(absolute)?.[0] ?? null).toBeNull();
@@ -562,7 +572,7 @@ describe(`the Privacy page, ${draft.label}`, () => {
 
     it('says a next step shows only when a job gave one file, never for a zip, text or no new file', () => {
       expect(nextParagraph()).toContain('Under the result of a job that gave one file, some tools link to other tools.');
-      expect(nextParagraph()).toContain(shows('pdf-to-text') ? 'No link is shown for a zip, a text file or a job that gave no new file.' : 'No link is shown for a zip or a job that gave no new file.');
+      expect(nextParagraph()).toContain(shows('pdf-to-word') ? 'No link is shown for a zip, a text file, a Word, Excel or PowerPoint file or a job that gave no new file.' : shows('pdf-to-text') ? 'No link is shown for a zip, a text file or a job that gave no new file.' : 'No link is shown for a zip or a job that gave no new file.');
     });
 
     it('says one file on Split PDF means one page', () => {
@@ -574,6 +584,11 @@ describe(`the Privacy page, ${draft.label}`, () => {
       expect(nextParagraph()).toContain('On the Compress PDF to 100 KB, 200 KB, 500 KB, 1 MB and 2 MB pages the links show whether or not the file reached that size, so following one says nothing about that.');
       const target = registryTools.find((tool) => tool.id === 'compress-to-target')!;
       expect(target.pages.map((page) => page.name)).toEqual(['Compress PDF to 100 KB', 'Compress PDF to 200 KB', 'Compress PDF to 500 KB', 'Compress PDF to 1 MB', 'Compress PDF to 2 MB']);
+    });
+
+    itWhere('word-to-pdf')('says a link on the Office and web page converters means the file held something to convert', () => {
+      const names = ['word-to-pdf', 'excel-to-pdf', 'powerpoint-to-pdf', 'web-page-to-pdf'].map((id) => registryTools.find((tool) => tool.id === id)!.pages[0]!.name);
+      expect(nextParagraph()).toContain(`On ${names.slice(0, 3).join(', ')} and ${names[3]}, it means your file held something to convert.`);
     });
 
     itWhere('text-to-pdf')('says a link on the Text to PDF and Markdown to PDF pages means the file had words that could be written', () => {
