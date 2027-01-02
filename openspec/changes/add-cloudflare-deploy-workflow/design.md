@@ -1,0 +1,20 @@
+# Design
+
+1. **One trigger.** `workflow_dispatch` only. GitHub offers that on any branch, so the first job fails on any ref but `refs/heads/main`, the deploy job repeats the condition, and the environment should allow `main` only.
+2. **The same commit.** `ci.yml` is called as a reusable workflow, which checks out the run's own commit; the build checks out `github.sha`. A push to `main` during a run changes neither.
+3. **A build of its own.** `npm run build:cloudflare` with `SITE_ORIGIN=https://pdfkaro.org` and no argument. That command already refuses `PDFKARO_ALL_TOOLS`, `SITE_BASE` and the harness, and its search check refuses a held tool's page. The GitHub Pages preview's files are never used.
+4. **The token is kept from the repo's code.** The build job installs packages and runs scripts, and has no secret. The deploy job has the secrets, no checkout, no repo code and no GitHub permission. The folder passes between them as an artifact, whose contents are public anyway.
+5. **Missing or wrong settings stop it.** Before the upload the deploy job checks both secrets, then reads the project and checks that its production branch is `main` and that it has `pdfkaro.org`. The secrets belong to an environment, so they cannot be read before the deploy job without asking a required reviewer twice. So a missing one is found after CI; "Re-run failed jobs" then starts from there. One token permission, Cloudflare Pages Edit, covers both the read and the upload: the API reference for `GET /accounts/{account_id}/pages/projects/{project_name}` accepts any one of Pages Metadata Read, Pages Read and Pages Write (read 2 Jan 2027).
+6. **Pinned.** Every action in the deploy job is pinned to a commit, as one could change what the step with the token runs: `cloudflare/wrangler-action` v4.1.3 (MIT or Apache-2.0), and GitHub's two. Wrangler is 4.177.0 (MIT or Apache-2.0, released 22 Dec 2026, 9.5 MB unpacked before its own dependencies). It runs on the runner only, so page weight does not change; the owner asked for this action. Some of Wrangler's indirect dependencies have open ranges and install with the token present, so `NPM_CONFIG_BEFORE` stops npm taking anything published after 23 Dec 2026. That setting is read from npm's documentation and first tried in the first run. The other jobs, which hold no secret, keep `@v4`.
+7. **No live check in the workflow.** `check:live` fails on the domain until the owner changes two Cloudflare settings, so it would turn good releases red. `DEPLOY.md` has it as a step by hand.
+8. **Public logs.** After a refused token Wrangler prints the account's name, which GitHub does not hide and which is often made from an email address. `WRANGLER_LOG: error` keeps it out and still shows the error. Wrangler's usage reports are off, as Astro's and OpenSpec's are.
+9. **CI runs again.** A commit on `main` has usually passed CI twice already, and this adds about an hour and three quarters. The owner asked for it, and it ties the release to its own checks.
+10. **Still Pages.** `add-cloudflare-pages-target` chose Pages over Workers partly to avoid Wrangler and a token. Both are used now; Pages stays because the owner asked for the existing project.
+11. **A guard test.** `tests/unit/deploy-workflow.test.ts` reads the workflow as text and fails on another trigger, a secret outside the deploy job, a checkout in that job, a movable action tag there, or another branch or project.
+
+## Risks
+
+- Anyone who can write to `main`, which is unprotected, can start this workflow, or add another that reads the environment's token on a push. The workflow's own checks cannot stop that; the environment's branch rule and required reviewer do, so `DEPLOY.md` makes both setup steps. The owner sets them.
+- An old run started again publishes its old commit. `DEPLOY.md` says so.
+- If Wrangler fails after Cloudflare took the files, the run is red and the site is new. `DEPLOY.md` says to look first.
+- Hostile files, page weight and WebAssembly loading: not touched.
