@@ -1,6 +1,6 @@
 // Shared by the opening count's timed tests (bound-object-streams, task 3.4, design decision 9): best-of timings, the
 // same-run references the bounds are judged against, and a line for each result in the file named by
-// OPENING_TIMED_LOG, when set, so the figures can be recorded.
+// OPENING_TIMED_LOG, or in the run's log when it is `console`, so the figures can be recorded.
 
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -69,10 +69,14 @@ export async function qpdfOpening(file: Uint8Array): Promise<number> {
   return (await best(() => plainCopy(withoutCount, file, undefined), 1)).ms;
 }
 
-/** One line of figures, written to OPENING_TIMED_LOG when it is set. */
+/** One line of figures, written to OPENING_TIMED_LOG when it is set; `console` prints it in the run's log, unrounded. */
 export function record(name: string, figures: Record<string, number | string>): void {
   const file = process.env.OPENING_TIMED_LOG;
   if (!file) return;
+  if (file === 'console') {
+    console.log(`opening-timed ${JSON.stringify({ name, ...figures })}`);
+    return;
+  }
   appendFileSync(file, `${name}\t${Object.entries(figures).map(([key, value]) => `${key}=${typeof value === 'number' ? Math.round(value) : value}`).join('\t')}\n`);
 }
 
