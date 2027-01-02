@@ -165,6 +165,7 @@ export class PdfWriter {
   private readonly measured = new Map<string, number>();
   private readonly drawn = new Map<string, Drawn | undefined>();
   private readonly coloured = new Set<string>();
+  private readonly actions = new Map<string, PdfLib.PDFRef>();
   private readonly placed = new Map<string, Promise<PlacedPicture | undefined>>();
   private blank: PdfLib.PDFRef | undefined;
   private at: Open | undefined;
@@ -526,7 +527,14 @@ export class PdfWriter {
     const { context } = this.doc;
     const { notes, height: tall } = this.now;
     const box = [x, tall - y - height, x + width, tall - y].map((value) => Number(short(value)));
-    notes.push(context.register(context.obj({ Type: 'Annot', Subtype: 'Link', Rect: box, Border: [0, 0, 0], A: { Type: 'Action', S: 'URI', URI: this.lib.PDFHexString.of(hexOf(address)) } })));
+    // An address is written once, however many places open it.
+    let action = this.actions.get(address);
+    if (!action) {
+      this.count(address.length * 4);
+      action = context.register(context.obj({ Type: 'Action', S: 'URI', URI: this.lib.PDFHexString.of(hexOf(address)) }));
+      this.actions.set(address, action);
+    }
+    notes.push(context.register(context.obj({ Type: 'Annot', Subtype: 'Link', Rect: box, Border: [0, 0, 0], A: action })));
   }
 
   /**
