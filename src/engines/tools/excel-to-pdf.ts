@@ -355,7 +355,7 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
         const edge = before ? columnX((merges.get(`${row.row} ${before.column}`)?.right ?? before.column) + 1) : 0;
         const words = { from: Math.max(from, join ? x : edge), to: Math.min(from + wide + 2, join ? end : next === undefined ? Infinity : columnX(next)) };
         if (join || cell.through || words.from < x || words.to > end) cell.words = words;
-        if (!join && words.to > end) furthest = Math.max(furthest, words.to);
+        if (!join && (cell.through || words.to > end)) furthest = Math.max(furthest, words.to);
         if (!join && words.from < x) nearest = Math.min(nearest, words.from);
       }
       next = cell.column;

@@ -118,6 +118,8 @@ describe('Excel sheets', () => {
     expect((await made(`<row r="1">${cell('Q1', 2, title)}</row>${numbers}`)).holding).toEqual([1, 2]);
     // Centred over the empty cells after it, without joining them.
     expect((await made(`<row r="1">${cell('A1', 3, title)}${'<c s="3"/>'.repeat(43)}</row>${numbers}`)).holding).toEqual([2]);
+    // The same where the sheet's numbers end long before the title's place.
+    expect((await made(`<row r="1">${cell('A1', 3, title)}${'<c s="3"/>'.repeat(39)}</row><row r="2">${'<c><v>7</v></c>'.repeat(5)}</row>`)).holding).not.toEqual([]);
   });
 
   it('shows right-aligned words whole when they begin before the first column used', async () => {
