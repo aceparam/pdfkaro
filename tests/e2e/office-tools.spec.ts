@@ -105,7 +105,8 @@ test.describe('files turned away', () => {
       await picker(page).setInputFiles([each.file]);
       await expect(page.getByRole('heading', { name: each.heading })).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText(each.advice).first()).toBeVisible();
-      await expect(page.getByRole('button', { name: toPdf })).toHaveAttribute('aria-disabled', 'true');
+      // As on every one-file tool, a file turned away leaves no main button to press.
+      await expect(page.getByRole('button', { name: toPdf })).toHaveCount(0);
       await noSidewaysScroll(page);
     });
   }
@@ -113,7 +114,7 @@ test.describe('files turned away', () => {
   test('/word-to-pdf: a file of another kind is refused by its first bytes', heldTag('word-to-pdf'), async ({ page }) => {
     await open(page, '/word-to-pdf');
     await picker(page).setInputFiles([given('renamed.docx', 'text.pdf')]);
-    await expect(page.getByRole('heading', { name: /^renamed\.docx is not a Word document/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('renamed.docx is not a Word document, so it was not added.')).toBeVisible({ timeout: 30_000 });
   });
 
   test('/pdf-to-word: a scan gives no file, with a sentence, and a damaged PDF is named', heldTag('pdf-to-word'), async ({ page }) => {

@@ -23,8 +23,8 @@
 ## 4. Site
 
 - [x] 4.1 Registry entries (held), page texts, Privacy draft
-- [ ] 4.2 Shared test lists, `check:worker`, `weigh`, the requests and no-upload tests
-- [ ] 4.3 End-to-end tests and screenshots at 360px and 1280px
+- [x] 4.2 Shared test lists, `check:worker`, `weigh`, the requests and no-upload tests
+- [x] 4.3 End-to-end tests and screenshots at 360px and 1280px
 
 ## 5. Finish
 

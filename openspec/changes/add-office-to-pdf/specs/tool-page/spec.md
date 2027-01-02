@@ -2,7 +2,7 @@
 
 ### Requirement: An Office file is turned away with its reason
 
-A file in an older format or with a password, of another Office kind, with too much inside, or a Safari web archive SHALL be named with a sentence saying which and what to do, and SHALL hold the main button. The sentence SHALL give no number. (SPEC.md: Tool page anatomy, states)
+A file in an older format or with a password, of another Office kind, with too much inside, or a Safari web archive SHALL be named with a sentence saying which and what to do, and SHALL leave no main button to press. The sentence SHALL give no number. (SPEC.md: Tool page anatomy, states)
 
 #### Scenario: An old Word file
 

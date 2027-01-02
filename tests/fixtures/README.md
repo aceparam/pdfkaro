@@ -35,6 +35,17 @@ The encrypted files (`password.pdf`, `restricted.pdf`, `compress-password.pdf`) 
 | `fill-kinds.pdf` | For Fill a form (`make.mjs` section 21): page 1 holds one-line text fields (with a tooltip, `Your full name`, holding `SECRET-VALUE-old name`; `line1` under a parent `address`; `/MaxLen 9`; with no name or tooltip; holding a Hindi value, drawn as a placeholder; one field with a box on each page; one with no drawing of its own; one in a Helvetica with a Mac Roman base encoding dictionary, which takes plain letters; one in a Helvetica with `/StandardEncoding`, which takes plain letters without `'` and `` ` ``); two fields sharing one drawing; a field whose drawing has no `/Tx` part and shows `SECRET-OLD`; a field whose box holds its own value `SECRET-WIDGET`; a field drawing a picture, and one drawing an inline picture, outside its text part; a check box; a radio group with `/Opt` words (`Small`, `Large`) and one named by its states (`Red`, `Dark#20blue`); a drop-down (`India`, `France`, `Peru`), one with a 200-character choice, and one whose stored and shown words differ; a list box; several-line, letter-box, centred, right-aligned, password, rich-text, subset-font and read-only fields; a field with a keystroke script; a signed signature field (`SECRET-SIGNER`, `SECRET-CERTIFICATE`); a push button that submits the form; a hidden field holding `SECRET-HIDDEN`; a link, a note, a bookmark and an attached file. Page 2 is turned a quarter, with a required field whose tooltip is `Email address`. `SECRET-NAME-full` is the first field's own name | 2 |
 | `fill-xfa.pdf` | For Fill a form: one ordinary text field, `answer`, holding `Old answer`, in a form also made with XFA, whose data holds `SECRET-XFA` | 1 |
 
+### Office files and a saved web page
+
+`make-office.mjs` makes the files in `office/` by hand, part by part, with no other program: `node tests/fixtures/make-office.mjs`. Two runs give the same bytes. Each holds English, Hindi, Telugu, Arabic and Chinese, a table, a link and a photo with its own details. Each also holds words starting `SECRET` in every place a program does not show or print, and addresses on other sites and on this one; none of them may reach a PDF, and nothing may ask for an address.
+
+| File | What it hides |
+| --- | --- |
+| `office/document.docx` | Hidden and deleted words, a comment, the author and title, a layout prompt, a picture kept on another site. Two pages |
+| `office/workbook.xlsx` | A hidden sheet, row and column, a formula's text, a comment, the author |
+| `office/slides.pptx` | A hidden slide, speaker notes, a layout prompt, the author |
+| `office/page.html`, `office/page.mhtml` | Scripts, hidden elements, comments, pictures, frames and style sheets by address. The second carries its picture inside it |
+
 ### For Compress PDF
 
 `make.mjs` makes these too, in section 15. Pictures go in by hand, as image streams with exactly the dictionary each case needs.
