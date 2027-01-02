@@ -130,6 +130,8 @@ jobs:
       - name: Install
         run: npm ci
       - name: Timed unit tests, one file at a time
+        env:
+          OPENING_TIMED_LOG: console
         run: npx vitest run --project timed --shard=${{ matrix.shard }}
 
   # The end-to-end tests, in the parts playwright.config.ts names (E2E_PART). Each job makes the three builds it serves,

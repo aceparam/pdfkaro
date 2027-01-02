@@ -69,10 +69,14 @@ export async function qpdfOpening(file: Uint8Array): Promise<number> {
   return (await best(() => plainCopy(withoutCount, file, undefined), 1)).ms;
 }
 
-/** One line of figures, written to OPENING_TIMED_LOG when it is set. */
+/** One line of figures, written to OPENING_TIMED_LOG when it is set; `console` prints it in the run's log, unrounded. */
 export function record(name: string, figures: Record<string, number | string>): void {
   const file = process.env.OPENING_TIMED_LOG;
   if (!file) return;
+  if (file === 'console') {
+    console.log(`opening-timed ${JSON.stringify({ name, ...figures })}`);
+    return;
+  }
   appendFileSync(file, `${name}\t${Object.entries(figures).map(([key, value]) => `${key}=${typeof value === 'number' ? Math.round(value) : value}`).join('\t')}\n`);
 }
 
