@@ -230,8 +230,9 @@ export function fillOf(holder: XmlNode | undefined, colours: Colours, own?: stri
     if (each.name === 'solidFill') return drawingColour(each, colours.theme, colours.map, own) ?? 'none';
     if (each.name === 'pattFill') return drawingColour(child(each, 'bgClr'), colours.theme, colours.map, own) ?? 'none';
     if (each.name === 'gradFill') {
-      const stops = few(child(each, 'gsLst')).filter((stop) => stop.name === 'gs').map((stop) => ({ at: numberOf(stop.attributes.pos) ?? 0, colour: drawingColour(stop, colours.theme, colours.map, own) })).sort((a, b) => a.at - b.at);
-      const [first, last] = [stops[0]?.colour, stops.at(-1)?.colour];
+      const stops = few(child(each, 'gsLst')).filter((stop) => stop.name === 'gs').map((stop) => ({ at: numberOf(stop.attributes.pos) ?? 0, stop })).sort((a, b) => a.at - b.at);
+      // Only the two ends are drawn, so only their colours are worked out.
+      const [first, last] = [stops[0], stops.at(-1)].map((each) => drawingColour(each?.stop, colours.theme, colours.map, own));
       if (!first || !last) return 'none';
       const angle = (((numberOf(child(each, 'lin')?.attributes.ang) ?? 5_400_000) / 60_000) % 360 + 360) % 360;
       const down = (angle > 45 && angle < 135) || (angle > 225 && angle < 315);

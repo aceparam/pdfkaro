@@ -144,6 +144,17 @@ describe('crafted files', () => {
     const shape = (name: string, own: string) => `<p:${name}><p:nvSpPr><p:cNvPr id="9" name="x"/><p:cNvSpPr/><p:nvPr><p:ph type="pic" idx="77"/></p:nvPr></p:nvSpPr><p:spPr>${own}</p:spPr></p:${name}>`;
     return changed('slides.pptx', { 'ppt/slideLayouts/slideLayout1.xml': (text) => text.replace('</p:spTree>', () => `${shape('sp', frame + look)}</p:spTree>`), 'ppt/slides/slide1.xml': (text) => text.replace('</p:spTree>', () => `${shape(kind, '').repeat(count)}</p:spTree>`) });
   };
+  /** A workbook of this many sheets, each its own part, with these defined names. */
+  const books = (count: number, names: string) => changed('workbook.xlsx', {
+    'xl/_rels/workbook.xml.rels': (text) => text.replace('</Relationships>', () => `${Array.from({ length: count }, (_, at) => `<Relationship Id="q${at}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/z${at}.xml"/>`).join('')}</Relationships>`),
+    'xl/workbook.xml': (text) => text.replace(/<sheets>.*<\/sheets>/s, () => `<sheets>${Array.from({ length: count }, (_, at) => `<sheet name="S" sheetId="${at + 1}" r:id="q${at}"/>`).join('')}</sheets><definedNames>${names}</definedNames>`),
+    ...Object.fromEntries(Array.from({ length: count }, (_, at) => [`xl/worksheets/z${at}.xml`, '<worksheet><sheetData><row><c><v>1</v></c></row></sheetData></worksheet>'])),
+  });
+  /** Many shapes on a slide whose words' size share comes from one of the layout's. */
+  const longSetting = (count: number, share: string) => {
+    const shape = (own: string, words: string) => `<p:sp><p:nvSpPr><p:cNvPr id="9" name="x"/><p:cNvSpPr/><p:nvPr><p:ph type="pic" idx="77"/></p:nvPr></p:nvSpPr><p:spPr>${own}</p:spPr><p:txBody>${words}</p:txBody></p:sp>`;
+    return changed('slides.pptx', { 'ppt/slideLayouts/slideLayout1.xml': (text) => text.replace('</p:spTree>', () => `${shape(frame, `<a:bodyPr><a:normAutofit fontScale="${share}"/></a:bodyPr>`)}</p:spTree>`), 'ppt/slides/slide1.xml': (text) => text.replace('</p:spTree>', () => `${shape('', '<a:p><a:r><a:t>a</a:t></a:r></a:p>').repeat(count)}</p:spTree>`) });
+  };
   const files: [string, ToPdf, Record<string, unknown>, (n: number) => Uint8Array][] = [
     ['many paragraphs', word, {}, (n) => doc(p.repeat(200_000 * n))],
     ['many runs in one paragraph', word, {}, (n) => doc(`<w:p>${'<w:r><w:t>a b </w:t></w:r>'.repeat(200_000 * n)}</w:p>`)],
@@ -176,6 +187,10 @@ describe('crafted files', () => {
     ['a layout of many empty runs, on many slides', powerpoint, {}, (n) => slides(150 * n, `<p:sp><p:spPr>${frame}</p:spPr><p:txBody><a:p>${'<a:r/>'.repeat(300_000)}</a:p></p:txBody></p:sp>`)],
     ['a colour changed many times, taken by many shapes', powerpoint, {}, (n) => shapes(500 * n, 'sp', `<a:solidFill><a:srgbClr val="2F6FB0">${'<a:shade val="99999"/>'.repeat(200_000)}</a:srgbClr></a:solidFill>`)],
     ['an outline of many steps, taken by many shapes', powerpoint, {}, (n) => shapes(500 * n, 'cxnSp', `<a:custGeom><a:pathLst><a:path w="1" h="1">${'<a:moveTo><a:pt x="0" y="0"/></a:moveTo>'.repeat(49_000)}</a:path></a:pathLst></a:custGeom>`)],
+    ['many kinds of header, taken over by many sections', word, {}, (n) => doc(Array.from({ length: 1_000 * n }, (_, at) => `<w:p><w:pPr><w:sectPr>${at > 0 ? '' : Array.from({ length: 100_000 }, (_, kind) => `<w:headerReference w:type="t${kind}" r:id="rId3"/>`).join('')}</w:sectPr></w:pPr></w:p>`).join(''))],
+    ['many defined names, on many sheets', excel, {}, (n) => books(500 * n, '<definedName name="ABCDEFGHIJKLMNOPQRSTUVWXYZ"/>'.repeat(300_000))],
+    ['a graded fill of many changed colours, taken by many shapes', powerpoint, {}, (n) => shapes(10_000 * n, 'sp', `<a:gradFill><a:gsLst>${`<a:gs pos="1"><a:srgbClr val="2F6FB0">${'<a:shade val="99999"/>'.repeat(64)}</a:srgbClr></a:gs>`.repeat(64)}</a:gsLst></a:gradFill>`)],
+    ['a very long setting, taken by many shapes', powerpoint, {}, (n) => longSetting(10_000 * n, `${'9'.repeat(40_000_000)}%`)],
     ['line ends in set-out text', web, a4, (n) => utf8(`<pre>a${'\n'.repeat(5_000_000 * n)}b</pre>`)],
     ['a very long address for every link', web, a4, (n) => utf8(`<base href="http://e.com/${'a'.repeat(60_000)}/">${'<a href="x">a</a>'.repeat(25_000 * n)}`)],
     ['a number format that turns back', excel, {}, (n) => changed('workbook.xlsx', { 'xl/styles.xml': (text) => text.replace('d mmm yyyy', `${'#,'.repeat(2_000 * n)}${'0'.repeat(2_000 * n)}x`) })],

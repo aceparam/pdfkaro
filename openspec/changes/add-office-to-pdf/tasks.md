@@ -19,7 +19,7 @@
 
 - [x] 3.1 `tests/fixtures/make-office.mjs`: a document, a workbook, slides and a saved page in both kinds, each with Hindi, Telugu, Arabic and Chinese, a link, a photo with its own details, and `SECRET` words in every hidden place
 - [x] 3.2 Each: words kept, no `SECRET` in any string or stream, `qpdf --check`, the same bytes twice, old, other, damaged and too-large files
-- [x] 3.3 43 crafted shapes at n and 2n
+- [x] 3.3 47 crafted shapes at n and 2n
 
 ## 4. Site
 

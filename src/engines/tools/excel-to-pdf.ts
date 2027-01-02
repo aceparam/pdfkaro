@@ -122,7 +122,13 @@ export function makeRun(most?: number): Engine<Record<string, unknown>> {
 
       const writer = await PdfWriter.open(tools, file.length, most);
       const sheets = childrenOf(child(book, 'sheets'), 'sheet').slice(0, maxSheets);
-      const names = childrenOf(child(book, 'definedNames'), 'definedName');
+      /** The print areas and titles, by kind and sheet: gone through once, however many sheets ask. */
+      const names = new Map<string, string>();
+      for (const each of childrenOf(child(book, 'definedNames'), 'definedName')) {
+        const { name = '', localSheetId } = each.attributes;
+        const key = name.length > 20 ? '' : `${name.toLowerCase()} ${Number(localSheetId)}`;
+        if (key.startsWith('_xlnm.print_') && !names.has(key)) names.set(key, each.text);
+      }
       let cells = 0;
       let any = false;
       const shown = sheets.map((sheet, index) => ({ sheet, index })).filter(({ sheet }) => !/hidden/i.test(sheet.attributes.state ?? ''));
@@ -136,7 +142,7 @@ export function makeRun(most?: number): Engine<Record<string, unknown>> {
         taken.add(link.target);
         const text = office.text(link.target);
         if (text === undefined) continue;
-        const defined = (name: string) => names.find((each) => each.attributes.name?.toLowerCase() === `_xlnm.${name}` && Number(each.attributes.localSheetId) === index)?.text ?? '';
+        const defined = (name: string) => names.get(`_xlnm.${name} ${index}`) ?? '';
         const made = await readSheet(text, { office, writer, theme, looks, strings, part: link.target, name: (sheet.attributes.name ?? '').slice(0, maxSheetName), areas: areasOf(defined('print_area')), titles: areasOf(defined('print_titles')), room: () => maxCells - cells });
         cells += made.count;
         if (made.rows.every((row) => row.cells.every((cell) => cell.text.trim() === '')) && made.marks.length === 0) continue;

@@ -35,7 +35,11 @@ function sectionOf(node: XmlNode | undefined, before: Section | undefined): Sect
   const side = (value: number | undefined, full: number) => held(value === undefined ? undefined : Math.abs(value), 72, 0, (full - 72 > 0 ? full - 72 : 0) / 2);
   const parts = new Map(before?.parts ?? []);
   for (const name of ['headerReference', 'footerReference'] as const) {
-    for (const each of childrenOf(node, name)) if (each.attributes['r:id'] !== undefined) parts.set(`${name[0]} ${each.attributes.type ?? 'default'}`, each.attributes['r:id']);
+    for (const each of childrenOf(node, name)) {
+      // Only the three kinds there are: every section after this one takes them over.
+      const kind = each.attributes.type ?? 'default';
+      if (each.attributes['r:id'] !== undefined && /^(?:default|first|even)$/.test(kind)) parts.set(`${name[0]} ${kind}`, each.attributes['r:id']);
+    }
   }
   const start = numberOf(child(node, 'pgNumType')?.attributes.start);
   return {

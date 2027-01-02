@@ -29,6 +29,8 @@ export type XmlEvents = { open(name: string, attributes: Attributes): void; clos
 /** The deepest elements may be nested, the most attributes one may have, and the most elements and attributes a job reads as they come. */
 export const maxXmlDepth = 256;
 export const maxAttributes = 256;
+/** The most letters kept of one attribute. */
+export const maxAttributeText = 8192;
 export const maxXmlNodes = 12_000_000;
 /** The most a job keeps as trees, which take about 300 bytes each. */
 export const maxTreeNodes = 1_000_000;
@@ -149,7 +151,8 @@ export function readXml(text: string, events: XmlEvents, budget: XmlBudget): voi
       if (sign !== '"' && sign !== "'") throw new XmlDamaged();
       const stop = text.indexOf(sign, quote + 1);
       if (stop < 0) throw new XmlDamaged();
-      const value = decoded(text.slice(quote + 1, stop));
+      // Cut where no setting, name or address goes: a layout's settings are read again for every shape that takes them.
+      const value = decoded(text.slice(quote + 1, stop)).slice(0, maxAttributeText);
       if (key.startsWith('xmlns')) {
         if (/\/relationships$/.test(value)) relationships.add(key.slice(6));
       } else held.push([key, value]);

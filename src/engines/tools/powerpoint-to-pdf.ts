@@ -26,10 +26,10 @@ type ParagraphLook = Partial<{ left: number; first: number; align: string; rtl: 
 const marked = (value: string | undefined) => value === '1' || value === 'true';
 const clean = <T extends object>(look: T): T => Object.fromEntries(Object.entries(look).filter(([, value]) => value !== undefined)) as T;
 
-/** One of the three places a slide's look comes from, its parts found once. */
 /** What going through an element of a layout or master again counts for, in letters. */
 const readCost = 2;
 
+/** One of the three places a slide's look comes from, its parts found once. */
 class Sheet {
   readonly root: XmlNode | undefined;
   readonly tree: XmlNode | undefined;
