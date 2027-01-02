@@ -1,0 +1,56 @@
+## ADDED Requirements
+
+### Requirement: Three tools that make an Office file in the browser
+
+PDF to Word (`/pdf-to-word`), PDF to Excel (`/pdf-to-excel`) and PDF to PowerPoint (`/pdf-to-powerpoint`) SHALL each take one PDF, make one file in the visitor's browser and send nothing anywhere. (SPEC.md: What we are building, rule 2; the owner's request of 2 Jan 2027)
+
+#### Scenario: A report
+
+- **WHEN** `report.pdf` is converted at `/pdf-to-word`
+- **THEN** `report.docx` opens in a word processor with its headings, paragraphs, lists, tables and pictures as things that can be edited
+
+#### Scenario: A table
+
+- **WHEN** a PDF holding a ruled table is converted at `/pdf-to-excel`
+- **THEN** each cell is in a cell of its own and its numbers can be added up
+
+#### Scenario: Slides
+
+- **WHEN** a PDF of ten pages is converted at `/pdf-to-powerpoint`
+- **THEN** the file has ten slides of the pages' shape, whose words can be edited and whose drawings look as they did
+
+### Requirement: No word is lost without a sentence
+
+Every word PDF.js reads and the page shows SHALL be in the Word or Excel file, even where a table or column was guessed wrongly. Pages whose words may be missing SHALL be covered by the result's note. (SPEC.md: What we are building, rule 4)
+
+#### Scenario: A page that is not a table
+
+- **WHEN** it is converted at `/pdf-to-excel`
+- **THEN** its lines are in rows, in order
+
+### Requirement: A scan is said to be one
+
+A PDF with no words SHALL give no Word or Excel file, with a sentence saying a scan must be made searchable first. (SPEC.md: What we are building, rule 4)
+
+#### Scenario: A scanned page
+
+- **WHEN** `scanned.pdf` is converted at `/pdf-to-word`
+- **THEN** no file is given and the page says why
+
+### Requirement: The files are safe to open
+
+The files MUST hold no macro, formula, outside link or personal detail, and text from the PDF MUST be written as text whatever it starts with. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: Text that starts like a formula
+
+- **WHEN** a PDF holds the words `=HYPERLINK("http://example.com")`
+- **THEN** the Excel cell shows those words and no formula
+
+### Requirement: Work is bounded
+
+Text, drawing steps, pictures and pages SHALL each have a limit, past which the job stops with a sentence. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: Too many pages
+
+- **WHEN** a PDF of more than 1,000 pages is converted at `/pdf-to-powerpoint`
+- **THEN** the page says to split it first
