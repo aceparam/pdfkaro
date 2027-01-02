@@ -18,6 +18,6 @@ The owner uploads each release to Cloudflare Pages by hand. On 2 Jan 2027 the ow
 ## Impact
 
 - No page, script, engine, header or package of the site changes, and no request is added. Files are still processed in the browser.
-- Wrangler runs on GitHub's runner only; it is not added to `package.json`.
+- Wrangler runs on GitHub's runner only; it is not added to `package.json`. `LICENSES.md` names it and its action.
 - Out of scope: making the token, secrets or environment, running the workflow, any account setting, releasing held tools.
-- Owner questions touched: none settled. The licence is still open.
+- Owner questions touched: none settled. The licence is still open. The free runner and the environment's rules rely on the repository being public, as it was on 2 Jan 2027; nothing about that changes.

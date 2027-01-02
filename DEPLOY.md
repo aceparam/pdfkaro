@@ -19,18 +19,20 @@ What Cloudflare's own pages say was read on 22 December 2026. Button names may c
 2. In Cloudflare, make a custom API token with one permission: **Account**, **Cloudflare Pages**, **Edit**. Tick **Edit** only; **Read** is not needed. Cloudflare's reference (read on 2 January 2027) says that reading a project takes any one of Pages Metadata Read, Pages Read or Pages Write, and Write is its API name for Edit. Limit the token to this one account, give it no zone or user permission, and give it an end date. Cloudflare has no narrower choice: the token can change or delete any Pages project in the account.
 3. In the GitHub repository, open **Settings**, then **Environments**, and make one named exactly `cloudflare-production`. Do this before the first run: GitHub makes a missing environment by itself, with no protection. In it:
    - under **Deployment branches and tags**, choose selected branches and add `main` only;
-   - if you want a second press before each upload, add yourself as a **Required reviewer**;
+   - add yourself as a **Required reviewer**. Without one, any workflow that reaches `main` could read the token with nobody pressing anything. Leave **Prevent self-review** off while you are the only reviewer, or you cannot approve your own release, and do not let administrators bypass the rules;
    - add two **environment secrets**: `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID`, the 32 letters and digits Cloudflare shows as the account ID.
 
-Keep the token out of repository secrets, files, issues and chats. As an environment secret, only a run on `main` can read it.
+Keep the token out of repository secrets, files, issues and chats. With the branch rule only a run on `main` can read it, and with the reviewer only once you approve. If it may have leaked, delete it in Cloudflare first, then look through the project's **Deployments** for uploads you did not make.
+
+`main` has no protection of its own (checked on 2 January 2027). A branch rule in GitHub that asks for a pull request and a passing CI check is worth adding.
 
 ### Release
 
 1. Check that `main` holds what you want live. Read "Before launch, beside the upload" below.
 2. In GitHub, open **Actions**, then **Deploy pdfkaro.org to Cloudflare Pages**, then **Run workflow**, with the branch `main`.
-3. If you set a required reviewer, approve the `deploy` job once the checks and the build have passed.
+3. Allow about two hours for the checks and the build. Then approve the `deploy` job, after checking that it is this workflow and the commit you expect.
 
-If any check fails, or a secret, the project, its production branch or its domain is not as expected, the run stops before the upload and the live site stays as it is. The secrets are read only after the checks and the build. Once you have fixed one, use **Re-run failed jobs**, which does not repeat them.
+If any check fails, or a secret, the project, its production branch or its domain is not as expected, the run stops before the upload and the live site stays as it is. The secrets are read only after the checks and the build. Once you have fixed one, use **Re-run failed jobs**, which does not repeat them. The same button repeats a check that failed by chance, such as a speed test on a busy machine; read what failed first.
 
 Running an old run again publishes that run's commit, not the newest one.
 
@@ -42,11 +44,15 @@ The run keeps the folder it uploaded for 90 days. Check the live site against th
 npm run check:live -- https://pdfkaro.org
 ```
 
-What it checks is in "4. Check it" below. Until network error logging and the Browser Cache TTL are set for the domain as this file asks, it fails and names them. Any other problem is new. Then use one tool in a real browser and save its result.
+What it checks is in "4. Check it" below. Until two settings under "Leave these off" are made, it fails: a line about network error logging, and `cache-control` lines on files such as `/robots.txt` and `/social.png`, which come from the Browser Cache TTL. Any other problem is new. Then use one tool in a real browser and save its result.
 
 If the run failed in or after **Upload to production**, look at the project's **Deployments** before running it again: the upload may have gone through.
 
 To go back to an earlier release, see "Old deployments" below.
+
+### Keep the pins current
+
+The workflow names exact versions of Wrangler and of the actions that run beside the token, and nothing updates them by itself. Look for newer versions and security notices every few months. Change them in a pull request, with the date beside Wrangler's version and the line in `LICENSES.md`.
 
 ## 1. Learn the address
 
@@ -121,6 +127,7 @@ Each of these adds something to the pages or to what visitors send, and would ma
 - The managed `robots.txt` (Bot Preference Sync), which adds lines to the site's own
 - Bot Fight Mode and JavaScript detections, and Under Attack mode unless the site is being attacked
 - Network error logging. On a `pages.dev` address there is probably no switch for it, and the Privacy page says it may happen. Turn it off on your own domain; `check:live` fails there until you do.
+- Browser Cache TTL, under **Caching**, then **Configuration**: choose **Respect Existing Headers**. Any other value can make browsers keep pages and files longer than the site asks, and `check:live` fails until it is set.
 
 Also leave out `_worker.js`, a `functions` folder, `_redirects` and `_routes.json`. The build refuses them.
 
@@ -145,6 +152,6 @@ To go back, open the project's **Deployments**, find the earlier production depl
 
 Going back changes nothing in GitHub. Put `main` right before the next release, or it publishes the fault again.
 
-Every deployment keeps its own public address. After an upload that fixes a security fault, delete the older deployments in the project's list.
+Every deployment keeps its own public address. After an upload that fixes a security fault, delete the older deployments in the project's list. If you went back because of a security fault, delete the faulty deployment too, and do not run its workflow run again or upload its download.
 
 Browsers keep the programs for up to a day (`Cache-Control` in `deploy/cloudflare/_headers`). Their names change whenever they change, so a new upload is seen at once.
