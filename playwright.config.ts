@@ -52,7 +52,8 @@ const allProjects = allHere
 // Timing checks run last and alone, one at a time (`workers: 1`; two beside each other slowed one past its limit on
 // GitHub's machine, PR #97): the published build's after every other project of both builds, then the full build's,
 // then the harness build's. A failure in an earlier project leaves the later timing checks unrun; the run is red either
-// way. To run one timing project by itself, add --no-deps. Each list names only projects present on this machine.
+// way. In CI they run on a machine of their own (E2E_PART, below), whatever the other tests give. To run one timing
+// project by itself, add --no-deps. Each list names only projects present on this machine.
 const beforeTiming = ['phone', 'desktop', ...otherEngines.map((project) => project.name), ...allProjects.map((project) => project.name)];
 const allTiming = allHere
   ? [{ name: 'all-performance', use: { baseURL: allOrigin, viewport: { width: 360, height: 740 } }, testMatch: /^(?!.*harness).*performance\.spec\.ts$/, grep: /@held/, dependencies: ['performance'], workers: 1, metadata: full }]

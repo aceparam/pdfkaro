@@ -1,17 +1,18 @@
 // Checks that CI's parallel jobs (.github/workflows/ci.yml) leave no test out. It reads the lists of parts the workflow
 // runs, then asks Playwright to list the tests of each part: together they must be the whole suite, each test once.
-// It also checks that no shard number is missing, here or for Vitest (which splits its files into shards by itself), and
-// that the last job, `checks`, waits for every other job. It runs no test and needs no build and no browser.
+// It also checks the workflow's own text: no shard number is missing, each job runs its whole command on its own shard, the
+// unit commands are those of `npm test`, and nothing lets a failure pass the last job, `checks`. Vitest splits its files
+// into shards by itself, and that split is not listed here. It runs no test and needs no build and no browser.
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Each job of the workflow: its name and its text. */
 export function jobsOf(workflow) {
   const [, text = ''] = workflow.split(/^jobs:\n/m);
-  return new Map(text.split(/^ {2}(?=[a-z][\w-]*:\n)/m).slice(1).map((job) => [job.slice(0, job.indexOf(':')), job]));
+  return new Map(text.split(/^ {2}(?=[\w-]+:\n)/m).slice(1).map((job) => [job.slice(0, job.indexOf(':')), job]));
 }
 
 /** The parts a job runs, as its matrix lists them. */
@@ -19,8 +20,23 @@ export function partsOf(job) {
   return [...job.matchAll(/^ {10}- \{ (?:part: (\w+), )?shard: (\d+)\/(\d+) \}$/gm)].map(([, part = '', index, count]) => ({ part, index: Number(index), count: Number(count) }));
 }
 
-/** What is wrong with the workflow's own lists. */
-export function workflowProblems(workflow) {
+const shard = '--shard=${{ matrix.shard }}';
+
+/** The last job's step, whole: it passes only if every job it waits for succeeded. */
+const gate = `    steps:
+      - name: Every job above passed
+        env:
+          RESULTS: \${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ -n "$RESULTS" ]
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
+`;
+
+/** What is wrong with the workflow's own text. `testScript` is package.json's `test`, which CI runs in shards. */
+export function workflowProblems(workflow, testScript) {
   const jobs = jobsOf(workflow);
   const problems = [];
   for (const name of ['unit', 'unit-timed', 'e2e']) {
@@ -31,15 +47,30 @@ export function workflowProblems(workflow) {
     for (const part of new Set(parts.map((each) => each.part))) {
       const shards = parts.filter((each) => each.part === part);
       const wanted = Array.from({ length: shards[0].count }, (_, at) => `${at + 1}/${shards[0].count}`).join(' ');
-      const found = shards.map((each) => `${each.index}/${each.count}`).sort().join(' ');
+      const found = shards.sort((a, b) => a.index - b.index).map((each) => `${each.index}/${each.count}`).join(' ');
       if (found !== wanted) problems.push(`${name} ${part}: the shards are ${found}, not ${wanted}.`);
     }
+  }
+  const [unit, timed, ...more] = testScript.split(' && ');
+  if (more.length > 0) problems.push('npm test runs more commands than CI does.');
+  for (const [name, line] of [
+    ['unit', `        run: npx ${unit} ${shard}`],
+    ['unit-timed', `        run: npx ${timed} ${shard}`],
+    ['e2e', '          E2E_PART: ${{ matrix.part }}'],
+    ['e2e', `        run: npm run e2e -- ${shard}`],
+  ]) {
+    if (!(jobs.get(name) ?? '').split('\n').includes(line)) problems.push(`${name} does not hold the line "${line.trim()}".`);
   }
   const last = jobs.get('checks') ?? '';
   const waits = (/^ {4}needs: \[(.*)\]$/m.exec(last)?.[1] ?? '').split(', ').sort().join(', ');
   const others = [...jobs.keys()].filter((name) => name !== 'checks').sort().join(', ');
   if (waits !== others) problems.push(`checks waits for "${waits}", not for "${others}".`);
   if (!/^ {4}if: always\(\)$/m.test(last)) problems.push('checks can be skipped, which would read as a pass.');
+  if (last.slice(last.indexOf('    steps:')).trimEnd() !== gate.trimEnd()) problems.push('checks does not fail on every result but success.');
+  // Each of these could leave work out, or let it fail, with the run still green.
+  const code = workflow.replace(/^\s*#.*$/gm, '');
+  for (const word of ['continue-on-error', '|| true', 'exclude:']) if (code.includes(word)) problems.push(`The workflow holds "${word}".`);
+  if ((code.match(/^\s*(?:- )?if:/gm) ?? []).length !== 1) problems.push('Only checks may have a condition.');
   return problems;
 }
 
@@ -62,12 +93,12 @@ export function splitProblems(whole, parts) {
   return problems;
 }
 
-function listed(part, shard) {
+function listed(part, shardOf) {
   const env = { ...process.env, CI: '1' };
   delete env.E2E_PART;
   delete env.E2E_HOST;
   if (part) env.E2E_PART = part;
-  const args = [join('node_modules', '@playwright', 'test', 'cli.js'), 'test', '--list', '--reporter=list', ...(shard ? [`--shard=${shard}`] : [])];
+  const args = [join('node_modules', '@playwright', 'test', 'cli.js'), 'test', '--list', '--reporter=list', ...(shardOf ? [`--shard=${shardOf}`] : [])];
   const result = spawnSync(process.execPath, args, { env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (result.status !== 0) throw new Error(`Playwright could not list ${part ?? 'the whole suite'}:\n${result.stdout}${result.stderr}`);
   const tests = result.stdout.split('\n').filter((line) => line.startsWith('  [')).map((line) => line.trim());
@@ -78,7 +109,7 @@ function listed(part, shard) {
 
 function main() {
   const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
-  const problems = workflowProblems(workflow);
+  const problems = workflowProblems(workflow, JSON.parse(readFileSync('package.json', 'utf8')).scripts.test);
   if (problems.length === 0) {
     const whole = listed();
     const parts = partsOf(jobsOf(workflow).get('e2e')).map(({ part, index, count }) => [`${part} ${index}/${count}`, listed(part, `${index}/${count}`)]);
@@ -92,4 +123,4 @@ function main() {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) main();

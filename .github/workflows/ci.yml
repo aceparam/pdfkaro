@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 # The checks run side by side, each job on a fresh standard runner of its own (one job took about two hours, run 225).
-# Every test still runs once: scripts/check-ci-parts.mjs reads the lists of parts below and fails if any end-to-end test
-# is left out or run twice, if a shard is missing, or if the last job does not wait for every other.
+# Every test still runs once. scripts/check-ci-parts.mjs fails if any end-to-end test is left out or run twice, if a shard
+# is missing, if a job's command is not whole, or if a failure could pass the last job. Vitest itself splits the unit tests.
 # `fail-fast: false` lets every part finish, so one run shows every failure.
 jobs:
   # Lint, types, specs, and every build with its checks.
