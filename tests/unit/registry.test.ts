@@ -36,6 +36,8 @@ import { harnessTools } from '../../src/harness/tools';
 
 const sitePageNames = ['about', 'privacy', 'changes', 'known-problems', 'contact', '404', 'index'];
 const pages = allPages(tools);
+/** The converters to and from Office files and web pages (add-office-to-pdf, add-pdf-to-office). */
+const officeTools = new Set(['word-to-pdf', 'excel-to-pdf', 'powerpoint-to-pdf', 'web-page-to-pdf', 'pdf-to-word', 'pdf-to-excel', 'pdf-to-powerpoint']);
 
 describe('registry', () => {
   it('declares each tool once', () => {
@@ -336,6 +338,8 @@ describe('Images to PDF', () => {
       // WebP and TIFF to PDF has Image to PDF's words, and its own (add-heic-webp-tiff-to-pdf, tested below).
       // So have Text and Markdown to PDF, whose files are not PDFs either (add-text-tools), and Scan to PDF (add-picture-tools).
       if (each.id === 'images-to-pdf' || each.id === 'webp-tiff-to-pdf' || each.id === 'scan-to-pdf' || each.id === 'text-to-pdf') continue;
+      // And the converters to and from Office files and web pages (add-office-to-pdf, add-pdf-to-office; tested below).
+      if (officeTools.has(each.id)) continue;
       expect(each.widget?.refusedAdvice).toBeUndefined();
       expect(each.widget?.listPages).toBeUndefined();
       // Remove a password (Unlock PDF) also names a file it cannot read: one protected with a certificate. Repair PDF
@@ -527,7 +531,7 @@ describe('Compress PDF', () => {
 
   it('leaves the other tools without the "was" size or the words for no smaller file, so they are unchanged', () => {
     for (const each of tools) {
-      if (each.id === 'compress-pdf') continue;
+      if (each.id === 'compress-pdf' || officeTools.has(each.id)) continue;
       // Compress to a target size shows the old size too, and gives no new file when nothing fits or saves 1%.
       if (each.id !== 'compress-to-target') expect(each.widget?.resultWas).toBeUndefined();
       // Remove a password (Unlock PDF) gives no new file for a file with nothing to remove.
@@ -1156,7 +1160,8 @@ describe('PDF to JPG and PDF to PNG', () => {
     // (add-picture-tools), which follows Text and Markdown to PDF (add-text-tools), then WebP and TIFF to PDF.
     expect(ids.indexOf('pdf-to-images')).toBe(ids.indexOf('scan-to-pdf') + 1);
     expect(ids.indexOf('scan-to-pdf')).toBe(ids.indexOf('text-to-pdf') + 1);
-    expect(ids.indexOf('text-to-pdf')).toBe(ids.indexOf('webp-tiff-to-pdf') + 1);
+    // The four Office and web page converters come between them (add-office-to-pdf).
+    expect(ids.slice(ids.indexOf('webp-tiff-to-pdf') + 1, ids.indexOf('text-to-pdf'))).toEqual(['word-to-pdf', 'excel-to-pdf', 'powerpoint-to-pdf', 'web-page-to-pdf']);
     expect(ids.indexOf('webp-tiff-to-pdf')).toBe(ids.indexOf('flatten-pdf') + 1);
     expect(tool.pages.map(({ slug, name, preset }) => ({ slug, name, preset }))).toEqual([
       { slug: 'pdf-to-jpg', name: 'PDF to JPG', preset: { format: 'jpg' } },
@@ -1231,6 +1236,12 @@ describe('PDF to JPG and PDF to PNG', () => {
       // PDF to Markdown gives Markdown, and the two tools that show a report give it as text (add-text-tools).
       if (['pdf-to-markdown', 'pdf-info', 'compare-pdf'].includes(each.id)) {
         expect(each.widget?.outputExtension).toBe(each.id === 'pdf-to-markdown' ? 'md' : 'txt');
+        for (const page of each.pages) expect(page.words).toBeUndefined();
+        continue;
+      }
+      // PDF to Word, Excel and PowerPoint give that program's own kind (add-pdf-to-office).
+      if (['pdf-to-word', 'pdf-to-excel', 'pdf-to-powerpoint'].includes(each.id)) {
+        expect(each.widget?.outputExtension).toBe({ 'pdf-to-word': 'docx', 'pdf-to-excel': 'xlsx', 'pdf-to-powerpoint': 'pptx' }[each.id]);
         for (const page of each.pages) expect(page.words).toBeUndefined();
         continue;
       }
@@ -1320,18 +1331,18 @@ describe('PDF to text (add-pdf-to-text)', () => {
     expect(words).not.toMatch(/\ball (of )?(the |its )?text (is|was|has been) (copied|read)|\bevery word\b|\bcomplete\b/i);
   });
 
-  it('shows five related links, to published tools only, never to itself', () => {
+  it('shows six related links, to published tools only, never to itself', () => {
     const items = relatedItems(tools, tool, '/', tool.pages[0]!).map((item) => item.href);
-    expect(items).toEqual(['/pdf-to-jpg', '/pdf-to-png', '/extract-pdf-pages', '/split-pdf', '/ocr-pdf']);
+    expect(items).toEqual(['/pdf-to-jpg', '/pdf-to-png', '/extract-pdf-pages', '/split-pdf', '/ocr-pdf', '/pdf-to-word']);
   });
 
   it('is listed on the Convert from PDF hub after PDF to JPG and PDF to PNG, before Extract images, whose words now name the pictures inside a PDF too, still under the limits', () => {
     const hub = hubPages(groups, tools, tools, '/').find((each) => each.slug === 'convert-from-pdf')!;
-    expect(hub.items.map((item) => item.name)).toEqual(['PDF to JPG', 'PDF to PNG', 'PDF to text', 'Extract images', 'PDF to Markdown']);
-    expect(hub.title).toBe('Convert a PDF to pictures or text - PDFkaro');
-    expect(hub.sentence).toBe('Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, as plain text or Markdown, or save the pictures inside it.');
+    expect(hub.items.map((item) => item.name)).toEqual(['PDF to JPG', 'PDF to PNG', 'PDF to text', 'Extract images', 'PDF to Word', 'PDF to Excel', 'PDF to PowerPoint', 'PDF to Markdown']);
+    expect(hub.title).toBe('Convert a PDF to Word, Excel or pictures - PDFkaro');
+    expect(hub.sentence).toBe('Tools that turn a PDF into a Word document, an Excel workbook or PowerPoint slides, turn its pages into JPG or PNG pictures, copy out its text, as plain text or Markdown, or save the pictures inside it.');
     expect(hub.description).toBe(
-      'Turn a PDF into pictures or text, or save the pictures inside it, in your browser. The file stays on your device and is not uploaded.',
+      'Turn a PDF into Word, Excel, PowerPoint, pictures or text, in your browser. The file stays on your device and is not uploaded.',
     );
     expect(hub.title.length).toBeLessThan(60);
     expect(hub.description.length).toBeLessThan(155);
@@ -2586,9 +2597,9 @@ describe('group hub pages', () => {
       );
     });
 
-    it('show the launch words on the one partly held group in the published build, and every group’s own words in the full build', () => {
+    it('show the launch words on the partly held groups in the published build, and every group’s own words in the full build', () => {
       const launchHubs = hubPages(groups, launch, tools, '/');
-      expect(groups.filter((each) => each.launchWords).map((each) => each.id)).toEqual(['organise']);
+      expect(groups.filter((each) => each.launchWords).map((each) => each.id)).toEqual(['organise', 'to-pdf', 'from-pdf']);
       for (const group of groups) {
         const own = { title: group.title, description: group.description, sentence: group.sentence };
         expect(launchHubs.find((hub) => hub.id === group.id), group.id).toMatchObject(group.launchWords ?? own);
@@ -2596,6 +2607,7 @@ describe('group hub pages', () => {
       }
       // The launch words promise neither of the held jobs.
       expect(Object.values(groups.find((each) => each.id === 'organise')!.launchWords!).join(' ')).not.toMatch(/booklet|per sheet|on one sheet/i);
+      for (const id of ['to-pdf', 'from-pdf']) expect(Object.values(groups.find((each) => each.id === id)!.launchWords!).join(' '), id).not.toMatch(/word|excel|powerpoint|web page/i);
     });
   });
 });
@@ -2676,7 +2688,8 @@ describe('WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf)', () => {
 
   it('updates the Convert to PDF hub words', () => {
     const hub = groups.find((group) => group.id === 'to-pdf')!;
-    expect(hub.sentence).toBe('Tools that turn JPG, PNG, WebP and TIFF pictures, text files and Markdown into a PDF.');
+    expect(hub.sentence).toBe('Tools that turn Word, Excel and PowerPoint files, saved web pages, JPG, PNG, WebP and TIFF pictures, text files and Markdown into a PDF.');
+    expect(hub.launchWords!.sentence).toBe('Tools that turn JPG, PNG, WebP and TIFF pictures, text files and Markdown into a PDF.');
     expect(hub.description.length).toBeLessThan(155);
   });
 });
@@ -3272,6 +3285,13 @@ describe('next steps', () => {
       'compare-pdf': [],
       'ocr-pdf': ['pdf-to-text', 'compress-pdf', 'split-pdf'],
       'certificate-sign': ['pdf-to-jpg'],
+      'word-to-pdf': ['compress-pdf', 'merge-pdf', 'protect-pdf'],
+      'excel-to-pdf': ['compress-pdf', 'merge-pdf', 'protect-pdf'],
+      'powerpoint-to-pdf': ['compress-pdf', 'merge-pdf', 'protect-pdf'],
+      'web-page-to-pdf': ['compress-pdf', 'merge-pdf', 'protect-pdf'],
+      'pdf-to-word': [],
+      'pdf-to-excel': [],
+      'pdf-to-powerpoint': [],
     });
   });
 
@@ -3308,8 +3328,8 @@ describe('next steps', () => {
   it('fail when a page that gives a PDF names no published step, and pass on an unpublished one alone for text', () => {
     expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: [] })).toEqual(['rotate-pdf rotate-pdf: gives a PDF but names no published next step']);
     // A catalogue page with no registry entry is never linked, so naming only such pages is naming none.
-    expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: ['word-to-pdf'] })).toEqual(['rotate-pdf rotate-pdf: gives a PDF but names no published next step']);
-    expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: ['word-to-pdf', 'compress-pdf'] })).toEqual([]);
+    expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: ['pdf-to-pdfa'] })).toEqual(['rotate-pdf rotate-pdf: gives a PDF but names no published next step']);
+    expect(problemsOf({ ...byId('rotate-pdf'), nextSteps: ['pdf-to-pdfa', 'compress-pdf'] })).toEqual([]);
     expect(problemsOf({ ...byId('pdf-to-text'), nextSteps: [] })).toEqual([]);
     const target = byId('compress-to-target');
     expect(problemsOf({ ...target, nextSteps: [] })).toEqual(target.pages.map((page) => `compress-to-target ${page.slug}: gives a PDF but names no published next step`));
@@ -3363,5 +3383,44 @@ describe('the page layout tools (add-page-layout-tools)', () => {
     expect(tool('pdf-booklet').widget!.resultNotes[0]).toContain('flip on the short edge');
     expect(tool('interleave-pdf').widget!.resultNotes[0]).toContain('the rest of its pages are at the end');
     for (const id of ids) expect(tool(id).widget!.resultNotes.join(' ')).toContain('no password and no restrictions');
+  });
+});
+
+describe('the converters to and from Office files and web pages', () => {
+  const found = tools.filter((tool) => officeTools.has(tool.id));
+
+  it('are seven tools with a page each, in catalogue order, held until the owner releases them', () => {
+    expect(found.map((tool) => [tool.id, tool.group, tool.phase, tool.held, tool.pages.map((page) => page.slug)])).toEqual([
+      ['word-to-pdf', 'to-pdf', 2, true, ['word-to-pdf']],
+      ['excel-to-pdf', 'to-pdf', 2, true, ['excel-to-pdf']],
+      ['powerpoint-to-pdf', 'to-pdf', 2, true, ['powerpoint-to-pdf']],
+      ['web-page-to-pdf', 'to-pdf', 3, true, ['html-to-pdf']],
+      ['pdf-to-word', 'from-pdf', 2, true, ['pdf-to-word']],
+      ['pdf-to-excel', 'from-pdf', 3, true, ['pdf-to-excel']],
+      ['pdf-to-powerpoint', 'from-pdf', 3, true, ['pdf-to-powerpoint']],
+    ]);
+  });
+
+  it('have words for each way an Office file is turned away exactly when the engine can turn it away', async () => {
+    for (const tool of tools) {
+      if (!tool.widget) continue;
+      const engine = (await import(`../../src/engines/tools/${tool.id}.ts`)) as { outcomes?: readonly string[] };
+      expect(tool.widget.office !== undefined, tool.id).toBe(engine.outcomes?.includes('office') ?? false);
+      for (const words of Object.values(tool.widget.office ?? {})) {
+        expect(words.heading).toMatch(/^(is|has) .*\.$/);
+        expect(words.advice).toMatch(/\.$/);
+      }
+    }
+    const reasons = (id: string) => Object.keys(found.find((tool) => tool.id === id)!.widget!.office!).sort();
+    for (const id of ['word-to-pdf', 'excel-to-pdf', 'powerpoint-to-pdf']) expect(reasons(id)).toEqual(['large-office', 'old-office', 'other-office']);
+    expect(reasons('web-page-to-pdf')).toEqual(['large-office', 'web-archive']);
+  });
+
+  it('say what the copy leaves out or may change, and every one of them stays on the device', () => {
+    for (const tool of found) {
+      expect(tool.widget!.resultNotes!.length, tool.id).toBeGreaterThan(0);
+      for (const page of tool.pages) expect(page.sentence, tool.id).toContain('Your file stays on your device.');
+      expect(tool.widget!.multiple).toBe(false);
+    }
   });
 });

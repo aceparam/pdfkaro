@@ -20,9 +20,10 @@ The other half of the owner's request of 2 Jan 2027 (quoted in `add-office-to-pd
 
 ### Modified Capabilities
 
-None.
+None here: the site-wide deltas for both changes (`tool-scope`, `conversion-server`, `tool-registry`, `tool-page`) are in `add-office-to-pdf`, and the two are archived together.
 
 ## Impact
 
-- New engines and shared files; `thumbnail.ts` gains one way to read a page; three registry entries in "Convert from PDF"; three page texts; Privacy draft paragraphs; tests.
+- New engines and shared files; `thumbnail.ts` gains one way to study a page; three registry entries in "Convert from PDF"; three page texts; Privacy draft paragraphs; tests.
+- Every tool is held, as in `add-office-to-pdf`.
 - No new dependency, request to another host or Content Security Policy change.

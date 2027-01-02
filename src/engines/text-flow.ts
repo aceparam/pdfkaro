@@ -62,6 +62,11 @@ function* letters(text: string): Generator<string> {
   if (held !== '') yield held;
 }
 
+/** Adds a list to a list: a spread of a crafted one would pass what one call can take. */
+const pushAll = (to: Atom[], from: readonly Atom[]): void => {
+  for (const atom of from) to.push(atom);
+};
+
 /** Breaks a paragraph into lines at most `width` wide. Always gives at least one line. */
 export function layLines(writer: PdfWriter, inlines: readonly Inline[], width: number, options: LineOptions = {}): Line[] {
   const room = Math.max(6, width);
@@ -98,7 +103,7 @@ export function layLines(writer: PdfWriter, inlines: readonly Inline[], width: n
       endLine(false);
       part = lastPart();
     }
-    part.atoms.push(...word);
+    pushAll(part.atoms, word);
     part.width += wordWidth;
     word = [];
     wordWidth = 0;
@@ -171,8 +176,8 @@ export function layLines(writer: PdfWriter, inlines: readonly Inline[], width: n
         let heldWidth = 0;
         for (const letter of letters(part)) {
           const each = writer.width(letter, style);
-          if (held !== '' && wordWidth + heldWidth + each > room) {
-            add({ text: held, style, width: heldWidth, space: false });
+          if (wordWidth + heldWidth + each > room && (held !== '' || word.length > 0)) {
+            if (held !== '') add({ text: held, style, width: heldWidth, space: false });
             endWord();
             held = '';
             heldWidth = 0;
@@ -207,6 +212,8 @@ function finish(writer: PdfWriter, parts: { atoms: Atom[]; width: number; stop: 
   const base = Math.max(tall * aboveBase, pictures);
   const line: Line = { pieces: [], width: 0, height: base + tall * (lineHeight - aboveBase), base, empty };
   let reached = 0;
+  /** Whether the last piece's letters are all a standard font's. */
+  let plainly = false;
   const single = parts.length === 1;
   for (const part of parts) {
     const align = options.align ?? 'left';
@@ -237,13 +244,15 @@ function finish(writer: PdfWriter, parts: { atoms: Atom[]; width: number; stop: 
     for (const atom of turns ? ordered(writer, part.atoms, options.rtl === true) : part.atoms) {
       const before = line.pieces.at(-1);
       const width = atom.width + (atom.space ? extra : 0);
-      const joins = extra === 0 && before?.style && before.style === atom.style && before.text !== undefined && atom.text !== undefined && Math.abs(before.x + before.width - at) < 0.01;
-      if (joins && standard(before.text!) && standard(atom.text!)) {
-        before.text += atom.text!;
+      const own = atom.text !== undefined && standard(atom.text);
+      const joins = own && plainly && extra === 0 && before?.style && before.style === atom.style && before.text !== undefined && atom.text !== undefined && Math.abs(before.x + before.width - at) < 0.01;
+      if (joins) {
+        before.text! += atom.text!;
         before.width += atom.width;
       } else if (!atom.space || atom.style?.underline || atom.style?.marked || atom.style?.strike) {
         line.pieces.push({ x: at, width, ...(atom.text !== undefined ? { text: atom.text } : {}), ...(atom.style ? { style: atom.style } : {}), ...(atom.picture ? { picture: atom.picture, height: atom.height! } : {}) });
       } else if (atom.text !== undefined && extra === 0) line.pieces.push({ x: at, width, text: atom.text, style: atom.style! });
+      plainly = own && line.pieces.length > 0;
       at += width;
     }
     reached = at;
@@ -268,10 +277,12 @@ function ordered(writer: PdfWriter, atoms: readonly Atom[], rtl: boolean): Atom[
       continue;
     }
     const before = runs.at(-1);
-    if (before && before.right === right) before.atoms.push(...waiting, atom);
-    else {
+    if (before && before.right === right) {
+      pushAll(before.atoms, waiting);
+      before.atoms.push(atom);
+    } else {
       // Spaces and marks between the two directions go with the paragraph's own.
-      if (before && before.right === rtl) before.atoms.push(...waiting);
+      if (before && before.right === rtl) pushAll(before.atoms, waiting);
       else if (waiting.length > 0 && right !== rtl) runs.push({ right: rtl, atoms: waiting });
       runs.push({ right, atoms: right === rtl && !(before && before.right === rtl) ? [...waiting, atom] : [atom] });
     }

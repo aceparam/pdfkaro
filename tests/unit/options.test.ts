@@ -173,6 +173,7 @@ describe('the accepted values of an option', () => {
       'pdf-booklet': { paper: ['a4', 'letter'] },
       'interleave-pdf': { second: ['last-first', 'first-first'] },
       'text-to-pdf': { paper: ['a4', 'letter'] },
+      'web-page-to-pdf': { paper: ['a4', 'letter'] },
       'ocr-pdf': { language: ['english', 'hindi', 'telugu', 'spanish', 'french', 'german'] },
       'add-page-numbers': { position: six },
       'sign-pdf': { source: ['type', 'draw', 'picture'], page: ['last', 'first', 'every'], position: six },

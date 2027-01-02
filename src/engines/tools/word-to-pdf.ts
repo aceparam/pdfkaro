@@ -91,7 +91,7 @@ class Reader {
     const style = styles.get(styleId);
     const written = paragraphLook(own, styles.theme);
     const listId = written.list ?? style.paragraph.list;
-    const at = written.level ?? style.paragraph.level ?? 0;
+    const at = written.depth ?? style.paragraph.depth ?? 0;
     const level = lists.level(listId, at);
     const look: ParagraphLook = { ...styles.paragraph, ...base?.paragraph, ...style.paragraph, ...(written.list !== undefined || style.paragraph.left === undefined ? level?.paragraph : {}), ...written };
     const run: RunLook = { ...styles.run, ...base?.run, ...style.run };
@@ -355,10 +355,10 @@ class Reader {
     const on = (name: string, bit: number) => (wanted?.[name] === undefined ? (bits & bit) !== 0 : wanted[name] === '1' || wanted[name] === 'true');
     const look = { firstRow: on('firstRow', 0x20), lastRow: on('lastRow', 0x40), firstCol: on('firstColumn', 0x80), lastCol: on('lastColumn', 0x100), rows: !on('noHBand', 0x200), columns: !on('noVBand', 0x400) };
     const rows: XmlNode[] = [];
-    const gather = (holder: XmlNode, name: string, into: XmlNode[], level = 0) => {
+    const gather = (holder: XmlNode, name: string, into: XmlNode[], depth = 0) => {
       for (const each of contentOf(holder)) {
         if (each.name === name) into.push(each);
-        else if (level < 8 && /^(?:sdt|sdtContent|customXml|ins)$/.test(each.name)) gather(each, name, into, level + 1);
+        else if (depth < 8 && /^(?:sdt|sdtContent|customXml|ins)$/.test(each.name)) gather(each, name, into, depth + 1);
       }
     };
     gather(node, 'tr', rows);

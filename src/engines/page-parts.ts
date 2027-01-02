@@ -58,10 +58,11 @@ const maxKept = 20_000;
 export class PartsBudget {
   private words = 0;
   private steps = 0;
+  constructor(private readonly most: { words?: number; steps?: number } = {}) {}
   spend(words: number, steps: number): void {
     this.words += words;
     this.steps += steps;
-    if (this.words > maxWords || this.steps > maxSteps) throw new OutputTooLarge();
+    if (this.words > (this.most.words ?? maxWords) || this.steps > (this.most.steps ?? maxSteps)) throw new OutputTooLarge();
   }
 }
 

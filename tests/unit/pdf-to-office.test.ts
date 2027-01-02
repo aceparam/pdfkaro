@@ -1,0 +1,215 @@
+// PDF to Word, Excel and PowerPoint (add-pdf-to-office): what each new file holds, that it is well made, what it leaves
+// out, and that its limits stop it. Each file is read back part by part, and the Word and PowerPoint ones also by this
+// site's own converters, which read strictly.
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { steps, readParts, PartsBudget } from '../../src/engines/page-parts';
+import { openDocument } from '../../src/engines/thumbnail';
+import * as excel from '../../src/engines/tools/pdf-to-excel';
+import * as powerpoint from '../../src/engines/tools/pdf-to-powerpoint';
+import * as word from '../../src/engines/tools/pdf-to-word';
+import * as fromWord from '../../src/engines/tools/word-to-pdf';
+import * as fromPowerpoint from '../../src/engines/tools/powerpoint-to-pdf';
+import { childrenOf, readTree, under, XmlBudget } from '../../src/engines/xml';
+import { OfficeFile, safe } from '../../src/engines/office-write';
+import { make, office, partsOf, read, utf8, type ToPdf } from './office-helpers';
+import * as toPdf from '../../src/engines/tools/web-page-to-pdf';
+import { craft, lines } from './text-helpers';
+import { fixture, tools } from './thumbnail-helpers';
+
+const engines: [string, ToPdf, string][] = [
+  ['Word', word, 'word/document.xml'],
+  ['Excel', excel, 'xl/workbook.xml'],
+  ['PowerPoint', powerpoint, 'ppt/presentation.xml'],
+];
+const password = 'open-sesame';
+
+/** Checks that a file is a sound Office package: every part well formed, named in the types, and every link to a part there. */
+function sound(file: Uint8Array, main: string): Record<string, string> {
+  const parts = partsOf(file);
+  expect(Object.keys(parts)).toContain(main);
+  const types = readTree(parts['[Content_Types].xml']!, new XmlBudget());
+  const byName = new Set(childrenOf(types, 'Override').map((each) => each.attributes.PartName!.slice(1)));
+  const byEnd = new Set(childrenOf(types, 'Default').map((each) => each.attributes.Extension));
+  for (const [path, text] of Object.entries(parts)) {
+    if (path.endsWith('.xml') || path.endsWith('.rels')) readTree(text, new XmlBudget());
+    if (path === '[Content_Types].xml') continue;
+    expect(path.endsWith('.xml') ? byName.has(path) : byEnd.has(path.split('.').at(-1)!), path).toBe(true);
+    if (!path.endsWith('.rels')) continue;
+    const from = path.replace(/_rels\/[^/]*$/, '');
+    for (const link of childrenOf(readTree(text, new XmlBudget()), 'Relationship')) {
+      expect(link.attributes.TargetMode).toBeUndefined();
+      const target = new URL(link.attributes.Target!, `https://x/${from}`).pathname.slice(1);
+      expect(Object.keys(parts), `${path} names ${target}`).toContain(target);
+    }
+  }
+  // No name, date, macro, script or address away from the file.
+  expect(Object.keys(parts).filter((path) => /docProps|vba|custom|external/i.test(path))).toEqual([]);
+  return parts;
+}
+const words = (xml: string) => [...xml.matchAll(/<(?:w:|a:)?t(?: [^>]*)?>([^<]*)<\/(?:w:|a:)?t>/g)].map((each) => each[1]).join('');
+const pdfOf = async (html: string) => (await make(toPdf, utf8(html), { paper: 'a4' }))!;
+const all = (parts: Record<string, string>) => Object.entries(parts).filter(([path]) => /document|sheet\d|slide\d+\.xml$/.test(path)).map(([, xml]) => words(xml)).join(' ');
+
+describe.each(engines)('PDF to %s', (kind, engine, main) => {
+  it('makes a sound file of every fixture it can read, the same bytes on two runs, or stops with a name of its own', async () => {
+    const ends: Record<string, string> = {};
+    for (const name of readdirSync(join(__dirname, '../fixtures')).filter((each) => each.endsWith('.pdf'))) {
+      const file = fixture(name);
+      const outcome = await engine.inspect!(file.slice(), undefined, tools);
+      const given = outcome.kind === 'needs-password' ? { passwords: [password] } : {};
+      if (outcome.kind !== 'ready' && outcome.kind !== 'needs-password') continue;
+      try {
+        const made = await make(engine, file, given);
+        ends[name] = made ? 'a file' : 'no file';
+        if (!made) continue;
+        sound(made, main);
+        if (['text.pdf', 'images.pdf', 'rich.pdf'].includes(name)) expect(await make(engine, file, given)).toEqual(made);
+      } catch (error) {
+        ends[name] = (error as Error).name;
+        expect(['OutputTooLarge', 'PageTooLarge', 'WrongPassword', 'OutputLimit'], `${name}: ${(error as Error).stack}`).toContain((error as Error).name);
+      }
+    }
+    if (process.env.SHOW) console.log(kind, ends);
+    expect(ends['text.pdf']).toBe('a file');
+    expect(ends['multilingual.pdf']).toBe('a file');
+    expect(Object.values(ends).filter((end) => end === 'a file').length).toBeGreaterThanOrEqual(20);
+  }, 600_000);
+
+  it('keeps the words, their marks made safe, and writes none of the PDF’s own details', async () => {
+    const file = await make(engine, await pdfOf('<h1>Tea &amp; "cakes"</h1><p>1 &lt; 2 and ]]&gt; stay as they are</p>'));
+    const parts = sound(file!, main);
+    expect(all(parts)).toContain('Tea &amp; &quot;cakes&quot;');
+    expect(all(parts)).toContain('1 &lt; 2 and ]]&gt; stay as they are');
+    const rich = partsOf((await make(engine, fixture('rich.pdf')))!);
+    expect(JSON.stringify(rich)).not.toMatch(/SECRET|example\.org\/|https?:\/\/(?!schemas\.|www\.w3\.org|purl\.)/);
+  });
+
+  it('leaves out words under a box drawn later, and copies white ones', async () => {
+    const page = `BT /F1 12 Tf 72 700 Td (Under a box) Tj ET 0 g 60 690 120 30 re f 1 g BT /F1 12 Tf 72 600 Td (White words) Tj ET 0 g ${lines('Plain words here')}`;
+    const text = all(partsOf((await make(engine, await craft([page])))!));
+    expect(text).not.toContain('Under a box');
+    expect(text).toContain('White words');
+  });
+
+  it('stops before its output passes its limits', async () => {
+    const small = { Word: () => word.makeRun({ pages: 1 }), Excel: () => excel.makeRun({ sheets: 1 }), PowerPoint: () => powerpoint.makeRun({ slides: 1 }) }[kind]!();
+    const two = await craft([lines('one'), lines('two')]);
+    await expect(small([two], {}, () => {}, tools)).rejects.toMatchObject({ name: 'OutputTooLarge' });
+  });
+
+  it('asks for the password a PDF needs', async () => {
+    const file = fixture('compress-password.pdf');
+    expect(await engine.inspect!(file.slice(), undefined, tools)).toEqual({ kind: 'needs-password' });
+    expect(await engine.inspect!(file.slice(), 'wrong', tools)).toEqual({ kind: 'wrong-password' });
+  });
+});
+
+describe('PDF to Word', () => {
+  it('makes headings, lists and tables of the page, which reads back in the same order', async () => {
+    const file = (await make(word, await pdfOf('<h1>A report</h1><p>Some words before the list.</p><ol><li>First</li><li>Second</li></ol><table><tr><th>Region</th><th>Amount</th></tr><tr><td>North</td><td>1,250</td></tr><tr><td>South</td><td>900</td></tr></table><p>After the table.</p>')))!;
+    const parts = sound(file, 'word/document.xml');
+    const tree = readTree(parts['word/document.xml']!, new XmlBudget());
+    expect([...under(tree)].filter((each) => each.name === 'tr')).toHaveLength(3);
+    expect(parts['word/styles.xml']).toContain('w:val="heading 1"');
+    const back = (await read(await make(fromWord, file))).text.replace(/\s+/g, ' ');
+    const places = ['A report', 'Some words before', 'First', 'Second', 'Region', 'North', 'South', 'After the table.'].map((each) => back.indexOf(each));
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect([...places].sort((a, b) => a - b)).toEqual(places);
+  });
+
+  it('gives a picture of a page whose letters cannot be read, and no file for scans alone', async () => {
+    const parts = partsOf((await make(word, fixture('multilingual.pdf')))!);
+    expect(Object.keys(parts).filter((path) => path.startsWith('word/media/')).length).toBeGreaterThanOrEqual(2);
+    expect(all(parts)).not.toContain('\uFFFD\uFFFD');
+    expect(await make(word, fixture('scanned.pdf'))).toBeUndefined();
+  });
+
+  it('keeps what is written in a form field', async () => {
+    expect(all(partsOf((await make(word, fixture('form.pdf')))!))).toContain('Sample text');
+  });
+});
+
+describe('PDF to Excel', () => {
+  const sheet = async (html: string) => partsOf((await make(excel, await pdfOf(html)))!)['xl/worksheets/sheet1.xml']!;
+  it('puts a table in cells, numbers as numbers, codes and dates as text', async () => {
+    const xml = await sheet('<table><tr><th>Item</th><th>Code</th><th>Amount</th></tr><tr><td>Bolts</td><td>007318</td><td>1,250.50</td></tr><tr><td>Nuts</td><td>12345678901234567</td><td>-40</td></tr><tr><td>Pins</td><td>1 Jan 2027</td><td>12%</td></tr></table>');
+    for (const value of ['<v>1250.50</v>', '<v>-40</v>', '<v>0.12</v>']) expect(xml).toContain(value);
+    for (const text of ['007318', '12345678901234567', '1 Jan 2027', 'Bolts']) expect(words(xml)).toContain(text);
+  });
+
+  it('never writes a formula, and marks words that look like one as words', async () => {
+    const made = (await make(excel, await pdfOf('<p>=HYPERLINK("https://example.com","x")</p><p>+1+cmd</p><p>@SUM(A1)</p>')))!;
+    const parts = sound(made, 'xl/workbook.xml');
+    expect(parts['xl/worksheets/sheet1.xml']).not.toMatch(/<f[ >/]/);
+    expect(words(parts['xl/worksheets/sheet1.xml']!)).toContain('=HYPERLINK');
+    expect(parts['xl/styles.xml']).toContain('quotePrefix="1"');
+  });
+
+  it.each([
+    ['1,234.50', '1234.50'], ['1,38,420', '138420'], ['(1,200)', '-1200'], ['₹85.50', '85.50'], ['-5', '-5'], ['\u2212 5', '-5'], ['12%', '0.12'], ['0', '0'], ['0.5', '0.5'],
+    ['007', undefined], ['1.2.3', undefined], ['12,34', undefined], ['1234567890123456', undefined], ['', undefined], ['-', undefined], ['1e5', undefined], ['₹', undefined],
+  ])('reads %s as %s', (text, value) => {
+    expect(excel.numberIn(text)?.value).toBe(value);
+  });
+});
+
+describe('PDF to PowerPoint', () => {
+  it('sets words in boxes over a picture drawn without them, or keeps them in the picture when they cannot be read', async () => {
+    const parts = sound((await make(powerpoint, await make(fromWord, office('document.docx')) as Uint8Array))!, 'ppt/presentation.xml');
+    expect(words(parts['ppt/slides/slide1.xml']!)).toContain('Annual report');
+    expect(parts['ppt/slides/slide1.xml']).toContain('<p:pic>');
+    // A page of words alone has no picture behind it.
+    expect(parts['ppt/slides/slide2.xml']).not.toContain('<p:pic>');
+    const scripts = partsOf((await make(powerpoint, fixture('multilingual.pdf')))!);
+    expect(words(scripts['ppt/slides/slide1.xml']!)).toBe('');
+    expect(scripts['ppt/slides/slide1.xml']).toContain('<p:pic>');
+  });
+
+  it('leaves out invisible words, which a scan shows already, and the slides read back', async () => {
+    const file = (await make(powerpoint, await craft([`BT 3 Tr /F1 12 Tf 72 700 Td (Not seen) Tj ET BT 0 Tr /F1 12 Tf 72 600 Td (Seen words) Tj ET`])))!;
+    expect(all(partsOf(file))).toBe('Seen words');
+    expect((await read(await make(fromPowerpoint, file))).text).toContain('Seen words');
+  });
+});
+
+describe('the shared steps', () => {
+  it('names PDF.js’s drawing steps by its own numbers', async () => {
+    const { OPS } = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as { OPS: Record<string, number> };
+    const theirs: Record<keyof typeof steps, string> = {
+      lineWidth: 'setLineWidth', gState: 'setGState', save: 'save', restore: 'restore', transform: 'transform', charSpacing: 'setCharSpacing', wordSpacing: 'setWordSpacing', hScale: 'setHScale', leading: 'setLeading', font: 'setFont',
+      renderingMode: 'setTextRenderingMode', rise: 'setTextRise', moveText: 'moveText', leadingMoveText: 'setLeadingMoveText', textMatrix: 'setTextMatrix', nextLine: 'nextLine', showText: 'showText', showSpacedText: 'showSpacedText',
+      nextLineShowText: 'nextLineShowText', nextLineSetSpacingShowText: 'nextLineSetSpacingShowText', beginText: 'beginText', fillColorN: 'setFillColorN', strokeColorN: 'setStrokeColorN', strokeRGB: 'setStrokeRGBColor', fillRGB: 'setFillRGBColor',
+      shadingFill: 'shadingFill', formBegin: 'paintFormXObjectBegin', formEnd: 'paintFormXObjectEnd', beginGroup: 'beginGroup', endGroup: 'endGroup', beginAnnotation: 'beginAnnotation', endAnnotation: 'endAnnotation', maskImage: 'paintImageMaskXObject',
+      maskImageGroup: 'paintImageMaskXObjectGroup', image: 'paintImageXObject', inlineImage: 'paintInlineImageXObject', inlineImageGroup: 'paintInlineImageXObjectGroup', imageRepeat: 'paintImageXObjectRepeat', maskImageRepeat: 'paintImageMaskXObjectRepeat',
+      solidMask: 'paintSolidColorImageMask', path: 'constructPath', strokeTransparent: 'setStrokeTransparent', fillTransparent: 'setFillTransparent',
+    };
+    for (const [name, number] of Object.entries(steps)) expect(OPS[theirs[name as keyof typeof steps]], name).toBe(number);
+    // Those whose numbers stand in the two lists of steps that end a path.
+    expect([OPS.stroke, OPS.closeStroke, OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke, OPS.rawFillPath]).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 94]);
+  });
+
+  it('stops a page of too many words or steps, and counts across pages', async () => {
+    const file = await craft([Array.from({ length: 50 }, (_, row) => `BT /F1 10 Tf 50 ${750 - row * 12} Td (w${row}) Tj ET`).join('\n')]);
+    const doc = await openDocument(file, undefined, tools);
+    try {
+      await expect(readParts(doc, 1, new PartsBudget({ words: 20 }))).rejects.toMatchObject({ name: 'OutputTooLarge' });
+      await expect(readParts(doc, 1, new PartsBudget({ steps: 20 }))).rejects.toMatchObject({ name: 'OutputTooLarge' });
+      const twice = new PartsBudget({ words: 80 });
+      await readParts(doc, 1, twice);
+      await expect(readParts(doc, 1, twice)).rejects.toMatchObject({ name: 'OutputTooLarge' });
+    } finally {
+      await doc.close();
+    }
+  });
+
+  it('writes no character XML cannot hold, and no more than its room', async () => {
+    for (const bad of ['\u0000', '\u0008', '\uFFFE', '\uD800', '<']) expect(safe('a\u0000\u0008\uFFFE\uD800b\t"<&>\'')).not.toContain(bad);
+    expect(safe('a<b&c')).toBe('a&lt;b&amp;c');
+    const fflate = (await tools.fflate!()) as ConstructorParameters<typeof OfficeFile>[0];
+    const file = new OfficeFile(fflate, { xml: 100, pictures: 10 });
+    expect(() => file.put('a.xml', 'x'.repeat(200))).toThrow(expect.objectContaining({ name: 'OutputTooLarge' }));
+    expect(() => file.picture('a.jpg', new Uint8Array(20))).toThrow(expect.objectContaining({ name: 'OutputTooLarge' }));
+  });
+});

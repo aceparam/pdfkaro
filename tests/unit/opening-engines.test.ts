@@ -12,7 +12,7 @@ import { countOpening, readPdf } from '../../src/engines/inspect';
 import { OpeningAllowance, openingBudget, readingOpenings } from '../../src/engines/opening';
 import { OutputLimit, type Qpdf } from '../../src/engines/qpdf';
 import type { EngineModule, EngineTools } from '../../src/engines/types';
-import { allTools, engineIds, options, takesTwo } from './engine-loads-helpers';
+import { allTools, engineIds, options, takesNoPdf, takesTwo } from './engine-loads-helpers';
 import { a6, basePlain, buildPdf, dictShape, MiB, objstm, rc4V4A5, unitsOf } from './opening-helpers';
 import { inspect as repairInspect } from '../../src/engines/tools/repair-pdf';
 import { damagedCopy } from './repair-helpers';
@@ -20,7 +20,7 @@ import { makeQpdf } from './stamp-helpers';
 
 const fixtureDir = join(__dirname, '../fixtures');
 const fixture = (name: string) => new Uint8Array(readFileSync(join(fixtureDir, name)));
-const pdfIds = engineIds.filter((id) => id !== 'images-to-pdf' && id !== 'webp-tiff-to-pdf' && id !== 'scan-to-pdf' && id !== 'text-to-pdf');
+const pdfIds = engineIds.filter((id) => !takesNoPdf.has(id));
 
 /**
  * Every qpdf call's arguments, across every instance the tools start, and for each whether the instance had been

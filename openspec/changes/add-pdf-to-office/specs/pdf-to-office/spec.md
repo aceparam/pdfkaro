@@ -21,7 +21,7 @@ PDF to Word (`/pdf-to-word`), PDF to Excel (`/pdf-to-excel`) and PDF to PowerPoi
 
 ### Requirement: No word is lost without a sentence
 
-Every word PDF.js reads and the page shows SHALL be in the Word or Excel file, even where a table or column was guessed wrongly. Pages whose words may be missing SHALL be covered by the result's note. (SPEC.md: What we are building, rule 4)
+Every word PDF.js reads and the page shows SHALL be in the Word or Excel file, even where a table or column was guessed wrongly; a Word page with many letters PDF.js cannot read SHALL come out as a picture instead. Pages whose words may be missing SHALL be covered by the result's note. (SPEC.md: What we are building, rule 4)
 
 #### Scenario: A page that is not a table
 
@@ -54,3 +54,17 @@ Text, drawing steps, pictures and pages SHALL each have a limit, past which the 
 
 - **WHEN** a PDF of more than 1,000 pages is converted at `/pdf-to-powerpoint`
 - **THEN** the page says to split it first
+
+#### Scenario: A PDF with some scanned pages
+
+- **WHEN** a PDF of text pages and scanned pages is converted at `/pdf-to-word`
+- **THEN** the text pages come out as words and the scanned ones as pictures, and the result's note says so
+
+### Requirement: A password is asked for and not carried over
+
+A protected PDF SHALL ask for its password, which SHALL be used only on the device and forgotten when the job gives a file. The new file SHALL have no password and no restrictions, and the page SHALL say so. (SPEC.md: Tool page anatomy, states)
+
+#### Scenario: A protected PDF
+
+- **WHEN** `password.pdf` is picked and its password typed
+- **THEN** the job runs and the new file opens without one

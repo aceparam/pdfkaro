@@ -17,6 +17,7 @@ import {
   maxChoices,
   maxFields,
   maxLabel,
+  officeReasons,
   treeReasons,
   turnedAwayReasons,
 } from '../widget/form-limits';
@@ -450,7 +451,7 @@ export function isInspectOutcome(value: unknown, form: 'full' | 'shape' = 'full'
         );
       return (
         hasOnly(value, ['kind', 'reason']) &&
-        (value.reason === undefined || value.reason === 'browser' || isOneOf(turnedAwayReasons, value.reason) || isOneOf(treeReasons, value.reason))
+        (value.reason === undefined || value.reason === 'browser' || isOneOf(turnedAwayReasons, value.reason) || isOneOf(treeReasons, value.reason) || isOneOf(officeReasons, value.reason))
       );
     case 'too-large':
       if (value.reason === 'page') {

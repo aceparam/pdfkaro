@@ -23,10 +23,16 @@ The owner asked on 2 Jan 2027 (by voice, passed on word for word): "Please imple
 
 ### Modified Capabilities
 
-None. `SPEC.md`'s "Server" marks for these rows are overtaken by the owner's words above; `conversion-server` stays as written for whatever still needs it (PDF to PDF/A).
+- `tool-scope`: "Browser first" says these tools run in the browser; the "PDF to Office" requirement names our own conversion.
+- `conversion-server`: the seven converters never use it.
+- `tool-registry`: phase 3 tools built early at the owner's request, and the words for an Office file turned away.
+- `tool-page`: an Office file turned away with its reason.
+
+Both changes' site-wide deltas are written here, and the two are built, reviewed and archived together, after `release-tools`, whose "Tools ship in phase and catalogue order" this one relies on.
 
 ## Impact
 
 - New engines and shared files under `src/engines/`; four registry entries in "Convert to PDF"; four page texts; Privacy draft paragraphs; tests and fixtures.
+- Every tool is held (`held: true`): built, tested and on the preview under `/pdfkaro/all/`, and absent from the published build until the owner releases it.
 - No new dependency (`fflate` and `@cantoo/pdf-lib` are shipped already), no request to another host, no Content Security Policy change.
 - Taking a page by its address is not built: a browser may not read another site's page, and our policy forbids it. It needs a server.

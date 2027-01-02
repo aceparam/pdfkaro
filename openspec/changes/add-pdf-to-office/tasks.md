@@ -2,24 +2,31 @@
 
 ## 1. Shared steps
 
-- [ ] 1.1 `layout(page)` in `thumbnail.ts`; pages drawn without text
-- [ ] 1.2 `page-layout.ts`: lines, columns, paragraphs, tables, with tests
-- [ ] 1.3 `office-write.ts` and the three output kinds
+- [x] 1.1 `thumbnail.ts`: `study` and a filter for `draw`; its growth measured
+- [x] 1.2 `page-parts.ts` and `page-text.ts`: words, rules, boxes, pictures, covered and invisible words, bounded
+- [x] 1.3 `page-layout.ts`: lines, columns, paragraphs, tables, with tests at n and 2n
+- [x] 1.4 `office-write.ts`: parts, escapes, zip, limits
+- [x] 1.5 `docx`, `xlsx` and `pptx` outputs
 
 ## 2. Engines
 
-- [ ] 2.1 PDF to Word
-- [ ] 2.2 PDF to Excel
-- [ ] 2.3 PDF to PowerPoint
-- [ ] 2.4 Every output opened by LibreOffice and compared with the PDF, by eye and by text
+- [x] 2.1 PDF to Word
+- [x] 2.2 PDF to Excel
+- [x] 2.3 PDF to PowerPoint
+- [x] 2.4 Results opened in LibreOffice by hand and compared with the PDF
 
-## 3. Site
+## 3. Test files
 
-- [ ] 3.1 Registry entries, page texts, hub words, Privacy draft
-- [ ] 3.2 Shared test lists, `check:worker`, `weigh`, the requests and no-upload tests
-- [ ] 3.3 End-to-end tests and screenshots at 360px and 1280px
+- [x] 3.1 Every fixture through each engine: a sound package, or a stop with its own name
+- [x] 3.2 Two runs the same, no formula, covered and invisible words, form values, scans, the multilingual file, each limit
 
-## 4. Finish
+## 4. Site
 
-- [ ] 4.1 Checks, review panel
-- [ ] 4.2 Hand checks in Word, Excel, PowerPoint and Google's editors; page text review (issue #7)
+- [x] 4.1 Registry entries (held), page texts, Privacy draft
+- [ ] 4.2 Shared test lists, `check:worker`, `weigh`, the requests and no-upload tests
+- [ ] 4.3 End-to-end tests and screenshots at 360px and 1280px
+
+## 5. Finish
+
+- [ ] 5.1 Checks, review panel
+- [ ] 5.2 Hand checks (the files in Word, Excel, PowerPoint, Google Docs and Pages; browsers; phones; screen reader) and page text review (issue #7)

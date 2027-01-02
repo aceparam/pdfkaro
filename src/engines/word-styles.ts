@@ -23,7 +23,7 @@ export type ParagraphLook = Partial<{
   shade: string;
   edges: Edges;
   list: string;
-  level: number;
+  depth: number;
   rtl: boolean;
   tight: boolean;
 }>;
@@ -117,7 +117,7 @@ export function paragraphLook(node: XmlNode | undefined, theme: Theme): Paragrap
     shade: shadeOf(at('shd'), theme),
     edges: edgesOf(at('pBdr')),
     list,
-    level: list === undefined && !child(at('numPr'), 'ilvl') ? undefined : Math.max(0, Math.min(8, numberOf(child(at('numPr'), 'ilvl')?.attributes.val) ?? 0)),
+    depth: list === undefined && !child(at('numPr'), 'ilvl') ? undefined : Math.max(0, Math.min(8, numberOf(child(at('numPr'), 'ilvl')?.attributes.val) ?? 0)),
     rtl: isOn(at('bidi')),
     tight: isOn(at('contextualSpacing')),
   } as ParagraphLook);
@@ -297,7 +297,7 @@ export class Lists {
       this.used.add(list);
       for (const [level] of starts) counts.length = Math.min(counts.length, level);
     }
-    const first = (level: number) => starts.get(level) ?? levels.get(level)?.start ?? 1;
+    const first = (depth: number) => starts.get(depth) ?? levels.get(depth)?.start ?? 1;
     for (let level = 0; level < at; level++) counts[level] ??= first(level);
     counts[at] = counts[at] === undefined ? first(at) : counts[at] + 1;
     counts.length = at + 1;

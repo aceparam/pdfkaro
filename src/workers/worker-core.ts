@@ -5,7 +5,7 @@ import type { EngineModule, EngineTools, InspectOutcome, LibraryName, PageWords,
 import type { OpenDocument } from '../engines/thumbnail';
 import type { FailureKind } from '../widget/state';
 import { partName, pictureExtension } from '../widget/format';
-import { isOneOf, treeReasons } from '../widget/form-limits';
+import { isOneOf, officeReasons, treeReasons } from '../widget/form-limits';
 import { itemPicturesHoldLimit } from '../widget/item-limits';
 import { outOfMemory } from '../widget/memory';
 import { fitsInOneZip, TooBigForZip } from '../widget/zip-limits';
@@ -138,6 +138,7 @@ export function declared(engine: Pick<EngineModule, 'outcomes'> & Partial<Pick<E
   // the one program that lists the tree. Not a form reason: the form gate below stays on `turnedAwayReasons`.
   if (outcome.kind === 'unsupported' && outcome.reason === 'characters') return engine.outcomes?.includes('characters') === true;
   if (outcome.kind === 'unsupported' && isOneOf(treeReasons, outcome.reason)) return engine.loads?.read.includes('qpdf') === true;
+  if (outcome.kind === 'unsupported' && isOneOf(officeReasons, outcome.reason)) return engine.outcomes?.includes('office') === true;
   if (outcome.kind === 'ready' && Object.hasOwn(outcome, 'fields') !== form) return false;
   if (outcome.kind === 'too-large') return engine.outcomes?.includes('too-large') === true;
   if (outcome.kind === 'unsupported' && outcome.reason === 'browser') return engine.outcomes?.includes('unsupported-browser') === true;

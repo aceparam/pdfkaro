@@ -131,9 +131,9 @@ const counted = (type: string, value: number): string => {
 function blocksOf(body: XmlNode, lists: readonly (XmlNode | undefined)[], scene: Scene, part: string, base: Look, scale = 1, tighter = 0): Paragraph[] {
   const { office, theme } = scene;
   const levels = new Map<number, ParagraphLook>();
-  const levelLook = (level: number) => {
-    let look = levels.get(level);
-    if (!look) levels.set(level, (look = joined([{ run: base }, ...lists.map((list) => paragraphLook(child(list, `lvl${level + 1}pPr`), scene))])));
+  const levelLook = (depth: number) => {
+    let look = levels.get(depth);
+    if (!look) levels.set(depth, (look = joined([{ run: base }, ...lists.map((list) => paragraphLook(child(list, `lvl${depth + 1}pPr`), scene))])));
     return look;
   };
   const numbers = new Map<number, { type: string; value: number }>();
@@ -357,7 +357,7 @@ async function drawAll(nodes: readonly XmlNode[], sheet: { part: string; slide: 
 function withoutColour(lists: readonly (XmlNode | undefined)[]): (XmlNode | undefined)[] {
   return lists.map((list, index) => {
     if (!list || index >= 2) return list;
-    return { ...list, children: list.children.map((level) => ({ ...level, children: level.children.map((each) => (each.name === 'defRPr' ? { ...each, children: each.children.filter((inner) => inner.name !== 'solidFill') } : each)) })) };
+    return { ...list, children: list.children.map((step) => ({ ...step, children: step.children.map((each) => (each.name === 'defRPr' ? { ...each, children: each.children.filter((inner) => inner.name !== 'solidFill') } : each)) })) };
   });
 }
 

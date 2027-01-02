@@ -33,7 +33,7 @@ This tool reads text saved as UTF-8 or UTF-16, which most programs use now. An o
 
 ### Can I convert a Word document?
 
-Not here. A Word document is not plain text. You can save it as plain text from your word processor first, though the pictures and the layout are lost.
+Not with this tool. A Word document is not plain text.
 
 ### Is there a limit?
 

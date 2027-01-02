@@ -3,7 +3,7 @@
 // such as a PDF library that has to be loaded, comes in through `tools`.
 
 import type { OpenDocument } from './thumbnail';
-import type { FieldCharacterRule, LeftReason, TreeReason, TurnedAwayReason } from '../widget/form-limits';
+import type { FieldCharacterRule, LeftReason, TreeReason, TurnedAwayReason, officeReasons } from '../widget/form-limits';
 
 /**
  * How far a job has got, in real units. A reading of `done: 0, total: 1` says one
@@ -84,7 +84,7 @@ export type FormField =
  * Why a file is turned away by an Office or web page converter (add-office-to-pdf): saved in an older kind or with a
  * password, of another Office kind, too much inside, or a Safari web archive. Only an engine that declares `'office'`.
  */
-export type OfficeReason = 'old-office' | 'other-office' | 'large-office' | 'web-archive';
+export type OfficeReason = (typeof officeReasons)[number];
 
 /** What reading one file before a job tells the page. */
 export type InspectOutcome =

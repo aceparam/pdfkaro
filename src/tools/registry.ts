@@ -8,7 +8,7 @@
 
 import type { CatalogueSlug } from './catalogue';
 import type { NamedExtension } from '../widget/format';
-import type { LeftReason, TurnedAwayReason } from '../engines/types';
+import type { LeftReason, OfficeReason, TurnedAwayReason } from '../engines/types';
 
 export type GroupId = 'organise' | 'smaller' | 'to-pdf' | 'from-pdf' | 'edit' | 'protect' | 'read';
 
@@ -414,6 +414,12 @@ export type ToolWidgetWords = {
    * Left out, the shared "is saved in a way this tool cannot read.".
    */
   unsupportedHeading?: string;
+  /**
+   * For a converter of Office files or web pages (`'office'` in its engine's `outcomes`, add-office-to-pdf): for each
+   * reason it turns a file away, what follows the file's name, and what to do about it. Required exactly then (the
+   * registry test), with every reason the engine gives.
+   */
+  office?: Partial<Record<OfficeReason, { heading: string; advice: string }>>;
   /** What follows the file's name when it cannot be read, for a tool whose files are seldom damaged but may be saved another way (Text to PDF). */
   damagedHeading?: string;
   /** Said under "… is damaged and cannot be read.": what to try with such a file. Without it, only leaving it out is offered. */
@@ -655,11 +661,17 @@ export const groups: Group[] = [
     name: 'Convert to PDF',
     intro: 'From photos, scans, text and Markdown.',
     slug: 'convert-to-pdf',
-    title: 'Convert pictures and text to PDF - PDFkaro',
+    title: 'Convert Word, Excel and pictures to PDF - PDFkaro',
     // WebP and TIFF added with WebP and TIFF to PDF (add-heic-webp-tiff-to-pdf), text and Markdown with Text and
     // Markdown to PDF (add-text-tools), drafts for the owner.
-    description: 'Turn JPG, PNG, WebP and TIFF pictures, text files or Markdown into a PDF. The files stay on your device and are not uploaded.',
-    sentence: 'Tools that turn JPG, PNG, WebP and TIFF pictures, text files and Markdown into a PDF.',
+    description: 'Turn Word, Excel and PowerPoint files, saved web pages, pictures or text into a PDF. The files stay on your device and are not uploaded.',
+    sentence: 'Tools that turn Word, Excel and PowerPoint files, saved web pages, JPG, PNG, WebP and TIFF pictures, text files and Markdown into a PDF.',
+    // What the hub says while every converter of Office files and web pages is held back.
+    launchWords: {
+      title: 'Convert pictures and text to PDF - PDFkaro',
+      description: 'Turn JPG, PNG, WebP and TIFF pictures, text files or Markdown into a PDF. The files stay on your device and are not uploaded.',
+      sentence: 'Tools that turn JPG, PNG, WebP and TIFF pictures, text files and Markdown into a PDF.',
+    },
     claimsDevice: true,
   },
   {
@@ -669,9 +681,15 @@ export const groups: Group[] = [
     slug: 'convert-from-pdf',
     // Text added with PDF to text (add-pdf-to-text), the pictures inside a PDF with Extract images (add-extract-images),
     // drafts for the owner.
-    title: 'Convert a PDF to pictures or text - PDFkaro',
-    description: 'Turn a PDF into pictures or text, or save the pictures inside it, in your browser. The file stays on your device and is not uploaded.',
-    sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, as plain text or Markdown, or save the pictures inside it.',
+    title: 'Convert a PDF to Word, Excel or pictures - PDFkaro',
+    description: 'Turn a PDF into Word, Excel, PowerPoint, pictures or text, in your browser. The file stays on your device and is not uploaded.',
+    sentence: 'Tools that turn a PDF into a Word document, an Excel workbook or PowerPoint slides, turn its pages into JPG or PNG pictures, copy out its text, as plain text or Markdown, or save the pictures inside it.',
+    // What the hub says while every converter of Office files and web pages is held back.
+    launchWords: {
+      title: 'Convert a PDF to pictures or text - PDFkaro',
+      description: 'Turn a PDF into pictures or text, or save the pictures inside it, in your browser. The file stays on your device and is not uploaded.',
+      sentence: 'Tools that turn the pages of a PDF into JPG or PNG pictures, copy out its text, as plain text or Markdown, or save the pictures inside it.',
+    },
     claimsDevice: true,
   },
   {
@@ -1849,6 +1867,242 @@ export const tools: Tool[] = [
     },
   },
   {
+    // Word to PDF (add-office-to-pdf): our own reading and page setting, in the browser.
+    id: 'word-to-pdf',
+    group: 'to-pdf',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    related: ['excel-to-pdf', 'powerpoint-to-pdf', 'html-to-pdf', 'text-to-pdf', 'pdf-to-word', 'merge-pdf'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'protect-pdf'],
+    pages: [
+      {
+        slug: 'word-to-pdf',
+        name: 'Word to PDF',
+        summary: 'Turn a Word document (.docx) into a PDF.',
+        title: 'Convert Word to PDF in your browser - PDFkaro',
+        description: 'Turn a Word document into a PDF, with its headings, tables and pictures. The file stays on your device and is not uploaded.',
+        heading: 'Convert Word to PDF',
+        sentence: 'Turn a Word document into a PDF. It can look a little different from Word’s own. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a Word document',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a Word document',
+      damagedAdvice: 'Open it in Word, save a new copy, and choose the copy.',
+      office: {
+        'old-office': { heading: 'is in an older Word format, or has a password.', advice: 'Open it in Word, save a copy as a Word document (.docx) with no password, and choose the copy.' },
+        'other-office': { heading: 'is not a Word document.', advice: 'For a workbook use Excel to PDF. For slides use PowerPoint to PDF.' },
+        'large-office': { heading: 'has too much inside for this tool to convert.', advice: 'Split it into smaller documents and convert them one at a time.' },
+      },
+      listPages: false,
+      noPictures: true,
+      actionLabel: 'Convert to PDF and download',
+      writingLabel: 'Writing the PDF',
+      doneHeading: 'Your PDF is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a Word document to convert.',
+      // The extension changes, so no word is added.
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the document and convert the parts.',
+      outputTooLarge: { problem: 'This file has too much inside to convert', advice: 'Split it into smaller documents and convert them one at a time.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      noSmaller: { heading: 'There is nothing to convert in this file.', advice: 'No PDF was made. Check that you chose the right file.' },
+      resultNotes: [
+        'Check the PDF before you send it. Charts, SmartArt, comments and some kinds of picture are left out, and lines and pages can break in other places than in Word.',
+        'Letters your device has no font for show as empty boxes.',
+      ],
+    },
+  },
+  {
+    // Excel to PDF (add-office-to-pdf): each sheet on pages of its own, its numbers as the workbook last saved them.
+    id: 'excel-to-pdf',
+    group: 'to-pdf',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    related: ['word-to-pdf', 'powerpoint-to-pdf', 'html-to-pdf', 'pdf-to-excel', 'merge-pdf', 'compress-pdf'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'protect-pdf'],
+    pages: [
+      {
+        slug: 'excel-to-pdf',
+        name: 'Excel to PDF',
+        summary: 'Turn an Excel workbook or spreadsheet (.xlsx) into a PDF.',
+        title: 'Convert Excel to PDF in your browser - PDFkaro',
+        description: 'Turn an Excel workbook into a PDF, each sheet on a new page. The file stays on your device and is not uploaded.',
+        heading: 'Convert Excel to PDF',
+        sentence: 'Turn an Excel workbook into a PDF, each sheet on a new page. It can look a little different from Excel’s own. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose an Excel workbook',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'an Excel workbook',
+      damagedAdvice: 'Open it in Excel, save a new copy, and choose the copy.',
+      office: {
+        'old-office': { heading: 'is in an older Excel format, or has a password.', advice: 'Open it in Excel, save a copy as an Excel workbook (.xlsx) with no password, and choose the copy.' },
+        'other-office': { heading: 'is not an Excel workbook.', advice: 'For a document use Word to PDF. For slides use PowerPoint to PDF.' },
+        'large-office': { heading: 'has too much inside for this tool to convert.', advice: 'Split it into smaller workbooks and convert them one at a time.' },
+      },
+      listPages: false,
+      noPictures: true,
+      actionLabel: 'Convert to PDF and download',
+      writingLabel: 'Writing the PDF',
+      doneHeading: 'Your PDF is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose an Excel workbook to convert.',
+      // The extension changes, so no word is added.
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the workbook and convert the parts.',
+      outputTooLarge: { problem: 'This file has too much inside to convert', advice: 'Split it into smaller workbooks and convert them one at a time.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      noSmaller: { heading: 'There is nothing to convert in this file.', advice: 'No PDF was made. Check that you chose the right file.' },
+      resultNotes: [
+        'Check the PDF before you send it. Charts, some kinds of picture and hidden sheets are left out. Numbers are as the workbook last saved them.',
+        'Letters your device has no font for show as empty boxes.',
+      ],
+    },
+  },
+  {
+    // PowerPoint to PDF (add-office-to-pdf): one page a slide.
+    id: 'powerpoint-to-pdf',
+    group: 'to-pdf',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+    related: ['word-to-pdf', 'excel-to-pdf', 'html-to-pdf', 'pdf-to-powerpoint', 'merge-pdf', 'compress-pdf'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'protect-pdf'],
+    pages: [
+      {
+        slug: 'powerpoint-to-pdf',
+        name: 'PowerPoint to PDF',
+        summary: 'Turn a PowerPoint presentation (.pptx) into a PDF, one page a slide.',
+        title: 'Convert PowerPoint to PDF in your browser - PDFkaro',
+        description: 'Turn a PowerPoint presentation into a PDF, one page a slide. The file stays on your device and is not uploaded.',
+        heading: 'Convert PowerPoint to PDF',
+        sentence: 'Turn a presentation into a PDF, one page a slide. It can look a little different from PowerPoint’s own. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PowerPoint presentation',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PowerPoint presentation',
+      damagedAdvice: 'Open it in PowerPoint, save a new copy, and choose the copy.',
+      office: {
+        'old-office': { heading: 'is in an older PowerPoint format, or has a password.', advice: 'Open it in PowerPoint, save a copy as a PowerPoint presentation (.pptx) with no password, and choose the copy.' },
+        'other-office': { heading: 'is not a PowerPoint presentation.', advice: 'For a document use Word to PDF. For a workbook use Excel to PDF.' },
+        'large-office': { heading: 'has too much inside for this tool to convert.', advice: 'Split it into smaller presentations and convert them one at a time.' },
+      },
+      listPages: false,
+      noPictures: true,
+      actionLabel: 'Convert to PDF and download',
+      writingLabel: 'Writing the PDF',
+      doneHeading: 'Your PDF is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a PowerPoint presentation to convert.',
+      // The extension changes, so no word is added.
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the presentation and convert the parts.',
+      outputTooLarge: { problem: 'This file has too much inside to convert', advice: 'Split it into smaller presentations and convert them one at a time.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      noSmaller: { heading: 'There is nothing to convert in this file.', advice: 'No PDF was made. Check that you chose the right file.' },
+      resultNotes: [
+        'Check the PDF before you send it. Charts, SmartArt, some kinds of picture, hidden slides, speaker notes and animations are left out.',
+        'Letters your device has no font for show as empty boxes.',
+      ],
+    },
+  },
+  {
+    // Web page to PDF (add-office-to-pdf): a page saved as a file, read as text by our own code and never opened as a page.
+    id: 'web-page-to-pdf',
+    group: 'to-pdf',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['text/html'],
+    related: ['word-to-pdf', 'markdown-to-pdf', 'text-to-pdf', 'jpg-to-pdf', 'merge-pdf', 'compress-pdf'],
+    nextSteps: ['compress-pdf', 'merge-pdf', 'protect-pdf'],
+    pages: [
+      {
+        slug: 'html-to-pdf',
+        name: 'Web page to PDF',
+        summary: 'Turn a saved web page or website file (HTML) into a PDF.',
+        title: 'Convert a saved web page (HTML) to PDF - PDFkaro',
+        description: 'Turn a web page saved as an HTML or MHTML file into a plain PDF. The file stays on your device and is not uploaded.',
+        heading: 'Convert a saved web page to PDF',
+        sentence: 'Turn a web page you have saved as a file into a plain PDF. It cannot open a web address. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a saved web page',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a saved web page',
+      damagedAdvice: 'Open the page in your browser, save it again, and choose the new file.',
+      office: {
+        'large-office': { heading: 'has too much inside for this tool to convert.', advice: 'Open it in your browser, choose Print, and save it as a PDF there.' },
+        'web-archive': { heading: 'is a Safari web archive, which this tool cannot read.', advice: 'Open it in Safari, choose Print, and save it as a PDF there.' },
+      },
+      listPages: false,
+      noPictures: true,
+      actionLabel: 'Convert to PDF and download',
+      writingLabel: 'Writing the PDF',
+      doneHeading: 'Your PDF is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a saved web page to convert.',
+      // The extension changes, so no word is added.
+      outputSuffix: '',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or print the page to a PDF from your browser.',
+      outputTooLarge: { problem: 'This file has too much inside to convert', advice: 'Open it in your browser, choose Print, and save it as a PDF there.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      // The values are also listed in src/widget/option-values.ts, which the engine reads.
+      options: [
+        {
+          kind: 'choice',
+          key: 'paper',
+          legend: 'Paper size',
+          initial: 'a4',
+          choices: [
+            { value: 'a4', label: 'A4, 210 by 297 mm' },
+            { value: 'letter', label: 'Letter, 8.5 by 11 inches' },
+          ],
+        },
+      ],
+      noSmaller: { heading: 'There are no words in this saved page.', advice: 'Some pages load their words only when they are online. Open the page in your browser, choose Print, and save it as a PDF.' },
+      resultNotes: [
+        'The PDF holds the page’s words, tables and links, not its look. Pictures that are not inside the file are left out.',
+        'Letters your device has no font for show as empty boxes.',
+      ],
+    },
+  },
+  {
     // Text or Markdown to PDF (add-text-tools): one tool with two pages, each setting how the file is read through its
     // preset. Western European letters only until issue #20; a file with others is turned away, naming them.
     id: 'text-to-pdf',
@@ -2182,6 +2436,155 @@ export const tools: Tool[] = [
         'Each picture comes out once and whole, at its stored size, possibly sideways. That includes parts a page hides: outside a crop, under a box or a redaction mark not yet applied, or in a hidden layer. Where a page’s drawing could not be read, every picture the page lists comes out, even one it may not show.',
         'Some kinds of pictures are not copied out. The list is below the tool.',
         'Transparency is not kept: see-through parts may show black, white or whatever the file stores there, which can be part of the picture the PDF hides.',
+      ],
+    },
+  },
+  {
+    // PDF to Word (add-pdf-to-office): paragraphs, lists and tables worked out from where the words stand.
+    id: 'pdf-to-word',
+    group: 'from-pdf',
+    runsIn: 'browser',
+    phase: 2,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-excel', 'pdf-to-powerpoint', 'pdf-to-text', 'ocr-pdf', 'word-to-pdf', 'split-pdf'],
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'pdf-to-word',
+        name: 'PDF to Word',
+        summary: 'Turn a PDF into a Word document (.docx) you can edit.',
+        title: 'Convert PDF to Word in your browser - PDFkaro',
+        description: 'Turn a PDF into a Word document you can edit, with its headings, tables and pictures. The file stays on your device and is not uploaded.',
+        heading: 'Convert PDF to Word',
+        sentence: 'Turn a PDF into a Word document you can edit. It works best on simple pages. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Convert to Word and download',
+      writingLabel: 'Writing the Word document',
+      doneHeading: 'Your Word document is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a PDF file to convert.',
+      // The extension changes, so no word is added: report.pdf gives report.docx.
+      outputSuffix: '',
+      outputExtension: 'docx',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and convert the parts.',
+      pageTooLargeAction: 'convert',
+      outputTooLarge: { problem: 'This file would make a document too large', advice: 'Use Split PDF first, then convert the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      noSmaller: { heading: 'No words were found in this PDF.', advice: 'It may be a scan, which holds pictures of words. Use Make a scan searchable first, then convert the new file here. Some Chinese, Japanese and Korean text cannot be read either.' },
+      resultNotes: [
+        'Read it through beside the PDF. Headings, columns and tables are worked out from where the words stand, so some may be wrong. A scanned page comes out as a picture.',
+        'A page with many letters this tool cannot read, in Hindi, Telugu, Arabic and some other scripts, comes out as a picture too.',
+      ],
+    },
+  },
+  {
+    // PDF to Excel (add-pdf-to-office): a sheet a page, tables in cells, no formulas.
+    id: 'pdf-to-excel',
+    group: 'from-pdf',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-word', 'pdf-to-powerpoint', 'pdf-to-text', 'ocr-pdf', 'excel-to-pdf', 'split-pdf'],
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'pdf-to-excel',
+        name: 'PDF to Excel',
+        summary: 'Put the tables in a PDF into an Excel spreadsheet (.xlsx).',
+        title: 'Convert PDF to Excel in your browser - PDFkaro',
+        description: 'Put the tables in a PDF into an Excel workbook, a sheet for each page. The file stays on your device and is not uploaded.',
+        heading: 'Convert PDF to Excel',
+        sentence: 'Put the tables in a PDF into an Excel workbook. It works best on simple tables. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Convert to Excel and download',
+      writingLabel: 'Writing the Excel workbook',
+      doneHeading: 'Your Excel workbook is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a PDF file to convert.',
+      // The extension changes, so no word is added: report.pdf gives report.xlsx.
+      outputSuffix: '',
+      outputExtension: 'xlsx',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and convert the parts.',
+      pageTooLargeAction: 'convert',
+      outputTooLarge: { problem: 'This file would make a workbook too large', advice: 'Use Split PDF first, then convert the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      noSmaller: { heading: 'No words were found in this PDF.', advice: 'It may be a scan, which holds pictures of words. Use Make a scan searchable first, then convert the new file here. Some Chinese, Japanese and Korean text cannot be read either.' },
+      resultNotes: [
+        'Check the numbers against the PDF. A comma is read as a thousands mark and a point as the decimal mark. Pictures and scanned pages are left out.',
+        'Letters in Hindi, Telugu, Arabic and some other scripts may be missing or out of order.',
+      ],
+    },
+  },
+  {
+    // PDF to PowerPoint (add-pdf-to-office): a slide a page, its words in text boxes over a picture of the rest.
+    id: 'pdf-to-powerpoint',
+    group: 'from-pdf',
+    runsIn: 'browser',
+    phase: 3,
+    held: true,
+    accepts: ['application/pdf'],
+    related: ['pdf-to-word', 'pdf-to-excel', 'pdf-to-jpg', 'powerpoint-to-pdf', 'split-pdf', 'extract-pdf-pages'],
+    nextSteps: [],
+    pages: [
+      {
+        slug: 'pdf-to-powerpoint',
+        name: 'PDF to PowerPoint',
+        summary: 'Turn the pages of a PDF into PowerPoint slides (.pptx).',
+        title: 'Convert PDF to PowerPoint in your browser - PDFkaro',
+        description: 'Turn each page of a PDF into a PowerPoint slide whose words you can edit. The file stays on your device and is not uploaded.',
+        heading: 'Convert PDF to PowerPoint',
+        sentence: 'Turn each page of a PDF into a slide whose words you can edit. It works best on simple pages. Your file stays on your device.',
+      },
+    ],
+    widget: {
+      pickerLabel: 'Choose a PDF file',
+      addLabel: 'Choose another file',
+      dropHint: 'You can also drop a file anywhere on this page, or paste it.',
+      acceptsName: 'a PDF',
+      actionLabel: 'Convert to PowerPoint and download',
+      writingLabel: 'Writing the presentation',
+      doneHeading: 'Your presentation is ready',
+      failedHeading: 'The conversion did not finish.',
+      tooFewFiles: 'Choose a PDF file to convert.',
+      // The extension changes, so no word is added: report.pdf gives report.pptx.
+      outputSuffix: '',
+      outputExtension: 'pptx',
+      minFiles: 1,
+      multiple: false,
+      resultPages: 'none',
+      memoryAdvice: 'Try on a computer, or split the file first and convert the parts.',
+      pageTooLargeAction: 'convert',
+      outputTooLarge: { problem: 'This file would make more than 1,000 slides, or too large a presentation', advice: 'Use Split PDF first, then convert the parts.' },
+      items: 'files',
+      itemControls: false,
+      outputs: 'one',
+      resultNotes: [
+        'Words can be edited. Drawings and pictures are one picture behind them. A scanned page is a picture only.',
+        'A page with many letters this tool cannot read keeps its words as a picture. Words under a picture or a shape are left out.',
       ],
     },
   },

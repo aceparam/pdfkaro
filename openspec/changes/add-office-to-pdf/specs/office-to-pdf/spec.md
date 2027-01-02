@@ -40,7 +40,7 @@ A file SHALL be accepted by what it holds, whatever its name. An old or password
 
 ### Requirement: Every script is drawn
 
-Words in letters the standard fonts lack SHALL be drawn by the browser with the device's fonts and put in as pictures that keep the words for search and copying. No letter MUST be replaced or dropped without the page saying so. (SPEC.md: The test set)
+Words in letters the standard fonts lack SHALL be drawn by the browser with the device's fonts and put in as pictures that keep the words for search and copying. The result's note SHALL say that letters the device has no font for show as empty boxes. (SPEC.md: The test set)
 
 #### Scenario: A Hindi document
 
@@ -73,3 +73,21 @@ Each page SHALL name what its conversion leaves out and SHALL say the result can
 
 - **WHEN** it is converted
 - **THEN** the page's text and the result's note say charts are left out
+
+### Requirement: Hidden things stay out of the PDF
+
+Words the program does not show or print (hidden text, deleted text of tracked changes, comments, speaker notes, hidden sheets, rows, columns and slides), names, dates and a photo's own details SHALL NOT reach the PDF. The page SHALL say what does stay: words in white, whole pictures that were only cropped, and links' whole addresses. (SPEC.md: Privacy, limits and security)
+
+#### Scenario: A file with secrets in each hidden place
+
+- **WHEN** each test file is converted
+- **THEN** none of its `SECRET` words is in any string or stream of the PDF
+
+### Requirement: The converters keep the page's usual states
+
+The four pages SHALL show progress, Cancel, a failure and the result as every tool page does, SHALL never hold the page for more than 100 ms, and SHALL announce the result to a screen reader by moving focus to its heading. (SPEC.md: Tool page anatomy, 5; Accessibility)
+
+#### Scenario: Cancel during a long document
+
+- **WHEN** a visitor presses Cancel while a long document is converted
+- **THEN** the job ends, the file stays listed and the main button works again

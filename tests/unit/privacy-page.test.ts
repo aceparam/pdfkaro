@@ -536,7 +536,7 @@ describe(`the Privacy page, ${draft.label}`, () => {
     const wantedPictureSentences = (tools: readonly Pick<Tool, 'id' | 'nextSteps'>[]) =>
       pictureSentences.filter((_, index) => tools.some((tool) => tool.id === pictureToolIds[index] && tool.nextSteps.length > 0));
     // Tools that give no new file when there is nothing to change, but whose single-file meaning has its own sentence.
-    const ownSentence = new Set(['extract-images', 'compress-to-target', 'text-to-pdf']);
+    const ownSentence = new Set(['extract-images', 'compress-to-target', 'text-to-pdf', 'word-to-pdf', 'excel-to-pdf', 'powerpoint-to-pdf', 'web-page-to-pdf']);
     const changeWords = by('a job gives a new file only when there was something to change, so following a link there can tell GitHub that your file had something to change');
     const unlockWords = 'on Remove a password, that it had a password or restrictions.';
     const linking = by('Your browser could leave out the address it sends, but GitHub could still link the requests by your IP address and their timing.');
