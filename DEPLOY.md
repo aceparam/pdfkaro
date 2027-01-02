@@ -1,8 +1,52 @@
 # Putting the site on Cloudflare Pages
 
-This makes one zip on your computer and you upload it by hand in the Cloudflare dashboard. It needs no GitHub connection, no API token and no Wrangler. Nothing in this repository deploys to Cloudflare by itself.
+There are two ways, and both upload the same kind of folder to the same Pages project:
+
+- **From GitHub**, by a workflow you start by hand. It needs setting up once. See "Release from GitHub" below.
+- **By hand**, sections 1 to 4. You make one zip on your computer and upload it in the Cloudflare dashboard. It needs no GitHub connection, no API token and no Wrangler.
+
+Nothing in this repository deploys to Cloudflare by itself: no push, merge or schedule does.
 
 What Cloudflare's own pages say was read on 22 December 2026. Button names may change.
+
+## Release from GitHub
+
+`.github/workflows/deploy-cloudflare.yml` runs only when someone starts it, and only on `main`. It runs the full CI on that commit, builds the published site again for `https://pdfkaro.org` with the held tools left out, and uploads `dist-cloudflare/` to the production branch, `main`, of the Pages project `pdfkaro`. It uses GitHub's standard runner, which is free for a public repository.
+
+### Set it up once
+
+1. In Cloudflare, open **Workers & Pages**, then the project `pdfkaro`. Check that its production branch is `main` and that `pdfkaro.org` is under **Custom domains**. The workflow checks both again each time.
+2. In Cloudflare, make a custom API token with one permission: **Account**, **Cloudflare Pages**, **Edit**. Tick **Edit** only; **Read** is not needed. Cloudflare's reference (read on 2 January 2027) says that reading a project takes any one of Pages Metadata Read, Pages Read or Pages Write, and Write is its API name for Edit. Limit the token to this one account, give it no zone or user permission, and give it an end date. Cloudflare has no narrower choice: the token can change or delete any Pages project in the account.
+3. In the GitHub repository, open **Settings**, then **Environments**, and make one named exactly `cloudflare-production`. Do this before the first run: GitHub makes a missing environment by itself, with no protection. In it:
+   - under **Deployment branches and tags**, choose selected branches and add `main` only;
+   - if you want a second press before each upload, add yourself as a **Required reviewer**;
+   - add two **environment secrets**: `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID`, the 32 letters and digits Cloudflare shows as the account ID.
+
+Keep the token out of repository secrets, files, issues and chats. As an environment secret, only a run on `main` can read it.
+
+### Release
+
+1. Check that `main` holds what you want live. Read "Before launch, beside the upload" below.
+2. In GitHub, open **Actions**, then **Deploy pdfkaro.org to Cloudflare Pages**, then **Run workflow**, with the branch `main`.
+3. If you set a required reviewer, approve the `deploy` job once the checks and the build have passed.
+
+If any check fails, or a secret, the project, its production branch or its domain is not as expected, the run stops before the upload and the live site stays as it is. The secrets are read only after the checks and the build. Once you have fixed one, use **Re-run failed jobs**, which does not repeat them.
+
+Running an old run again publishes that run's commit, not the newest one.
+
+### Check it after the upload
+
+The run keeps the folder it uploaded for 90 days. Check the live site against that folder, not one built on your computer. On the run's page, under **Artifacts**, download `dist-cloudflare`. In a copy of the repository at the same commit, after `npm ci`, empty or remove any `dist-cloudflare/` and unzip the download into a folder of that name. Then:
+
+```bash
+npm run check:live -- https://pdfkaro.org
+```
+
+What it checks is in "4. Check it" below. Until network error logging and the Browser Cache TTL are set for the domain as this file asks, it fails and names them. Any other problem is new. Then use one tool in a real browser and save its result.
+
+If the run failed in or after **Upload to production**, look at the project's **Deployments** before running it again: the upload may have gone through.
+
+To go back to an earlier release, see "Old deployments" below.
 
 ## 1. Learn the address
 
@@ -97,7 +141,9 @@ A working upload is not a launch. The upload of 30 December 2026 adds 27 tools t
 
 ## Old deployments
 
-To go back, open the project's **Deployments**, find the earlier production deployment, and choose **Rollback to this deployment** in its menu. Cloudflare deletes deployments older than 30 days, except the 100 newest. Uploading the earlier zip again does the same.
+To go back, open the project's **Deployments**, find the earlier production deployment, and choose **Rollback to this deployment** in its menu. Cloudflare deletes deployments older than 30 days, except the 100 newest. Uploading the earlier zip again does the same, and so does uploading an earlier run's `dist-cloudflare` download by hand as a new production deployment. Then run `check:live` against that release's folder.
+
+Going back changes nothing in GitHub. Put `main` right before the next release, or it publishes the fault again.
 
 Every deployment keeps its own public address. After an upload that fixes a security fault, delete the older deployments in the project's list.
 
