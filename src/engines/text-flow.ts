@@ -68,6 +68,9 @@ const pushAll = (to: Atom[], from: readonly Atom[]): void => {
 };
 
 /** Breaks a paragraph into lines at most `width` wide. Always gives at least one line. */
+/** What a line counts for, in letters. */
+const lineCost = 8;
+
 export function layLines(writer: PdfWriter, inlines: readonly Inline[], width: number, options: LineOptions = {}): Line[] {
   const room = Math.max(6, width);
   const stops = [...(options.tabs ?? [])].sort((a, b) => a.at - b.at).slice(0, maxTabStops);
@@ -92,6 +95,8 @@ export function layLines(writer: PdfWriter, inlines: readonly Inline[], width: n
   start();
   const lastPart = () => parts.at(-1)!;
   const endLine = (last: boolean) => {
+    // A line costs its making, whatever is on it.
+    writer.charge(lineCost);
     lines.push(finish(writer, parts, room, size, options, last));
     start();
   };
@@ -140,8 +145,9 @@ export function layLines(writer: PdfWriter, inlines: readonly Inline[], width: n
     }
     const { style } = inline;
     size ||= style.size;
+    // Counted as it is read: signs taken out are read too.
+    writer.charge(inline.text.length);
     const text = cleanText(inline.text);
-    writer.charge(text.length);
     for (const token of text.split(/( +)/)) {
       if (token === '') continue;
       if (token[0] === ' ') {
@@ -359,6 +365,8 @@ type Slab = {
   draw(x: number, y: number): void;
   /** Cuts it at a height; nothing when no part of it fits there. */
   split?(room: number): [Slab, Slab] | undefined;
+  /** Whether drawing it puts nothing on the page. */
+  blank?: boolean;
   /** What is drawn again at the top of a page this slab starts. */
   header?: Slab | undefined;
 };
@@ -487,6 +495,7 @@ export class Flow {
         // The first line of a paragraph is not left alone at a page's foot, nor its last at a page's head.
         keep: (block.keepNext ?? false) || (!lastLine && lines.length > 1 && (firstLine || index === lines.length - 2)),
         ...(block.newPage && firstLine ? { newPage: true } : {}),
+        blank: line.pieces.length === 0 && !shade && !edges && !(mark && firstLine),
         draw: (x, y) => {
           const from = x + left;
           const out = edges ? 4 : 0;
@@ -645,16 +654,21 @@ export function stack(writer: PdfWriter, blocks: readonly Block[], width: number
   const slabs: Slab[] = [];
   const flow = new Flow(writer, () => ({ x: 0, width, top: 0, bottom: 0 }), collapse);
   for (const block of blocks) if (block.kind !== 'page') for (const slab of flow.slabs(block, width, 0)) slabs.push(slab);
+  // A header is drawn on every page: where each slab goes is worked out once, and those that draw nothing are left out.
+  const drawn: { slab: Slab; down: number }[] = [];
+  let down = 0;
+  let after = 0;
+  for (const [index, slab] of slabs.entries()) {
+    down += index === 0 ? 0 : collapse ? Math.max(after, slab.before) : after + slab.before;
+    if (!slab.blank) drawn.push({ slab, down });
+    down += slab.height;
+    after = slab.after;
+  }
   return {
     height: heightOf(slabs, collapse),
     draw(x, y) {
-      let after = 0;
-      for (const [index, slab] of slabs.entries()) {
-        y += index === 0 ? 0 : collapse ? Math.max(after, slab.before) : after + slab.before;
-        slab.draw(x, y);
-        y += slab.height;
-        after = slab.after;
-      }
+      writer.charge(drawn.length);
+      for (const { slab, down } of drawn) slab.draw(x, y + down);
     },
   };
 }

@@ -313,7 +313,7 @@ function readApart(sides: readonly (readonly Row[])[]): boolean {
     const lines = side.flatMap((row) => row.lines);
     const [x, right] = [leftOf(lines), rightOf(lines)];
     const texts = lines.map(textOf);
-    if (texts.filter((text) => /^[^\p{L}]*\d[^\p{L}]*$/u.test(text)).length > lines.length * 0.4) return false;
+    if (texts.filter((text) => /\d/.test(text) && !/\p{L}/u.test(text)).length > lines.length * 0.4) return false;
     if (lines.filter((line, index) => line.right - line.x > 0.7 * (right - x) && texts[index]!.trim().split(/\s+/, 4).length >= 4).length >= lines.length * 0.4) running++;
   }
   return running > 0;

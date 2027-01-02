@@ -24,12 +24,19 @@ export const maxCells = 2_000_000;
 const maxMerges = 100_000;
 const maxSheets = 2_000;
 const maxCellText = 32_767;
+/** The longest name Excel gives a sheet, which a header may repeat. */
+const maxSheetName = 31;
+/** The most letters one part of a header or footer shows. */
+const maxHeaderPart = 300;
+/** The tallest a row is made for its words, in points. */
+const maxRowHeight = 1500;
 
 /** Paper sizes by Excel's numbers, in points, upright. A4 for any other. */
 const papers: Readonly<Record<number, readonly [number, number]>> = { 1: [612, 792], 3: [792, 1224], 5: [612, 1008], 7: [522, 756], 8: [841.9, 1190.6], 9: [595.3, 841.9], 11: [419.5, 595.3], 12: [728.5, 1031.8], 13: [515.9, 728.5] };
 
 type CellWords = { column: number; text: string; look: CellLook; colour: string | undefined; number: boolean; middle: boolean; link?: string | undefined; /** Where its words end, at full size, when they run on over empty cells. */ reach?: number };
-type SheetRow = { row: number; height: number; own: boolean; cells: CellWords[] };
+/** `joined` holds the places in `cells` of those joined with cells to their right. */
+type SheetRow = { row: number; height: number; own: boolean; cells: CellWords[]; joined: number[] };
 type Mark = { from: { row: number; column: number; x: number; y: number }; to?: { row: number; column: number; x: number; y: number }; width: number; height: number; picture?: PlacedPicture; words?: string };
 
 async function sheetMarks(office: OfficeFile, writer: PdfWriter, sheet: string, id: string | undefined, inView: (mark: Pick<Mark, 'from' | 'to'>) => boolean): Promise<Mark[]> {
@@ -70,7 +77,7 @@ function pageWords(source: string, page: number, pages: number, sheet: string): 
   const out = { left: '', centre: '', right: '' };
   let part: keyof typeof out = 'centre';
   const text = source.slice(0, 1024);
-  for (let at = 0; at < text.length; at++) {
+  for (let at = 0; at < text.length && out[part].length < maxHeaderPart; at++) {
     if (text[at] !== '&') {
       out[part] += text[at];
       continue;
@@ -130,7 +137,7 @@ export function makeRun(most?: number): Engine<Record<string, unknown>> {
         const text = office.text(link.target);
         if (text === undefined) continue;
         const defined = (name: string) => names.find((each) => each.attributes.name?.toLowerCase() === `_xlnm.${name}` && Number(each.attributes.localSheetId) === index)?.text ?? '';
-        const made = await readSheet(text, { office, writer, theme, looks, strings, part: link.target, name: sheet.attributes.name ?? '', areas: areasOf(defined('print_area')), titles: areasOf(defined('print_titles')), room: () => maxCells - cells });
+        const made = await readSheet(text, { office, writer, theme, looks, strings, part: link.target, name: (sheet.attributes.name ?? '').slice(0, maxSheetName), areas: areasOf(defined('print_area')), titles: areasOf(defined('print_titles')), room: () => maxCells - cells });
         cells += made.count;
         if (made.rows.every((row) => row.cells.every((cell) => cell.text.trim() === '')) && made.marks.length === 0) continue;
         any = true;
@@ -146,7 +153,7 @@ export function makeRun(most?: number): Engine<Record<string, unknown>> {
           const parts = pageWords(words, page, writer.pages, sheet.name);
           const style: TextStyle = { family: 'sans', size: 9, bold: false, italic: false, colour: '000000' };
           for (const [side, source] of Object.entries(parts)) {
-            const line = cleanText(source).slice(0, 300);
+            const line = cleanText(source).slice(0, maxHeaderPart);
             const width = writer.width(line, style);
             writer.text(line, side === 'left' ? sheet.margins.left : side === 'right' ? sheet.width - sheet.margins.right - width : (sheet.width - width) / 2, y, style);
           }
@@ -273,8 +280,9 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
     const hidden = /^(?:1|true)$/.test(node.attributes.hidden ?? '') || (noHeight && own === undefined) || own === 0;
     if (own !== undefined || hidden) heights.set(row, hidden ? 0 : Math.max(0, Math.min(409, own!)));
     if (hidden) return;
-    const made: SheetRow = { row, height: own ?? base, own: own !== undefined, cells: [] };
+    const made: SheetRow = { row, height: own ?? base, own: own !== undefined, cells: [], joined: [] };
     let column = 0;
+    let ordered = true;
     for (const cell of node.children) {
       if (cell.name !== 'c') continue;
       const at = cell.attributes.r === undefined ? undefined : cellAt(cell.attributes.r);
@@ -293,14 +301,25 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
       else if (type === 'n' && value !== '') {
         const number = numberOf(value);
         isNumber = number !== undefined;
-        if (number !== undefined) ({ text: words, colour } = look.write(number));
+        if (number !== undefined) {
+          ({ text: words, colour } = look.write(number));
+          given.writer.charge(Math.ceil((words.length + look.formatLength) / 4));
+        }
       } else words = value.slice(0, maxCellText);
-      if (type === 's' || type === 'inlineStr' || type === 'str') ({ text: words, colour } = look.write(words));
+      if (type === 's' || type === 'inlineStr' || type === 'str') {
+        const own = words;
+        ({ text: words, colour } = look.write(own));
+        // Words many cells share are held once, unless a format makes each its own.
+        if (words !== own) given.writer.charge(words.length);
+      }
       if (words === '' && !look.fill && Object.keys(look.edges).length === 0) continue;
       const link = links.get(`${row} ${column}`);
+      if (made.cells.length > 0 && made.cells.at(-1)!.column >= column) ordered = false;
       made.cells.push({ column, text: words, look, colour, number: isNumber, middle: type === 'b' || type === 'e', ...(link ? { link } : {}) });
       reach(row, column);
     }
+    if (!ordered) made.cells.sort((a, b) => a.column - b.column);
+    for (const [place, cell] of made.cells.entries()) if ((merges.get(`${row} ${cell.column}`)?.right ?? 0) > cell.column) made.joined.push(place);
     if (made.cells.length > 0) rows.push(made);
   });
   for (const each of joined) if (each.top <= area.bottom && each.left <= area.right && each.bottom >= area.top && each.right >= area.left) reach(Math.min(each.bottom, area.bottom + 200), each.left, Math.min(each.right, area.right + 100));
@@ -314,8 +333,8 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
       if (cell.text === '') continue;
       const { look } = cell;
       if (!cell.number && !cell.middle && !look.wrap && !look.turn && !look.shrink && !cell.text.includes('\n') && /^(?:general|left)$/.test(look.across) && !merges.has(`${row.row} ${cell.column}`)) {
+        given.writer.charge(cell.text.length);
         const words = cleanText(cell.text);
-        given.writer.charge(words.length);
         const end = Math.min(columnX(cell.column) + look.indent * 7 + 4 + given.writer.width(words, styleOf(cell, 1, false)), next === undefined ? Infinity : columnX(next));
         if (end > columnX(cell.column + 1)) {
           cell.reach = end;
@@ -330,15 +349,12 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
   const clear = ((found.get('pageSetup')?.attributes.orientation === 'landscape' ? sheetPaper[1] : sheetPaper[0]) - 110) / sheetScale;
   if (areas.length === 0 && area.bottom > 0 && furthest - columnX(area.left) > clear) while (area.right < lastColumn && columnX(area.right + 1) < furthest && columnX(area.right + 1) - columnX(area.left) < 10_000) area.right++;
 
+  const gap = gapOf(heights, noHeight ? 0 : base);
   const marks = await sheetMarks(office, given.writer, part, found.get('drawing')?.attributes['r:id'], ({ from, to }) => {
     const end = to ?? from;
     const across = (corner: { column: number; x: number }) => Math.min(columnX(corner.column + 1), columnX(corner.column) + corner.x);
     if (to && across(to) <= across(from)) return false;
-    if (to && to.row - from.row < 10_000) {
-      let any = false;
-      for (let row = from.row; row <= to.row && !any; row++) any = (heights.get(row) ?? (noHeight ? 0 : base)) > 0 && (row < to.row || to.y > 0);
-      if (!any) return false;
-    }
+    if (to && gap(from.row, to.row) <= 0 && !(to.y > 0 && gap(to.row, to.row + 1) > 0)) return false;
     return areas.length === 0 || areas.some((each) => from.row <= each.bottom && end.row >= each.top && from.column <= each.right && end.column >= each.left);
   });
   for (const mark of marks) {
@@ -409,7 +425,7 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
     merges,
     covered,
     columnX,
-    gap: gapOf(heights, noHeight ? 0 : base),
+    gap,
     rowHeight: (row) => heights.get(row) ?? (noHeight ? 0 : base),
     base: noHeight ? 0 : base,
     area,
@@ -469,8 +485,8 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
       if (join && join.bottom > join.top) continue;
       if (cell.look.wrap || cell.text.includes('\n')) {
         const room = columnX((join?.right ?? cell.column) + 1) - columnX(cell.column) - 4;
-        const lines = wrapped(writer, cell, 1, false, room);
-        height = Math.max(height, Math.min(1500, lines.reduce((sum, line) => sum + line.height, 0) + 2));
+        const lines = wrapped(writer, cell, 1, false, room, maxRowHeight);
+        height = Math.max(height, Math.min(maxRowHeight, lines.reduce((sum, line) => sum + line.height, 0) + 2));
       } else if (!row.own) height = Math.max(height, Math.min(500, cell.look.font.size * 1.36));
     }
     heights.set(row.row, height);
@@ -539,19 +555,45 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
   pagesDown.push({ y: start, height: Math.min(Math.max(down - start, 1), room(pagesDown.length) + 1), from, to: tops.length - 1 });
 
   const rowsAt = new Map(sheet.rows.map((row) => [row.row, row]));
+  /** A row's first cell from a column on, found by halving. */
+  const placeOf = ({ cells }: SheetRow, column: number): number => {
+    let [low, high] = [0, cells.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (cells[middle]!.column < column) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+  /** The cell before a place whose words run on into a page: only the last one with words can, as they stop at the next with any. */
+  const lastWorded = (row: SheetRow, place: number, page: { from: number; x: number }): number => {
+    for (let at = place - 1; at >= 0; at--) {
+      writer.charge(1);
+      if (row.cells[at]!.text !== '') return runsOnto(row.cells[at]!, page) ? at : -1;
+    }
+    return -1;
+  };
+  const holdsSome = (row: SheetRow | undefined, page: { from: number; to: number; x: number }): boolean => {
+    if (!row) return false;
+    const first = placeOf(row, page.from);
+    return (row.cells[first]?.column ?? Infinity) <= page.to || lastWorded(row, first, page) >= 0;
+  };
+  const repeated = repeat ? tops.filter(({ row }) => row >= titles.top && row <= titles.bottom) : [];
   for (const acrossPage of pagesAcross) {
     for (const [index, downPage] of pagesDown.entries()) {
+      // Pages that are not made cost their looking through too.
+      writer.charge(1 + downPage.to - downPage.from + sheet.marks.length);
       const shownRows = tops.slice(downPage.from, downPage.to + 1);
       const marks = sheet.marks.filter((mark) => {
         const box = markBox(mark);
         return box.x < acrossPage.x + acrossPage.width && box.x + box.width > acrossPage.x && box.y < downPage.y + downPage.height && box.y + box.height > downPage.y;
       });
       // A page of columns with nothing in these rows is not made.
-      if (marks.length === 0 && !shownRows.some(({ row }) => rowsAt.get(row)?.cells.some((cell) => (cell.column >= acrossPage.from && cell.column <= acrossPage.to) || runsOnto(cell, acrossPage)))) continue;
+      if (marks.length === 0 && !shownRows.some(({ row }) => holdsSome(rowsAt.get(row), acrossPage))) continue;
       writer.page(sheet.width, sheet.height);
       const x0 = margins.left + (sheet.centred ? Math.max(0, (wide - acrossPage.width * scale) / 2) : 0);
       const offset = repeat && index > 0 && shownRows[0]!.row > titles!.bottom ? titleHeight : 0;
-      if (offset > 0) drawRows(tops.filter(({ row }) => row >= titles!.top && row <= titles!.bottom), topOf(titles!.top), 0);
+      if (offset > 0) drawRows(repeated, topOf(titles!.top), 0);
       drawRows(shownRows, downPage.y, offset);
       for (const mark of marks) {
         const box = markBox(mark);
@@ -585,8 +627,22 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
             const [x1, x2] = [Math.max(acrossPage.x, columnX(stripe.area.left)), Math.min(acrossPage.x + acrossPage.width, columnX(stripe.area.right + 1))];
             if (x2 > x1 && (head || (stripe.band && (row - stripe.area.top - stripe.rows) % 2 === 0))) fills.push(() => writer.fill(x0 + (x1 - acrossPage.x) * scale, y, (x2 - x1) * scale, height, head ? stripe.head : light(stripe.head)));
           }
+          writer.charge(1 + sheet.stripes.length);
           if (!data) continue;
-          for (const [place, cell] of data.cells.entries()) {
+          const heads = sheet.stripes.filter((stripe) => row >= stripe.area.top && row < stripe.area.top + stripe.rows);
+          const first = placeOf(data, acrossPage.from);
+          // From the left: cells joined over this page's edge, the words that run on over it, and the page's own cells.
+          const ahead = new Set(data.joined.filter((place) => place < first));
+          writer.charge(data.joined.length);
+          const running = lastWorded(data, first, acrossPage);
+          if (running >= 0) ahead.add(running);
+          const own = data.cells.slice(first, placeOf(data, acrossPage.to + 1));
+          writer.charge(own.length);
+          /** The page's cells with words: what stands before and after each bounds the room its words have. */
+          const worded = own.filter((cell) => cell.text !== '');
+          let turn = -1;
+          for (const cell of [...[...ahead].sort((a, b) => a - b).map((place) => data.cells[place]!), ...own]) {
+            if (cell.column >= acrossPage.from && cell.text !== '') turn++;
             const join = sheet.merges.get(`${row} ${cell.column}`);
             const right = join?.right ?? cell.column;
             if (right < acrossPage.from && runsOnto(cell, acrossPage) && !sheet.covered(row, cell.column)) {
@@ -602,20 +658,19 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
             const width = (columnX((hidden ? cell.column : right) + 1) - columnX(cell.column)) * scale;
             const bottom = join && !hidden ? Math.min(margins.top + tall + 1, placed(join.bottom) + heightOf(join.bottom) * scale) : y + height;
             const { look } = cell;
-            const own = { x: Math.max(x0, x), width: Math.min(x + width, x0 + acrossPage.width * scale) - Math.max(x0, x) };
-            if (look.fill && !hidden) fills.push(() => writer.fill(own.x, y, own.width, bottom - y, look.fill!));
+            const box = { x: Math.max(x0, x), width: Math.min(x + width, x0 + acrossPage.width * scale) - Math.max(x0, x) };
+            if (look.fill && !hidden) fills.push(() => writer.fill(box.x, y, box.width, bottom - y, look.fill!));
             const line = (edge: Edge | undefined, x1: number, y1: number, x2: number, y2: number) => edge && edges.push(() => writer.stroke(x1, y1, x2, y2, Math.max(0.25, edge.width * scale), edge.colour, edge.dashed));
             const sides = look.edges;
-            line(sides.top, own.x, y, own.x + own.width, y);
-            if (!join || join.bottom === row || hidden) line(sides.bottom, own.x, y + height, own.x + own.width, y + height);
+            line(sides.top, box.x, y, box.x + box.width, y);
+            if (!join || join.bottom === row || hidden) line(sides.bottom, box.x, y + height, box.x + box.width, y + height);
             line(sides.left, x, y, x, hidden ? y + height : bottom);
             if (!join || hidden || join.right === cell.column) line(sides.right, x + width, y, x + width, hidden ? y + height : bottom);
             if (hidden || cell.text === '' || cell.column < acrossPage.from) continue;
-            const head = sheet.stripes.some((stripe) => row >= stripe.area.top && row < stripe.area.top + stripe.rows && cell.column >= stripe.area.left && cell.column <= stripe.area.right && !look.fill);
+            const head = heads.some((stripe) => cell.column >= stripe.area.left && cell.column <= stripe.area.right && !look.fill);
+            // Words that are not wrapped go on over empty cells, as Excel shows them.
+            const [last, next] = [worded[turn - 1], worded[turn + 1]];
             words.push(() => {
-              // Words that are not wrapped go on over empty cells, as Excel shows them.
-              const next = data.cells.slice(place + 1).find((each) => each.text !== '');
-              const last = place > 0 ? data.cells.slice(0, place).findLast((each) => each.text !== '') : undefined;
               const free = { right: join ? x + width : x0 + ((next ? Math.min(columnX(next.column), acrossPage.x + acrossPage.width) : acrossPage.x + acrossPage.width) - acrossPage.x) * scale + (next || acrossPage.to < area.right ? 0 : Math.max(0, margins.left + wide - x0 - acrossPage.width * scale)), left: join ? x : x0 + ((last ? Math.max(acrossPage.x, columnX(last.column + 1)) : acrossPage.x) - acrossPage.x) * scale };
               drawCell(writer, cell, { x, y, width, height: bottom - y }, free, scale, head);
             });
@@ -644,10 +699,22 @@ const runsOnto = (cell: CellWords, page: { from: number; x: number }) => cell.co
 
 const light = (colour: string) => [0, 2, 4].map((at) => Math.round(255 - (255 - parseInt(colour.slice(at, at + 2), 16)) * 0.2).toString(16).padStart(2, '0')).join('');
 
-function wrapped(writer: PdfWriter, cell: CellWords, scale: number, head: boolean, room: number): Line[] {
+/** A cell's words in lines. Lines past `most` points of height are left off: no row is taller, and a box shows its words from the top when they do not fit. */
+function wrapped(writer: PdfWriter, cell: CellWords, scale: number, head: boolean, room: number, most: number): Line[] {
   const style = styleOf(cell, scale, head);
   const align = cell.look.across === 'center' || cell.look.across === 'centerContinuous' || (cell.look.across === 'general' && cell.middle) ? 'centre' : cell.look.across === 'right' || (cell.look.across === 'general' && cell.number) ? 'right' : 'left';
-  return cell.text.split('\n').flatMap((part) => layLines(writer, [{ kind: 'text', text: part, style }], room, { align }));
+  const lines: Line[] = [];
+  let height = 0;
+  for (let from = 0; from <= cell.text.length && height <= most; ) {
+    const end = cell.text.indexOf('\n', from);
+    const to = end < 0 ? cell.text.length : end;
+    for (const line of layLines(writer, [{ kind: 'text', text: cell.text.slice(from, to), style }], room, { align })) {
+      lines.push(line);
+      height += line.height;
+    }
+    from = to + 1;
+  }
+  return lines;
 }
 
 function drawCell(writer: PdfWriter, cell: CellWords, box: { x: number; y: number; width: number; height: number }, free: { left: number; right: number }, scale: number, head: boolean): void {
@@ -655,14 +722,15 @@ function drawCell(writer: PdfWriter, cell: CellWords, box: { x: number; y: numbe
   const pad = 2 * scale;
   if (look.turn) {
     const style = styleOf(cell, scale, head);
-    const text = cleanText(cell.text).slice(0, 1000);
+    const text = cleanText(cell.text.slice(0, 2000)).slice(0, 1000);
+    writer.charge(text.length);
     const wide = writer.width(text, style);
     const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
     writer.turned(cx, cy, look.turn, false, false, () => void writer.text(text, cx - wide / 2, cy + style.size * 0.35, style));
     return;
   }
   if (look.wrap || cell.text.includes('\n')) {
-    const lines = wrapped(writer, cell, scale, head, Math.max(4, box.width - 2 * pad));
+    const lines = wrapped(writer, cell, scale, head, Math.max(4, box.width - 2 * pad), box.height + scale);
     const tall = lines.reduce((sum, line) => sum + line.height, 0);
     let y = look.down === 'top' ? box.y + scale : look.down === 'center' ? box.y + Math.max(0, (box.height - tall) / 2) : box.y + Math.max(0, box.height - tall - scale);
     writer.clipped(box.x, box.y, box.width, box.height, () => {
@@ -673,8 +741,8 @@ function drawCell(writer: PdfWriter, cell: CellWords, box: { x: number; y: numbe
     });
     return;
   }
+  writer.charge(cell.text.length);
   const text = cleanText(cell.text);
-  writer.charge(text.length);
   let style = styleOf(cell, scale, head);
   let wide = writer.width(text, style);
   const inner = Math.max(2, box.width - 2 * pad);

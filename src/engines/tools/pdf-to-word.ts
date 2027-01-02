@@ -80,7 +80,8 @@ class Document {
   /** Starts a page: a new section when its paper or margins are not the last one's. */
   page(parts: Parts, layout: Layout): void {
     const [width, height] = [paper(parts.width), paper(parts.height)];
-    const boxes = layout.items.filter((item) => item.kind !== 'paragraph' || !isFoot(item, layout.items, height)).map((item) => (item.kind === 'paragraph' ? { x: Math.min(item.x, item.x + item.first), right: item.right, top: item.top, bottom: item.bottom } : { x: item.box.x, right: item.box.x + item.box.width, top: item.box.y, bottom: item.box.y + item.box.height }));
+    const low = feetOf(layout.items, height);
+    const boxes = layout.items.filter((item) => !low.has(item)).map((item) => (item.kind === 'paragraph' ? { x: Math.min(item.x, item.x + item.first), right: item.right, top: item.top, bottom: item.bottom } : { x: item.box.x, right: item.box.x + item.box.width, top: item.box.y, bottom: item.box.y + item.box.height }));
     const edge = (values: number[], otherwise: number, least: number, most: number) => Math.min(most, Math.max(least, values.length > 0 ? values.reduce((a, b) => Math.min(a, b)) : otherwise));
     const left = edge(boxes.map((box) => box.x), 72, 18, width * 0.3);
     const right = edge(boxes.map((box) => parts.width - box.right), 72, 18, width * 0.3);
@@ -133,14 +134,17 @@ class Document {
     let waiting = '';
     // A page number or foot line stands in a frame where it was. A frame belongs to the paragraph after it, so these go
     // in before the page's last item, or before a thin line of their own.
-    const feet = layout.items.filter((item) => item.kind === 'paragraph' && isFoot(item, layout.items, this.sheet!.height)) as Paragraph[];
-    const flow = layout.items.filter((item) => !feet.includes(item as Paragraph));
+    const low = feetOf(layout.items, this.sheet!.height);
+    const feet = layout.items.filter((item): item is Paragraph => item.kind === 'paragraph' && low.has(item));
+    const flow = layout.items.filter((item) => !low.has(item));
     const putFeet = () => {
       for (const foot of feet) this.paragraph(foot, { before: 0, left: foot.x, right: foot.right, lead: '', frame: true });
       feet.length = 0;
     };
     /** The columns being written, which one, and where they start and end down the page. */
     let side: { columns: Column[]; at: number; top: number; bottom: number; end: number } | undefined;
+    /** Where a run of one column ends: nothing in it is asked about again. */
+    let alone = 0;
     for (const [index, item] of flow.entries()) {
       if (index > 0 && index === flow.length - 1) putFeet();
       if (side && index >= side.end) {
@@ -148,9 +152,10 @@ class Document {
         this.endSection(0, 'continuous');
         side = undefined;
       }
-      const group = side ? undefined : columnsFrom(flow, index);
-      if (group) {
-        side = { ...group, at: 0, top: Math.min(...flow.slice(index, group.end).map(topOf)), bottom: 0 };
+      const group = side || index < alone ? undefined : columnsFrom(flow, index);
+      if (group?.columns.length === 1) alone = group.end;
+      else if (group) {
+        side = { ...group, at: 0, top: flow.slice(index, group.end).reduce((least, each) => Math.min(least, topOf(each)), Infinity), bottom: 0 };
         if (index === 0 && !this.breaks) this.columns = side.columns;
         else this.endSection(Math.max(0, side.top - at), this.breaks ? 'nextPage' : 'continuous', side.columns);
         this.breaks = false;
@@ -374,7 +379,7 @@ function columnOf(item: Item, columns: readonly Column[]): number {
 }
 /**
  * The columns side by side that start at `from`, and where they end: read one after another, apart from each other, at
- * most six. Columns that do not fit that are written one under another instead.
+ * most six. Columns that do not fit that are written one under another instead; one column alone is nothing to set side by side.
  */
 function columnsFrom(items: readonly Item[], from: number): { columns: Column[]; end: number } | undefined {
   const first = items[from]!;
@@ -397,7 +402,7 @@ function columnsFrom(items: readonly Item[], from: number): { columns: Column[];
     columns.push(item.column);
   }
   while (items[end - 1]!.kind !== 'paragraph') end--;
-  return columns.length > 1 ? { columns, end } : undefined;
+  return { columns, end };
 }
 
 const edge = (side: string) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="808080"/>`;
@@ -405,11 +410,27 @@ const edge = (side: string) => `<w:${side} w:val="single" w:sz="4" w:space="0" w
 /** The height of a paragraph's lines: the PDF's own when there are several, else what the letters take. */
 const lineOf = (item: Paragraph) => (item.lines > 1 ? Math.max(item.pitch, item.size) : item.size * 1.17);
 
-/** Whether a paragraph is a page number or a foot line: alone near the page's foot, clear of what is above it. */
-function isFoot(item: Paragraph, items: readonly Item[], height: number): boolean {
-  if (item.lines > 2 || item.top < height * 0.86 || item.column.part) return false;
-  const above = items.reduce((most, other) => (other === item || topOf(other) >= item.top - 1 ? most : Math.max(most, other.kind === 'paragraph' ? other.bottom : other.box.y + other.box.height)), 0);
-  return item.top - above > 10 || items.some((other) => other !== item && other.kind === 'paragraph' && other.top > height * 0.86 && other.top < item.top);
+/** The page's numbers and foot lines: each alone near the page's foot, clear of what is above it, or under another that is. */
+function feetOf(items: readonly Item[], height: number): Set<Item> {
+  const feet = new Set<Item>();
+  const low = (item: Item): item is Paragraph => item.kind === 'paragraph' && item.top > height * 0.86;
+  const least = items.reduce((most, item) => (low(item) ? Math.min(most, item.top) : most), Infinity);
+  if (least === Infinity) return feet;
+  // The lowest place reached by what starts above each height, worked out once for every foot line.
+  const starts = [...items].sort((a, b) => topOf(a) - topOf(b));
+  const reached = new Float64Array(starts.length + 1);
+  for (const [index, item] of starts.entries()) reached[index + 1] = Math.max(reached[index]!, item.kind === 'paragraph' ? item.bottom : item.box.y + item.box.height);
+  for (const item of items) {
+    if (item.kind !== 'paragraph' || item.lines > 2 || item.top < height * 0.86 || item.column.part) continue;
+    let [from, to] = [0, starts.length];
+    while (from < to) {
+      const middle = (from + to) >> 1;
+      if (topOf(starts[middle]!) < item.top - 1) from = middle + 1;
+      else to = middle;
+    }
+    if (item.top - reached[from]! > 10 || least < item.top) feet.add(item);
+  }
+  return feet;
 }
 
 /** Runs with their first `count` letters taken off. */

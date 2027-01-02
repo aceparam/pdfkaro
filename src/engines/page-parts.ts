@@ -178,7 +178,7 @@ async function partsOf(page: PdfPage, guard: PdfjsGuard, budget: PartsBudget): P
   /** An item's words, cut where their colour changes or a table's line stands between them: PDF.js joins words of one font whatever is between. */
   const pieces = (text: string, x: number, wide: number, y: number, size: number): { text: string; x: number; y: number; width: number; run: Run | undefined }[] => {
     const whole = [{ text, x, y, width: wide, run: runs.at(x, y) }];
-    const own = runs.between(x, x + wide, y, size * 0.35, 2_000);
+    const own = runs.between(x, x + wide, y, size * 0.35, 2_000, budget);
     if (own.length < 2 || own.length > 2_000) return whole;
     const cut = own.map((run, place) => place > 0 && (run.colour !== own[place - 1]!.colour || run.unseen !== own[place - 1]!.unseen || (down.length > 0 && parted(own[place - 1]!.end - 1, run.x + 1, y))));
     if (!cut.includes(true)) return whole;
@@ -261,32 +261,31 @@ async function partsOf(page: PdfPage, guard: PdfjsGuard, budget: PartsBudget): P
 
 /** Words with a line just under them or through them, and those lines taken out of the page's own. */
 function markLines(parts: Parts, budget: PartsBudget): void {
-  const rows = new Map<number, Rule[]>();
-  for (const rule of parts.rules) {
-    if (!rule.across) continue;
-    const row = rows.get(Math.floor(rule.at));
-    if (row) row.push(rule);
-    else rows.set(Math.floor(rule.at), [rule]);
-  }
-  if (rows.size === 0) return;
+  const across = parts.rules.filter((rule) => rule.across).sort((a, b) => a.at - b.at);
+  if (across.length === 0) return;
   const used = new Set<Rule>();
   for (const word of parts.words) {
     if (word.turn !== 0) continue;
     const middle = word.x + word.width / 2;
-    for (let row = Math.floor(word.y - 0.45 * word.size); row <= word.y + 0.22 * word.size; row++) {
-      const rules = rows.get(row);
-      if (!rules) continue;
-      budget.spend(0, rules.length);
-      for (const rule of rules) {
-        // A line far longer than the word is a border, unless it is as long as a run of words.
-        if (rule.from > middle || rule.to < middle || rule.from < word.x - 300) continue;
-        const below = (rule.at - word.y) / word.size;
-        if (below > 0.03 && below < 0.2) word.underline = true;
-        else if (below < -0.15 && below > -0.42) word.strike = true;
-        else continue;
-        used.add(rule);
-      }
+    // Only the lines from just over its middle to just under its foot, however tall it is.
+    let [low, high] = [0, across.length];
+    while (low < high) {
+      const place = (low + high) >> 1;
+      if (across[place]!.at < word.y - 0.42 * word.size) low = place + 1;
+      else high = place;
     }
+    let place = low;
+    for (; place < across.length && across[place]!.at < word.y + 0.2 * word.size; place++) {
+      const rule = across[place]!;
+      // A line far longer than the word is a border, unless it is as long as a run of words.
+      if (rule.from > middle || rule.to < middle || rule.from < word.x - 300) continue;
+      const below = (rule.at - word.y) / word.size;
+      if (below > 0.03 && below < 0.2) word.underline = true;
+      else if (below < -0.15 && below > -0.42) word.strike = true;
+      else continue;
+      used.add(rule);
+    }
+    budget.spend(0, 1 + place - low);
   }
   if (used.size > 0) parts.rules = parts.rules.filter((rule) => !used.has(rule));
 }
@@ -334,7 +333,7 @@ class Runs {
     this.sorted = true;
   }
   /** The runs that start from `x` to `end` on one line, in order, at most `most` of them. */
-  between(x: number, end: number, y: number, near: number, most: number): Run[] {
+  between(x: number, end: number, y: number, near: number, most: number, budget: PartsBudget): Run[] {
     this.sort();
     const out: Run[] = [];
     for (let row = Math.round(y - near); row <= Math.round(y + near); row++) {
@@ -345,7 +344,9 @@ class Runs {
         if (list[middle]!.x < x - 0.6) low = middle + 1;
         else high = middle;
       }
-      for (let place = low; place < list.length && list[place]!.x < end && out.length <= most; place++) if (Math.abs(list[place]!.y - y) <= near) out.push(list[place]!);
+      let place = low;
+      for (; place < list.length && list[place]!.x < end && out.length <= most; place++) if (Math.abs(list[place]!.y - y) <= near) out.push(list[place]!);
+      budget.spend(0, place - low);
     }
     out.sort((a, b) => a.x - b.x || a.index - b.index);
     return out;

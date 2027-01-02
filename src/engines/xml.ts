@@ -201,7 +201,20 @@ export function readTree(text: string, budget: XmlBudget): XmlNode {
 }
 
 /** The first child of a name, and the one at the end of a path of names. */
-export const child = (node: XmlNode | undefined, name: string): XmlNode | undefined => node?.children.find((each) => each.name === name);
+export function child(node: XmlNode | undefined, name: string): XmlNode | undefined {
+  if (!node) return undefined;
+  const { children } = node;
+  if (children.length <= 32) return children.find((each) => each.name === name);
+  // One with many children may be asked again for every cell or paragraph that uses it: they are looked through once.
+  let known = firsts.get(node);
+  if (known?.size !== children.length) {
+    known = { size: children.length, names: new Map() };
+    for (const each of children) if (!known.names.has(each.name)) known.names.set(each.name, each);
+    firsts.set(node, known);
+  }
+  return known.names.get(name);
+}
+const firsts = new WeakMap<XmlNode, { size: number; names: Map<string, XmlNode> }>();
 export const childAt = (node: XmlNode | undefined, ...names: string[]): XmlNode | undefined => names.reduce<XmlNode | undefined>((at, name) => child(at, name), node);
 export const childrenOf = (node: XmlNode | undefined, name: string): XmlNode[] => node?.children.filter((each) => each.name === name) ?? [];
 /** An attribute as a finite number, or undefined. */

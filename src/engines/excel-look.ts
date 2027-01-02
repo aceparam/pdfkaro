@@ -60,6 +60,8 @@ export type CellLook = {
   indent: number;
   turn: number;
   write: ReturnType<typeof numberFormat>;
+  /** How long its number format is, which every number written with it goes through. */
+  formatLength: number;
 };
 
 const widths: Readonly<Record<string, number>> = { hair: 0.25, thin: 0.5, dotted: 0.5, dashed: 0.5, dashDot: 0.5, dashDotDot: 0.5, double: 1, medium: 1, mediumDashed: 1, mediumDashDot: 1, mediumDashDotDot: 1, slantDashDot: 1, thick: 1.75 };
@@ -105,8 +107,9 @@ export function looksOf(root: XmlNode | undefined, theme: Theme, from1904: boole
     }
     const align = child(node, 'alignment')?.attributes;
     const format = at('numFmtId');
+    const code = formats.get(format) ?? knownFormat(format);
     let write = writers.get(format);
-    if (!write) writers.set(format, (write = numberFormat(formats.get(format) ?? knownFormat(format), from1904)));
+    if (!write) writers.set(format, (write = numberFormat(code, from1904)));
     const turn = Number(align?.textRotation ?? 0);
     const look: CellLook = {
       font: fontOf(fonts[at('fontId')], theme),
@@ -119,6 +122,7 @@ export function looksOf(root: XmlNode | undefined, theme: Theme, from1904: boole
       indent: Math.max(0, Math.min(250, Number(align?.indent ?? 0) || 0)),
       turn: turn === 255 ? 0 : turn > 90 ? turn - 90 : -turn || 0,
       write,
+      formatLength: Math.min(255, code.length),
     };
     made.set(index, look);
     return look;

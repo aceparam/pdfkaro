@@ -8,6 +8,8 @@ export type Shown = { text: string; colour?: string };
 /** The longest format read; Excel's own limit. */
 const maxFormat = 255;
 const maxDecimals = 30;
+/** The most letters a cell holds, and so the most a format writes for one. */
+const maxShown = 32_767;
 /** The last day Excel has: 31 December 9999. */
 const lastDay = 2_958_465;
 
@@ -29,7 +31,7 @@ const known: Readonly<Record<number, string>> = {
 export const knownFormat = (id: number): string => (Object.hasOwn(known, id) ? known[id]! : 'General');
 
 type Step = { kind: 'text'; text: string } | { kind: 'digit'; mark: '0' | '#' | '?' } | { kind: 'point' } | { kind: 'comma' } | { kind: 'percent' } | { kind: 'power'; plus: boolean } | { kind: 'slash' } | { kind: 'value' } | { kind: 'general' } | { kind: 'date'; code: string } | { kind: 'length'; code: string } | { kind: 'half' };
-type Section = { steps: Step[]; test?: { sign: string; value: number }; colour?: string; date: boolean };
+type Section = { steps: Step[]; plan?: Plan; test?: { sign: string; value: number }; colour?: string; date: boolean };
 
 function read(format: string): Section[] {
   const sections: Section[] = [{ steps: [], date: false }];
@@ -149,28 +151,51 @@ const grouped = (digits: string) => {
   return out;
 };
 
-function numberText(steps: readonly Step[], value: number): string {
+/** What a format says of how its numbers are written, worked out once for every number it writes. */
+type Plan = { points: number; slash: number; power: number; hundreds: number; thousands: number; end: number; wholeEnd: number; groups: boolean; decimals: number; ahead: number; least: number; powerPlaces: number; keepsPoint: boolean };
+
+function planOf(steps: readonly Step[]): Plan {
   const points = steps.findIndex((step) => step.kind === 'point');
   const power = steps.findIndex((step) => step.kind === 'power');
-  const slash = steps.findIndex((step) => step.kind === 'slash');
-  let size = Math.abs(value);
-  size *= 100 ** Math.min(4, steps.filter((step) => step.kind === 'percent').length);
   const isDigit = (step: Step | undefined) => step?.kind === 'digit';
   const lastDigit = steps.findLastIndex((step, index) => step.kind === 'digit' && (power < 0 || index < power));
   // Commas after the last digit each divide by a thousand; one between digits groups them.
   let commas = 0;
   for (let at = lastDigit + 1; steps[at]?.kind === 'comma'; at++) commas++;
-  size /= 1000 ** Math.min(8, commas);
-  // Past what is written in plain digits: as a cell with no format.
-  if (!(size < 1e21) && !(power >= 0 && Number.isFinite(size))) return general(Math.abs(value));
   const end = power >= 0 ? power : steps.length;
   const wholeEnd = points >= 0 && points < end ? points : end;
-  const groups = steps.some((step, index) => step.kind === 'comma' && index < wholeEnd && steps.slice(0, index).some(isDigit) && steps.slice(index + 1, wholeEnd).some(isDigit));
-  if (slash > 0 && isDigit(steps[slash - 1])) return fraction(steps, size, slash);
-  const decimals = points < 0 ? 0 : Math.min(maxDecimals, steps.slice(points, end).filter(isDigit).length);
+  const whole = steps.slice(0, wholeEnd);
+  const [firstWhole, lastWhole] = [whole.findIndex(isDigit), whole.findLastIndex(isDigit)];
+  const places = whole.filter((step) => step.kind === 'digit');
+  const zero = places.findIndex((step) => step.mark === '0');
+  return {
+    points,
+    power,
+    slash: steps.findIndex((step) => step.kind === 'slash'),
+    hundreds: 100 ** Math.min(4, steps.filter((step) => step.kind === 'percent').length),
+    thousands: 1000 ** Math.min(8, commas),
+    end,
+    wholeEnd,
+    groups: whole.some((step, index) => step.kind === 'comma' && index > firstWhole && firstWhole >= 0 && index < lastWhole),
+    decimals: points < 0 ? 0 : Math.min(maxDecimals, steps.slice(points, end).filter(isDigit).length),
+    ahead: places.length,
+    least: zero < 0 ? 0 : places.length - zero,
+    powerPlaces: power < 0 ? 0 : steps.slice(power).filter(isDigit).length,
+    keepsPoint: points < 0 || steps.slice(points + 1, end).some((step) => step.kind === 'digit' && step.mark === '0'),
+  };
+}
+
+function numberText(steps: readonly Step[], plan: Plan, value: number): string {
+  const { power, slash, end, wholeEnd, groups, decimals } = plan;
+  let size = Math.abs(value);
+  size *= plan.hundreds;
+  size /= plan.thousands;
+  // Past what is written in plain digits: as a cell with no format.
+  if (!(size < 1e21) && !(power >= 0 && Number.isFinite(size))) return general(Math.abs(value));
+  if (slash > 0 && steps[slash - 1]!.kind === 'digit') return fraction(steps, size, slash);
   let exponent = 0;
   if (power >= 0 && size > 0) {
-    const ahead = Math.max(1, steps.slice(0, wholeEnd).filter(isDigit).length);
+    const ahead = Math.max(1, plan.ahead);
     exponent = Math.floor(Math.log10(size) / ahead) * ahead;
     if (ahead === 1) exponent = Math.floor(Math.log10(size));
     size /= 10 ** exponent;
@@ -183,12 +208,11 @@ function numberText(steps: readonly Step[], value: number): string {
   const fixed = (size * (1 + 1e-15)).toFixed(decimals);
   const [wholePart, part = ''] = fixed.split('.') as [string, string?];
   const whole = wholePart === '0' ? '' : wholePart;
-  const places = steps.slice(0, wholeEnd).filter(isDigit).length;
-  const least = steps.slice(0, wholeEnd).filter((step) => step.kind === 'digit').reduce((sum, step, index, all) => (sum > 0 || (step as { mark: string }).mark === '0' ? Math.max(sum, all.length - index) : 0), 0);
+  const places = plan.ahead;
   let out = '';
   let seen = 0;
   let decimal = 0;
-  const digits = whole.padStart(least, '0');
+  const digits = whole.padStart(plan.least, '0');
   for (const [index, step] of steps.entries()) {
     if (step.kind === 'text') out += step.text;
     else if (step.kind === 'percent') out += '%';
@@ -196,7 +220,7 @@ function numberText(steps: readonly Step[], value: number): string {
     else if (step.kind === 'slash') out += '/';
     else if (step.kind === 'point') out += index < end && (decimals > 0 || part !== '') ? '.' : index < end ? '.' : '';
     else if (step.kind === 'power') {
-      out += `E${exponent < 0 ? '-' : step.plus ? '+' : ''}${String(Math.abs(exponent)).padStart(steps.slice(power).filter(isDigit).length, '0')}`;
+      out += `E${exponent < 0 ? '-' : step.plus ? '+' : ''}${String(Math.abs(exponent)).padStart(plan.powerPlaces, '0')}`;
     } else if (step.kind === 'digit' && index < wholeEnd) {
       // The first place takes every digit there is no place for.
       if (groups) {
@@ -215,8 +239,18 @@ function numberText(steps: readonly Step[], value: number): string {
     }
   }
   // Places that are all empty leave a literal comma of a grouping written by hand at the front.
-  return out.replace(/^([^\d]*?),+(?=\d)/, '$1').replace(/\.(?=\D*$)/, (mark) => (steps.slice(points + 1, end).some((step) => step.kind === 'digit' && step.mark === '0') || points < 0 ? mark : ''));
+  const first = out.search(/\d/);
+  let commas = first;
+  while (commas > 0 && out[commas - 1] === ',') commas--;
+  if (first > 0) out = out.slice(0, commas) + out.slice(first);
+  if (plan.keepsPoint) return out;
+  // The point before places left empty.
+  let last = out.length - 1;
+  while (last >= 0 && !isDigitUnit(out.charCodeAt(last))) last--;
+  const point = out.indexOf('.', last + 1);
+  return point < 0 ? out : out.slice(0, point) + out.slice(point + 1);
 }
+const isDigitUnit = (unit: number) => unit >= 48 && unit <= 57;
 
 /** The nearest fraction whose lower part has as many digits as the format gives it, found by continued fractions. */
 function fraction(steps: readonly Step[], size: number, slash: number): string {
@@ -312,7 +346,14 @@ export function numberFormat(format: string, from1904 = false): (value: number |
     if (typeof value === 'string') {
       const section = sections.length === 4 ? sections[3]! : sections.find((each) => each.steps.some((step) => step.kind === 'value'));
       if (!section) return { text: value };
-      return shown(section, section.steps.map((step) => (step.kind === 'text' ? step.text : step.kind === 'value' ? value : '')).join(''));
+      let text = '';
+      for (const step of section.steps) {
+        // A format may ask for the cell's words many times: no more is written than a cell holds.
+        if (text.length >= maxShown) break;
+        if (step.kind === 'text') text += step.text;
+        else if (step.kind === 'value') text += value;
+      }
+      return shown(section, text.slice(0, maxShown));
     }
     if (!Number.isFinite(value)) return { text: '' };
     const numbers = sections.slice(0, 3);
@@ -332,7 +373,7 @@ export function numberFormat(format: string, from1904 = false): (value: number |
       const size = minus ? value : Math.abs(value);
       return shown(section, steps.map((step) => (step.kind === 'text' ? step.text : step.kind === 'general' || step.kind === 'value' ? general(size) : step.kind === 'percent' ? '%' : step.kind === 'slash' ? '/' : step.kind === 'comma' ? ',' : step.kind === 'point' ? '.' : '')).join(''));
     }
-    const text = numberText(steps, value);
+    const text = numberText(steps, (section.plan ??= planOf(steps)), value);
     return shown(section, minus && /[1-9]/.test(text) ? `-${text}` : text);
   };
 }

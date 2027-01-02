@@ -22,6 +22,8 @@ export const thumbnails = 'none';
 type Section = { width: number; height: number; top: number; right: number; bottom: number; left: number; header: number; footer: number; follows: boolean; first: boolean; start: number | undefined; parts: Map<string, string> };
 
 const a4 = { width: 595.3, height: 841.9 };
+/** What reading an element again counts for, in letters. */
+const readCost = 4;
 
 function sectionOf(node: XmlNode | undefined, before: Section | undefined): Section {
   const size = child(node, 'pgSz')?.attributes;
@@ -522,7 +524,7 @@ export function makeRun(most?: number): Engine<Record<string, unknown>> {
       onProgress({ stage: 'writing', percent: 20 });
 
       // Headers and footers are read once, and set out again for each page only when they hold a page number.
-      type PageEdge = { part: string; nodes: readonly XmlNode[]; numbered: boolean; pictures: ReadonlyMap<string, PlacedPicture>; made: Map<number, ReturnType<typeof stack>> };
+      type PageEdge = { size: number; part: string; nodes: readonly XmlNode[]; numbered: boolean; pictures: ReadonlyMap<string, PlacedPicture>; made: Map<number, ReturnType<typeof stack>>; heights: Map<number, number> };
       const edges = new Map<string, PageEdge>();
       for (const id of new Set(sections.flatMap((section) => [...section.parts.values()]))) {
         const link = office.links(main).get(id);
@@ -530,21 +532,32 @@ export function makeRun(most?: number): Engine<Record<string, unknown>> {
         if (!root) continue;
         const found = new Set<string>();
         let numbered = false;
+        let size = 0;
         for (const node of under(root)) {
+          size++;
           if (pictureNames.has(node.name)) {
             const picture = pictureId(node);
             if (picture !== undefined && found.size < maxPictures) found.add(picture);
           } else if ((node.name === 'instrText' && /PAGES?\b/i.test(node.text.slice(0, 200))) || (node.name === 'fldSimple' && /PAGES?\b/i.test((node.attributes.instr ?? '').slice(0, 200)))) numbered = true;
         }
-        edges.set(id, { part: link!.target, nodes: contentOf(root), numbered, pictures: await picturesOf(office, writer, link!.target, found), made: new Map() });
+        edges.set(id, { size, part: link!.target, nodes: contentOf(root), numbered, pictures: await picturesOf(office, writer, link!.target, found), made: new Map(), heights: new Map() });
       }
       const setOut = (edge: PageEdge, width: number, numbers: Numbers) => {
         const known = edge.numbered ? undefined : edge.made.get(width);
         if (known) return known;
+        // One with a page number is read again for every page.
+        writer.charge(edge.size * readCost);
         const reader = new Reader(office, edge.part, styles, new Lists(undefined, theme), edge.pictures, undefined, numbers);
         const made = stack(writer, edge.nodes.flatMap((node) => [...reader.blocks(node, maxNested - 2)]), width);
         if (!edge.numbered) edge.made.set(width, made);
         return made;
+      };
+      const heightOf = (edge: PageEdge, width: number) => {
+        const known = edge.heights.get(width);
+        if (known !== undefined) return known;
+        const { height } = setOut(edge, width, { page: 1, pages: 1 });
+        edge.heights.set(width, height);
+        return height;
       };
 
       type Sheet = { section: Section; number: number; first: boolean };
@@ -567,7 +580,7 @@ export function makeRun(most?: number): Engine<Record<string, unknown>> {
         // A tall header or footer takes its room from the words, never more than a third of the page each.
         const tall = (which: 'h' | 'f') => {
           const edge = edgeFor(sheet, which);
-          return edge ? Math.min(section.height / 3, setOut(edge, width, { page: number, pages: 1 }).height) : 0;
+          return edge ? Math.min(section.height / 3, heightOf(edge, width)) : 0;
         };
         const top = Math.max(section.top, tall('h') > 0 ? section.header + tall('h') : 0);
         const bottom = section.height - Math.max(section.bottom, tall('f') > 0 ? section.footer + tall('f') : 0);

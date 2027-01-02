@@ -356,9 +356,13 @@ async function drawAll(nodes: readonly XmlNode[], sheet: { part: string; slide: 
 function withoutColour(lists: readonly (XmlNode | undefined)[]): (XmlNode | undefined)[] {
   return lists.map((list, index) => {
     if (!list || index >= 2) return list;
-    return { ...list, children: list.children.map((step) => ({ ...step, children: step.children.map((each) => (each.name === 'defRPr' ? { ...each, children: each.children.filter((inner) => inner.name !== 'solidFill') } : each)) })) };
+    let plain = colourless.get(list);
+    if (!plain) colourless.set(list, (plain = { ...list, children: list.children.filter((step) => /^lvl\d+pPr$/.test(step.name)).map((step) => ({ ...step, children: step.children.map((each) => (each.name === 'defRPr' ? { ...each, children: each.children.filter((inner) => inner.name !== 'solidFill') } : each)) })) }));
+    return plain;
   });
 }
+/** Each list without its colours, made once: every cell of a table asks for the master's. */
+const colourless = new WeakMap<XmlNode, XmlNode>();
 
 /** The look Office gives a table with no style of its own in the file: a strong head, and stripes, in one accent. */
 const plainTables: Readonly<Record<string, string>> = { '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}': 'accent1', '{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0}': 'accent2', '{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}': 'accent3', '{00A15C55-8517-42AA-B614-E9B94910E393}': 'accent4', '{7DF18680-E054-41AD-8BC1-D1AEF772440D}': 'accent5', '{93296810-A885-4BE3-A3E7-6D5BEEA58F35}': 'accent6' };

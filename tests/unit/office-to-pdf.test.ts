@@ -122,6 +122,20 @@ describe('crafted files', () => {
   const slide = (inside: string) => changed('slides.pptx', { 'ppt/slides/slide1.xml': (text) => text.replace(/<p:grpSpPr\/>.*<\/p:spTree>/s, () => `<p:grpSpPr/>${inside}</p:spTree>`) });
   const p = '<w:p><w:r><w:t>a</w:t></w:r></w:p>';
   const picture = /<w:r><w:drawing>.*?<\/w:drawing><\/w:r>/s;
+  const rows = (count: number, cells: string) => `<sheetData>${`<row>${cells}</row>`.repeat(count)}</sheetData>`;
+  const styles = (format: string) => `<numFmts><numFmt numFmtId="164" formatCode="${format}"/></numFmts><cellXfs><xf/><xf numFmtId="164"/></cellXfs>`;
+  /** A sheet of its own rows, words and styles, in place of the workbook's. */
+  const strings = (words: string[], inside: string, style = '<cellXfs><xf/></cellXfs>') =>
+    changed('workbook.xlsx', {
+      'xl/worksheets/sheet1.xml': (text) => text.replace(/<cols>.*<\/sheetData>/s, () => (inside.startsWith('<sheetData>') ? inside : `<sheetData>${inside}</sheetData>`)),
+      'xl/styles.xml': (text) => text.replace(/(<styleSheet[^>]*>).*<\/styleSheet>/s, (_, open: string) => `${open}${style}</styleSheet>`),
+      'xl/sharedStrings.xml': `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${words.map((each) => `<si><t xml:space="preserve">${each}</t></si>`).join('')}</sst>`,
+      'xl/_rels/workbook.xml.rels': (text) => (text.includes('sharedStrings') ? text : text.replace('</Relationships>', '<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>')),
+      '[Content_Types].xml': (text) => (text.includes('sharedStrings') ? text : text.replace('</Types>', '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>')),
+    });
+  const number = '<w:p><w:fldSimple w:instr="PAGE"/></w:p>';
+  const pages = (count: number) => '<w:p><w:r><w:t>a</w:t><w:br w:type="page"/></w:r></w:p>'.repeat(count);
+  const header = (inside: string) => ({ 'word/header1.xml': (text: string) => text.replace(/(<w:hdr[^>]*>).*<\/w:hdr>/s, (_, open: string) => `${open}${inside}</w:hdr>`) });
   const files: [string, ToPdf, Record<string, unknown>, (n: number) => Uint8Array][] = [
     ['many paragraphs', word, {}, (n) => doc(p.repeat(200_000 * n))],
     ['many runs in one paragraph', word, {}, (n) => doc(`<w:p>${'<w:r><w:t>a b </w:t></w:r>'.repeat(200_000 * n)}</w:p>`)],
@@ -137,6 +151,20 @@ describe('crafted files', () => {
     ['many cells in a sheet', excel, {}, (n) => sheet(`<sheetData>${Array.from({ length: 20_000 * n }, (_, row) => `<row r="${row + 1}">${`<c><v>1234.5</v></c>`.repeat(10)}</row>`).join('')}</sheetData>`)],
     ['a cell in the last corner', excel, {}, () => sheet('<sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData>')],
     ['many joined cells', excel, {}, (n) => sheet(`<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><mergeCells>${Array.from({ length: 20_000 * n }, (_, i) => `<mergeCell ref="A${i * 2 + 1}:C${i * 2 + 2}"/>`).join('')}</mergeCells>`)],
+    ['a number format that writes the words many times', excel, {}, (n) => strings(['a'.repeat(32_767)], rows(1_000 * n, '<c t="s" s="1"><v>0</v></c>'), styles('@'.repeat(255)))],
+    ['a number format of many commas', excel, {}, (n) => strings(['a'], rows(1_000 * n, '<c s="1"><v>1</v></c>'.repeat(200)), styles(`&quot;${','.repeat(240)}x&quot;0`))],
+    ['a cell of nothing but line ends', excel, {}, (n) => strings([`${'\n'.repeat(32_766)}a`], rows(500 * n, '<c t="s"><v>0</v></c>'))],
+    ['a cell of nothing but unseen signs', excel, {}, (n) => strings([`${'\u200b'.repeat(32_766)}a`], rows(10_000 * n, '<c t="s"><v>0</v></c>'))],
+    ['a sheet whose pages are nearly all empty', excel, {}, (n) => sheet(`<cols><col min="1" max="16384" width="255"/></cols><sheetData><row ht="409"><c r="A1"><v>1</v></c></row>${Array.from({ length: 50_000 * n }, (_, i) => `<row ht="409"><c r="XFD${i + 2}"><v>1</v></c></row>`).join('')}</sheetData>`)],
+    ['a sheet of very wide rows', excel, {}, (n) => sheet(`<cols><col min="1" max="16384" width="255"/></cols>${rows(4 * n, '<c><v>1</v></c>'.repeat(16_384))}`)],
+    ['a border with much else in it', excel, {}, (n) => strings(['a'], Array.from({ length: 50 * n }, (_, row) => `<row>${Array.from({ length: 1_000 }, (_, i) => `<c s="${row * 1_000 + i}"><v>1</v></c>`).join('')}</row>`).join(''), `<fonts><font/></fonts><fills><fill/></fills><borders><border>${'<z/>'.repeat(300_000)}</border></borders><cellXfs>${'<xf borderId="0"/>'.repeat(50_000 * n)}</cellXfs>`)],
+    ['a very long sheet name in a header', excel, {}, (n) => changed('workbook.xlsx', { 'xl/workbook.xml': (text) => text.replace('name="Sales"', `name="${'S'.repeat(500_000 * n)}"`), 'xl/worksheets/sheet1.xml': (text) => text.replace(/<cols>.*<\/sheetData>/s, `<sheetData>${'<row ht="409"><c><v>1</v></c></row>'.repeat(2_000)}</sheetData><headerFooter><oddHeader>${'&amp;A'.repeat(200)}</oddHeader></headerFooter>`) })],
+    ['a numbered header of many empty paragraphs', word, {}, (n) => doc(pages(500 * n), header(`${number}${'<w:p/>'.repeat(50_000)}`))],
+    ['a numbered header of unseen signs', word, {}, (n) => doc(pages(500 * n), header(`${number}<w:p><w:r><w:t>${'\u200b'.repeat(500_000)}</w:t></w:r></w:p>`))],
+    ['a header of many empty paragraphs', word, {}, (n) => doc(pages(2_000 * n), header('<w:p/>'.repeat(100_000)))],
+    ['a table under a master with much else in it', powerpoint, {}, (n) => changed('slides.pptx', { 'ppt/slideMasters/slideMaster1.xml': (text) => text.replace('</p:sldMaster>', `<p:txStyles><p:otherStyle>${'<a:z/>'.repeat(100_000)}</p:otherStyle></p:txStyles></p:sldMaster>`), 'ppt/slides/slide1.xml': (text) => text.replace('</p:spTree>', () => `<p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="7315200" cy="914400"/></p:xfrm><a:graphic><a:graphicData><a:tbl><a:tblPr/><a:tblGrid>${'<a:gridCol w="1000"/>'.repeat(10)}</a:tblGrid>${`<a:tr h="100">${'<a:tc><a:txBody><a:p/></a:txBody></a:tc>'.repeat(10)}</a:tr>`.repeat(200 * n)}</a:tbl></a:graphicData></a:graphic></p:graphicFrame></p:spTree>`) })],
+    ['line ends in set-out text', web, a4, (n) => utf8(`<pre>a${'\n'.repeat(5_000_000 * n)}b</pre>`)],
+    ['a very long address for every link', web, a4, (n) => utf8(`<base href="http://e.com/${'a'.repeat(60_000)}/">${'<a href="x">a</a>'.repeat(25_000 * n)}`)],
     ['a number format that turns back', excel, {}, (n) => changed('workbook.xlsx', { 'xl/styles.xml': (text) => text.replace('d mmm yyyy', `${'#,'.repeat(2_000 * n)}${'0'.repeat(2_000 * n)}x`) })],
     ['many shapes', powerpoint, {}, (n) => slide('<p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm><a:prstGeom prst="star5"/></p:spPr><p:txBody><a:p><a:r><a:t>ab</a:t></a:r></a:p></p:txBody></p:sp>'.repeat(5_000 * n))],
     ['groups in groups', powerpoint, {}, (n) => slide(`${'<p:grpSp><p:grpSpPr/>'.repeat(100 * n)}${'</p:grpSp>'.repeat(100 * n)}`)],

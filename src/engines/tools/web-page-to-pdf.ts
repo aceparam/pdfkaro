@@ -60,8 +60,14 @@ class Page {
 
   private say(text: string, base: Base): void {
     if (base.pre) {
-      for (const [index, line] of text.replace(/\r\n?/g, '\n').split('\n').entries()) {
-        if (index > 0) this.inlines.push({ kind: 'break' });
+      const lines = text.replace(/\r\n?/g, '\n');
+      for (let from = 0; from <= lines.length; ) {
+        const end = lines.indexOf('\n', from);
+        const line = lines.slice(from, end < 0 ? lines.length : end);
+        // Counted before they are kept: a file of nothing but line ends would hold millions.
+        this.writer.charge(4);
+        if (from > 0) this.inlines.push({ kind: 'break' });
+        from += line.length + 1;
         if (line !== '') this.inlines.push({ kind: 'text', text: line.replace(/\t/g, '    ').replace(/ /g, '\u00A0'), style: base.style });
       }
       this.spaced = false;
@@ -397,6 +403,8 @@ function open(file: Uint8Array): SavedPage | undefined {
 }
 
 type Options = { paper?: unknown };
+/** The longest address a page's links and pictures are read from. */
+const maxBase = 2_048;
 
 export function makeRun(most?: number): Engine<Options> {
   return (files, options, onProgress, tools) =>
@@ -411,11 +419,17 @@ export function makeRun(most?: number): Engine<Options> {
       if (!saved) throw new Error('The file is not a saved web page.');
       const root = readHtml(saved.text);
       const images: string[] = [];
-      let base = saved.base ?? /<!--\s*saved from url=\(\d+\)(\S{1,2048})\s*-->/i.exec(saved.text.slice(0, 4096))?.[1];
+      // A base is read again with every link and picture, so a long one is none; the page's first is the one that counts.
+      const short = (address: string | undefined) => (address !== undefined && address.length <= maxBase ? address : undefined);
+      let based = false;
+      let base = short(saved.base) ?? /<!--\s*saved from url=\(\d+\)(\S{1,2048})\s*-->/i.exec(saved.text.slice(0, 4096))?.[1];
       const waiting = [root];
       while (waiting.length > 0) {
         const node = waiting.pop()!;
-        if (node.name === 'base' && node.attributes.href) base = addressOf(node.attributes.href, base) ?? base;
+        if (node.name === 'base' && node.attributes.href && !based) {
+          based = true;
+          base = short(addressOf(node.attributes.href.slice(0, maxBase + 1), base)) ?? base;
+        }
         if (node.name === 'img' && node.attributes.src && images.length < maxPictures) images.push(node.attributes.src);
         if (node.name === 'head' || !isUnseen(node)) for (let index = node.children.length - 1; index >= 0; index--) waiting.push(node.children[index]!);
       }

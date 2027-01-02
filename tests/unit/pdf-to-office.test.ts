@@ -269,6 +269,33 @@ describe('the shared steps', () => {
     }
   });
 
+  const rep = (count: number, each: (place: number) => string) => Array.from({ length: count }, (_, place) => each(place)).join('\n');
+  const hostile: [string, [number, number], (n: number) => string][] = [
+    ['a page of foot lines', [595, 40_000], (n) => `BT /F1 2 Tf 50 5400 Td\n${rep(450 * n, () => '(abc) Tj 0 -6 Td')} ET`],
+    ['very tall words over one line', [595, 842], (n) => `0 0 100 1 re f BT /F1 1900 Tf ${rep(10_000 * n, (i) => `1 0 0 1 ${i % 500} ${i % 800} Tm (abc) Tj`)} ET`],
+    ['words all in one place', [595, 842], (n) => `BT /F1 10 Tf ${rep(10_000 * n, () => '1 0 0 1 50 500 Tm (abc) Tj')} ET`],
+    ['long runs of digits beside words', [595, 842], (n) => `BT /F1 2 Tf ${rep(10, (i) => `1 0 0 1 10 ${800 - i * 4} Tm 0.01 Tz (${'1'.repeat(20_000 * n)}a) Tj 1 0 0 1 400 ${800 - i * 4} Tm 100 Tz (bcd efg hij klm nop) Tj`)} ET`],
+  ];
+  it.each(hostile)('%s: ends in good time, whatever the page holds', async (_, size, content) => {
+    const timed = async (n: number) => {
+      const doc = await PDFDocument.create();
+      const { context } = doc;
+      const font = context.register(context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' }));
+      const page = doc.addPage(size);
+      page.node.setFontDictionary(PDFName.of('F1'), font);
+      page.node.set(PDFName.of('Contents'), context.register(context.flateStream(content(n))));
+      const file = await doc.save();
+      const start = performance.now();
+      const end = await make(word, file, {}).then(() => 'a file', (error: unknown) => (error as Error).name);
+      expect(['a file', 'OutputTooLarge']).toContain(end);
+      return performance.now() - start;
+    };
+    const [once, twice] = [await timed(1), await timed(2)];
+    if (process.env.SHOW) console.log(`${Math.round(once)} ms, ${Math.round(twice)} ms`);
+    expect(twice).toBeLessThan(3 * once + 1_500);
+    expect(twice).toBeLessThan(20_000);
+  }, 120_000);
+
   it('writes no character XML cannot hold, and no more than its room', async () => {
     for (const bad of ['\u0000', '\u0008', '\uFFFE', '\uD800', '<']) expect(safe('a\u0000\u0008\uFFFE\uD800b\t"<&>\'')).not.toContain(bad);
     expect(safe('a<b&c')).toBe('a&lt;b&amp;c');
