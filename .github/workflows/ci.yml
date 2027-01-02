@@ -10,8 +10,13 @@ on:
 permissions:
   contents: read
 
+# The checks run side by side, each job on a fresh standard runner of its own (one job took about two hours, run 225).
+# Every test still runs once: scripts/check-ci-parts.mjs reads the lists of parts below and fails if any end-to-end test
+# is left out or run twice, if a shard is missing, or if the last job does not wait for every other.
+# `fail-fast: false` lets every part finish, so one run shows every failure.
 jobs:
-  checks:
+  # Lint, types, specs, and every build with its checks.
+  site:
     runs-on: ubuntu-latest
     env:
       ASTRO_TELEMETRY_DISABLED: "1"
@@ -24,14 +29,12 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
+      - name: The parts below hold every test once
+        run: node scripts/check-ci-parts.mjs
       - name: Lint
         run: npm run lint
       - name: Type check
         run: npm run check
-      - name: Install pdfsig, which one unit test checks signatures with
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
-      - name: Unit tests
-        run: npm test
       - name: Build
         run: npm run build
       - name: Page weight
@@ -75,9 +78,111 @@ jobs:
         run: SITE_ORIGIN=https://example.com npm run build:cloudflare
       - name: Install the test browsers
         run: npx playwright install --with-deps chromium firefox
-      - name: End-to-end tests
-        run: npm run e2e
       - name: End-to-end tests on the upload for Cloudflare Pages, the policy, framing and Merge PDF
         run: E2E_HOST=cloudflare npm run e2e -- cloudflare csp merge-pdf --project=desktop --project=firefox
       - name: OpenSpec changes and specs
         run: npm run spec
+
+  # npm test's first half: the unit and Astro projects, split by Vitest into shards of whole files.
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: 1/3 }
+          - { shard: 2/3 }
+          - { shard: 3/3 }
+    runs-on: ubuntu-latest
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+      OPENSPEC_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Install pdfsig, which one unit test checks signatures with
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Unit tests
+        run: npx vitest run --project unit --project astro --shard=${{ matrix.shard }}
+
+  # npm test's second half: the tests held to a ceiling in seconds, still one file at a time with nothing beside them.
+  unit-timed:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: 1/2 }
+          - { shard: 2/2 }
+    runs-on: ubuntu-latest
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+      OPENSPEC_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Timed unit tests, one file at a time
+        run: npx vitest run --project timed --shard=${{ matrix.shard }}
+
+  # The end-to-end tests, in the parts playwright.config.ts names (E2E_PART). Each job makes the three builds it serves,
+  # one after the other, as in the site job.
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: pages, shard: 1/3 }
+          - { part: pages, shard: 2/3 }
+          - { part: pages, shard: 3/3 }
+          - { part: requests, shard: 1/1 }
+          - { part: timing, shard: 1/1 }
+    runs-on: ubuntu-latest
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+      OPENSPEC_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Harness build
+        run: npm run build:harness
+      - name: Full test build, with the held tools
+        run: npm run build:all
+      - name: Install the test browsers
+        run: npx playwright install --with-deps chromium firefox
+      - name: End-to-end tests
+        env:
+          E2E_PART: ${{ matrix.part }}
+        run: npm run e2e -- --shard=${{ matrix.shard }}
+
+  # The one result to look at, and to require. It runs whatever happened above, and passes only if every job passed:
+  # a skipped or cancelled job fails it.
+  checks:
+    if: always()
+    needs: [site, unit, unit-timed, e2e]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every job above passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ -n "$RESULTS" ]
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
