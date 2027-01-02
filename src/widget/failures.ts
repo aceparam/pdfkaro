@@ -1,7 +1,7 @@
 // What the page says when a job fails, and on the line above the bar while it
 // runs. Plain functions over the registry's words, tested in Node.
 
-import type { Progress, TurnedAwayReason } from '../engines/types';
+import type { OfficeReason, Progress, TurnedAwayReason } from '../engines/types';
 import type { DrawingOption, NewPasswordOption, PictureOption, PlacementOption, TextOption, ToolWidgetWords } from '../tools/registry';
 import { fileCount, formatSize, number, progressLine } from './format';
 import { chosenPicture, shownOptions, type Choices } from './options';
@@ -313,11 +313,19 @@ export const rowWords = (heading: string) => {
  * browser that cannot decode it, in the tool's words; a tool that reads such a file but will not work on it, its
  * heading's words as a row (Flatten PDF); otherwise the shared words.
  */
-export function unsupportedRow(file: { tooManyParts?: true; browser?: true; characters?: object }, own: { unsupportedHeading?: string; browserCannot?: string }): string {
+export function unsupportedRow(file: { tooManyParts?: true; office?: OfficeReason; browser?: true; characters?: object }, own: { unsupportedHeading?: string; browserCannot?: string; office?: ToolWidgetWords['office'] }): string {
+  const office = file.office && own.office?.[file.office];
+  if (office) return rowWords(office.heading);
   if (file.tooManyParts) return treeRow;
   if (file.characters) return 'Holds characters this tool cannot write yet';
   if (file.browser && own.browserCannot) return own.browserCannot;
   return own.unsupportedHeading ? rowWords(own.unsupportedHeading) : 'Saved in a way this tool cannot read';
+}
+
+/** The heading and advice for an Office file or web page a converter turns away (add-office-to-pdf): the tool's own words for the reason, or undefined when it has none. */
+export function officeNotice(name: string, reason: OfficeReason, words: Pick<ToolWidgetWords, 'office'>): { heading: string; advice: string; announcement: string } | undefined {
+  const own = words.office?.[reason];
+  return own && { heading: `${name} ${own.heading}`, advice: own.advice, announcement: `${name} ${own.heading} ${own.advice}` };
 }
 
 /**

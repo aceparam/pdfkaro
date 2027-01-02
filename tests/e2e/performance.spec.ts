@@ -5,6 +5,7 @@
 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { heldTag, heldTagFor } from './pages';
@@ -213,6 +214,40 @@ test('PDF to text: listing and converting the 500-page file blocks the page for 
   await page.waitForTimeout(500);
   const long = await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks);
   expect(long.filter((duration) => duration > 100)).toEqual([]);
+});
+
+/** Runs one converter of Office files on a long file and returns the page's tasks over 100 ms (add-office-to-pdf, add-pdf-to-office). */
+async function convertLong(page: Page, path: string, button: string, done: string, file: string | { name: string; mimeType: string; buffer: Buffer }): Promise<number[]> {
+  await page.goto(path);
+  await page.waitForLoadState('networkidle');
+  await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
+  await page.evaluate(() => {
+    const long: number[] = [];
+    (window as unknown as { longTasks: number[] }).longTasks = long;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) long.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+  });
+  await page.locator('input[type=file]').first().setInputFiles(file);
+  const main = page.getByRole('button', { name: button });
+  await expect(main).not.toHaveAttribute('aria-disabled', 'true', { timeout: 60_000 });
+  await main.click();
+  await expect(page.getByRole('heading', { name: done })).toBeFocused({ timeout: 200_000 });
+  await page.waitForTimeout(500);
+  return (await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks)).filter((duration) => duration > 100);
+}
+
+test('Word to PDF: converting a document of 60,000 paragraphs blocks the page for no more than 100 ms at a time', heldTag('word-to-pdf'), async ({ page }) => {
+  test.setTimeout(240_000);
+  const all = unzipSync(new Uint8Array(readFileSync(join(here, '../fixtures/office/document.docx'))));
+  all['word/document.xml'] = strToU8(strFromU8(all['word/document.xml']!).replace('<w:body>', `<w:body>${'<w:p><w:r><w:t>Words on a line of their own, हिन्दी too</w:t></w:r></w:p>'.repeat(60_000)}`));
+  const file = { name: 'long.docx', mimeType: '', buffer: Buffer.from(zipSync(all, { level: 1 })) };
+  expect(await convertLong(page, '/word-to-pdf', 'Convert to PDF and download', 'Your PDF is ready', file)).toEqual([]);
+});
+
+test('PDF to Word: converting the 500-page file blocks the page for no more than 100 ms at a time', heldTag('pdf-to-word'), async ({ page }) => {
+  test.setTimeout(240_000);
+  expect(await convertLong(page, '/pdf-to-word', 'Convert to Word and download', 'Your Word document is ready', join(here, '../fixtures/pages-500.pdf'))).toEqual([]);
 });
 
 test('OCR: listing a 3-page scan and reading it blocks the page for no more than 100 ms at a time', heldTag('ocr-pdf'), async ({ page }) => {

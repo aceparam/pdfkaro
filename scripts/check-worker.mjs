@@ -65,6 +65,12 @@ const lateSources = [
   // The shared zlib writer's fixed sentences (fix-zlib-writer) are named too, so the check fails if they are reworded away.
   { what: 'the shared zlib steps (zlib.ts)', path: join('src', 'engines', 'zlib.ts'), markers: ['A zlib stream was not the length it was given.', 'A zlib stream was given more data after its end.'] },
   { what: 'the shared text steps (page-text.ts)', path: join('src', 'engines', 'page-text.ts') },
+  // The Office converters' shared steps (add-office-to-pdf, add-pdf-to-office).
+  { what: 'the Office file reading (zip-read.ts)', path: join('src', 'engines', 'zip-read.ts') },
+  { what: 'the page setting (text-flow.ts)', path: join('src', 'engines', 'text-flow.ts'), markers: ['justify'] },
+  { what: 'the PDF writing (pdf-draw.ts)', path: join('src', 'engines', 'pdf-draw.ts') },
+  { what: 'the page reading for Office files (page-parts.ts)', path: join('src', 'engines', 'page-parts.ts') },
+  { what: 'the Office file writing (office-write.ts)', path: join('src', 'engines', 'office-write.ts'), markers: ['<Override PartName='] },
   { what: "Repair PDF's pre-pass (rebuild.ts)", path: join('src', 'engines', 'rebuild.ts') },
   { what: 'the OCR driver (ocr.ts)', path: join('src', 'engines', 'ocr.ts') },
   { what: "OCR's invisible text (ocr-text.ts)", path: join('src', 'engines', 'ocr-text.ts') },

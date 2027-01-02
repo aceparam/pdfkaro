@@ -16,6 +16,7 @@ export const optionValues: Readonly<Record<string, Readonly<Record<string, reado
   'pdf-booklet': { paper: ['a4', 'letter'] },
   'interleave-pdf': { second: ['last-first', 'first-first'] },
   'text-to-pdf': { paper: ['a4', 'letter'] },
+  'web-page-to-pdf': { paper: ['a4', 'letter'] },
   'add-page-numbers': { position: ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'] },
   'header-footer': { where: ['header', 'footer', 'both'], headerPlace: ['left', 'centre', 'right'], footerPlace: ['left', 'centre', 'right'] },
   'bates-numbering': { position: ['bottom-left', 'bottom-centre', 'bottom-right', 'top-left', 'top-centre', 'top-right'] },

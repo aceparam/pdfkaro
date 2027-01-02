@@ -28,6 +28,10 @@ export const isPng = (bytes: Uint8Array): boolean => startsWith(bytes, [0x89, 0x
 /** Whether a file starts as plain text and as none of the other types the site knows (some PDFs start with plain letters). */
 const isText = (bytes: Uint8Array): boolean => startsAsText(bytes) && !Object.entries(checks).some(([type, check]) => !type.startsWith('text/') && check(bytes));
 
+/** An Office file is a zip ("PK"), or an older or protected one a compound file: which kind it is, its engine says. */
+const isOffice = (bytes: Uint8Array): boolean => startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]) || startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0]);
+const officeType = 'application/vnd.openxmlformats-officedocument.';
+
 // The first bytes of each type the site knows. A PDF reader allows junk before
 // "%PDF-", so a PDF is looked for anywhere in the first 1024 bytes.
 const checks: Record<string, (bytes: Uint8Array) => boolean> = {
@@ -41,6 +45,12 @@ const checks: Record<string, (bytes: Uint8Array) => boolean> = {
   // Text has no mark of its own: whether the first bytes read as text (text-file.ts). Markdown is text too.
   'text/plain': isText,
   'text/markdown': isText,
+  // A saved web page is text too, the single file with its pictures included. A Safari web archive ("bplist") is let in
+  // so that its engine can say what to do with one.
+  'text/html': (bytes) => isText(bytes) || startsWith(bytes, [0x62, 0x70, 0x6c, 0x69, 0x73, 0x74]),
+  [`${officeType}wordprocessingml.document`]: isOffice,
+  [`${officeType}spreadsheetml.sheet`]: isOffice,
+  [`${officeType}presentationml.presentation`]: isOffice,
 };
 
 /** Whether the site has a first-bytes check for a media type: every type a tool accepts must have one (the registry test). */
@@ -50,7 +60,7 @@ export function hasFirstBytesCheck(type: string): boolean {
 
 /**
  * The extensions the picker adds for types some systems do not know, so their file dialogs still offer the file.
- * Only WebP, TIFF and text files (a .md file has no type on most systems): the picker is shared (Sign PDF's picture field too), so JPG, PNG and PDF get none and every
+ * Only WebP, TIFF, text, web page and Office files (a .md file has no type on most systems; an older .doc is offered so the page can say what to do with it): the picker is shared (Sign PDF's picture field too), so JPG, PNG and PDF get none and every
  * other page's `accept` attribute is unchanged. Used only for that attribute; files are still taken by first bytes.
  */
 const pickerExtensions: Readonly<Record<string, readonly string[]>> = {
@@ -58,6 +68,10 @@ const pickerExtensions: Readonly<Record<string, readonly string[]>> = {
   'image/tiff': ['.tif', '.tiff'],
   'text/plain': ['.txt', '.text'],
   'text/markdown': ['.md', '.markdown'],
+  'text/html': ['.html', '.htm', '.xhtml', '.mhtml', '.mht', '.webarchive'],
+  [`${officeType}wordprocessingml.document`]: ['.docx', '.docm', '.dotx', '.doc'],
+  [`${officeType}spreadsheetml.sheet`]: ['.xlsx', '.xlsm', '.xltx', '.xls'],
+  [`${officeType}presentationml.presentation`]: ['.pptx', '.pptm', '.ppsx', '.potx', '.ppt'],
 };
 
 /** The picker's `accept` attribute: the tool's types, then the extensions for those that need them. */

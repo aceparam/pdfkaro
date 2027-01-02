@@ -110,7 +110,7 @@ export function outputName(input: string, suffix: string, extension = 'pdf'): st
 }
 
 /** The extensions a tool's outputs may have, alone or inside a zip: one closed list, read by the registry, the worker's checks and the download's type. */
-export const outputExtensions = ['pdf', 'jpg', 'png', 'txt', 'md'] as const;
+export const outputExtensions = ['pdf', 'jpg', 'png', 'txt', 'md', 'docx', 'xlsx', 'pptx'] as const;
 export type OutputExtension = (typeof outputExtensions)[number];
 
 /**
@@ -148,6 +148,12 @@ export function outputType(extension: OutputExtension | 'zip'): string {
       return 'text/plain;charset=utf-8';
     case 'md':
       return 'text/markdown;charset=utf-8';
+    case 'docx':
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    case 'xlsx':
+      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    case 'pptx':
+      return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
     case 'zip':
       return 'application/zip';
     case 'pdf':

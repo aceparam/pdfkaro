@@ -69,7 +69,7 @@ describe('zip naming on a run', () => {
   });
 
   it("never adds 'picture' to the closed list of output or zip extensions", () => {
-    expect(zipExtensions).toEqual(['pdf', 'jpg', 'png', 'txt', 'md']);
+    expect(zipExtensions).toEqual(['pdf', 'jpg', 'png', 'txt', 'md', 'docx', 'xlsx', 'pptx']);
   });
 
   it('accepts a reply that says how many files the zip holds, only above one', () => {

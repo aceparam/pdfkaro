@@ -358,6 +358,27 @@ const inputs: Record<string, Input[]> = {
   ],
   '/text-to-pdf': textInputs(),
   '/markdown-to-pdf': textInputs(),
+  // The Office and web page converters (add-office-to-pdf): the same files whatever the picked file holds, whether it is
+  // converted, turned away or gives no file. None of them fetches what the file names: the fixtures name other places.
+  '/word-to-pdf': officeInputs('document.docx', 'slides.pptx'),
+  '/excel-to-pdf': officeInputs('workbook.xlsx', 'document.docx'),
+  '/powerpoint-to-pdf': officeInputs('slides.pptx', 'workbook.xlsx'),
+  '/html-to-pdf': [
+    { label: 'text.pdf (wrong kind)', files: ['text.pdf'], job: false },
+    { label: 'page.html', files: ['office/page.html'], noThumbnail: true, job: true, expect: 'done' },
+    { label: 'page.mhtml (with its pictures)', files: ['office/page.mhtml'], noThumbnail: true, job: true, expect: 'done' },
+  ],
+  // PDF to Word, Excel and PowerPoint (add-pdf-to-office): qpdf, PDF.js and fflate in every job.
+  '/pdf-to-word': fromPdfInputs(),
+  '/pdf-to-excel': fromPdfInputs(),
+  '/pdf-to-powerpoint': [
+    ...pdfPicks,
+    ...pdfJobs,
+    lyingTree,
+    { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
+    { label: 'scanned.pdf (pictures alone)', files: ['scanned.pdf'], job: true, expect: 'done' },
+    { label: 'three pages, page 2 past the bounds (the job fails)', files: [capThree], job: true },
+  ],
   // OCR reads every page that has no text with Tesseract (add-ocr): the picked language's data, English here, is asked
   // for whatever the file holds, before the file is read: a scan, a file with text on every page and a failing job.
   '/ocr-pdf': [
@@ -457,6 +478,25 @@ function textInputs(): Input[] {
     { label: 'text.pdf (wrong kind)', files: ['text.pdf'], job: false },
     { label: 'notes.txt', files: ['text/notes.txt'], noThumbnail: true, job: true, expect: 'done' },
     { label: 'notes.md (with a picture and a link)', files: ['text/notes.md'], noThumbnail: true, job: true, expect: 'done' },
+  ];
+}
+
+function officeInputs(own: string, other: string): Input[] {
+  return [
+    { label: `${other} (another Office kind)`, files: [`office/${other}`], job: false },
+    { label: 'text.pdf (wrong kind)', files: ['text.pdf'], job: false },
+    { label: own, files: [`office/${own}`], noThumbnail: true, job: true, expect: 'done' },
+  ];
+}
+
+function fromPdfInputs(): Input[] {
+  return [
+    ...pdfPicks,
+    ...pdfJobs,
+    lyingTree,
+    { label: 'multilingual.pdf', files: ['multilingual.pdf'], job: true, expect: 'done' },
+    { label: 'scanned.pdf (no text; no new file)', files: ['scanned.pdf'], job: true, expect: 'no-file' },
+    { label: 'three pages, page 2 past the bounds (the job fails)', files: [capThree], job: true },
   ];
 }
 

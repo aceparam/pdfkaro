@@ -3,7 +3,7 @@
 // such as a PDF library that has to be loaded, comes in through `tools`.
 
 import type { OpenDocument } from './thumbnail';
-import type { FieldCharacterRule, LeftReason, TreeReason, TurnedAwayReason } from '../widget/form-limits';
+import type { FieldCharacterRule, LeftReason, TreeReason, TurnedAwayReason, officeReasons } from '../widget/form-limits';
 
 /**
  * How far a job has got, in real units. A reading of `done: 0, total: 1` says one
@@ -80,6 +80,12 @@ export type FormField =
   | (FieldBase & { kind: 'radio' | 'choice'; choices: string[]; chosen: number | null })
   | (FieldBase & { kind: 'left'; why: LeftReason });
 
+/**
+ * Why a file is turned away by an Office or web page converter (add-office-to-pdf): saved in an older kind or with a
+ * password, of another Office kind, too much inside, or a Safari web archive. Only an engine that declares `'office'`.
+ */
+export type OfficeReason = (typeof officeReasons)[number];
+
 /** What reading one file before a job tells the page. */
 export type InspectOutcome =
   /**
@@ -104,7 +110,7 @@ export type InspectOutcome =
    * an engine that declares `'form-fields'` may give one. With a `TreeReason`, a PDF's page tree is too large inside to
    * check (fix-page-tree-counts); only an engine whose reading loads qpdf may give it.
    */
-  | { kind: 'unsupported'; reason?: 'browser' | TurnedAwayReason | TreeReason }
+  | { kind: 'unsupported'; reason?: 'browser' | TurnedAwayReason | TreeReason | OfficeReason }
   /**
    * A text file holding characters the tool cannot write (add-text-tools): the first of them, at most five code points,
    * and how many more kinds there are; only an engine that declares `'characters'` may give it.
@@ -128,7 +134,7 @@ export type FileCost = { work: number; decodes: number };
  * `form-fields`: every ready outcome carries the file's form fields and form key, and the engine may turn a file away
  * for a `TurnedAwayReason` (add-form-fields); an engine that does not declare it may give neither.
  */
-export type DeclaredOutcome = 'too-large' | 'unsupported-browser' | 'shared-budget' | 'form-fields' | 'characters';
+export type DeclaredOutcome = 'office' | 'too-large' | 'unsupported-browser' | 'shared-budget' | 'form-fields' | 'characters';
 
 /**
  * The key of the one internal field a PDF tool's reading adds beside a ready outcome (fix-page-tree-counts, design

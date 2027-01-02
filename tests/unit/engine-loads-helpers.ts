@@ -29,6 +29,12 @@ const webpTiffFixtures = readdirSync(webpTiffDir).sort();
 // Text and Markdown to PDF gets the text files, and every PDF as a file that is not text.
 const textDir = join(fixtureDir, 'text');
 const textFixtures = readdirSync(textDir).sort();
+// The Office converters and the web page one get every file in office/, their own kind and the others'; and every PDF.
+const officeDir = join(fixtureDir, 'office');
+const officeFixtures = readdirSync(officeDir).sort();
+/** The tools that take a file that is not a PDF, so their qpdf, where they load one, never opens the visitor's file. */
+export const takesNoPdf: ReadonlySet<string> = new Set(['images-to-pdf', 'webp-tiff-to-pdf', 'scan-to-pdf', 'text-to-pdf', 'word-to-pdf', 'excel-to-pdf', 'powerpoint-to-pdf', 'web-page-to-pdf']);
+const takesOffice: ReadonlySet<string> = new Set(['word-to-pdf', 'excel-to-pdf', 'powerpoint-to-pdf', 'web-page-to-pdf']);
 const read = (dir: string, name: string) => new Uint8Array(readFileSync(join(dir, name)));
 const password = 'open-sesame';
 const withPassword = new Set(['password.pdf', 'compress-password.pdf']);
@@ -142,6 +148,13 @@ export const options: Record<string, (pages: number, outcome?: InspectOutcome) =
   'images-to-pdf': () => ({}),
   'webp-tiff-to-pdf': () => ({}),
   'scan-to-pdf': () => ({ look: 'black-white' }),
+  'word-to-pdf': () => ({}),
+  'excel-to-pdf': () => ({}),
+  'powerpoint-to-pdf': () => ({}),
+  'web-page-to-pdf': () => ({ paper: 'a4' }),
+  'pdf-to-word': () => ({}),
+  'pdf-to-excel': () => ({}),
+  'pdf-to-powerpoint': () => ({}),
 };
 
 export type Row = { engine: string; step: string; input: string; asked: string[]; outcome: string };
@@ -169,6 +182,7 @@ export async function checkEngine(id: string): Promise<{ problems: string[]; row
   const inputs = [
     ...(id === 'webp-tiff-to-pdf' ? webpTiffFixtures.map((name) => ({ dir: webpTiffDir, name })) : []),
     ...(id === 'text-to-pdf' ? textFixtures.map((name) => ({ dir: textDir, name })) : []),
+    ...(takesOffice.has(id) ? officeFixtures.map((name) => ({ dir: officeDir, name })) : []),
     ...(pictureTool ? pictureFixtures.map((name) => ({ dir: pictureDir, name })) : []),
     ...pdfFixtures.map((name) => ({ dir: fixtureDir, name })),
   ];

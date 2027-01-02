@@ -16,7 +16,7 @@ import { OutputTooLarge } from '../widget/zip-limits';
 import { readPdf } from './inspect';
 import { expectWalkedPage } from './page-tree';
 import { OutputLimit } from './qpdf';
-import { openDocument, type TextPiece } from './thumbnail';
+import { openDocument, type OpenDocument, type TextPiece } from './thumbnail';
 import type { EngineTools, Progress } from './types';
 
 /** The limits a text file keeps to; tests pass small ones. */
@@ -376,14 +376,17 @@ export type TextSink = { startPage(page: number): void; add(pieces: readonly Tex
 /** How often the document is tidied and opened again; tests pass small ones. */
 export type ReadPace = { every?: number; runPages?: number };
 
-/** Reads every page of one PDF's text into `out`, in page order, and closes the document. */
-export async function readText(
+/**
+ * Opens one PDF and hands each page to `step`, in order, then closes it: its pages found as qpdf finds them, the document
+ * opened afresh every `runPages` pages and tidied between, so a long file's pages are let go (PDF to text, and the tools
+ * that make Office files).
+ */
+export async function eachPage(
   file: Uint8Array,
   password: string | undefined,
-  out: TextSink,
-  onPage: (page: number, pages: number) => void,
   tools: EngineTools,
-  { every = tidyEvery, runPages = documentRunPages }: ReadPace = {},
+  step: (doc: OpenDocument, page: number, pages: number) => Promise<void>,
+  { every = tidyEvery, runPages = documentRunPages, fonts }: ReadPace & { fonts?: { fontExtraProperties: true } } = {},
 ): Promise<void> {
   // qpdf lists and walks the page tree first (fix-page-tree-counts, design decision 5), keeping only the page ids: its
   // qpdf and the listing are let go inside readPdf, before PDF.js opens the file.
@@ -393,7 +396,7 @@ export async function readText(
   if (!ids) throw new Error('The pages could not be read.');
   // qpdf has read the file before the job and asked for any password; PDF.js opens it with the same one. PDF.js takes
   // over the bytes it is given, so the first run gets the file itself, with no copy.
-  let doc = await openDocument(file, password, tools);
+  let doc = await openDocument(file, password, tools, fonts);
   try {
     const pages = doc.pages;
     // PDF.js must count the walk's pages and find each page read as the walk found it.
@@ -401,25 +404,18 @@ export async function readText(
     // A file of more pages than a run is asked back from PDF.js once, for the later runs: each gets a copy, the last one
     // the bytes themselves.
     let bytes = pages > runPages ? await doc.data() : undefined;
-    // From the first refused helper-data request on, every later page may have lost text (decision 6). A document
-    // opened afresh has counted none, so the engine carries it from run to run.
-    let refusedOnce = false;
     for (let page = 1; page <= pages; page++) {
       if (page > 1 && (page - 1) % runPages === 0 && bytes) {
         // PDF.js keeps every page it has read until the document is closed: a fresh document for the next run.
         await doc.close();
         const last = page + runPages > pages;
-        doc = await openDocument(last ? bytes : bytes.slice(), password, tools);
+        doc = await openDocument(last ? bytes : bytes.slice(), password, tools, fonts);
         if (last) bytes = undefined;
         // The same file must give the same pages, as Crop PDF checks.
         if (doc.pages !== pages) throw new Error('The pages could not be read.');
       }
-      onPage(page, pages);
       await expectWalkedPage(doc, page, ids);
-      out.startPage(page);
-      const { refused } = await doc.text(page, (pieces) => out.add(pieces));
-      refusedOnce ||= refused;
-      out.endPage(refusedOnce);
+      await step(doc, page, pages);
       // PDF.js's document-wide cache grows with fonts shared through many font dictionaries: cleared between pages.
       // Not on a page that ends a run: the close that follows lets go of everything.
       if (page % every === 0 && page < pages && page % runPages !== 0) await doc.tidy();
@@ -428,6 +424,28 @@ export async function readText(
     // A close that fails (PDF.js stopped) is not the job's result: a reading that failed has already said so.
     await doc.close().catch(() => {});
   }
+}
+
+/** Reads every page of one PDF's text into `out`, in page order, and closes the document. */
+export async function readText(
+  file: Uint8Array,
+  password: string | undefined,
+  out: TextSink,
+  onPage: (page: number, pages: number) => void,
+  tools: EngineTools,
+  pace: ReadPace = {},
+): Promise<void> {
+  // From the first refused helper-data request on, every later page may have lost text (decision 6). A document
+  // opened afresh has counted none, so the engine carries it from run to run.
+  let refusedOnce = false;
+  const step = async (doc: OpenDocument, page: number, pages: number) => {
+    onPage(page, pages);
+    out.startPage(page);
+    const { refused } = await doc.text(page, (pieces) => out.add(pieces));
+    refusedOnce ||= refused;
+    out.endPage(refusedOnce);
+  };
+  await eachPage(file, password, tools, step, pace);
 }
 
 /** The first file's password from a job's options, if any. */

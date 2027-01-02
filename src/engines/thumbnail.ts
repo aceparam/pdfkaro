@@ -230,6 +230,13 @@ export type OpenDocument = {
    * the page qpdf's walk found for that number (fix-page-tree-counts, design decision 5). Throws when PDF.js gives none.
    */
   pageRef(page: number): Promise<string>;
+  /**
+   * Hands page `page` (1-based) to a step that reads how it is made up (page-parts.ts, PDF to Word, Excel and PowerPoint),
+   * within PDF.js's bounds, and lets go of the page after.
+   */
+  study<T>(page: number, step: (pdfPage: unknown, guard: PdfjsGuard) => Promise<T>): Promise<T>;
+  /** Draws a page as `draw` does and hands its canvas over, some drawing steps left out where `keep` says so. */
+  paint<T>(page: number, options: { scale: number; maxPixels: number; keep?: (index: number, steps: unknown) => boolean }, take: (made: CanvasAndContext, size: { width: number; height: number }) => Promise<T>): Promise<T>;
   /** Closes the document and lets go of its copy of the file. Safe to call twice. */
   close(): Promise<void>;
 };
@@ -339,19 +346,19 @@ function canvasBudget() {
  * Opens a PDF for drawing. `file` is handed to PDF.js, which takes it over:
  * the caller must not use it after. Close the result when done with it.
  */
-export async function openDocument(file: Uint8Array, password: string | undefined, tools: EngineTools): Promise<OpenDocument> {
+export async function openDocument(file: Uint8Array, password: string | undefined, tools: EngineTools, more?: { fontExtraProperties: true }): Promise<OpenDocument> {
   const pdfjs = await need<PdfjsModule>(tools, 'pdfjs');
   if (documentOpen.has(pdfjs)) throw new Error(oneDocumentSentence);
   documentOpen.add(pdfjs);
   try {
-    return await openOne(pdfjs, file, password, tools);
+    return await openOne(pdfjs, file, password, tools, more);
   } catch (error) {
     documentOpen.delete(pdfjs);
     throw error;
   }
 }
 
-async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | undefined, tools: EngineTools): Promise<OpenDocument> {
+async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | undefined, tools: EngineTools, more?: object): Promise<OpenDocument> {
   // The guard is given by the worker; a Node test may leave it out, and then nothing is raced.
   const guard: PdfjsGuard = tools.pdfjsGuard ? await need<PdfjsGuard>(tools, 'pdfjsGuard') : (drawing) => drawing;
   const canvases = await need<CanvasMaker>(tools, 'canvas');
@@ -458,6 +465,7 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
 
   const task = pdfjs.getDocument({
     ...safeOptions,
+    ...more,
     // PDF.js takes ownership of these bytes. They are the worker's own copy, read for this call, so no further copy is made.
     data: file,
     password,
@@ -566,6 +574,7 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
     maxPixels: number,
     annotationMode: number,
     take: (made: CanvasAndContext, size: { width: number; height: number }, viewport: PdfjsViewport) => Promise<T>,
+    operationsFilter?: unknown,
   ): Promise<T> {
     if (!Number.isInteger(maxPixels) || maxPixels < 1) throw new Error('The picture has no size.');
     const asked = pdfPage.getViewport({ scale });
@@ -579,7 +588,7 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
     try {
       budget.take(own, size.width * size.height);
       made = canvases.create(size.width, size.height);
-      await guard(pdfPage.render({ canvas: made.canvas, canvasContext: made.context, viewport, background: '#ffffff', annotationMode }).promise);
+      await guard(pdfPage.render({ canvas: made.canvas, canvasContext: made.context, viewport, background: '#ffffff', annotationMode, ...(operationsFilter ? { operationsFilter } : {}) }).promise);
       return await take(made, { width: size.width, height: size.height }, viewport);
     } finally {
       // The picture's canvas is let go, then the page's decoded pictures and drawing steps, before the next page.
@@ -790,6 +799,16 @@ async function openOne(pdfjs: PdfjsModule, file: Uint8Array, password: string | 
       });
     },
     measure: measurePage,
+    study: (page, step) =>
+      bounded(page, async () => {
+        const pdfPage = await pageOf(page);
+        try {
+          return await step(pdfPage, guard);
+        } finally {
+          pdfPage.cleanup();
+        }
+      }),
+    paint: (page, { scale, maxPixels, keep }, take) => bounded(page, async () => paint(await pageOf(page), scale, maxPixels, pdfjs.AnnotationMode.ENABLE_STORAGE, take, keep)),
   };
 }
 

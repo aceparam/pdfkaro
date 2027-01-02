@@ -285,8 +285,9 @@ describe('the build rule (hold-phase-2-tools)', () => {
     expect(launch).toEqual(registryTools.filter((tool) => !tool.held));
     expect(pageCount(launch)).toBe(pageCount(registryTools) - pageCount(held));
     expect(launch.some((tool) => tool.held)).toBe(false);
-    // Held as the owner was told; every other tool was released on 30 Dec 2026 (release-tools).
-    expect(held.map((tool) => tool.id)).toEqual(['pages-per-sheet', 'pdf-booklet']);
+    // Held as the owner was told; every other tool was released on 30 Dec 2026 (release-tools). The seven converters to
+    // and from Office files and web pages, built since, wait for the owner's word (add-office-to-pdf, add-pdf-to-office).
+    expect(held.map((tool) => tool.id)).toEqual(['pages-per-sheet', 'pdf-booklet', 'word-to-pdf', 'excel-to-pdf', 'powerpoint-to-pdf', 'web-page-to-pdf', 'pdf-to-word', 'pdf-to-excel', 'pdf-to-powerpoint']);
   });
 
   it('chooses the launch words only while a group has a declared tool out of the build', () => {
