@@ -3,7 +3,7 @@
 ## 1. Shared steps
 
 - [x] 1.1 `zip-read.ts` and `xml.ts`, bounded, with tests on hostile files
-- [x] 1.2 `pdf-draw.ts`: pages, standard-font text, drawn text with `/ActualText`, lines, fills, pictures, links
+- [x] 1.2 `pdf-draw.ts`: pages, standard-font text, drawn text with its words in an invisible layer, lines, fills, pictures, links
 - [x] 1.3 `text-flow.ts`: line and page breaking, lists, tables, pictures, headers and footers
 - [x] 1.4 `office` reading outcome; Office and web page types in `accept.ts`, by first bytes
 
@@ -19,7 +19,7 @@
 
 - [x] 3.1 `tests/fixtures/make-office.mjs`: a document, a workbook, slides and a saved page in both kinds, each with Hindi, Telugu, Arabic and Chinese, a link, a photo with its own details, and `SECRET` words in every hidden place
 - [x] 3.2 Each: words kept, no `SECRET` in any string or stream, `qpdf --check`, the same bytes twice, old, other, damaged and too-large files
-- [x] 3.3 23 crafted shapes at n and 2n
+- [x] 3.3 24 crafted shapes at n and 2n
 
 ## 4. Site
 

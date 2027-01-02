@@ -17,9 +17,9 @@ No. The PDF is made in your browser, on your device, and nothing is sent anywher
 
 ### How are the sheets set out?
 
-Each sheet starts on a new page, in the order of the workbook. The paper size, direction and margins are the ones set in Excel’s page setup. A sheet with none of these gets upright A4.
+Each sheet starts on a new page, in the order of the workbook. The paper size, direction and margins are the ones set in Excel’s page setup. Without them a sheet gets A4, turned sideways if it is too wide to stand upright.
 
-A sheet too wide for the paper goes on over more pages, as it does when Excel prints it. To keep a wide sheet on one page across, set “Fit all columns on one page” in Excel, save, and choose the file again.
+If no size is set in Excel, a sheet still too wide is made smaller to fit, down to half size. One wider than that keeps its size and goes on over more pages. To put it on one page across, set “Fit all columns on one page” in Excel, save, and choose the file again.
 
 ### Are the formulas worked out?
 
@@ -27,7 +27,7 @@ No. Each cell shows the number the workbook held when it was last saved. A formu
 
 ### What does it keep?
 
-Number formats, such as currency, dates and percentages. Fonts, colours, borders, joined cells, column widths and JPG and PNG pictures are kept too.
+Number formats, such as currency, dates and percentages. Fonts, colours, borders, joined cells, column widths and pictures of the common kinds are kept too.
 
 ### What is left out?
 
@@ -43,4 +43,4 @@ English and most Western European languages are always written. Other scripts, s
 
 ### Is my workbook changed?
 
-No. You get a new PDF beside it. The author and dates stored in the workbook are not copied.
+No. You get a new PDF beside it. The author and dates stored in the workbook are not copied. A link keeps its whole address, and words in white are in the PDF too. A picture cut down in Excel goes in whole, with the cut part out of sight, so a program could still find it.

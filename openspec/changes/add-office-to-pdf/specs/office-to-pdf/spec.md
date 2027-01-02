@@ -76,12 +76,35 @@ Each page SHALL name what its conversion leaves out and SHALL say the result can
 
 ### Requirement: Hidden things stay out of the PDF
 
-Words the program does not show or print (hidden text, deleted text of tracked changes, comments, speaker notes, hidden sheets, rows, columns and slides), names, dates and a photo's own details SHALL NOT reach the PDF. The page SHALL say what does stay: words in white, whole pictures that were only cropped, and links' whole addresses. (SPEC.md: Privacy, limits and security)
+Words the program does not show or print (hidden or deleted text, comments, speaker notes, hidden sheets, rows, columns and slides, what lies wholly in them or beyond the page's edge, and what a web page hides in its own markup), names, dates and a photo's own details SHALL NOT reach the PDF. A picture nothing shows SHALL NOT be stored. (SPEC.md: Privacy, limits and security)
 
 #### Scenario: A file with secrets in each hidden place
 
 - **WHEN** each test file is converted
-- **THEN** none of its `SECRET` words is in any string or stream of the PDF
+- **THEN** none of its `SECRET` words is in any string or stream of the PDF, and the PDF as saved holds no object that no page uses
+
+### Requirement: The page says what hidden things stay
+
+Each page SHALL say what of this does stay in its PDF: words in white, whole pictures that were only cropped, links' whole addresses, and words a web page hides by its style sheet. (SPEC.md: What we are building, rule 4)
+
+#### Scenario: Words a style sheet hides
+
+- **WHEN** a saved web page hides a menu by a class in its style sheet
+- **THEN** the menu's words are in the PDF, and the page and the result's note say that hidden words can be
+
+### Requirement: A sheet's words are shown in full
+
+Words that run on past their cell over empty cells SHALL be shown to their end, past the last column used and on to the next page where the paper ends. Rows and columns a sheet hides SHALL take no room. (SPEC.md: What we are building, rule 4)
+
+#### Scenario: A long title in a sheet of one column
+
+- **WHEN** a sheet holds only a title longer than its column
+- **THEN** the whole title is in the PDF and nothing cuts it
+
+#### Scenario: A filtered list
+
+- **WHEN** a list of 400 rows is filtered down to 31
+- **THEN** the 31 rows are on one page, one under the other
 
 ### Requirement: The converters keep the page's usual states
 

@@ -127,7 +127,7 @@ export type PlacedPicture = { ref: PdfLib.PDFRef; width: number; height: number;
 /** The parts of a picture not shown, as shares of its width and height. The whole picture is still in the file. */
 export type Crop = { left: number; top: number; right: number; bottom: number };
 
-type Drawn = { ref: PdfLib.PDFRef; x: number; above: number; width: number; height: number };
+type Drawn = { ref: PdfLib.PDFRef; x: number; above: number; width: number; height: number; /** Drawn in colours of its own, as an emoji is: the key it is kept by with the words' colour. */ coloured?: string };
 type Context2d = {
   font: string;
   fillStyle: string;
@@ -140,7 +140,10 @@ type Context2d = {
 };
 type Decoder = { decode(bytes: Uint8Array, width: number, height: number, options?: { orientation?: 'none' }): Promise<{ image: unknown; close(): void }> };
 
-type Open = { page: PdfLib.PDFPage; height: number; parts: string[]; notes: PdfLib.PDFRef[]; pictures: Map<string, PdfLib.PDFRef>; words: string[]; shades: Set<number>; number: number };
+type Open = { page: PdfLib.PDFPage; height: number; parts: string[]; notes: PdfLib.PDFRef[]; pictures: Map<string, PdfLib.PDFRef>; words: string[]; shades: Set<number>; number: number; turns?: Turn | undefined };
+/** A turn of what is drawn, as a PDF writes it; `joinedTurn` is the one inside another. */
+type Turn = readonly [number, number, number, number, number, number];
+const joinedTurn = (own: Turn, held: Turn): Turn => [own[0] * held[0] + own[1] * held[2], own[0] * held[1] + own[1] * held[3], own[2] * held[0] + own[3] * held[2], own[2] * held[1] + own[3] * held[3], own[4] * held[0] + own[5] * held[2] + held[4], own[4] * held[1] + own[5] * held[3] + held[5]];
 
 async function need<T>(tools: EngineTools, name: string): Promise<T> {
   const make = tools[name];
@@ -161,6 +164,7 @@ export class PdfWriter {
   private readonly faces = new Map<string, Face>();
   private readonly measured = new Map<string, number>();
   private readonly drawn = new Map<string, Drawn | undefined>();
+  private readonly coloured = new Set<string>();
   private readonly placed = new Map<string, Promise<PlacedPicture | undefined>>();
   private blank: PdfLib.PDFRef | undefined;
   private at: Open | undefined;
@@ -334,11 +338,23 @@ export class PdfWriter {
     const fixed = (value: number) => String(Math.round(value * 1e6) / 1e6 || 0);
     this.put(`q ${fixed(a)} ${fixed(b)} ${fixed(c)} ${fixed(d)} ${short(px - a * px - c * py)} ${short(py - b * px - d * py)} cm`);
     const before = notes.length;
+    const held = this.now.turns;
+    const own: Turn = [a, b, c, d, px - a * px - c * py, py - b * px - d * py];
+    this.now.turns = held ? joinedTurn(own, held) : own;
     return () => {
       this.put('Q');
+      this.now.turns = held;
       // A link's box cannot be turned, so turned words open nothing rather than the wrong place.
       notes.length = before;
     };
+  }
+
+  /** Whether a box is wholly beyond the page's edges, where no one sees it: it is not written, so the file does not hold it either. */
+  private beyond(x: number, y: number, width: number, height: number): boolean {
+    const { turns, height: tall, page } = this.now;
+    const corners = [[x, tall - y], [x + width, tall - y], [x, tall - y - height], [x + width, tall - y - height]].map(([px, py]) => (turns ? [turns[0] * px! + turns[2] * py! + turns[4], turns[1] * px! + turns[3] * py! + turns[5]] : [px!, py!]));
+    const wide = page.getWidth();
+    return corners.every(([px]) => px! <= 0) || corners.every(([px]) => px! >= wide) || corners.every(([, py]) => py! <= 0) || corners.every(([, py]) => py! >= tall);
   }
 
   /** Runs `draw` with what it draws let through by a share from 0 to 1, in whole hundredths. */
@@ -379,6 +395,7 @@ export class PdfWriter {
     const wide = this.width(text, style);
     const { height } = this.now;
     const line = base - (style.rise ?? 0);
+    if (this.beyond(x, line - style.size, wide, style.size * 1.3)) return wide;
     if (style.marked) this.fill(x, base - style.size * 0.9, wide, style.size * 1.15, style.marked);
     const colour = colourOf(style.colour);
     if (standard(text)) {
@@ -399,12 +416,13 @@ export class PdfWriter {
   private drawWord(text: string, x: number, base: number, wide: number, style: TextStyle, colour: string): void {
     const at = this.now;
     const size = Math.round(style.size * 2) / 2;
-    const key = this.keyOf(text, style, size);
+    const plain = this.keyOf(text, style, size);
+    const key = this.coloured.has(plain) ? `${plain}\n${style.colour}` : plain;
     let word = this.drawn.get(key);
     if (!word && !this.drawn.has(key)) {
       word = this.mask(text, style, size);
       if (this.drawn.size >= maxKeptWords) this.drawn.clear();
-      this.drawn.set(key, word);
+      this.drawn.set(word?.coloured ?? key, word);
     }
     if (word) {
       const name = `W${word.ref.objectNumber}`;
@@ -443,6 +461,9 @@ export class PdfWriter {
     // In a mask a 0 is painted and a 1 is not.
     const bits = new Uint8Array(row * height).fill(255);
     let any = false;
+    let colours = false;
+    for (let at = 0; at < pixels.length && !colours; at += 4) colours = pixels[at + 3]! > 200 && pixels[at]! + pixels[at + 1]! + pixels[at + 2]! > 60;
+    if (colours) return this.inColour(text, style, size, { left, above, width, height, scale });
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         if (pixels[(y * width + x) * 4 + 3]! >= 110) {
@@ -454,6 +475,35 @@ export class PdfWriter {
     if (!any) return undefined;
     const ref = this.stream({ Type: 'XObject', Subtype: 'Image', ImageMask: true, Width: width, Height: height, BitsPerComponent: 1 }, bits);
     return { ref, x: -left / scale, above: above / scale, width: width / scale, height: height / scale };
+  }
+
+  /** A word that draws in colours of its own, such as an emoji, as a small picture that is clear around it. */
+  private inColour(text: string, style: TextStyle, size: number, at: { left: number; above: number; width: number; height: number; scale: number }): Drawn {
+    const { canvas, context } = this.board;
+    const { left, above, width, height, scale } = at;
+    this.pixels += width * height * 4;
+    if (this.pixels > maxDrawnPixels) throw new OutputTooLarge();
+    // Drawn again, so letters beside it take the words' own colour. Setting the size clears the canvas and its settings.
+    this.canvases.resize(canvas, width, height);
+    context.font = this.canvasFont(style, size * scale);
+    context.fillStyle = `#${/^[\dA-F]{6}$/i.test(style.colour) ? style.colour : '000000'}`;
+    context.textBaseline = 'alphabetic';
+    context.textAlign = 'left';
+    context.direction = rightToLeft.test(text) ? 'rtl' : 'ltr';
+    context.fillText(text, left, above);
+    const pixels = this.canvases.pixels!(canvas, 0, 0, width, height);
+    const [colours, clear] = [new Uint8Array(width * height * 3), new Uint8Array(width * height)];
+    for (let place = 0; place < clear.length; place++) {
+      clear[place] = pixels[place * 4 + 3]!;
+      for (let part = 0; part < 3; part++) colours[place * 3 + part] = pixels[place * 4 + part]!;
+    }
+    const picture = { Type: 'XObject', Subtype: 'Image', Width: width, Height: height, BitsPerComponent: 8 };
+    const mask = this.stream({ ...picture, ColorSpace: 'DeviceGray' }, clear);
+    const ref = this.stream({ ...picture, ColorSpace: 'DeviceRGB' }, colours);
+    (this.doc.context.lookup(ref) as PdfLib.PDFRawStream).dict.set(this.lib.PDFName.of('SMask'), mask);
+    const plain = this.keyOf(text, style, size);
+    this.coloured.add(plain);
+    return { ref, x: -left / scale, above: above / scale, width: width / scale, height: height / scale, coloured: `${plain}\n${style.colour}` };
   }
 
   /** A packed stream with its bytes counted. */
@@ -549,6 +599,7 @@ export class PdfWriter {
       this.clipped(x, y, width, height, () => this.image(whole, x - (crop.left * width) / across, y - (crop.top * height) / down, width / across, height / down));
       return;
     }
+    if (this.beyond(x, y, width, height)) return;
     const at = this.now;
     const name = `P${picture.ref.objectNumber}`;
     at.pictures.set(name, picture.ref);
@@ -594,10 +645,33 @@ export class PdfWriter {
     }
   }
 
+  /**
+   * Takes out every object no page leads to. A picture is put in before it is known whether anything shows it: one that
+   * was deleted, hidden or beyond the page must not stay in the file, where a program could still find it.
+   */
+  private dropUnused(): void {
+    const { context } = this.doc;
+    const { PDFRef, PDFDict, PDFArray, PDFStream } = this.lib;
+    const kept = new Set<PdfLib.PDFRef>();
+    const waiting: unknown[] = Object.values(context.trailerInfo);
+    while (waiting.length > 0) {
+      const each = waiting.pop();
+      if (each instanceof PDFRef) {
+        if (kept.has(each)) continue;
+        kept.add(each);
+        waiting.push(context.lookup(each));
+      } else if (each instanceof PDFStream) waiting.push(each.dict);
+      else if (each instanceof PDFDict) for (const value of each.values()) waiting.push(value);
+      else if (each instanceof PDFArray) for (let place = 0; place < each.size(); place++) waiting.push(each.get(place));
+    }
+    for (const [ref] of context.enumerateIndirectObjects()) if (!kept.has(ref)) context.delete(ref);
+  }
+
   /** The finished file, with no title, author, program or date. */
   async save(): Promise<Uint8Array> {
     this.close();
     this.canvases.release(this.board.canvas);
+    this.dropUnused();
     return this.doc.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false });
   }
 }

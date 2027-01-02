@@ -2097,7 +2097,7 @@ export const tools: Tool[] = [
       ],
       noSmaller: { heading: 'There are no words in this saved page.', advice: 'Some pages load their words only when they are online. Open the page in your browser, choose Print, and save it as a PDF.' },
       resultNotes: [
-        'The PDF holds the page’s words, tables and links, not its look. Pictures that are not inside the file are left out.',
+        'Check the PDF before you send it. It holds the page’s words, tables and links, not its look, and can show words the page hides. Pictures that are not inside the file are left out.',
         'Letters your device has no font for show as empty boxes.',
       ],
     },
@@ -2485,7 +2485,7 @@ export const tools: Tool[] = [
       noSmaller: { heading: 'No words were found in this PDF.', advice: 'It may be a scan, which holds pictures of words. Use Make a scan searchable first, then convert the new file here. Some Chinese, Japanese and Korean text cannot be read either.' },
       resultNotes: [
         'Read it through beside the PDF. Headings, columns and tables are worked out from where the words stand, so some may be wrong. A scanned page comes out as a picture.',
-        'A page with many letters this tool cannot read, in Hindi, Telugu, Arabic and some other scripts, comes out as a picture too.',
+        'A page with many letters this tool cannot read, in Hindi, Telugu, Arabic and some other scripts, comes out as a picture too. Some Chinese, Japanese and Korean text cannot be read at all, and is then missing.',
       ],
     },
   },
@@ -2535,7 +2535,7 @@ export const tools: Tool[] = [
       noSmaller: { heading: 'No words were found in this PDF.', advice: 'It may be a scan, which holds pictures of words. Use Make a scan searchable first, then convert the new file here. Some Chinese, Japanese and Korean text cannot be read either.' },
       resultNotes: [
         'Check the numbers against the PDF. A comma is read as a thousands mark and a point as the decimal mark. Pictures and scanned pages are left out.',
-        'Letters in Hindi, Telugu, Arabic and some other scripts may be missing or out of order.',
+        'Letters in Hindi, Telugu, Arabic and some other scripts may be missing or out of order. Some Chinese, Japanese and Korean text cannot be read at all, and is then missing.',
       ],
     },
   },
@@ -2547,7 +2547,7 @@ export const tools: Tool[] = [
     phase: 3,
     held: true,
     accepts: ['application/pdf'],
-    related: ['pdf-to-word', 'pdf-to-excel', 'pdf-to-jpg', 'powerpoint-to-pdf', 'split-pdf', 'extract-pdf-pages'],
+    related: ['pdf-to-word', 'pdf-to-excel', 'pdf-to-jpg', 'powerpoint-to-pdf', 'split-pdf', 'ocr-pdf'],
     nextSteps: [],
     pages: [
       {
@@ -2584,7 +2584,7 @@ export const tools: Tool[] = [
       outputs: 'one',
       resultNotes: [
         'Words can be edited. Drawings and pictures are one picture behind them. A scanned page is a picture only.',
-        'A page with many letters this tool cannot read keeps its words as a picture. Words under a picture or a shape are left out.',
+        'A page with many letters this tool cannot read keeps its words as a picture. Words under a shape or a picture, such as a black box, can come out on the slide. Some Chinese, Japanese and Korean text cannot be read at all, and is then missing.',
       ],
     },
   },

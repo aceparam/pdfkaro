@@ -28,11 +28,11 @@ const maxCellText = 32_767;
 /** Paper sizes by Excel's numbers, in points, upright. A4 for any other. */
 const papers: Readonly<Record<number, readonly [number, number]>> = { 1: [612, 792], 3: [792, 1224], 5: [612, 1008], 7: [522, 756], 8: [841.9, 1190.6], 9: [595.3, 841.9], 11: [419.5, 595.3], 12: [728.5, 1031.8], 13: [515.9, 728.5] };
 
-type CellWords = { column: number; text: string; look: CellLook; colour: string | undefined; number: boolean; middle: boolean; link?: string | undefined };
+type CellWords = { column: number; text: string; look: CellLook; colour: string | undefined; number: boolean; middle: boolean; link?: string | undefined; /** Where its words end, at full size, when they run on over empty cells. */ reach?: number };
 type SheetRow = { row: number; height: number; own: boolean; cells: CellWords[] };
 type Mark = { from: { row: number; column: number; x: number; y: number }; to?: { row: number; column: number; x: number; y: number }; width: number; height: number; picture?: PlacedPicture; words?: string };
 
-async function sheetMarks(office: OfficeFile, writer: PdfWriter, sheet: string, id: string | undefined): Promise<Mark[]> {
+async function sheetMarks(office: OfficeFile, writer: PdfWriter, sheet: string, id: string | undefined, inView: (mark: Pick<Mark, 'from' | 'to'>) => boolean): Promise<Mark[]> {
   const link = id === undefined ? undefined : office.links(sheet).get(id);
   const root = link && !link.external ? office.tree(link.target) : undefined;
   const marks: Mark[] = [];
@@ -47,6 +47,8 @@ async function sheetMarks(office: OfficeFile, writer: PdfWriter, sheet: string, 
     const size = child(anchor, 'ext')?.attributes;
     const to = corner('to');
     const place = { from, ...(to ? { to } : {}), width: emu(size?.cx), height: emu(size?.cy) };
+    // Nothing of a mark is kept, and its picture is not read, when its rows or columns are hidden or not printed.
+    if (!inView(place)) continue;
     const shown = (node: XmlNode) => ![...under(node)].some((each) => each.name === 'cNvPr' && /^(?:1|true)$/.test(each.attributes.hidden ?? ''));
     const pic = child(anchor, 'pic');
     const shape = child(anchor, 'sp');
@@ -188,6 +190,8 @@ type Sheet = {
   /** Left edge of each column from 1, in points at full size; a hidden one is as wide as its edge. */
   columnX: (column: number) => number;
   rowHeight: (row: number) => number;
+  /** The height of the rows from one to just before another, each as tall as the sheet says. */
+  gap: (from: number, to: number) => number;
   base: number;
   area: Area;
   titles: Area | undefined;
@@ -301,7 +305,42 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
   });
   for (const each of joined) if (each.top <= area.bottom && each.left <= area.right && each.bottom >= area.top && each.right >= area.left) reach(Math.min(each.bottom, area.bottom + 200), each.left, Math.min(each.right, area.right + 100));
 
-  const marks = await sheetMarks(office, given.writer, part, found.get('drawing')?.attributes['r:id']);
+  // Words that run on over empty cells need room past the last cell: what the paper's own width cannot give, more columns do.
+  let furthest = 0;
+  for (const row of rows) {
+    let next: number | undefined;
+    for (let place = row.cells.length - 1; place >= 0; place--) {
+      const cell = row.cells[place]!;
+      if (cell.text === '') continue;
+      const { look } = cell;
+      if (!cell.number && !cell.middle && !look.wrap && !look.turn && !look.shrink && !cell.text.includes('\n') && /^(?:general|left)$/.test(look.across) && !merges.has(`${row.row} ${cell.column}`)) {
+        const words = cleanText(cell.text);
+        given.writer.charge(words.length);
+        const end = Math.min(columnX(cell.column) + look.indent * 7 + 4 + given.writer.width(words, styleOf(cell, 1, false)), next === undefined ? Infinity : columnX(next));
+        if (end > columnX(cell.column + 1)) {
+          cell.reach = end;
+          furthest = Math.max(furthest, end);
+        }
+      }
+      next = cell.column;
+    }
+  }
+  const sheetScale = Math.max(0.1, (numberOf(found.get('pageSetup')?.attributes.scale) ?? 100) / 100);
+  const sheetPaper = papers[Number(found.get('pageSetup')?.attributes.paperSize ?? 9)] ?? papers[9]!;
+  const clear = ((found.get('pageSetup')?.attributes.orientation === 'landscape' ? sheetPaper[1] : sheetPaper[0]) - 110) / sheetScale;
+  if (areas.length === 0 && area.bottom > 0 && furthest - columnX(area.left) > clear) while (area.right < lastColumn && columnX(area.right + 1) < furthest && columnX(area.right + 1) - columnX(area.left) < 10_000) area.right++;
+
+  const marks = await sheetMarks(office, given.writer, part, found.get('drawing')?.attributes['r:id'], ({ from, to }) => {
+    const end = to ?? from;
+    const across = (corner: { column: number; x: number }) => Math.min(columnX(corner.column + 1), columnX(corner.column) + corner.x);
+    if (to && across(to) <= across(from)) return false;
+    if (to && to.row - from.row < 10_000) {
+      let any = false;
+      for (let row = from.row; row <= to.row && !any; row++) any = (heights.get(row) ?? (noHeight ? 0 : base)) > 0 && (row < to.row || to.y > 0);
+      if (!any) return false;
+    }
+    return areas.length === 0 || areas.some((each) => from.row <= each.bottom && end.row >= each.top && from.column <= each.right && end.column >= each.left);
+  });
   for (const mark of marks) {
     reach(Math.min(lastRow, mark.from.row), Math.min(lastColumn, mark.from.column));
     if (mark.to && mark.to.row - mark.from.row < 2_000 && mark.to.column - mark.from.column < 200) reach(Math.min(lastRow, mark.to.row), Math.min(lastColumn, mark.to.column));
@@ -370,6 +409,7 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
     merges,
     covered,
     columnX,
+    gap: gapOf(heights, noHeight ? 0 : base),
     rowHeight: (row) => heights.get(row) ?? (noHeight ? 0 : base),
     base: noHeight ? 0 : base,
     area,
@@ -387,6 +427,23 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
     stripes,
     count,
   };
+}
+
+/** Adds up row heights between two rows: the rows with a height of their own are found by halving, so a long gap is one step. */
+function gapOf(heights: ReadonlyMap<number, number>, base: number): (from: number, to: number) => number {
+  const rows = [...heights.keys()].sort((a, b) => a - b);
+  const more = new Float64Array(rows.length + 1);
+  for (const [index, row] of rows.entries()) more[index + 1] = more[index]! + heights.get(row)! - base;
+  const before = (row: number) => {
+    let [low, high] = [0, rows.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (rows[middle]! < row) low = middle + 1;
+      else high = middle;
+    }
+    return more[low]!;
+  };
+  return (from, to) => (to <= from ? 0 : (to - from) * base + before(to) - before(from));
 }
 
 const styleOf = (cell: CellWords, scale: number, head: boolean): TextStyle => {
@@ -427,7 +484,7 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
   let before = Math.min(area.top, present[0] ?? area.top);
   const top = before;
   for (const row of present) {
-    y += Math.max(0, row - before) * sheet.base;
+    y += sheet.gap(before, row);
     tops.push({ row, y });
     y += heightOf(row);
     before = row + 1;
@@ -442,8 +499,8 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
       else high = middle;
     }
     const at = tops[low - 1];
-    if (!at) return Math.max(0, row - top) * sheet.base;
-    return at.row === row ? at.y : at.y + heightOf(at.row) + (row - at.row - 1) * sheet.base;
+    if (!at) return sheet.gap(top, row);
+    return at.row === row ? at.y : at.y + heightOf(at.row) + sheet.gap(at.row + 1, row);
   };
 
   // A sheet too wide for one page even at half size keeps its size and goes on to more pages, as Excel prints it.
@@ -490,7 +547,7 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
         return box.x < acrossPage.x + acrossPage.width && box.x + box.width > acrossPage.x && box.y < downPage.y + downPage.height && box.y + box.height > downPage.y;
       });
       // A page of columns with nothing in these rows is not made.
-      if (marks.length === 0 && !shownRows.some(({ row }) => rowsAt.get(row)?.cells.some((cell) => cell.column >= acrossPage.from && cell.column <= acrossPage.to))) continue;
+      if (marks.length === 0 && !shownRows.some(({ row }) => rowsAt.get(row)?.cells.some((cell) => (cell.column >= acrossPage.from && cell.column <= acrossPage.to) || runsOnto(cell, acrossPage)))) continue;
       writer.page(sheet.width, sheet.height);
       const x0 = margins.left + (sheet.centred ? Math.max(0, (wide - acrossPage.width * scale) / 2) : 0);
       const offset = repeat && index > 0 && shownRows[0]!.row > titles!.bottom ? titleHeight : 0;
@@ -532,6 +589,13 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
           for (const [place, cell] of data.cells.entries()) {
             const join = sheet.merges.get(`${row} ${cell.column}`);
             const right = join?.right ?? cell.column;
+            if (right < acrossPage.from && runsOnto(cell, acrossPage) && !sheet.covered(row, cell.column)) {
+              // The rest of words begun on the page before, from this one's left edge.
+              const x = x0 + (columnX(cell.column) - acrossPage.x) * scale;
+              const box = { x, y, width: columnX(cell.column + 1) * scale - columnX(cell.column) * scale, height };
+              words.push(() => writer.clipped(x0, margins.top, Math.max(1, sheet.width - x0), Math.max(1, tall), () => drawCell(writer, cell, box, { left: x, right: Math.min(x0 + (cell.reach! - acrossPage.x) * scale, margins.left + wide) }, scale, false)));
+              continue;
+            }
             if (right < acrossPage.from || cell.column > acrossPage.to) continue;
             const hidden = sheet.covered(row, cell.column);
             const x = x0 + (columnX(cell.column) - acrossPage.x) * scale;
@@ -552,7 +616,7 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
               // Words that are not wrapped go on over empty cells, as Excel shows them.
               const next = data.cells.slice(place + 1).find((each) => each.text !== '');
               const last = place > 0 ? data.cells.slice(0, place).findLast((each) => each.text !== '') : undefined;
-              const free = { right: join ? x + width : x0 + ((next ? Math.min(columnX(next.column), acrossPage.x + acrossPage.width) : acrossPage.x + acrossPage.width) - acrossPage.x) * scale, left: join ? x : x0 + ((last ? Math.max(acrossPage.x, columnX(last.column + 1)) : acrossPage.x) - acrossPage.x) * scale };
+              const free = { right: join ? x + width : x0 + ((next ? Math.min(columnX(next.column), acrossPage.x + acrossPage.width) : acrossPage.x + acrossPage.width) - acrossPage.x) * scale + (next || acrossPage.to < area.right ? 0 : Math.max(0, margins.left + wide - x0 - acrossPage.width * scale)), left: join ? x : x0 + ((last ? Math.max(acrossPage.x, columnX(last.column + 1)) : acrossPage.x) - acrossPage.x) * scale };
               drawCell(writer, cell, { x, y, width, height: bottom - y }, free, scale, head);
             });
           }
@@ -574,6 +638,9 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
     return { x, y, width: Math.max(1, end ? end.x - x : mark.width || 100), height: Math.max(1, end ? end.y - y : mark.height || 100) };
   }
 }
+
+/** Whether a cell's words, begun on a page to the left, run on into this page's columns. */
+const runsOnto = (cell: CellWords, page: { from: number; x: number }) => cell.column < page.from && cell.reach !== undefined && cell.reach > page.x + 2;
 
 const light = (colour: string) => [0, 2, 4].map((at) => Math.round(255 - (255 - parseInt(colour.slice(at, at + 2), 16)) * 0.2).toString(16).padStart(2, '0')).join('');
 

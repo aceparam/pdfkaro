@@ -23,10 +23,20 @@ PDF to Word (`/pdf-to-word`), PDF to Excel (`/pdf-to-excel`) and PDF to PowerPoi
 
 Every word PDF.js reads and the page shows SHALL be in the Word or Excel file, even where a table or column was guessed wrongly; a Word page with many letters PDF.js cannot read SHALL come out as a picture instead. Pages whose words may be missing SHALL be covered by the result's note. (SPEC.md: What we are building, rule 4)
 
+#### Scenario: Labels with amounts beside them
+
+- **WHEN** a page lists labels on the left and amounts on the right, with no lines between them
+- **THEN** each amount stays on its label's row, in Word after a tab and in Excel in a cell of its own
+
 #### Scenario: A page that is not a table
 
 - **WHEN** it is converted at `/pdf-to-excel`
 - **THEN** its lines are in rows, in order
+
+#### Scenario: Words in a font the site cannot read
+
+- **WHEN** `chinese-unembedded.pdf` is converted at `/pdf-to-powerpoint`
+- **THEN** the slide holds no words, and the page and the result's note say that some Chinese, Japanese and Korean text is missing
 
 ### Requirement: A scan is said to be one
 
@@ -36,6 +46,11 @@ A PDF with no words SHALL give no Word or Excel file, with a sentence saying a s
 
 - **WHEN** `scanned.pdf` is converted at `/pdf-to-word`
 - **THEN** no file is given and the page says why
+
+#### Scenario: A PDF with some scanned pages
+
+- **WHEN** a PDF of text pages and scanned pages is converted
+- **THEN** Word and PowerPoint hold the text pages as words and each scanned page as a picture, Excel gives a scanned page no sheet, and the result's note says so
 
 ### Requirement: The files are safe to open
 
@@ -54,11 +69,6 @@ Text, drawing steps, pictures and pages SHALL each have a limit, past which the 
 
 - **WHEN** a PDF of more than 1,000 pages is converted at `/pdf-to-powerpoint`
 - **THEN** the page says to split it first
-
-#### Scenario: A PDF with some scanned pages
-
-- **WHEN** a PDF of text pages and scanned pages is converted at `/pdf-to-word`
-- **THEN** the text pages come out as words and the scanned ones as pictures, and the result's note says so
 
 ### Requirement: A password is asked for and not carried over
 

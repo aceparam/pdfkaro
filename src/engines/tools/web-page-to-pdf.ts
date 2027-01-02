@@ -1,5 +1,5 @@
-// Web page to PDF (/web-page-to-pdf): one saved web page in (.html or the single file .mhtml), one plain PDF out
-// (add-office-to-pdf, design decision 9). A browser does not let this site open another site's address, so the page must
+// Web page to PDF (/html-to-pdf): one saved web page in (.html or the single file .mhtml), one plain PDF out
+// (add-office-to-pdf, design decisions 5 and 15). A browser does not let this site open another site's address, so the page must
 // be saved first, and the tool says so. It writes the page's words, headings, lists, tables and links, and the pictures
 // inside the file; the page's own look is not kept. Nothing named in the page is fetched.
 //

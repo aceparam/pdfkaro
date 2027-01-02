@@ -129,6 +129,8 @@ describe('crafted files', () => {
     ['one long word in another script', word, {}, (n) => doc(`<w:p><w:r><w:t>${'ह'.repeat(100_000 * n)}</w:t></w:r></w:p>`)],
     ['styles in a ring and a long chain', word, {}, (n) => doc(p.replace('<w:p>', '<w:p><w:pPr><w:pStyle w:val="s0"/></w:pPr>').repeat(1_000), { 'word/styles.xml': (text) => text.replace('</w:styles>', `${Array.from({ length: 20_000 * n }, (_, i) => `<w:style w:type="paragraph" w:styleId="s${i}"><w:basedOn w:val="s${(i + 1) % (20_000 * n)}"/></w:style>`).join('')}</w:styles>`) })],
     ['a table of many cells', word, {}, (n) => doc(`<w:tbl><w:tblGrid/>${`<w:tr>${`<w:tc>${p}</w:tc>`.repeat(50)}</w:tr>`.repeat(1_000 * n)}</w:tbl>`)],
+    ['one cell of many paragraphs', word, {}, (n) => doc(`<w:tbl><w:tblGrid/><w:tr><w:tc>${p.repeat(25_000 * n)}</w:tc></w:tr></w:tbl>`)],
+    ['one cell of many tall paragraphs', word, {}, (n) => doc(`<w:tbl><w:tblGrid/><w:tr><w:tc>${p.replace('<w:p>', '<w:p><w:pPr><w:spacing w:line="10000" w:lineRule="exact"/></w:pPr>').repeat(25_000 * n)}</w:tc></w:tr></w:tbl>`)],
     ['tables in tables', word, {}, (n) => doc('<w:tbl><w:tr><w:tc>'.repeat(60 * n) + p + '</w:tc></w:tr></w:tbl>'.repeat(60 * n))],
     ['one picture many times', word, {}, (n) => doc(`<w:p>${picture.exec(new TextDecoder().decode(changedText()))![0].repeat(10_000 * n)}</w:p>`)],
     ['tabs', word, {}, (n) => doc(`<w:p><w:pPr><w:tabs>${Array.from({ length: 1_000 }, (_, i) => `<w:tab w:val="left" w:pos="${i * 20}"/>`).join('')}</w:tabs></w:pPr>${'<w:r><w:tab/><w:t>a</w:t></w:r>'.repeat(50_000 * n)}</w:p>`)],

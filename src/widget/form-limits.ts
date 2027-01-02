@@ -55,10 +55,11 @@ export type TurnedAwayReason = (typeof turnedAwayReasons)[number];
  * apart from that list because that list is form-only (only an engine declaring `'form-fields'` may give one, and the
  * registry asks each form tool for words for each). Only an engine whose reading loads qpdf may give it (worker-core.ts).
  */
-/** Why an Office or web page converter turns a file away (types.ts's `OfficeReason`, add-office-to-pdf). */
-export const officeReasons = ['old-office', 'other-office', 'large-office', 'web-archive'] as const;
 export const treeReasons = ['too-many-parts'] as const;
 export type TreeReason = (typeof treeReasons)[number];
+
+/** Why an Office or web page converter turns a file away (types.ts's `OfficeReason`, add-office-to-pdf). */
+export const officeReasons = ['old-office', 'other-office', 'large-office', 'web-archive'] as const;
 
 /** Whether `value` is one of `list`, compared as a string, so a name such as `toString` is never one. */
 export function isOneOf<T extends string>(list: readonly T[], value: unknown): value is T {

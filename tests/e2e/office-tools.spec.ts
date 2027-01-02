@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
 import { strFromU8, unzipSync } from 'fflate';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
@@ -149,9 +150,17 @@ test('/html-to-pdf: the paper asked for is used, and letters in other scripts ar
   await page.getByRole('radio', { name: 'Letter' }).check();
   await page.getByRole('button', { name: toPdf }).click();
   await finished(page, pdfReady);
-  const { PDFDocument } = await import('@cantoo/pdf-lib');
+  const { PDFDocument, PDFName, PDFRawStream } = await import('@cantoo/pdf-lib');
   const made = await PDFDocument.load((await download(page)).bytes);
   expect(made.getPage(0).getSize()).toEqual({ width: 612, height: 792 });
+  const streams = made.context.enumerateIndirectObjects().flatMap(([, each]) => (each instanceof PDFRawStream ? [each] : []));
+  const unpacked = (each: (typeof streams)[number]) => (each.dict.get(PDFName.of('Filter')) === PDFName.of('FlateDecode') ? inflateSync(each.contents) : Buffer.from(each.contents));
+  // The Hindi words are drawn: a one-colour picture that is not empty.
+  const drawn = streams.filter((each) => String(each.dict.get(PDFName.of('ImageMask'))) === 'true').map(unpacked);
+  expect(drawn.some((bytes) => new Set(bytes).size > 2)).toBe(true);
+  // And they can be searched and copied: their letters are in the layer over the picture.
+  const letters = [...'हिन्दी'].map((letter) => letter.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+  expect(streams.map((each) => unpacked(each).toString('latin1').toLowerCase()).some((text) => text.includes(letters))).toBe(true);
 });
 
 test.describe('what the Office files hold', () => {

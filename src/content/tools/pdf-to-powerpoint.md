@@ -5,8 +5,8 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 ## How to convert a PDF to PowerPoint
 
 1. Choose the PDF file. You can also drop it anywhere on this page, or paste it.
-2. Press “Convert to PowerPoint and download”. There are no settings to choose.
-3. When the presentation is ready, press Download. It ends in .pptx and opens in PowerPoint, and in most other slide programs.
+2. Press “Convert to PowerPoint and download”.
+3. When the presentation is ready, press Download. It opens in PowerPoint and in most other slide programs.
 4. Look through the slides beside the PDF.
 
 ## Questions
@@ -17,7 +17,7 @@ No. The presentation is made in your browser, on your device, and nothing is sen
 
 ### What can I edit?
 
-The words. Each page becomes a slide, and its words stand in text boxes where they stood on the page. You can change them, move them or take them out.
+The words. Each page becomes a slide, and its words stand in text boxes where they stood on the page.
 
 Everything else on the page, such as pictures, shapes, charts and the background, is one picture behind the words. It cannot be taken apart.
 
@@ -33,9 +33,11 @@ The slides will show it, but only as pictures. To get the words as well, use Mak
 
 Some PDFs do not store their letters in a way that can be read back, mostly in Hindi, Telugu, Arabic and some other scripts. Such a page keeps its words as part of the picture, so it still shows right.
 
+Some Chinese, Japanese and Korean PDFs do not hold their own fonts. Their words cannot be read or drawn here, and are missing from the slide.
+
 ### Will it copy text I cannot see?
 
-White text is copied. Invisible text, and text under a shape or a picture, is left out.
+Yes, it can. White text, text in a hidden layer, and text under a shape or a picture, such as a black box, can come out as words on the slide. Read the slides before you send them to anyone.
 
 ### Is there a limit?
 
@@ -47,7 +49,7 @@ Yes, if you type the password. The new file has no password and no restrictions,
 
 ### Is my PDF changed?
 
-No. You get a new presentation beside it. It has no author and no dates. Comments, links, bookmarks and attached files are not copied into it.
+No. You get a new presentation beside it. It has no author and no dates. Links, bookmarks and attached files are not copied into it. What a comment shows on the page is part of the slide’s picture.
 
 ## Before you copy
 

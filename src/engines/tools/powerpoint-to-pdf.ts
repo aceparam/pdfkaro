@@ -4,11 +4,10 @@
 // prompts ("Click to add title") are left out; charts, SmartArt and films are left out and named on the page.
 
 import type { DeclaredOutcome, Engine, EngineModule, Inspector } from '../types';
-import { cropOf, drawingColour, emu, familyOf, inspectOffice, openOffice, paler, plainSigns, reading, signOf, themeOf, isSignFont, type OfficeFile, type Theme } from '../ooxml';
+import { cropOf, drawingColour, emu, familyOf, inspectOffice, listNumber, openOffice, paler, plainSigns, reading, signOf, themeOf, isSignFont, type OfficeFile, type Theme } from '../ooxml';
 import { PdfWriter, safeLink, type TextStyle } from '../pdf-draw';
 import { fillOf, lineOf, outline, paint, wordsBox, type Box, type Fill, type Line } from '../slide-shapes';
 import { maxColumns, stack, type Block, type Cell, type Edges, type Inline, type Paragraph, type Row, type Table } from '../text-flow';
-import { listNumber } from '../word-styles';
 import { child, childAt, childrenOf, contentOf, numberOf, under, XmlTooLarge, type XmlNode } from '../xml';
 
 /** What this tool's reading and its job load, before any file is read: chosen by tool, never by a file (types.ts). */

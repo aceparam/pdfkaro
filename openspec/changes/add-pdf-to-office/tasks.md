@@ -2,7 +2,7 @@
 
 ## 1. Shared steps
 
-- [x] 1.1 `thumbnail.ts`: `study` and a filter for `draw`; its growth measured
+- [x] 1.1 `thumbnail.ts`: `study` and `paint`; its growth measured
 - [x] 1.2 `page-parts.ts` and `page-text.ts`: words, rules, boxes, pictures, covered and invisible words, bounded
 - [x] 1.3 `page-layout.ts`: lines, columns, paragraphs, tables, with tests at n and 2n
 - [x] 1.4 `office-write.ts`: parts, escapes, zip, limits

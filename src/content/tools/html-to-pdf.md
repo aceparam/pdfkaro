@@ -7,8 +7,7 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 1. Save the page as a file first. The next question says how.
 2. Choose the saved file here. You can also drop it anywhere on this page, or paste it.
 3. Pick the paper size: A4 or Letter.
-4. Press “Convert to PDF and download”.
-5. When the PDF is ready, press Download.
+4. Press “Convert to PDF and download”. When the PDF is ready, press Download.
 
 ## Questions
 
@@ -24,11 +23,11 @@ No. The saved page is read and the PDF is made in your browser, on your device, 
 
 ### What does the PDF look like?
 
-Plain. It holds the page’s headings, paragraphs, lists, tables and links in one column, in black on white. The page’s own fonts, colours and columns are not kept. Menus and other parts around the main words are written too, when the saved page shows them.
+Plain. It holds the page’s headings, paragraphs, lists, tables and links in one column, in black on white. The page’s own fonts, colours and columns are not kept. Menus and other parts around the main words are written too. So are some words the page hides, such as closed menus and pop-up messages, so read the PDF before you send it. A link keeps its whole address.
 
 ### What happens to the pictures?
 
-JPG and PNG pictures stored inside the file go into the PDF. A picture that is only linked is left out, and nothing is fetched to find it.
+JPG, PNG, WebP and GIF pictures stored inside the file go into the PDF. A picture that is only linked is left out, and nothing is fetched to find it.
 
 ### Does it run the page’s scripts?
 

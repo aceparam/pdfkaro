@@ -202,7 +202,7 @@ class Reader {
       case 'oMath':
       case 'oMathPara': {
         // An equation's letters, in a row: what it looked like is not kept.
-        const text = [...under(node)].filter((each) => each.name === 't').map((each) => each.text).join('');
+        const text = equationText(node);
         if (text !== '') out.push({ kind: 'text', text, style: textStyle({ ...base, italic: true }) });
         return;
       }
@@ -307,10 +307,12 @@ class Reader {
     const boxes: XmlNode[] = [];
     const found: { node: XmlNode; width: number; height: number; id: string | undefined }[] = [];
     const waiting = contentOf(node).reverse();
+    const unshown = (each: XmlNode) => each.children.some((part) => isHidden(part) || (part.name.startsWith('nv') && part.children.some(isHidden))) || /(?:^|;)\s*visibility:\s*hidden/i.test((each.attributes.style ?? '').slice(0, 2000));
     /** The last older drawing's own style, which gives its picture's size. */
     let waitingStyle: string | undefined;
     while (waiting.length > 0) {
       const each = waiting.pop()!;
+      if (drawnParts.has(each.name) && unshown(each)) continue;
       if (each.name === 'txbxContent') {
         boxes.push(each);
         continue;
@@ -423,7 +425,8 @@ class Reader {
         const base = { run: Object.assign({}, style?.run, ...extras.map((each) => each.run)) as RunLook, paragraph: Object.assign({}, style?.paragraph, ...extras.map((each) => each.paragraph)) as ParagraphLook };
         const blocks: Block[] = [];
         this.previous = undefined;
-        for (const each of contentOf(place.node)) for (const block of this.blocks(each, depth + 1, base)) blocks.push(block);
+        const taken = child(settings, 'cellDel') !== undefined;
+        for (const each of taken ? [] : contentOf(place.node)) for (const block of this.blocks(each, depth + 1, base)) blocks.push(block);
         this.previous = undefined;
         const across = child(settings, 'vAlign')?.attributes.val;
         return {
@@ -454,6 +457,24 @@ async function picturesOf(office: OfficeFile, writer: PdfWriter, part: string, i
     if (picture) pictures.set(id, picture);
   }
   return pictures;
+}
+
+/** What a drawing is made of: a group, a shape or a picture, newer or older. */
+const drawnParts = new Set(['wgp', 'grpSp', 'wsp', 'pic', 'graphicFrame', 'group', 'shape', 'rect', 'roundrect', 'oval', 'line', 'polyline']);
+/** Whether a shape's own name part says it is hidden. */
+const isHidden = (node: XmlNode) => node.name === 'cNvPr' && /^(?:1|true)$/.test(node.attributes.hidden ?? '');
+
+/** An equation's letters in order, without those deleted with changes tracked or marked hidden. */
+function equationText(node: XmlNode): string {
+  const waiting = [node];
+  let text = '';
+  while (waiting.length > 0) {
+    const each = waiting.pop()!;
+    if (each.name === 'del' || each.name === 'moveFrom' || (each.name === 'r' && each.children.some((part) => part.name === 'rPr' && isOn(child(part, 'vanish'))))) continue;
+    if (each.name === 't') text += each.text;
+    for (let place = each.children.length - 1; place >= 0; place--) waiting.push(each.children[place]!);
+  }
+  return text;
 }
 
 /** Most pictures a part may name. */

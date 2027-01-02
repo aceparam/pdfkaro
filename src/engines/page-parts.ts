@@ -42,7 +42,7 @@ export type Word = {
   note: boolean;
 };
 export type Rule = { across: boolean; at: number; from: number; to: number };
-export type Fill = Box & { colour: string; index: number };
+export type Fill = Box & { colour: string; index: number; /** Drawn with something of what is under it showing through, as a highlight is. */ clear?: true };
 export type Parts = { width: number; height: number; words: Word[]; rules: Rule[]; fills: Fill[]; pictures: Box[]; drawings: Box[]; /** Whether letters cut the shape of what is drawn after them. */ cuts: boolean };
 /** Words in a form field or a note, which PDF.js gives with the drawing and not with the text. */
 type Note = { text: string; x: number; y: number; width: number; size: number; font: string; colour: string };
@@ -101,7 +101,7 @@ export function withoutWords(): (index: number, steps: unknown) => boolean {
   };
 }
 
-type State = { matrix: Matrix; fill: string | undefined; stroke: string | undefined; clear: number; line: number; fontSize: number; charSpacing: number; wordSpacing: number; hScale: number; leading: number; mode: number; rise: number; font: string };
+type State = { matrix: Matrix; fill: string | undefined; stroke: string | undefined; clear: number; blends: boolean; line: number; fontSize: number; charSpacing: number; wordSpacing: number; hScale: number; leading: number; mode: number; rise: number; font: string };
 type Run = { x: number; end: number; y: number; colour: string | undefined; unseen: boolean; index: number; /** How many letters it holds, spaces not counted. */ letters: number };
 
 const hex = (value: unknown): string | undefined => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.slice(1).toUpperCase() : undefined);
@@ -239,7 +239,7 @@ async function partsOf(page: PdfPage, guard: PdfjsGuard, budget: PartsBudget): P
           const { run } = piece;
           const middle = turn === 0 ? [piece.x + piece.width / 2, y - size * 0.3] : [x, y];
           const under = run ? parts.fills.findLast((fill) => fill.index < run.index && holds(fill, middle[0]!, middle[1]!)) : undefined;
-          parts.words.push({ text: piece.text, x: piece.x, y: piece.y, width: piece.width, size, ...font, colour: run?.colour ?? '000000', behind: under && under.colour !== 'FFFFFF' ? under.colour : undefined, bar: (under?.width ?? 0) > width * 0.4, unseen: run?.unseen ?? false, covered: run ? covers(parts.fills, run.index, middle[0]!, middle[1]!) : false, turn, spaced, rtl, underline: false, strike: false, note: false });
+          parts.words.push({ text: piece.text, x: piece.x, y: piece.y, width: piece.width, size, ...font, colour: run?.colour ?? '000000', behind: under && under.colour !== 'FFFFFF' ? under.colour : undefined, bar: (under?.width ?? 0) > width * 0.4, unseen: run?.unseen ?? false, covered: run ? covers(parts.fills, run.index, turn === 0 ? [piece.x + size * 0.1, piece.x + piece.width - size * 0.1] : [x, x], middle[1]!) : false, turn, spaced, rtl, underline: false, strike: false, note: false });
           spaced = false;
         }
         // Looking through the page's boxes for each word is quick work, but on a page full of both it is not nothing.
@@ -292,10 +292,11 @@ function markLines(parts: Parts, budget: PartsBudget): void {
 }
 
 const holds = (box: Box, x: number, y: number) => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
-const covers = (fills: readonly Fill[], index: number, x: number, y: number) => {
+/** Whether one box drawn later hides words from one end to the other. Words covered in part are kept whole, so no word a reader shows is lost. */
+const covers = (fills: readonly Fill[], index: number, [from, to]: readonly [number, number], y: number) => {
   for (let place = fills.length - 1; place >= 0 && fills[place]!.index > index; place--) {
     const fill = fills[place]!;
-    if (holds(fill, x, y)) return true;
+    if (!fill.clear && holds(fill, Math.min(from, to), y) && holds(fill, Math.max(from, to), y)) return true;
   }
   return false;
 };
@@ -376,7 +377,7 @@ class Runs {
 function walk(list: Steps, view: Matrix, parts: Parts, budget: PartsBudget, notes: Note[]): Runs {
   const runs = new Runs();
   const { width, height } = parts;
-  const fresh = (): State => ({ matrix: view, fill: '000000', stroke: '000000', clear: 0, line: 1, fontSize: 0, charSpacing: 0, wordSpacing: 0, hScale: 1, leading: 0, mode: 0, rise: 0, font: '' });
+  const fresh = (): State => ({ matrix: view, fill: '000000', stroke: '000000', clear: 0, blends: false, line: 1, fontSize: 0, charSpacing: 0, wordSpacing: 0, hScale: 1, leading: 0, mode: 0, rise: 0, font: '' });
   let state = fresh();
   const kept: State[] = [];
   let text: Matrix = [1, 0, 0, 1, 0, 0];
@@ -464,6 +465,7 @@ function walk(list: Steps, view: Matrix, parts: Parts, budget: PartsBudget, note
         for (const pair of Array.isArray(args[0]) ? (args[0] as unknown[]) : []) {
           if (!Array.isArray(pair)) continue;
           if (pair[0] === 'ca') state.clear = 1 - Math.max(0, Math.min(1, number(pair[1])));
+          else if (pair[0] === 'BM') state.blends = pair[1] !== 'source-over' && pair[1] !== 'Normal';
           else if (pair[0] === 'LW') state.line = number(pair[1]);
           else if (pair[0] === 'Font' && Array.isArray(pair[1])) state.fontSize = number(pair[1][1]);
         }
@@ -579,6 +581,7 @@ function walk(list: Steps, view: Matrix, parts: Parts, budget: PartsBudget, note
     const data = (args[1] as ArrayLike<unknown> | undefined)?.[0] as ArrayLike<number> | null | undefined;
     const fills = fillSteps.has(end) && state.fill !== undefined && state.clear < 0.95;
     const strokes = strokeSteps.has(end);
+    const see = state.clear > 0.05 || state.blends ? { clear: true as const } : {};
     if (!data || typeof data.length !== 'number' || !(fillSteps.has(end) || strokes)) return;
     budget.spend(0, data.length * 2);
     const { matrix } = state;
@@ -625,7 +628,7 @@ function walk(list: Steps, view: Matrix, parts: Parts, budget: PartsBudget, note
       const edge = ([px, py]: readonly [number, number]) => Math.min(Math.abs(px - box.x), Math.abs(px - box.x - box.width), Math.abs(py - box.y), Math.abs(py - box.y - box.height)) < 0.5;
       const shown = bends.every(edge) ? onPage(box, width, height) : undefined;
       if (shown) {
-        if (fills && parts.fills.length < maxKept) parts.fills.push({ ...shown, colour: state.fill!, index });
+        if (fills && parts.fills.length < maxKept) parts.fills.push({ ...shown, colour: state.fill!, index, ...see });
         return;
       }
     }
@@ -641,7 +644,7 @@ function walk(list: Steps, view: Matrix, parts: Parts, budget: PartsBudget, note
         else if (box.width <= 3 && box.height > box.width * 2) keep({ across: false, at: box.x + box.width / 2, from: box.y, to: box.y + box.height });
         else {
           const shown = onPage(box, width, height);
-          if (shown && piece.length <= 6 && parts.fills.length < maxKept) parts.fills.push({ ...shown, colour: state.fill!, index });
+          if (shown && piece.length <= 6 && parts.fills.length < maxKept) parts.fills.push({ ...shown, colour: state.fill!, index, ...see });
           else if (piece.length > 6) drawing = true;
         }
       }

@@ -5,8 +5,8 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 ## How to convert a PDF to Word
 
 1. Choose the PDF file. You can also drop it anywhere on this page, or paste it.
-2. Press “Convert to Word and download”. There are no settings to choose.
-3. When the document is ready, press Download. It ends in .docx and opens in Word, and in most other word processors.
+2. Press “Convert to Word and download”.
+3. When the document is ready, press Download. It opens in Word and in most other word processors.
 4. Read it through beside the PDF, and put right what came out wrong.
 
 ## Questions
@@ -31,13 +31,15 @@ Not into words. A scan is a picture of a page, and it stays one in the document.
 
 English and other languages in Latin letters, Greek, Russian and most Chinese and Japanese files come out as words. Many PDFs do not store Hindi, Telugu or Arabic in a way that can be read back. A page with many such letters becomes a picture, so it still shows right.
 
+Some Chinese, Japanese and Korean PDFs do not hold their own fonts. Their words cannot be read or drawn here, and are missing from the document.
+
 ### Will it copy text I cannot see?
 
-Yes. Text that is invisible or white is copied too. Text under a shape or a picture is left out. Read the document before you send it to anyone.
+Yes, it can. That means invisible or white text, text in a hidden layer, and text under a shape or a picture, such as a black box. Read the document before you send it to anyone.
 
 ### Are my form answers and comments kept?
 
-What is written in a form field is kept as plain words. Links keep their words and not their addresses. Comments, bookmarks and attached files are left out.
+What is written in a form field is kept as plain words. Links keep their words and not their addresses. A comment that shows words on the page has them copied. Who wrote it, bookmarks and attached files are left out.
 
 ### Can it open a PDF with a password?
 

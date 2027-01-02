@@ -363,6 +363,9 @@ type Slab = {
   header?: Slab | undefined;
 };
 
+/** A cell of a row, and which of its slabs this piece of the row holds: a piece cut off before them, those from one place to another, and a piece cut off after. */
+type RowPart = { cell: Cell; x: number; width: number; slabs: readonly Slab[]; from: number; to: number; first?: Slab | undefined; last?: Slab | undefined; height: number; pad: typeof noPad };
+
 const noPad = { top: 1, right: 5.4, bottom: 1, left: 5.4 };
 
 export class Flow {
@@ -524,7 +527,7 @@ export class Flow {
     let header: Slab | undefined;
     for (const [index, row] of table.rows.entries()) {
       this.writer.charge(count);
-      const parts: { cell: Cell; x: number; width: number; slabs: Slab[]; height: number; pad: typeof noPad }[] = [];
+      const parts: RowPart[] = [];
       for (const cell of row.cells) {
         if (cell.column >= count) continue;
         const x = edges[cell.column]!;
@@ -532,7 +535,7 @@ export class Flow {
         const pad = cell.pad ?? noPad;
         const slabs: Slab[] = [];
         for (const block of cell.blocks) if (block.kind !== 'page') for (const each of this.slabs(block, Math.max(8, wideness - pad.left - pad.right), depth + 1)) slabs.push(each);
-        parts.push({ cell, x, width: wideness, slabs, height: heightOf(slabs, this.collapse) + pad.top + pad.bottom, pad });
+        parts.push({ cell, x, width: wideness, slabs, from: 0, to: slabs.length, height: heightOf(slabs, this.collapse) + pad.top + pad.bottom, pad });
       }
       const last = index === table.rows.length - 1;
       const height = Math.max(row.least ?? 0, 3, ...parts.map((part) => part.height));
@@ -548,7 +551,7 @@ export class Flow {
   }
 
   /** One row: its cells' fills and edges, and what they hold, cut between lines where a page ends. */
-  private rowSlab(parts: { cell: Cell; x: number; width: number; slabs: Slab[]; height: number; pad: typeof noPad }[], height: number, left: number, edges: readonly number[], covered: ReadonlyMap<number, { left: number; cell: Cell }>, last: boolean): Slab {
+  private rowSlab(parts: RowPart[], height: number, left: number, edges: readonly number[], covered: ReadonlyMap<number, { left: number; cell: Cell }>, last: boolean): Slab {
     const { writer, collapse } = this;
     const through = [...covered.entries()].map(([column, { cell, left: rows }]) => ({ x: edges[column]!, width: edges[Math.min(edges.length - 1, column + Math.max(1, cell.span))]! - edges[column]!, cell, ends: rows === 1 || last }));
     const line = (edge: Edge | undefined, x1: number, y1: number, x2: number, y2: number) => edge && writer.stroke(x1, y1, x2, y2, edge.width, edge.colour, edge.dashed);
@@ -564,12 +567,17 @@ export class Flow {
           const spare = Math.max(0, tall - part.height);
           let reached = y + part.pad.top + (starts && ends && part.cell.rows === 1 ? (part.cell.across === 'middle' ? spare / 2 : part.cell.across === 'bottom' ? spare : 0) : 0);
           let after = 0;
-          for (const [index, each] of part.slabs.entries()) {
-            reached += index === 0 ? 0 : collapse ? Math.max(after, each.before) : after + each.before;
+          let any = false;
+          const draw = (each: Slab) => {
+            reached += !any ? 0 : collapse ? Math.max(after, each.before) : after + each.before;
+            any = true;
             each.draw(x + part.x + part.pad.left, reached);
             reached += each.height;
             after = each.after;
-          }
+          };
+          if (part.first) draw(part.first);
+          for (let index = part.from; index < part.to; index++) draw(part.slabs[index]!);
+          if (part.last) draw(part.last);
         }
         for (const { cell, x: at, width } of rest) {
           line(cell.edges?.left, x + at, y, x + at, y + tall);
@@ -588,27 +596,33 @@ export class Flow {
         const [now, later]: [typeof parts, typeof parts] = [[], []];
         let moved = false;
         for (const part of rest) {
-          let reached = part.pad.top + part.pad.bottom;
+          const pad = part.pad.top + part.pad.bottom;
+          const held = part.first ? 1 : 0;
+          const count = held + part.to - part.from;
+          let reached = pad;
           let take = 0;
           let after = 0;
           let cut: [Slab, Slab] | undefined;
-          for (const each of part.slabs) {
+          // What is left is worked out from what was there, and the slabs are never copied: a cell of many pages is cut once for each.
+          let left = 0;
+          for (; take < count; take++) {
+            const each = take < held ? part.first! : part.slabs[part.from + take - held]!;
             const gap = take === 0 ? 0 : collapse ? Math.max(after, each.before) : after + each.before;
             if (reached + gap + each.height > room) {
               cut = each.split?.(room - reached - gap);
+              left = Math.max(0, part.height - reached - gap - each.height) + (cut ? cut[1].height : each.height);
               break;
             }
             reached += gap + each.height;
             after = each.after;
-            take++;
           }
           if (take > 0 || cut) moved = true;
-          const head = [...part.slabs.slice(0, take), ...(cut ? [cut[0]] : [])];
-          const tail = [...(cut ? [cut[1]] : []), ...part.slabs.slice(take + (cut ? 1 : 0))];
-          now.push({ ...part, slabs: head, height: reached });
-          later.push({ ...part, slabs: tail, height: heightOf(tail, collapse) + part.pad.top + part.pad.bottom });
+          const whole = take >= held;
+          const middle = part.from + Math.max(0, take - held);
+          now.push({ ...part, first: whole ? part.first : cut?.[0], to: middle, last: whole ? cut?.[0] : undefined, height: reached });
+          later.push({ ...part, first: cut ? cut[1] : whole ? undefined : part.first, from: middle + (cut && whole ? 1 : 0), height: left + pad });
         }
-        if (!moved || later.every((part) => part.slabs.length === 0)) return undefined;
+        if (!moved || later.every((part) => !part.first && part.from >= part.to)) return undefined;
         return [slab(now, room, starts, false), slab(later, Math.max(...later.map((part) => part.height)), false, ends)];
       },
     });

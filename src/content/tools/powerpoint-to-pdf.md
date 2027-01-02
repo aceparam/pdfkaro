@@ -21,7 +21,7 @@ Close, but not the same. Each slide becomes one page of the same shape. This sit
 
 ### What does it keep?
 
-Words with their size, colour and place, bullets, tables, lines, the common shapes, backgrounds, links and JPG and PNG pictures. What the slide’s design puts on every slide is drawn too.
+Words with their size, colour and place, bullets, tables, lines, the common shapes, backgrounds, links and pictures of the common kinds. What the slide’s design puts on every slide is drawn too.
 
 ### What is left out?
 
@@ -29,7 +29,7 @@ Charts, SmartArt, video, sound and some kinds of picture. Shadows and other effe
 
 ### Are my speaker notes in the PDF?
 
-No. Speaker notes, comments and hidden slides are left out, and they are not stored in the PDF. To share the notes as well, print the presentation from PowerPoint with its notes pages.
+No. Speaker notes, comments and hidden slides are left out, and they are not stored in the PDF. Words placed wholly beside a slide are left out too. To share the notes as well, print the presentation from PowerPoint with its notes pages.
 
 ### Can it read a .ppt file?
 
@@ -41,7 +41,7 @@ Any your device has letters for. English and most Western European languages are
 
 ### Does the PDF say who made the slides?
 
-No. The author, company and dates are not copied, and neither are the details stored in photos. A picture cut down in PowerPoint goes in whole, with the cut part out of sight, so a program could still find it.
+No. The author, company and dates are not copied, and neither are the details stored in photos. A picture cut down in PowerPoint goes in whole, with the cut part out of sight, so a program could still find it. A link keeps its whole address, and words in white are in the PDF too.
 
 ### Is my presentation changed?
 

@@ -5,7 +5,7 @@
 
 import { inspectPdf } from '../inspect';
 import { OfficeFile, relations, safe, type Xml } from '../office-write';
-import { columnsAligned, layoutOf, textOf, type Line, type Look, type Table } from '../page-layout';
+import { columnsAligned, layoutOf, mark, textOf, type Line, type Look, type Table } from '../page-layout';
 import { eachPage, pageStep, passwordAt } from '../page-text';
 import { PartsBudget, readParts } from '../page-parts';
 import type { Engine, EngineModule, Inspector } from '../types';
@@ -206,10 +206,15 @@ class Sheet {
 /** A line's pieces between its tabs, each with its first letters' look. */
 function cellsOf(line: Line): { text: string; look: Look }[] {
   // A bullet or a number keeps its words in its own cell.
-  const joined = line.tabs.length === 0 || (line.tabs.length === 1 && line.words <= 2) || /^\s*\S{1,5}\t/.test(textOf(line));
+  let joins = mark.test(textOf(line).split('\t', 1)[0]!);
   const out: { text: string; look: Look }[] = [{ text: '', look: line.runs[0]! }];
   for (const run of line.runs) {
-    const parts = joined ? [run.text.replace(/\t/g, ' ')] : run.text.split('\t');
+    let text = run.text;
+    if (joins && text.includes('\t')) {
+      text = text.replace('\t', ' ');
+      joins = false;
+    }
+    const parts = text.split('\t');
     for (const [place, part] of parts.entries()) {
       if (place > 0) out.push({ text: '', look: run });
       const last = out.at(-1)!;

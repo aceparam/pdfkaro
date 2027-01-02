@@ -233,13 +233,13 @@ export function tinted(colour: string, tint: number): string {
   return joined(parts(colour).map((part) => (tint < 0 ? part * (1 + tint) : part + (1 - part) * tint)));
 }
 
-/** A drawing's colour element as six hexadecimal digits; `map` names which theme colour each text and background name is. */
 /** Shades and tints are mixed in light, not in the numbers a screen is given: these go from one to the other and back. */
 const straight = (part: number) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4);
 const bent = (part: number) => (part <= 0.0031308 ? part * 12.92 : 1.055 * part ** (1 / 2.4) - 0.055);
 /** A colour mixed with white, this share of it left. */
 export const paler = (colour: string, share: number): string => joined(parts(colour).map((part) => bent(straight(part) * share + 1 - share)));
 
+/** A drawing's colour element as six hexadecimal digits; `map` names which theme colour each text and background name is. */
 export function drawingColour(holder: XmlNode | undefined, theme: Theme, map?: ReadonlyMap<string, string>, own?: string): { colour: string; clear: number } | undefined {
   const node = holder?.children.find((each) => /^(?:srgbClr|schemeClr|sysClr|prstClr|scrgbClr|hslClr)$/.test(each.name));
   if (!node) return undefined;
@@ -279,4 +279,27 @@ export function cropOf(fill: XmlNode | undefined): Crop | undefined {
   const share = (value: string | undefined) => Math.max(-1, Math.min(0.999, (numberOf(value?.replace('%', '')) ?? 0) / (value?.endsWith('%') ? 100 : 100_000)));
   const crop = { left: share(box.l), top: share(box.t), right: share(box.r), bottom: share(box.b) };
   return Object.values(crop).some((each) => each !== 0) ? crop : undefined;
+}
+
+/** A number as lists write it: Roman and lettered forms only for numbers people write that way, digits past them. */
+export function listNumber(value: number, format: string): string {
+  if (format === 'none') return '';
+  if (format === 'decimalZero') return String(value).padStart(2, '0');
+  if (/Roman$/.test(format) && value >= 1 && value <= 3999) {
+    let rest = value;
+    let text = '';
+    for (const [amount, letters] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']] as const) {
+      while (rest >= amount) {
+        text += letters;
+        rest -= amount;
+      }
+    }
+    return format === 'upperRoman' ? text.toUpperCase() : text;
+  }
+  if (/Letter$/.test(format) && value >= 1 && value <= 780) {
+    const text = String.fromCharCode(97 + ((value - 1) % 26)).repeat(Math.ceil(value / 26));
+    return format === 'upperLetter' ? text.toUpperCase() : text;
+  }
+  if (format === 'ordinal') return `${value}${value % 100 >= 11 && value % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][value % 10] ?? 'th')}`;
+  return String(value);
 }

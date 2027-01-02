@@ -4,7 +4,7 @@
 
 import type { Edge, Edges, Paragraph, TabStop } from './text-flow';
 import type { TextStyle } from './pdf-draw';
-import { familyOf, highlightOf, isOn, isSignFont, plainSigns, signOf, tinted, twips, type Theme } from './ooxml';
+import { familyOf, highlightOf, isOn, isSignFont, listNumber, plainSigns, signOf, tinted, twips, type Theme } from './ooxml';
 import { child, childrenOf, numberOf, type XmlNode } from './xml';
 
 /** What a run's settings say; anything left out follows from below. */
@@ -220,29 +220,6 @@ export function textStyle(look: RunLook): TextStyle {
     ...(look.marked && look.marked.toUpperCase() !== 'FFFFFF' ? { marked: look.marked } : {}),
     ...(small ? { rise: look.raise === 'up' ? size * 0.33 : -size * 0.12 } : {}),
   };
-}
-
-/** A number as lists write it: Roman and lettered forms only for numbers people write that way, digits past them. */
-export function listNumber(value: number, format: string): string {
-  if (format === 'none') return '';
-  if (format === 'decimalZero') return String(value).padStart(2, '0');
-  if (/Roman$/.test(format) && value >= 1 && value <= 3999) {
-    let rest = value;
-    let text = '';
-    for (const [amount, letters] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']] as const) {
-      while (rest >= amount) {
-        text += letters;
-        rest -= amount;
-      }
-    }
-    return format === 'upperRoman' ? text.toUpperCase() : text;
-  }
-  if (/Letter$/.test(format) && value >= 1 && value <= 780) {
-    const text = String.fromCharCode(97 + ((value - 1) % 26)).repeat(Math.ceil(value / 26));
-    return format === 'upperLetter' ? text.toUpperCase() : text;
-  }
-  if (format === 'ordinal') return `${value}${value % 100 >= 11 && value % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][value % 10] ?? 'th')}`;
-  return String(value);
 }
 
 type Level = { start: number; format: string; text: string; run: RunLook; paragraph: ParagraphLook; gap: string };

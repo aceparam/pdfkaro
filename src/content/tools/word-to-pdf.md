@@ -21,7 +21,7 @@ Close, but not the same. This site does not have Word, or Word’s own fonts. It
 
 ### What does it keep?
 
-The page size and margins, headings, bold and italic letters, colours, lists, tables, links, JPG and PNG pictures, headers, footers and page numbers.
+The page size and margins, headings, bold and italic letters, colours, lists, tables, links, pictures of the common kinds, headers, footers and page numbers.
 
 ### What is left out?
 
@@ -37,7 +37,7 @@ Any your device has letters for. English and most Western European languages are
 
 ### Does the PDF say who wrote it?
 
-No. The author, company and dates stored in the Word document are not copied. Details stored in its pictures, such as where a photo was taken, are not copied either. A picture cut down in Word goes in whole, with the cut part out of sight, so a program could still find it.
+No. The author, company and dates stored in the Word document are not copied. Details stored in its pictures, such as where a photo was taken, are not copied either. A picture cut down in Word goes in whole, with the cut part out of sight, so a program could still find it. A link keeps its whole address, and words in white are in the PDF too.
 
 ### Is my Word document changed?
 

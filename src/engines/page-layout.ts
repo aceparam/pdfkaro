@@ -303,6 +303,22 @@ function isProse(rows: readonly Row[], columns: readonly { from: number; to: num
   return full.filter(Boolean).length >= 2;
 }
 
+/**
+ * Whether two sides of a gap are columns to read one after the other: one at least runs on as text does, and neither is a
+ * list of numbers, as amounts beside their labels are. Anything else keeps its rows.
+ */
+function readApart(sides: readonly (readonly Row[])[]): boolean {
+  let running = 0;
+  for (const side of sides) {
+    const lines = side.flatMap((row) => row.lines);
+    const [x, right] = [leftOf(lines), rightOf(lines)];
+    const texts = lines.map(textOf);
+    if (texts.filter((text) => /^[^\p{L}]*\d[^\p{L}]*$/u.test(text)).length > lines.length * 0.4) return false;
+    if (lines.filter((line, index) => line.right - line.x > 0.7 * (right - x) && texts[index]!.trim().split(/\s+/, 4).length >= 4).length >= lines.length * 0.4) running++;
+  }
+  return running > 0;
+}
+
 /** Splits rows into bands of the same columns of running text, each column read whole before the next. */
 function readingOrder(rows: readonly Row[], depth = 0): (Column & { lines: Line[] })[] {
   const whole = () => {
@@ -329,7 +345,7 @@ function readingOrder(rows: readonly Row[], depth = 0): (Column & { lines: Line[
     const last = band.findLastIndex((row) => row.lines.some((line) => line.x >= gutter)) + 1;
     const after = last > 0 && last < band.length && band[last]!.y - band[last - 1]!.y > 1.9 * band[last]!.size ? band.splice(last) : [];
     const sides = [(line: Line) => line.x < gutter, (line: Line) => line.x >= gutter].map((side) => band.map((row) => ({ ...row, lines: row.lines.filter(side) })).filter((row) => row.lines.length > 0));
-    if (sides[0]!.length >= 2 && sides[1]!.length >= 2) for (const side of sides) out.push(...readingOrder(side, depth + 1));
+    if (sides[0]!.length >= 2 && sides[1]!.length >= 2 && readApart(sides)) for (const side of sides) out.push(...readingOrder(side, depth + 1));
     else if (band.length > 0) {
       const lines = band.flatMap((row) => row.lines);
       out.push({ lines, x: leftOf(lines), right: rightOf(lines), part: depth > 0 });
@@ -358,7 +374,7 @@ function readingOrder(rows: readonly Row[], depth = 0): (Column & { lines: Line[
 }
 
 /** A line that so far is only a bullet or a number, whose words follow after a gap. */
-const mark = /^\s*(?:[\u2022\u25CF\u25AA\u25E6\u2023\u2043\u00B7\u25CB\u25A0\uF0B7\uF0A7*\u2013-]|\(?(?:[0-9]{1,3}|[a-zA-Z]|[ivxIVX]{1,5})[.)])\s*$/;
+export const mark = /^\s*(?:[\u2022\u25CF\u25AA\u25E6\u2023\u2043\u00B7\u25CB\u25A0\uF0B7\uF0A7*\u2013-]|\(?(?:[0-9]{1,3}|[a-zA-Z]|[ivxIVX]{1,5})[.)])\s*$/;
 export const bullet = /^\s*(?:[\u2022\u25CF\u25AA\u25E6\u2023\u2043\u00B7\u25CB\u25A0\uF0B7\uF0A7*\u2013-]\s|(?:\(?[0-9]{1,3}|\(?[a-zA-Z]|\(?[ivxIVX]{1,5})[.)]\s)/;
 const firstWord = (line: Line) => {
   const text = textOf(line).trimStart();

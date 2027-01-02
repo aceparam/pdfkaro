@@ -5,8 +5,8 @@ status: Draft. Waiting for the owner to review this wording before the tool is c
 ## How to convert a PDF to Excel
 
 1. Choose the PDF file. You can also drop it anywhere on this page, or paste it.
-2. Press “Convert to Excel and download”. There are no settings to choose.
-3. When the workbook is ready, press Download. It ends in .xlsx and opens in Excel, and in most other spreadsheet programs.
+2. Press “Convert to Excel and download”.
+3. When the workbook is ready, press Download. It opens in Excel and in most other spreadsheet programs.
 4. Check the numbers against the PDF before you use them.
 
 ## Questions
@@ -17,7 +17,7 @@ No. The workbook is made in your browser, on your device, and nothing is sent an
 
 ### How is the workbook set out?
 
-Each page of the PDF gets its own sheet: Page 1, Page 2 and so on. A table goes into cells, and the other words on the page go into rows above and below it. A page with no words gets no sheet.
+Each page with words gets its own sheet: Page 1, Page 2 and so on. A table goes into cells, and the other words on the page go into rows above and below it.
 
 ### How does it find the tables?
 
@@ -39,7 +39,7 @@ No. A scan is a picture of a page, with no words to put in cells. Use Make a sca
 
 ### What is left out?
 
-Pictures, drawings, charts, comments and bookmarks. Text that is invisible or white is copied, and text under a shape or a picture is left out. Letters in Hindi, Telugu, Arabic and some other scripts may be missing or out of order.
+Pictures, drawings, charts and bookmarks. Text you cannot see can be copied: invisible or white text, text in a hidden layer, and text under a shape or a picture, such as a black box. So are the words a comment shows on the page. Letters in Hindi, Telugu, Arabic and some other scripts may be missing or out of order, and some Chinese, Japanese and Korean text cannot be read at all.
 
 ### Can it open a PDF with a password?
 

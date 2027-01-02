@@ -222,12 +222,22 @@ function numberText(steps: readonly Step[], value: number): string {
 function fraction(steps: readonly Step[], size: number, slash: number): string {
   let lowPlaces = 0;
   while (steps[slash + 1 + lowPlaces]?.kind === 'digit') lowPlaces++;
+  // A lower part written out, as in `# ??/16`, is used as it is, and the upper one rounded to it.
+  let written = '';
+  for (let at = slash + 1; at < steps.length; at++) {
+    const step = steps[at]!;
+    if (step.kind === 'text' && /^\d+$/.test(step.text)) written += step.text;
+    else if (step.kind === 'digit' && step.mark === '0') written += '0';
+    else break;
+  }
+  const fixed = /^[1-9]\d{0,4}$/.test(written) ? Number(written) : undefined;
   const most = 10 ** Math.max(1, Math.min(4, lowPlaces)) - 1;
   const hasWhole = steps.slice(0, slash).some((step, index) => step.kind === 'text' && steps.slice(0, index).some((each) => each.kind === 'digit'));
   const whole = hasWhole ? Math.floor(size) : 0;
   const rest = size - whole;
   let [lastTop, lastLow, top, low] = [0, 1, 1, 0];
-  for (let left = rest, turn = 0; turn < 32; turn++) {
+  if (fixed !== undefined) [top, low] = [Math.round(rest * fixed), fixed];
+  for (let left = rest, turn = 0; fixed === undefined && turn < 32; turn++) {
     const part = Math.floor(left);
     const [nextTop, nextLow] = [part * top + lastTop, part * low + lastLow];
     if (nextLow > most) break;
