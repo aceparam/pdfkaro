@@ -18,7 +18,7 @@
 ## 3. Test files
 
 - [x] 3.1 Every fixture through each engine: a sound package, or a stop with its own name
-- [x] 3.2 Two runs the same, no formula, covered and invisible words, form values, scans, the multilingual file, each limit
+- [x] 3.2 Two runs the same, no formula, covered and invisible words, form values, scans, the multilingual file, the limits on words, steps and XML (the picture and pixel limits have no test of their own)
 
 ## 4. Site
 

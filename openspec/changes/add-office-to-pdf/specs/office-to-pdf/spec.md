@@ -101,6 +101,11 @@ Words that run on past their cell over empty cells SHALL be shown to their end, 
 - **WHEN** a sheet holds only a title longer than its column
 - **THEN** the whole title is in the PDF and nothing cuts it
 
+#### Scenario: A title centred over joined cells on two pages
+
+- **WHEN** a sheet wider than one page has a title centred over joined cells whose middle is on the second page
+- **THEN** the title is shown there, and one that crosses the edge shows its parts on both pages
+
 #### Scenario: A filtered list
 
 - **WHEN** a list of 400 rows is filtered down to 31

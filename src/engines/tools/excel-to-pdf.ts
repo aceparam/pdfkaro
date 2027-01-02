@@ -34,7 +34,7 @@ const maxRowHeight = 1500;
 /** Paper sizes by Excel's numbers, in points, upright. A4 for any other. */
 const papers: Readonly<Record<number, readonly [number, number]>> = { 1: [612, 792], 3: [792, 1224], 5: [612, 1008], 7: [522, 756], 8: [841.9, 1190.6], 9: [595.3, 841.9], 11: [419.5, 595.3], 12: [728.5, 1031.8], 13: [515.9, 728.5] };
 
-type CellWords = { column: number; text: string; look: CellLook; colour: string | undefined; number: boolean; middle: boolean; link?: string | undefined; /** Where its words end, at full size, when they run on over empty cells. */ reach?: number };
+type CellWords = { column: number; text: string; look: CellLook; colour: string | undefined; number: boolean; middle: boolean; link?: string | undefined; /** The last of the empty cells its words are centred across with it. */ through?: number; /** Where its words begin and end, at full size, when they may show on another page than its own: they run over empty cells, or it is joined with others. */ words?: { from: number; to: number } };
 /** `joined` holds the places in `cells` of those joined with cells to their right. */
 type SheetRow = { row: number; height: number; own: boolean; cells: CellWords[]; joined: number[] };
 type Mark = { from: { row: number; column: number; x: number; y: number }; to?: { row: number; column: number; x: number; y: number }; width: number; height: number; picture?: PlacedPicture; words?: string };
@@ -283,6 +283,8 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
     const made: SheetRow = { row, height: own ?? base, own: own !== undefined, cells: [], joined: [] };
     let column = 0;
     let ordered = true;
+    /** The cell whose words the empty ones after it may take a share of. */
+    let across: CellWords | undefined;
     for (const cell of node.children) {
       if (cell.name !== 'c') continue;
       const at = cell.attributes.r === undefined ? undefined : cellAt(cell.attributes.r);
@@ -312,11 +314,14 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
         // Words many cells share are held once, unless a format makes each its own.
         if (words !== own) given.writer.charge(words.length);
       }
+      if (words === '' && look.across === 'centerContinuous' && across && (across.through ?? across.column) === column - 1) across.through = column;
+      else across = undefined;
       if (words === '' && !look.fill && Object.keys(look.edges).length === 0) continue;
       const link = links.get(`${row} ${column}`);
       if (made.cells.length > 0 && made.cells.at(-1)!.column >= column) ordered = false;
       made.cells.push({ column, text: words, look, colour, number: isNumber, middle: type === 'b' || type === 'e', ...(link ? { link } : {}) });
-      reach(row, column);
+      if (words !== '' && look.across === 'centerContinuous') across = made.cells.at(-1);
+      reach(row, across?.through ?? column);
     }
     if (!ordered) made.cells.sort((a, b) => a.column - b.column);
     for (const [place, cell] of made.cells.entries()) if ((merges.get(`${row} ${cell.column}`)?.right ?? 0) > cell.column) made.joined.push(place);
@@ -326,20 +331,32 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
 
   // Words that run on over empty cells need room past the last cell: what the paper's own width cannot give, more columns do.
   let furthest = 0;
+  let nearest = Infinity;
   for (const row of rows) {
     let next: number | undefined;
     for (let place = row.cells.length - 1; place >= 0; place--) {
       const cell = row.cells[place]!;
       if (cell.text === '') continue;
       const { look } = cell;
-      if (!cell.number && !cell.middle && !look.wrap && !look.turn && !look.shrink && !cell.text.includes('\n') && /^(?:general|left)$/.test(look.across) && !merges.has(`${row.row} ${cell.column}`)) {
+      const join = merges.get(`${row.row} ${cell.column}`);
+      const [x, end] = [columnX(cell.column), columnX((join?.right ?? cell.through ?? cell.column) + 1)];
+      const plain = !look.wrap && !look.turn && !cell.text.includes('\n');
+      // Joined cells show their words on each page they cross; others where the words run past the cell itself.
+      if (join && !plain) cell.words = { from: x, to: end };
+      else if (join || (plain && !cell.number && !look.shrink)) {
         given.writer.charge(cell.text.length);
-        const words = cleanText(cell.text);
-        const end = Math.min(columnX(cell.column) + look.indent * 7 + 4 + given.writer.width(words, styleOf(cell, 1, false)), next === undefined ? Infinity : columnX(next));
-        if (end > columnX(cell.column + 1)) {
-          cell.reach = end;
-          furthest = Math.max(furthest, end);
-        }
+        const wide = Math.min(given.writer.width(cleanText(cell.text), styleOf(cell, 1, false)), join && (cell.number || look.shrink) ? end - x : Infinity);
+        const side = sideOf(cell);
+        const from = side === 'right' ? end - look.indent * 7 - 2 - wide : side === 'center' ? (x + end - wide) / 2 : x + look.indent * 7 + 2;
+        let last = place - 1;
+        while (from < x && last >= 0 && row.cells[last]!.text === '') last--;
+        given.writer.charge(place - last);
+        const before = from < x && last >= 0 ? row.cells[last]! : undefined;
+        const edge = before ? columnX((merges.get(`${row.row} ${before.column}`)?.right ?? before.column) + 1) : 0;
+        const words = { from: Math.max(from, join ? x : edge), to: Math.min(from + wide + 2, join ? end : next === undefined ? Infinity : columnX(next)) };
+        if (join || cell.through || words.from < x || words.to > end) cell.words = words;
+        if (!join && words.to > end) furthest = Math.max(furthest, words.to);
+        if (!join && words.from < x) nearest = Math.min(nearest, words.from);
       }
       next = cell.column;
     }
@@ -347,6 +364,7 @@ async function readSheet(text: string, given: Given): Promise<Sheet> {
   const sheetScale = Math.max(0.1, (numberOf(found.get('pageSetup')?.attributes.scale) ?? 100) / 100);
   const sheetPaper = papers[Number(found.get('pageSetup')?.attributes.paperSize ?? 9)] ?? papers[9]!;
   const clear = ((found.get('pageSetup')?.attributes.orientation === 'landscape' ? sheetPaper[1] : sheetPaper[0]) - 110) / sheetScale;
+  if (areas.length === 0) while (area.left > 1 && columnX(area.left) > nearest) area.left--;
   if (areas.length === 0 && area.bottom > 0 && furthest - columnX(area.left) > clear) while (area.right < lastColumn && columnX(area.right + 1) < furthest && columnX(area.right + 1) - columnX(area.left) < 10_000) area.right++;
 
   const gap = gapOf(heights, noHeight ? 0 : base);
@@ -527,7 +545,7 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
   }
 
   // Columns shared out over pages, whole where they fit.
-  const pagesAcross: { from: number; to: number; x: number; width: number }[] = [];
+  const pagesAcross: PageColumns[] = [];
   for (let column = area.left; column <= area.right; ) {
     const x = columnX(column);
     let to = column;
@@ -565,18 +583,23 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
     }
     return low;
   };
-  /** The cell before a place whose words run on into a page: only the last one with words can, as they stop at the next with any. */
-  const lastWorded = (row: SheetRow, place: number, page: { from: number; x: number }): number => {
-    for (let at = place - 1; at >= 0; at--) {
-      writer.charge(1);
-      if (row.cells[at]!.text !== '') return runsOnto(row.cells[at]!, page) ? at : -1;
-    }
-    return -1;
+  /**
+   * The cells of other columns whose words show on a page: joined ones that cross it, and the last with words before it and
+   * the first after it, as words that run over empty cells stop at the next with any.
+   */
+  const besides = (row: SheetRow, first: number, end: number, page: PageColumns): number[] => {
+    const found = row.joined.filter((place) => place < first && overlaps(row.cells[place]!, page));
+    let [before, after] = [first - 1, end];
+    while (before >= 0 && row.cells[before]!.text === '') before--;
+    while (after < row.cells.length && row.cells[after]!.text === '') after++;
+    writer.charge(row.joined.length + first - before + after - end);
+    for (const place of [before, after]) if (place >= 0 && place < row.cells.length && !found.includes(place) && overlaps(row.cells[place]!, page)) found.push(place);
+    return found;
   };
-  const holdsSome = (row: SheetRow | undefined, page: { from: number; to: number; x: number }): boolean => {
+  const holdsSome = (row: SheetRow | undefined, page: PageColumns): boolean => {
     if (!row) return false;
-    const first = placeOf(row, page.from);
-    return (row.cells[first]?.column ?? Infinity) <= page.to || lastWorded(row, first, page) >= 0;
+    const [first, end] = [placeOf(row, page.from), placeOf(row, page.to + 1)];
+    return end > first || besides(row, first, end, page).length > 0;
   };
   const repeated = repeat ? tops.filter(({ row }) => row >= titles.top && row <= titles.bottom) : [];
   for (const acrossPage of pagesAcross) {
@@ -630,29 +653,29 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
           writer.charge(1 + sheet.stripes.length);
           if (!data) continue;
           const heads = sheet.stripes.filter((stripe) => row >= stripe.area.top && row < stripe.area.top + stripe.rows);
-          const first = placeOf(data, acrossPage.from);
-          // From the left: cells joined over this page's edge, the words that run on over it, and the page's own cells.
-          const ahead = new Set(data.joined.filter((place) => place < first));
-          writer.charge(data.joined.length);
-          const running = lastWorded(data, first, acrossPage);
-          if (running >= 0) ahead.add(running);
-          const own = data.cells.slice(first, placeOf(data, acrossPage.to + 1));
+          const [first, end] = [placeOf(data, acrossPage.from), placeOf(data, acrossPage.to + 1)];
+          const own = data.cells.slice(first, end);
           writer.charge(own.length);
+          const others = new Set([...data.joined.filter((place) => place < first), ...besides(data, first, end, acrossPage)]);
           /** The page's cells with words: what stands before and after each bounds the room its words have. */
           const worded = own.filter((cell) => cell.text !== '');
           let turn = -1;
-          for (const cell of [...[...ahead].sort((a, b) => a - b).map((place) => data.cells[place]!), ...own]) {
-            if (cell.column >= acrossPage.from && cell.text !== '') turn++;
+          for (const cell of [...[...others].sort((a, b) => a - b).map((place) => data.cells[place]!), ...own]) {
+            const ownPage = cell.column >= acrossPage.from && cell.column <= acrossPage.to;
+            if (ownPage && cell.text !== '') turn++;
             const join = sheet.merges.get(`${row} ${cell.column}`);
             const right = join?.right ?? cell.column;
-            if (right < acrossPage.from && runsOnto(cell, acrossPage) && !sheet.covered(row, cell.column)) {
-              // The rest of words begun on the page before, from this one's left edge.
-              const x = x0 + (columnX(cell.column) - acrossPage.x) * scale;
-              const box = { x, y, width: columnX(cell.column + 1) * scale - columnX(cell.column) * scale, height };
-              words.push(() => writer.clipped(x0, margins.top, Math.max(1, sheet.width - x0), Math.max(1, tall), () => drawCell(writer, cell, box, { left: x, right: Math.min(x0 + (cell.reach! - acrossPage.x) * scale, margins.left + wide) }, scale, false)));
+            /** Draws words in their cell's place, as much of them as stands in this page's columns. */
+            const inColumns = (width: number, draw: () => void) => () => writer.clipped(x0, margins.top, Math.max(1, width), Math.max(1, tall), draw);
+            if (right < acrossPage.from || cell.column > acrossPage.to) {
+              if (!overlaps(cell, acrossPage) || sheet.covered(row, cell.column)) continue;
+              const at = (place: number) => x0 + (place - acrossPage.x) * scale;
+              const box = { x: at(columnX(cell.column)), y, width: (columnX((cell.through ?? cell.column) + 1) - columnX(cell.column)) * scale, height };
+              // Past the last column, words may go on to the margin.
+              const width = acrossPage.to < area.right ? acrossPage.width * scale : margins.left + wide - x0;
+              words.push(inColumns(width, () => drawCell(writer, cell, box, { left: at(cell.words!.from), right: at(cell.words!.to) }, scale, false)));
               continue;
             }
-            if (right < acrossPage.from || cell.column > acrossPage.to) continue;
             const hidden = sheet.covered(row, cell.column);
             const x = x0 + (columnX(cell.column) - acrossPage.x) * scale;
             const width = (columnX((hidden ? cell.column : right) + 1) - columnX(cell.column)) * scale;
@@ -666,14 +689,16 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
             if (!join || join.bottom === row || hidden) line(sides.bottom, box.x, y + height, box.x + box.width, y + height);
             line(sides.left, x, y, x, hidden ? y + height : bottom);
             if (!join || hidden || join.right === cell.column) line(sides.right, x + width, y, x + width, hidden ? y + height : bottom);
-            if (hidden || cell.text === '' || cell.column < acrossPage.from) continue;
+            if (hidden || cell.text === '' || (!ownPage && !overlaps(cell, acrossPage))) continue;
             const head = heads.some((stripe) => cell.column >= stripe.area.left && cell.column <= stripe.area.right && !look.fill);
             // Words that are not wrapped go on over empty cells, as Excel shows them.
             const [last, next] = [worded[turn - 1], worded[turn + 1]];
-            words.push(() => {
-              const free = { right: join ? x + width : x0 + ((next ? Math.min(columnX(next.column), acrossPage.x + acrossPage.width) : acrossPage.x + acrossPage.width) - acrossPage.x) * scale + (next || acrossPage.to < area.right ? 0 : Math.max(0, margins.left + wide - x0 - acrossPage.width * scale)), left: join ? x : x0 + ((last ? Math.max(acrossPage.x, columnX(last.column + 1)) : acrossPage.x) - acrossPage.x) * scale };
-              drawCell(writer, cell, { x, y, width, height: bottom - y }, free, scale, head);
-            });
+            const draw = () => {
+              const free = { right: join ? x + width : x0 + ((next ? Math.min(columnX(next.column), acrossPage.x + acrossPage.width) : acrossPage.x + acrossPage.width) - acrossPage.x) * scale + (next || acrossPage.to < area.right ? 0 : Math.max(0, margins.left + wide - x0 - acrossPage.width * scale)), left: join ? x : x0 + ((last ? Math.max(acrossPage.x, columnX((sheet.merges.get(`${row} ${last.column}`)?.right ?? last.column) + 1)) : acrossPage.x) - acrossPage.x) * scale };
+              drawCell(writer, cell, { x, y, width: join ? width : (columnX((cell.through ?? cell.column) + 1) - columnX(cell.column)) * scale, height: bottom - y }, free, scale, head);
+            };
+            // Joined cells that go on past this page's columns show their words on each page they cross.
+            words.push(join && (!ownPage || join.right > acrossPage.to) ? inColumns(acrossPage.width * scale, draw) : draw);
           }
         }
         for (const each of [fills, words, edges]) for (const draw of each) draw();
@@ -694,8 +719,14 @@ function drawSheet(writer: PdfWriter, sheet: Sheet): void {
   }
 }
 
-/** Whether a cell's words, begun on a page to the left, run on into this page's columns. */
-const runsOnto = (cell: CellWords, page: { from: number; x: number }) => cell.column < page.from && cell.reach !== undefined && cell.reach > page.x + 2;
+type PageColumns = { from: number; to: number; x: number; width: number };
+/** Whether some of a cell's words stand in a page's columns, though the cell may not. */
+const overlaps = ({ words }: CellWords, page: PageColumns) => words !== undefined && words.to > page.x + 2 && words.from < page.x + page.width - 2;
+/** Which side of its cell a cell's words keep to. */
+const sideOf = (cell: CellWords): string => {
+  const { across } = cell.look;
+  return across === 'centerContinuous' ? 'center' : across === 'general' ? (cell.number ? 'right' : cell.middle ? 'center' : 'left') : across;
+};
 
 const light = (colour: string) => [0, 2, 4].map((at) => Math.round(255 - (255 - parseInt(colour.slice(at, at + 2), 16)) * 0.2).toString(16).padStart(2, '0')).join('');
 
@@ -751,9 +782,9 @@ function drawCell(writer: PdfWriter, cell: CellWords, box: { x: number; y: numbe
     style = { ...style, size: Math.max(1, (style.size * inner) / wide) };
     wide = writer.width(text, style);
   }
-  const across = look.across === 'general' ? (cell.number ? 'right' : cell.middle ? 'center' : 'left') : look.across;
+  const across = sideOf(cell);
   const indent = look.indent * 7 * scale;
-  const x = across === 'right' ? box.x + box.width - pad - indent - wide : across === 'center' || across === 'centerContinuous' ? box.x + (box.width - wide) / 2 : box.x + pad + indent;
+  const x = across === 'right' ? box.x + box.width - pad - indent - wide : across === 'center' ? box.x + (box.width - wide) / 2 : box.x + pad + indent;
   const size = style.size;
   const base = look.down === 'top' ? box.y + scale + size * 0.95 : look.down === 'center' ? box.y + box.height / 2 + size * 0.35 : box.y + box.height - scale - size * 0.24;
   const draw = () => void writer.text(text, x, base, style);

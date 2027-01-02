@@ -2485,7 +2485,7 @@ export const tools: Tool[] = [
       noSmaller: { heading: 'No words were found in this PDF.', advice: 'It may be a scan, which holds pictures of words. Use Make a scan searchable first, then convert the new file here. Some Chinese, Japanese and Korean text cannot be read either.' },
       resultNotes: [
         'Read it through beside the PDF. Headings, columns and tables are worked out from where the words stand, so some may be wrong. A scanned page comes out as a picture.',
-        'A page with many letters this tool cannot read, in Hindi, Telugu, Arabic and some other scripts, comes out as a picture too. Some Chinese, Japanese and Korean text cannot be read at all, and is then missing.',
+        'A page with many letters this tool cannot read, in Hindi, Telugu, Arabic and some other scripts, comes out as a picture too. Words under a shape or a picture, such as a black box, can be copied. Some Chinese, Japanese and Korean text cannot be read at all, and is then missing.',
       ],
     },
   },
@@ -2535,7 +2535,7 @@ export const tools: Tool[] = [
       noSmaller: { heading: 'No words were found in this PDF.', advice: 'It may be a scan, which holds pictures of words. Use Make a scan searchable first, then convert the new file here. Some Chinese, Japanese and Korean text cannot be read either.' },
       resultNotes: [
         'Check the numbers against the PDF. A comma is read as a thousands mark and a point as the decimal mark. Pictures and scanned pages are left out.',
-        'Letters in Hindi, Telugu, Arabic and some other scripts may be missing or out of order. Some Chinese, Japanese and Korean text cannot be read at all, and is then missing.',
+        'Letters in Hindi, Telugu, Arabic and some other scripts may be missing or out of order. Words under a shape or a picture, such as a black box, can be copied. Some Chinese, Japanese and Korean text cannot be read at all, and is then missing.',
       ],
     },
   },

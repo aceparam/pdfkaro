@@ -100,6 +100,33 @@ describe('Excel sheets', () => {
     expect(text).toContain('end');
   });
 
+  it('shows a title centred over joined cells on whichever page it stands, and the two halves of one that crosses', async () => {
+    const styled = (inside: string, after: string) => changed('workbook.xlsx', { 'xl/worksheets/sheet1.xml': (text) => text.replace(/<cols>.*<\/sheetData>/s, () => `<cols><col min="1" max="60" width="9"/></cols><sheetData>${inside}</sheetData>${after}`), 'xl/worksheets/sheet3.xml': '<worksheet><sheetData/></worksheet>', 'xl/styles.xml': (text) => text.replace(/<cellXfs.*<\/cellXfs>/s, '<cellXfs><xf/><xf><alignment horizontal="center"/></xf><xf><alignment horizontal="right"/></xf><xf><alignment horizontal="centerContinuous"/></xf></cellXfs>') });
+    const numbers = `<row r="2">${'<c><v>7</v></c>'.repeat(46)}</row>`;
+    const title = 'Annual report of sales for every region';
+    const cell = (at: string, style: number, text: string) => words(at, text).replace('<c ', `<c s="${style}" `);
+    const made = async (inside: string, after = '') => {
+      const { text } = await read(await make(excel, styled(inside, after)));
+      const each = text.split(/--- Page \d+ ---/).slice(1);
+      return { pages: each.length, holding: each.flatMap((text, index) => (title.split(' ').some((word) => text.includes(word)) ? [index + 1] : [])) };
+    };
+    // 46 columns at this width are four pages across, about fifteen on each.
+    const joined = await made(`<row r="1">${cell('A1', 1, title)}</row>${numbers}`, '<mergeCells><mergeCell ref="A1:AR1"/></mergeCells>');
+    expect(joined.holding).toEqual([2]);
+    expect((await made(`<row r="1">${cell('A1', 1, title)}</row>${numbers}`, '<mergeCells><mergeCell ref="A1:AD1"/></mergeCells>')).holding).toEqual([1, 2]);
+    // Right-aligned words that begin in the columns of the page before.
+    expect((await made(`<row r="1">${cell('Q1', 2, title)}</row>${numbers}`)).holding).toEqual([1, 2]);
+    // Centred over the empty cells after it, without joining them.
+    expect((await made(`<row r="1">${cell('A1', 3, title)}${'<c s="3"/>'.repeat(43)}</row>${numbers}`)).holding).toEqual([2]);
+  });
+
+  it('shows right-aligned words whole when they begin before the first column used', async () => {
+    const file = changed('workbook.xlsx', { 'xl/worksheets/sheet1.xml': (text) => text.replace(/<cols>.*<\/sheetData>/s, () => `<sheetData><row r="1">${words('D1', 'Words much longer than one cell').replace('<c ', '<c s="1" ')}</row></sheetData>`), 'xl/worksheets/sheet3.xml': '<worksheet><sheetData/></worksheet>', 'xl/styles.xml': (text) => text.replace(/<cellXfs.*<\/cellXfs>/s, '<cellXfs><xf/><xf><alignment horizontal="right"/></xf></cellXfs>') });
+    const { inside } = await read(await make(excel, file));
+    // Nothing is clipped: the words have their room.
+    expect(inside).not.toMatch(/re W n/);
+  });
+
   it('leaves no room for rows a filter hides, with words in them or none', async () => {
     const row = (n: number) => (n % 13 === 1 ? `<row r="${n}">${words(`A${n}`, `Row ${n}`)}</row>` : `<row r="${n}" hidden="1">${n % 2 ? words(`A${n}`, 'SECRETROW') : ''}</row>`);
     const { text, pages } = await read(await make(excel, sheet(`<sheetData>${Array.from({ length: 400 }, (_, index) => row(index + 1)).join('')}</sheetData>`)));

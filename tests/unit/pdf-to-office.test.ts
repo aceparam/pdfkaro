@@ -270,18 +270,18 @@ describe('the shared steps', () => {
   });
 
   const rep = (count: number, each: (place: number) => string) => Array.from({ length: count }, (_, place) => each(place)).join('\n');
-  const hostile: [string, [number, number], (n: number) => string][] = [
-    ['a page of foot lines', [595, 40_000], (n) => `BT /F1 2 Tf 50 5400 Td\n${rep(450 * n, () => '(abc) Tj 0 -6 Td')} ET`],
-    ['very tall words over one line', [595, 842], (n) => `0 0 100 1 re f BT /F1 1900 Tf ${rep(10_000 * n, (i) => `1 0 0 1 ${i % 500} ${i % 800} Tm (abc) Tj`)} ET`],
-    ['words all in one place', [595, 842], (n) => `BT /F1 10 Tf ${rep(10_000 * n, () => '1 0 0 1 50 500 Tm (abc) Tj')} ET`],
-    ['long runs of digits beside words', [595, 842], (n) => `BT /F1 2 Tf ${rep(10, (i) => `1 0 0 1 10 ${800 - i * 4} Tm 0.01 Tz (${'1'.repeat(20_000 * n)}a) Tj 1 0 0 1 400 ${800 - i * 4} Tm 100 Tz (bcd efg hij klm nop) Tj`)} ET`],
+  const hostile: [string, (n: number) => [number, number], (n: number) => string][] = [
+    ['a page of foot lines', (n) => [595, 240_000 * n + 100], (n) => `BT /F1 2 Tf 50 ${240_000 * n} Td\n${rep(40_000 * n, () => '(abc) Tj 0 -6 Td')} ET`],
+    ['very tall words over one line', () => [595, 842], (n) => `0 0 100 1 re f BT /F1 1900 Tf ${rep(10_000 * n, (i) => `1 0 0 1 ${i % 500} ${i % 800} Tm (abc) Tj`)} ET`],
+    ['words all in one place', () => [595, 842], (n) => `BT /F1 10 Tf ${rep(10_000 * n, () => '1 0 0 1 50 500 Tm (abc) Tj')} ET`],
+    ['long runs of digits beside words', () => [595, 842], (n) => `BT /F1 2 Tf ${rep(10, (i) => `1 0 0 1 10 ${800 - i * 4} Tm 0.01 Tz (${'1'.repeat(20_000 * n)}a) Tj 1 0 0 1 400 ${800 - i * 4} Tm 100 Tz (bcd efg hij klm nop) Tj`)} ET`],
   ];
   it.each(hostile)('%s: ends in good time, whatever the page holds', async (_, size, content) => {
     const timed = async (n: number) => {
       const doc = await PDFDocument.create();
       const { context } = doc;
       const font = context.register(context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' }));
-      const page = doc.addPage(size);
+      const page = doc.addPage(size(n));
       page.node.setFontDictionary(PDFName.of('F1'), font);
       page.node.set(PDFName.of('Contents'), context.register(context.flateStream(content(n))));
       const file = await doc.save();
